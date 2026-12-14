@@ -1,0 +1,27 @@
+; Each fiber sleeps by itself, so the shortest wait ends first.
+(define later
+  (fn (milliseconds name)
+    (do
+      (sleep milliseconds)
+      (print name)
+      name)))
+(define before (running-time))
+(define fibers (map (fn (n) (start later n n)) [300 100 200]))
+(print "started")
+(print (map wait fibers))
+(print (>= (- (running-time) before) 300))
+
+; Zero or less does not wait, so a deadline may already have passed.
+(print (sleep 0) (sleep (- before (running-time))))
+
+; The time since 1970, which is past 2020 by now.
+(print (> (current-time) 1577836800000))
+
+; Something to do every once in a while.
+(define tick
+  (fn (times)
+    (unless (= times 0)
+      (print "tick" times)
+      (sleep 10)
+      (tick (- times 1)))))
+(start tick 3)

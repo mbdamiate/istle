@@ -232,7 +232,7 @@ struct activation {
 enum fiber_state {
     FIBER_READY,   /* in the queue */
     FIBER_RUNNING, /* also while it waits for a function in C that runs other fibers */
-    FIBER_WAITING, /* for a descriptor or for another fiber */
+    FIBER_WAITING, /* for a descriptor, a deadline or another fiber */
     FIBER_ENDED,
     FIBER_FAULTED /* or left behind by the fault of another one */
 };
@@ -267,6 +267,10 @@ struct fiber {
     struct fiber_queue waiters;      /* fibers that wait for this one */
     istle_wait wait;                 /* for a descriptor; -1 when it waits for none */
     struct resource *awaited_stream; /* NULL when there is none; kept alive by the values */
+
+    size_t timer;         /* its place in the timers of the context, from 1; 0 when in none */
+    int64_t deadline;     /* by the clock of the event loop */
+    uint64_t timer_order; /* tells which of two timers with the same deadline came first */
 };
 
 /* The fibers that wait for a descriptor, and what the event loop was told to watch. */
@@ -331,6 +335,11 @@ struct istle_context {
     struct watch **watches; /* by descriptor; NULL where nothing ever waited */
     size_t watch_capacity;
     size_t watched; /* fibers waiting for a descriptor */
+
+    struct fiber **timers; /* those with a deadline, in a binary heap with the earliest first */
+    size_t timer_count;
+    size_t timer_capacity;
+    uint64_t timers_created;
 
     /*
      * Errors that ended fibers and that nobody can receive anymore, with the positions where the
@@ -557,6 +566,9 @@ istle_status core_evaluate(istle_context *context, const struct node *at, struct
 istle_status core_pause_for_stream(istle_context *context, istle_value stream,
                                    const istle_wait *wait, istle_function *next, size_t count,
                                    const istle_value *arguments);
+
+/* Undoes the pause of the current fiber, whose function faulted after asking for it. */
+void core_cancel_pause(istle_context *context, struct fiber *fiber);
 
 /* Wakes the fibers that wait for a stream about to close. */
 istle_status core_wake_waiters(istle_context *context, struct resource *stream);

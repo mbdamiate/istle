@@ -40,7 +40,8 @@ The Makefile turns the source of `prelude` and `sequences`, such as `plugins/pre
 
 - **C unit tests:** each `tests/*_test.c` is its own executable, built with the sanitizers and linked against the core and the plugins.
 - **Language tests:** `tests/lang.sh` runs each `tests/lang/*.ist` with a sanitized `istle` and compares the output with the `.expected` file next to it: stdout, then stderr, then the exit status when it is not zero. Each `tests/lang/*.input` goes to the standard input of the REPL in the same way. The files in `tests/lang/command-line/` run with the arguments that `tests/lang.sh` gives them.
-- **Event loop:** `tests/fiber_test.c` runs fibers over pipes and sockets, with the real event loop, and also over simulated ones.
+- **Event loop:** `tests/fiber_test.c` runs fibers over pipes and sockets, with the real event loop, and also over simulated ones, which have a simulated clock.
+- **Clock:** `tests/clock_test.c` sleeps for real. Its upper limits are generous, because CI machines can be slow.
 - **Files:** `tests/files_test.c` works in a temporary directory of its own, which it removes.
 - **REPL in a terminal:** `tests/repl_test.c` types into a pseudo-terminal.
 

@@ -33,6 +33,15 @@ If clang-format is not found, pass it explicitly: `make format-check CLANG_FORMA
 
 Macros and functions such as `or`, `when` and `map` come from the prelude, and `sort`, `range` and others on sequences from the `sequences` plugin. Both are written in Istle, and an embedder can leave them out.
 
+Fibers wait without holding back the others:
+
+```lisp
+; timers.ist
+(define remind (fn (milliseconds text) (do (sleep milliseconds) (print text))))
+(start remind 2000 "two seconds")
+(start remind 1000 "one second")
+```
+
 What comes after the file goes to the program, in the vector `program-arguments`. This one shows a text file:
 
 ```lisp

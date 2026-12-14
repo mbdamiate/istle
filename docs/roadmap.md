@@ -17,6 +17,9 @@
 | P08 Prelude | P06 | **Done (2026-12-14)** |
 | P09 Sequence library | P08, an ADR on modules | **Done (2026-12-14)** |
 | P10 Files | P08, P09 | **Done (2026-12-14)** |
+| P11 Clock | P07, an ADR on time | **Done (2026-12-14)** |
+| P12 Randomness | P03 | |
+| P13 Networking | P11, P12 | |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -149,7 +152,7 @@
 **Temporary limits:**
 
 - What a fiber prints while a line is being edited in the REPL appears in the middle of it, until the next key draws the line again.
-- There are no timers, until a plugin offers a clock.
+- There are no timers, until P11.
 
 ## P08 Prelude
 
@@ -201,3 +204,35 @@
 - The operating system always says that a regular file is ready, so a slow disk holds back the other fibers.
 - Paths are strings, so a file whose name is not valid UTF-8 cannot be opened. An argument that is not valid UTF-8 keeps the program from starting.
 - `write-all` copies what is left after each part that the stream takes. The standard streams take up to 4 KiB at a time, or less, so writing many megabytes to them in one buffer is slow. Regular files usually take everything at once.
+
+## P11 Clock
+
+**Goal:** programs that wait for time to pass and that measure it.
+
+**Scope:**
+
+- The `clock` plugin, with the functions marked P11 in *Istle Naming Guide*, in whole milliseconds. Dates, time zones, formatting, repeating timers, a limit for `wait` and cancelling fibers are left out.
+- Deadlines in the interface of event loops and in any wait, as ADR-020 describes.
+- The public API gains `istle_pause`, for functions in C that pause their fiber. The ABI becomes 2.
+
+**Done when:** fibers that sleep at the same time wake in the order of their deadlines and take as long as the longest one, a sleeping fiber delays no stream and leaves the processor idle, and C tests with a simulated event loop cover a deadline alone, a deadline with a descriptor and `istle_pause`.
+
+**Temporary limits:**
+
+- `running-time` counts from when the plugin was first loaded in the process, even in a context created later.
+
+## P12 Randomness
+
+**Goal:** random numbers for programs, and tables that hold data from outside safely.
+
+**Scope:** a randomness plugin, and a random seed for the hash of tables, given by the embedder.
+
+**Done when:** refined when the phase starts.
+
+## P13 Networking
+
+**Goal:** programs that talk over the network, starting with TCP.
+
+**Scope:** a networking plugin whose connections are streams.
+
+**Done when:** refined when the phase starts.

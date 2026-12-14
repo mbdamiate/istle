@@ -482,6 +482,9 @@ static enum step call_native(struct evaluator *evaluator, istle_function *native
         if (context->fault == NULL) {
             core_fault(context, "function faulted without a message");
         }
+        if (fiber->state != FIBER_RUNNING) {
+            core_cancel_pause(context, fiber);
+        }
     } else if (fiber->state == FIBER_RUNNING) {
         step = give(evaluator, core_retain(handle->value));
     }

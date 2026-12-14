@@ -293,10 +293,10 @@ Discarding an error is a fault. That covers every expression whose value goes no
 
 **Decision.** `include/istle.h` becomes ABI 1.
 
-- **Version.** The number grows only when something that exists changes in an incompatible way, and the core accepts only its own version. Additions do not change it.
+- **Version.** The number grows only when something that exists changes in an incompatible way, and the core accepts only its own version. Additions do not change it. ADR-020 moves it to 2.
 - **Resources.** There is a single mechanism for the types of plugins. A **resource** is an opaque value made of a pointer that belongs to the plugin and a type, which is a struct with a name, a release function and, optionally, the stream operations. A stream is a resource that has them. A resource is the only value whose state can change, and it is equal only to itself.
 - **Release.** The core calls the release function exactly once, when the last reference goes away or the context is destroyed, whether or not a stream was closed. The function receives no context, so it cannot run programs or create values.
-- **Streams.** The operations are read, write and close. Each one answers that it is ready, that the stream ended, that it is not ready or that there was an error. "Not ready" comes with the descriptor to watch, if there is one, and whether to wait for reading or writing. The core keeps track of closed streams: closing again does nothing, using one is a fault, and the plugin is never called for it.
+- **Streams.** The operations are read, write and close. Each one answers that it is ready, that the stream ended, that it is not ready or that there was an error. "Not ready" comes with the descriptor to watch, if there is one, whether to wait for reading or writing and, since ADR-020, the longest time to wait. The core keeps track of closed streams: closing again does nothing, using one is a fault, and the plugin is never called for it.
 - **"Not ready" in programs.** They never see it: the core pauses the fiber until the stream may be ready (ADR-017).
 - **Pins.** Pinning a value gives a new handle, valid until it is unpinned. Unpinning needs no context, so a release function can do it. Destroying the context releases the values still pinned.
 - **Printing.** `print` belongs to the core. It formats its arguments and writes them to the stream that the global name `standard-output` refers to, which a plugin or the embedder defines.
@@ -321,7 +321,7 @@ Discarding an error is a fault. That covers every expression whose value goes no
 
 - **Depth.** Up to 100,000 expressions can nest in a fiber. Going past that is a fault.
 - **C stack.** Only reading code, expanding macros and filling templates still recurse in C, with lower limits.
-- **Functions in C.** They cannot pause in the middle. When one runs code, as macro expansion does, the fiber of that code can pause, but the function waits for it.
+- **Functions in C.** They cannot pause in the middle, only end by naming the function that goes on after a pause (ADR-020). When one runs code, as macro expansion does, the fiber of that code can pause, but the function waits for it.
 
 **Consequences.**
 
@@ -344,7 +344,7 @@ Discarding an error is a fault. That covers every expression whose value goes no
 - **Errors.** The error that ends a fiber is its value, which `wait` gives. It is a fault if nobody can receive it anymore, or if the program ends and nobody did.
 - **Faults.** A fault ends its fiber and whatever was being evaluated, which is the whole program or the current input of the REPL. Other fibers can go on if the embedder wants them to. Waiting for a fiber that faulted is a fault.
 - **Streams.** When a stream is not ready, the core pauses the fiber and tries the operation again later. Closing a stream wakes the fibers that wait for it.
-- **Event loop.** A plugin gives the context its event loop, a struct with three operations: `watch` sets what to watch about a descriptor, `wait` tells which ones are ready, and `release` ends it. It can say that a descriptor never has to wait, as that of a file. It knows nothing about fibers.
+- **Event loop.** A plugin gives the context its event loop, a struct with three operations: `watch` sets what to watch about a descriptor, `wait` tells which ones are ready, and `release` ends it. ADR-020 adds a fourth, for the time. It can say that a descriptor never has to wait, as that of a file. It knows nothing about fibers.
 - **Without one.** A fiber that waits for a descriptor, or for a stream that gives none, tries again after the others had their turn.
 - **In C.** `istle_wait_for` runs the other fibers until a descriptor is ready, and `istle_run` until all have ended. `istle_evaluate` returns as soon as its own code ends. All are additions to ABI 1.
 
@@ -355,7 +355,7 @@ Discarding an error is a fault. That covers every expression whose value goes no
 - A function in C that waits holds back the ones that started waiting before it: they only return after it does. Streams do not have this problem.
 - If a stream takes only a part of a line, what another fiber prints can end up in the middle of it.
 - An error in a fiber that nobody waits for is noticed, but possibly long after it happened.
-- Generators, cancelling a fiber, communication between fibers, timers and starting fibers from C wait for a need.
+- Generators, cancelling a fiber, communication between fibers and starting fibers from C wait for a need.
 
 ## ADR-018 — A prelude written in Istle, as a plugin
 
@@ -401,6 +401,31 @@ Prefixes by convention, as in `sequence/sort`, would add punctuation to every ca
 - A dependency has no version: a plugin that changes its functions can break those that use them.
 - Adding a plugin means building the program again.
 - Libraries by other people, or programs in several files, reopen the question of modules.
+
+## ADR-020 — Time: clocks and timers
+
+**Status:** Accepted
+
+**Context.** Programs need to wait for time to pass, and networking will need limits on how long it waits. The core reads no clock (ADR-001), an event loop could only sleep until a descriptor was ready, and a function in C could only pause its fiber through a stream.
+
+**Decision.**
+
+- **Event loop.** It reads the clock, with a new operation, `now`, in milliseconds that never go back. Its `wait` receives how long it can sleep, instead of only whether it can.
+- **Core.** It keeps the fibers that have a deadline, in order, and tells the event loop how long is left until the first one. It still does not know where the time comes from.
+- **Any wait can have a limit.** `istle_wait` gains a timeout, with or without a descriptor. Whichever comes first wakes the fiber, which tries again and finds out by itself what happened. A stream can therefore have a time limit of its own.
+- **Functions that pause.** A function in C can end with `istle_pause`, which pauses its fiber and names the function to call after the wait. Connecting and accepting connections will need it too, as they are not operations of a stream.
+- **Version.** Two structs that plugins fill in change, so this is ABI 2.
+- **In programs.** The `clock` plugin offers `sleep`, `running-time` and `current-time`. They count whole milliseconds, because integers are exact and the language has no division or rounding to deal with fractions.
+
+A timer could have been a stream that ends at a certain time, with no new function in the API. That would have served `sleep` and nothing else.
+
+**Consequences.**
+
+- A wait never ends early because of its timeout. It can end up to a millisecond late, or later when another fiber takes long to pause.
+- Tests run on simulated time, with an event loop that has a clock of its own.
+- Without an event loop, `sleep` keeps the processor busy, as any other wait does (ADR-017).
+- Functions of plugins have no data of their own, so `running-time` counts from when the first context of the process loaded the plugin.
+- A program cannot limit how long it waits for a fiber. That needs a decision on what happens to the fiber left behind.
 
 ## Open questions
 

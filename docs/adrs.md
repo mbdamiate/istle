@@ -1,0 +1,200 @@
+# Istle ADRs
+
+Dec 14, 2026 · Matheus Damiate
+
+## Overview and principles
+
+Istle is a small, embeddable Lisp written in C, in the spirit of Janet: the core holds only the evaluator, the basic types and memory management, and everything else comes in as a plugin through a C API. That includes standard input, output and error, files, networking (TCP, UDP, HTTP) and the event loop itself.
+
+Principles behind every decision below:
+
+1. **Minimal core, everything pluggable.** The core does not know what a file, a terminal or a socket is. Whoever embeds the language decides what to plug in.
+2. **Self-explanatory names.** No historical abbreviations such as car, cdr and cons. Abbreviations only when they are universal and short, like let.
+3. **Immutable by default.** Values never change; performance comes from the runtime, not from exposed mutation.
+4. **Homoiconic.** Code is data, represented as lists, so macros feel natural.
+5. **Competitive performance.** Compact, cache-friendly structures for everyday work, without relying on linked lists for everything.
+
+Each ADR has a status, context, decision and consequences. Every ADR in this version is either **Accepted** or **Proposed**.
+
+## ADR-001 — Minimal, pluggable core
+
+**Status:** Accepted
+
+**Context.** Embeddable languages usually ship a fixed standard library, with I/O and networking coupled to the runtime. That makes it hard to embed the language in restricted environments, to test with simulated I/O, or to swap implementations per platform.
+
+**Decision.** The core contains only: the reader (parser), the evaluator or bytecode compiler, primitive types, collections, memory management, fibers and the plugin interface. Everything else is a plugin registered through the C API: standard input, output and error, the file system, the clock, randomness, networking, the event loop and even future typing.
+
+**Consequences.**
+
+- The embedder chooses exactly what the language can do, which also works as a sandbox.
+- The core stays small and portable; operating-system-specific code lives in plugins.
+- The plugin API becomes the project's most important contract and must be stable and versioned.
+- A standard distribution with a set of reference plugins is needed for the language to be useful out of the box.
+
+The core talks only to the plugin interface; I/O, networking and the event loop all live outside it.
+
+## ADR-002 — Names without historical baggage
+
+**Status:** Accepted
+
+**Context.** Names such as car, cdr, cons and lambda come from hardware details and notation of the 1950s and 1960s. To anyone without that background they say nothing, and they get in the way of learning and maintenance.
+
+**Decision.** Descriptive names by default, with few abbreviations, accepted only when they are short, universal and used in a small scope.
+
+| Tradition | Proposal |
+| --- | --- |
+| car | first |
+| cdr | rest |
+| cons | prepend |
+| lambda | fn (or function) |
+| setq / set! | does not exist; see ADR-004 |
+| let | let (kept) |
+
+**Consequences.**
+
+- Code is readable for people coming from other languages.
+- Code from other Lisps does not run without translation; this cost is accepted.
+- A naming guide is needed to keep plugins consistent.
+
+## ADR-003 — Data structures
+
+**Status:** Accepted
+
+**Context.** Linked lists are essential for representing code in a Lisp, but they are slow for general use: each node is a separate allocation and access is linear, which hurts the cache.
+
+**Decision.** Linked lists exist and represent code (homoiconicity). For everyday work, the language favours compact structures, all first-class in the core:
+
+| Type | Main use |
+| --- | --- |
+| List | Code, macros, short sequences |
+| Vector | Indexed sequence, the default for data |
+| Table (hash map) | Key-value association |
+| String | Immutable UTF-8 text |
+| Buffer | Bytes; the basis for streams and I/O |
+| Symbol and keyword | Names and table keys |
+| Number | 64-bit integer and floating point |
+| Boolean and nil | Truth values and absence |
+
+**Consequences.**
+
+- Competitive performance in common use, without giving up macros.
+- Sequence functions (map, filter, reduce) must work uniformly on lists and vectors.
+- Static typing stays out of the core and may become a plugin later.
+
+## ADR-004 — Immutable by default
+
+**Status:** Accepted
+
+**Context.** Shared mutable data causes bugs that are hard to trace, especially with concurrency. Immutability usually costs copies, so performance needs care.
+
+**Decision.** All values in the language are immutable. "Update" operations return a new value. Vectors and tables use persistent structures (structural sharing) and benefit from the in-place reuse described in ADR-005.
+
+**Consequences.**
+
+- Values can be passed between fibers without copies or locks.
+- Reference cycles are almost impossible, which simplifies memory management.
+- State that must change (a counter, a connection) lives in opaque plugin resources or in an explicit cell, to be decided.
+
+## ADR-005 — Memory: reference counting
+
+**Status:** Accepted
+
+**Context.** The options considered were mark and sweep and reference counting. Reference counting's main weakness is cycles, which barely occur with immutable data (ADR-004).
+
+**Decision.** Reference counting with in-place reuse: when a value has a single reference, the runtime modifies it directly instead of copying, without the program noticing. This is the technique used by Koka and Roc (Perceus).
+
+**Consequences.**
+
+- Predictable memory release, with no collector pauses.
+- Immutability is cheap in the common case.
+- Reference ownership rules across the C API must be clear (see ADR-010).
+- Rare cycles (for example, created by plugins) need an optional detector, to be evaluated with real measurements.
+
+## ADR-006 — Errors as values
+
+**Status:** Accepted
+
+**Context.** Exceptions with try and catch create an invisible control path and fit poorly with fibers and immutability. The alternative is to treat an error as ordinary data.
+
+**Decision.** Functions that can fail return a result: success with a value, or an error with descriptive data (a table with kind, message and context). A propagation operator, like Rust's question mark, passes the error upward automatically and avoids repeated checks.
+
+**Consequences.**
+
+- Every possible error is visible in the code and can be inspected like any other data.
+- C plugins report failures in the same format, with no longjmp crossing the API.
+- Unrecoverable failures (memory exhausted, runtime bug) still terminate the fiber or the process, separate from ordinary errors.
+
+## ADR-007 — Streams as the single I/O interface
+
+**Status:** Accepted
+
+**Context.** Standard input and output, files, sockets and HTTP connections usually have different APIs. The goal is for the language to see them all the same way and for any of them to be replaceable by a plugin.
+
+**Decision.** The core defines only the stream interface: read, write and close, operating on buffers. Each plugin implements that interface. Operations never block: if data is not ready, the plugin answers "not yet" and says what to watch (for example, a file descriptor).
+
+**Consequences.**
+
+- stdin, stdout and stderr are streams like any other and can be redirected or simulated in tests.
+- A new plugin (HTTP, TLS, serial) implements only the interface and works with the rest of the language right away.
+- Streams compose: an HTTP stream can read from a TCP stream.
+
+## ADR-008 — Cooperative fibers and a pluggable event loop
+
+**Status:** Accepted
+
+**Context.** Networking and I/O need concurrency without making programmers deal with callbacks. Threads with shared memory are expensive and error-prone.
+
+**Decision.** Concurrency through cooperative fibers on a single thread. A fiber is a function that can pause and resume later. When a stream answers "not yet", the core pauses the fiber and hands the descriptor to the event loop; when the operating system signals that data is available, the fiber resumes where it stopped. The event loop is a plugin, with implementations on epoll (Linux), kqueue (macOS and BSD) and IOCP (Windows).
+
+**Consequences.**
+
+- Code reads sequentially ("read from the socket") and blocks nothing.
+- Stream plugins get concurrency with no extra effort.
+- A fiber that runs a long computation without pausing stalls the others; this must be documented, and a function to yield control may be offered.
+- True parallelism across CPU cores is left for a future decision (for example, several isolated instances exchanging messages).
+
+## ADR-009 — Unhygienic macros with automatic unique names
+
+**Status:** Proposed
+
+**Context.** Unhygienic macros (Common Lisp, Janet) are simple and powerful, but names created inside a macro can collide with the caller's. Hygienic macros (Scheme) solve this, but they are complex to implement and to understand.
+
+**Decision.** Unhygienic macros, with a template syntax that generates unique names for internal symbols automatically, as Clojure does. An explicit function to generate unique names remains available for advanced cases.
+
+**Consequences.**
+
+- Simple to implement in C, and most collisions are avoided.
+- Deliberate name capture is still possible, which requires discipline.
+- The generator function's name follows ADR-002 (something like unique-symbol, not gensym).
+
+## ADR-010 — Plugin API: opaque values and core-managed references
+
+**Status:** Accepted
+
+**Context.** With reference counting (ADR-005), someone must decide who owns each value that crosses the C API. In Python's model, the plugin increments and decrements by hand; a forgotten decrement leaks memory and one too many crashes the program. In Lua's model, the core controls value lifetimes by scope.
+
+**Decision.** The core manages references by scope: every value received or created during a plugin call lives until that call returns, and the core releases whatever is left. The API has four parts:
+
+1. **Opaque values.** The plugin works only with handles and accessor functions (create a string, read an integer, build a table). Internal structures can change without breaking plugins.
+2. **Single entry point.** Each plugin exports one init function that receives the language context and registers its functions and types.
+3. **Stream table.** A struct with pointers to read, write, close and report which descriptor to wait on, which is the link to fibers (ADR-007 and ADR-008).
+4. **ABI version.** The plugin declares the version it was built for, and the core rejects incompatible versions.
+
+Escape hatch: when a plugin needs to keep a value beyond the current call (for example, a callback registered in an HTTP server), it asks the core to pin the value and later to unpin it.
+
+**Consequences.**
+
+- Plugin authors rarely think about memory, which removes the main source of bugs in C extensions.
+- Values pinned and never unpinned can still leak; in debug mode the core can report them at shutdown.
+- Every access goes through an API function, at a small cost; hot paths can get specialised functions later.
+
+## Open questions
+
+- [ ] Details of the C plugin API: function names, opaque types and how plugin resources are released.
+- [ ] The language's name. Decided: Istle, after a plant fibre (a nod to cooperative fibers); source files use the .ist extension and C symbols the istle_ prefix.
+- [ ] Direct interpreter or bytecode compilation from the start.
+- [ ] How to represent unavoidable mutable state: explicit cell, opaque resources or both.
+- [ ] Syntax of the error result and the propagation operator.
+- [ ] Module system and plugin loading (static, dynamic or both).
+- [ ] Optional typing as a future plugin.
+- [ ] Parallelism across CPU cores.

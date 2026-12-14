@@ -166,6 +166,61 @@ static istle_status init_bad_name(istle_context *context) {
     return ISTLE_FAULT;
 }
 
+static istle_status init_library(istle_context *context) {
+    return istle_plugin_declare(context, "library", ISTLE_ABI_VERSION);
+}
+
+static istle_status init_faulty_library(istle_context *context) {
+    init_library(context);
+    return istle_fault(context, "not today");
+}
+
+static istle_status init_dependent(istle_context *context) {
+    if (istle_plugin_declare(context, "dependent", ISTLE_ABI_VERSION) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    return istle_plugin_require(context, "library");
+}
+
+static istle_status init_own_dependency(istle_context *context) {
+    if (istle_plugin_declare(context, "own", ISTLE_ABI_VERSION) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    return istle_plugin_require(context, "own");
+}
+
+static istle_status init_early_require(istle_context *context) {
+    return istle_plugin_require(context, "library");
+}
+
+/* Loads what it depends on by itself. */
+static istle_status init_outer(istle_context *context) {
+    if (istle_plugin_declare(context, "outer", ISTLE_ABI_VERSION) != ISTLE_OK ||
+        istle_plugin_load(context, init_library) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    return istle_plugin_require(context, "library");
+}
+
+static void test_required_plugins(void) {
+    istle_context *context = istle_context_create();
+    CHECK(faulted_with(context, istle_plugin_load(context, init_dependent),
+                       "plugin dependent needs library, which is not loaded"));
+    CHECK(faulted_with(context, istle_plugin_load(context, init_faulty_library), "not today"));
+    CHECK(istle_plugin_load(context, init_dependent) == ISTLE_FAULT);
+    CHECK(istle_plugin_load(context, init_library) == ISTLE_OK);
+    CHECK(istle_plugin_load(context, init_dependent) == ISTLE_OK);
+    CHECK(faulted_with(context, istle_plugin_load(context, init_own_dependency),
+                       "plugin own needs own, which is not loaded"));
+    CHECK(faulted_with(context, istle_plugin_load(context, init_early_require),
+                       "cannot require library before istle_plugin_declare"));
+    istle_context_destroy(context);
+
+    context = istle_context_create();
+    CHECK(istle_plugin_load(context, init_outer) == ISTLE_OK);
+    istle_context_destroy(context);
+}
+
 static void test_rejected_plugins(void) {
     istle_context *context = istle_context_create();
     CHECK(faulted_with(context, istle_plugin_load(context, init_wrong_abi),
@@ -500,6 +555,7 @@ int main(void) {
     RUN(test_plugin);
     RUN(test_nested_evaluation);
     RUN(test_rejected_plugins);
+    RUN(test_required_plugins);
     RUN(test_values);
     RUN(test_floats);
     RUN(test_keywords_and_tables);

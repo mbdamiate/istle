@@ -742,12 +742,26 @@ static istle_status equal(istle_context *context, size_t count, const istle_valu
 
 static istle_status less(istle_context *context, size_t count, const istle_value *arguments,
                          istle_value *result) {
-    if (check_count(context, "<", count, 2) != ISTLE_OK ||
-        check_number(context, "<", arguments[0]) != ISTLE_OK ||
-        check_number(context, "<", arguments[1]) != ISTLE_OK) {
+    if (check_count(context, "<", count, 2) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    *result = istle_boolean(context, core_less(arguments[0]->value, arguments[1]->value));
+    struct value a = arguments[0]->value;
+    struct value b = arguments[1]->value;
+    if (a.type == ISTLE_STRING) {
+        if (check_type(context, "<", arguments[1], ISTLE_STRING) != ISTLE_OK) {
+            return ISTLE_FAULT;
+        }
+        *result = istle_boolean(context, core_string_less(a.as.string, b.as.string));
+        return ISTLE_OK;
+    }
+    if (!is_number(a)) {
+        return core_fault(context, "<: expected a number or a string, got %s",
+                          core_type_name(a.type));
+    }
+    if (check_number(context, "<", arguments[1]) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    *result = istle_boolean(context, core_less(a, b));
     return ISTLE_OK;
 }
 

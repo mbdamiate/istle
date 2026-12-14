@@ -1,14 +1,11 @@
 # Status
 
-**Current phase:** P09 Sequence library (not started)
+**Current phase:** none. P09 Sequence library is done, and it was the last phase in *Istle Roadmap*.
 
-**Next step:** on branch `p09-sequence-library`, grill the user about the decisions below, then refine the scope of P09 in *Istle Roadmap*.
+**Next step:** grill the user about what the next phase is, then add it to *Istle Roadmap* with its goal, scope and done criteria.
 
-**Pending decisions (P09):**
+**Pending decisions:**
 
-- The module system, which an ADR must settle first. Today every name is global, and a library is a plugin.
-- Whether a plugin can use the names of another, such as `or` from the prelude. *Istle ADRs* has it as an open question.
-- Which functions go into the library. *Istle Roadmap* suggests `sort`, `reverse` and `range`.
-- Whether `map`, `filter`, `reduce` and `each` move there from the prelude.
+- The next phase. Candidates are the open questions in *Istle ADRs*, the open items in *Istle Tech Stack* and the plugins that ADR-001 names and that do not exist yet: files, clock, randomness and networking.
 
 **Blockers:** none

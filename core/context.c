@@ -293,6 +293,11 @@ void istle_context_destroy(istle_context *context) {
         istle_unpin(&emptied->slot);
     }
     core_release_object(context->lost_errors); /* after everything that may end a fiber */
+    while (context->plugins != NULL) {
+        struct plugin *next = context->plugins->next;
+        istle_free(context->plugins);
+        context->plugins = next;
+    }
     istle_free(context->buckets);
     istle_free(context->fault);
     istle_free(context);

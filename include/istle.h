@@ -140,6 +140,12 @@ void istle_free(void *memory);                     /* ignores NULL */
 /* abi_version is always ISTLE_ABI_VERSION, as the plugin saw it when it was compiled. */
 istle_status istle_plugin_declare(istle_context *context, const char *name, uint32_t abi_version);
 
+/*
+ * Faults unless the plugin with this name is already loaded. A plugin that uses the names of
+ * another calls this right after istle_plugin_declare.
+ */
+istle_status istle_plugin_require(istle_context *context, const char *name);
+
 istle_status istle_function_register(istle_context *context, const char *name,
                                      istle_function *function);
 

@@ -8,18 +8,24 @@
 /* --- Plugins --- */
 
 istle_status istle_plugin_load(istle_context *context, istle_init *init) {
-    bool outer = context->plugin_declared;
-    context->plugin_declared = false;
+    struct plugin *outer = context->declared;
+    context->declared = NULL;
     istle_scope scope = istle_scope_open(context);
     core_clear_fault(context);
     istle_status status = init(context);
     if (status != ISTLE_OK && context->fault == NULL) {
         core_fault(context, "plugin faulted without a message");
-    } else if (status == ISTLE_OK && !context->plugin_declared) {
+    } else if (status == ISTLE_OK && context->declared == NULL) {
         status = core_fault(context, "plugin did not declare its name and ABI version");
     }
+    if (status == ISTLE_OK) {
+        context->declared->next = context->plugins;
+        context->plugins = context->declared;
+    } else {
+        istle_free(context->declared);
+    }
     istle_scope_close(context, scope);
-    context->plugin_declared = outer;
+    context->declared = outer;
     return status == ISTLE_OK ? ISTLE_OK : ISTLE_FAULT;
 }
 
@@ -28,8 +34,26 @@ istle_status istle_plugin_declare(istle_context *context, const char *name, uint
         return core_fault(context, "plugin %s was built for ABI %lu, but this is ABI %lu", name,
                           (unsigned long)abi_version, (unsigned long)ISTLE_ABI_VERSION);
     }
-    context->plugin_declared = true;
+    size_t size = strlen(name) + 1;
+    struct plugin *plugin = istle_allocate(sizeof *plugin + size);
+    plugin->next = NULL;
+    memcpy(plugin->name, name, size);
+    istle_free(context->declared);
+    context->declared = plugin;
     return ISTLE_OK;
+}
+
+istle_status istle_plugin_require(istle_context *context, const char *name) {
+    if (context->declared == NULL) {
+        return core_fault(context, "cannot require %s before istle_plugin_declare", name);
+    }
+    for (const struct plugin *plugin = context->plugins; plugin != NULL; plugin = plugin->next) {
+        if (strcmp(plugin->name, name) == 0) {
+            return ISTLE_OK;
+        }
+    }
+    return core_fault(context, "plugin %s needs %s, which is not loaded", context->declared->name,
+                      name);
 }
 
 static bool can_define(istle_context *context, const char *name) {
@@ -39,7 +63,7 @@ static bool can_define(istle_context *context, const char *name) {
 
 istle_status istle_function_register(istle_context *context, const char *name,
                                      istle_function *function) {
-    if (!context->plugin_declared) {
+    if (context->declared == NULL) {
         return core_fault(context, "cannot register %s before istle_plugin_declare", name);
     }
     if (!can_define(context, name)) {

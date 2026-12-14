@@ -2,7 +2,7 @@
 
 #include <string.h>
 
-/* Equality and hashing. Equal values have equal hashes. */
+/* Equality, the order of strings, and hashing. Equal values have equal hashes. */
 
 /* --- Equality --- */
 
@@ -128,6 +128,14 @@ bool core_equal(struct value a, struct value b) {
     }
     istle_free(later.pairs);
     return equal;
+}
+
+/* --- Order --- */
+
+/* In UTF-8, the order of the bytes is that of the code points. */
+bool core_string_less(const struct string *a, const struct string *b) {
+    int order = memcmp(a->bytes, b->bytes, a->length < b->length ? a->length : b->length);
+    return order != 0 ? order < 0 : a->length < b->length;
 }
 
 /* --- Hashing --- */

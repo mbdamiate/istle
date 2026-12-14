@@ -56,7 +56,7 @@ Parameters and bindings are lists, because code is represented as lists (ADR-003
 | `+` `*` | Sum and product of any number of numbers | P01 |
 | `-` | Subtracts from the first number; with a single one, negates it | P01 |
 | `=` | Whether two values are equal | P01 |
-| `<` | Whether the first of two numbers is smaller | P01 |
+| `<` | Whether the first of two numbers is smaller, or the first of two strings comes before the other | P01 |
 | `type-of` | `(type-of value)`: the type of a value, as a keyword | P08 |
 | `error` | `(error kind message context)`: creates an error from a keyword, a string and, optionally, a table | P04 |
 | `error?` | Whether a value is an error | P04 |
@@ -83,6 +83,7 @@ Parameters and bindings are lists, because code is represented as lists (ADR-003
 - Arithmetic goes from left to right: integers give an integer, and from the first float on the result is a float.
 - An arithmetic result that does not fit in 64 bits, or in a float, is a fault. There is no infinity and no "not a number".
 - `<` compares an integer with a float by their exact values, without rounding.
+- `<` orders strings by their code points, without the rules of any language: `"Z"` comes before `"a"`, and `"z"` before `"é"`. Comparing a string with a number is a fault.
 - The types are `:nil`, `:boolean`, `:integer`, `:float`, `:string`, `:buffer`, `:symbol`, `:keyword`, `:list`, `:vector`, `:table`, `:error`, `:function`, `:resource` and `:fiber`. Every resource gives `:resource`, streams included.
 - `=` compares contents, except for functions, fibers and resources, which are equal only to themselves. Values of different types are never equal: `(= 1 1.0)` and `(= [1] '(1))` are false.
 
@@ -147,7 +148,7 @@ The `prelude` plugin adds these names, which are written in Istle. ADR-018 in *I
 | `when` | `(when condition body...)`: evaluates the body if the condition is true, otherwise gives `nil` | P08 |
 | `unless` | `(unless condition body...)`: evaluates the body if the condition is false, otherwise gives `nil` | P08 |
 | `not` | Whether a value counts as false | P08 |
-| `>` `<=` `>=` | Compare two numbers, as `<` does | P08 |
+| `>` `<=` `>=` | Compare two numbers or two strings, as `<` does | P08 |
 | `map` | `(map function sequence)`: a new sequence with what the function gives for each element | P08 |
 | `filter` | `(filter function sequence)`: a new sequence with the elements for which the function gives true | P08 |
 | `reduce` | `(reduce function initial sequence)`: calls the function with the result so far and each element, and gives the last result | P08 |
@@ -167,6 +168,32 @@ The `prelude` plugin adds these names, which are written in Istle. ADR-018 in *I
 - They accept only lists and vectors. For a table, use `keys` or `values`.
 - A fault caused by a wrong argument points to the call in the program.
 - Giving `reduce` another value changes `map`, `filter` and `each`, which use it.
+
+## Sequences
+
+The `sequences` plugin adds these functions, which are written in Istle and use the prelude.
+
+| Name | Meaning | Phase |
+| --- | --- | --- |
+| `sort` | `(sort function sequence)`: the elements in order, where the function says whether the first of two comes before the second | P09 |
+| `reverse` | `(reverse sequence)`: the elements from the last to the first | P09 |
+| `concatenate` | `(concatenate sequence ...)`: the elements of one or more sequences, one sequence after the other | P09 |
+| `take` | `(take count sequence)`: the first elements, as many as the count | P09 |
+| `drop` | `(drop count sequence)`: the elements left without the first ones, as many as the count | P09 |
+| `range` | `(range start end)`: a vector with the integers from the start up to the end, without the end | P09 |
+
+```lisp
+(define three-cheapest
+  (fn (prices)
+    (take 3 (sort < prices))))
+```
+
+- All of them give a sequence of the same type they receive, except `range`, which always gives a vector. `concatenate` follows the type of the first.
+- `sort` keeps the order of elements when neither comes before the other, as long as the function says false for equal ones: use `<` and `>`, not `<=` and `>=`.
+- `sort` stops at the first error that the function gives, and gives that error.
+- When there are fewer elements than the count, `take` gives all of them and `drop` an empty sequence. A count of zero or less stands for no elements.
+- `range` is empty when the end is not after the start. `(range 0 (length names))` gives the indexes of a sequence.
+- Giving another value to a name of the core or of the prelude that these functions use, such as `reduce`, changes them too.
 
 ## Buffers and streams
 

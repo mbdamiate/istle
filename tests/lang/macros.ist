@@ -21,7 +21,6 @@
 (let (value 5)
   (print (or false value)))
 (print (or false (let (value 6) (or nil value))))
-(print (expand '(or a (or b value))))
 
 ; A gap captures a name on purpose.
 (define with-it

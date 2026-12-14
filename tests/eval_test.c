@@ -86,6 +86,17 @@ static void test_core_function_faults(void) {
     CHECK(gives("(= 1)", "t:1:1: =: expected 2 arguments, got 1"));
     CHECK(gives("(< 1 2 3)", "t:1:1: <: expected 2 arguments, got 3"));
     CHECK(gives("(< 1 first)", "t:1:1: <: expected a number, got a function"));
+    CHECK(gives("(< 'a 1)", "t:1:1: <: expected a number or a string, got a symbol"));
+    CHECK(gives("(< 1 \"a\")", "t:1:1: <: expected a number, got a string"));
+    CHECK(gives("(< \"a\" 1)", "t:1:1: <: expected a string, got an integer"));
+}
+
+static void test_string_order(void) {
+    CHECK(gives("[(< \"a\" \"b\") (< \"b\" \"a\") (< \"a\" \"a\")]", "[true false false]"));
+    CHECK(gives("[(< \"\" \"a\") (< \"a\" \"\") (< \"\" \"\")]", "[true false false]"));
+    CHECK(gives("[(< \"app\" \"apple\") (< \"apple\" \"app\")]", "[true false]"));
+    CHECK(gives("[(< \"Z\" \"a\") (< \"z\" \"é\") (< \"é\" \"z\")]", "[true true false]"));
+    CHECK(gives("[(< \"\uFF5E\" \"\U0001F600\")]", "[true]"));
 }
 
 static void test_vectors(void) {
@@ -268,6 +279,7 @@ int main(void) {
     RUN(test_let);
     RUN(test_if_and_quote);
     RUN(test_core_function_faults);
+    RUN(test_string_order);
     RUN(test_vectors);
     RUN(test_get_and_length);
     RUN(test_updates);

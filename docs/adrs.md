@@ -366,7 +366,7 @@ Discarding an error is a fault. That covers every expression whose value goes no
 **Decision.** The **prelude** is a plugin written in Istle.
 
 - **Source.** `prelude.ist` goes into the binary when it is built, and the init function of the plugin evaluates it. Nothing is read when a program starts.
-- **Optional.** An embedder leaves the prelude out by not loading it. The core and the other plugins never depend on it.
+- **Optional.** An embedder leaves the prelude out by not loading it. The core never depends on it, and a plugin that does says so (ADR-019).
 - **Global names.** Its names are like any others, so a program can give them another value. The functions of the prelude that use them then see that value too.
 - **Code without a name.** `istle_evaluate` accepts NULL as the name of the source. That code has no positions, so a fault in it points to the nearest caller that has one. This is an addition to ABI 1, and any plugin can use it.
 
@@ -378,12 +378,35 @@ Discarding an error is a fault. That covers every expression whose value goes no
 - Each context evaluates the prelude again when it is created.
 - Functions in the prelude are slower than in C, but can pause a fiber in the middle, which functions in C cannot (ADR-016).
 
+## ADR-019 — Libraries are plugins, with global names
+
+**Status:** Accepted
+
+**Context.** The first library beyond the prelude raises three questions: whether its names need a space of their own, whether a plugin can use the names of another, and how plugins reach a program. Istle has few names so far, and a program is a single file.
+
+**Decision.** There is no module system. A library is a plugin, and all names stay global.
+
+- **Names.** A plugin adds global names, like those of a program. When two plugins define the same name, the last one loaded wins.
+- **Dependencies.** A plugin can use the names of another if it declares that with `istle_plugin_require`, which faults when the other is not loaded yet. This is an addition to ABI 1.
+- **Order.** The embedder loads the plugins, in an order that satisfies the dependencies. Cycles are impossible, since a plugin can only require those loaded before it.
+- **Loading.** Plugins are linked with the program that embeds Istle. The core does not load them from files.
+
+Prefixes by convention, as in `sequence/sort`, would add punctuation to every call. A form that brings names in would change the evaluator and the expansion of macros, before anything needs it.
+
+**Consequences.**
+
+- Calls stay short, and the language has nothing new to learn.
+- A missing dependency is noticed when the plugin is loaded, not at the first call.
+- Nothing warns about two plugins that define the same name, or about a program that gives another value to a name that a library uses.
+- A dependency has no version: a plugin that changes its functions can break those that use them.
+- Adding a plugin means building the program again.
+- Libraries by other people, or programs in several files, reopen the question of modules.
+
 ## Open questions
 
 - [ ] The language's name. Decided: Istle, after a plant fibre (a nod to cooperative fibers); source files use the .ist extension and C symbols the istle_ prefix.
 - [ ] Whether mutable state needs an explicit cell, besides the resources of plugins (ADR-015).
-- [ ] Module system and plugin loading (static, dynamic or both).
 - [ ] Optional typing as a future plugin.
 - [ ] Parallelism across CPU cores.
-- [ ] Interfaces between plugins: who defines and versions each one, what happens when a dependency is missing, and the order of loading, including cycles.
+- [ ] Versions of the interfaces between plugins, and who defines each one. ADR-019 covers only whether a plugin is there.
 - [ ] A random seed for the hash of tables, given by the embedder. Without one, whoever controls the keys can choose some that collide and make a table slow, so this must be settled before tables hold data from the network.

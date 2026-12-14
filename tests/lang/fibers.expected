@@ -7,7 +7,7 @@ a 1
 a b a
 first
 second
-(table :kind :division-by-zero :message "no")
+true
 true
 3 [3 [4]]
 6

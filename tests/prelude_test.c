@@ -26,7 +26,7 @@ static bool gives(istle_context *context, const char *name, const char *source,
 }
 
 static void test_faults(void) {
-    istle_context *context = istle_context_create();
+    istle_context *context = istle_context_create(NULL);
     CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
     /* They point to the program, and not into the prelude. */
     CHECK(gives(context, "t", "(list\n (map - 5))",
@@ -45,7 +45,7 @@ static void test_faults(void) {
 
 /* Each use of a macro gets names of its own. The prelude itself uses the first one. */
 static void test_expansion(void) {
-    istle_context *context = istle_context_create();
+    istle_context *context = istle_context_create(NULL);
     CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
     CHECK(gives(context, "t", "(expand '(or a (or b value)))",
                 "(let (value.2 a) (if value.2 value.2 "
@@ -54,14 +54,14 @@ static void test_expansion(void) {
 }
 
 static void test_left_out(void) {
-    istle_context *context = istle_context_create();
+    istle_context *context = istle_context_create(NULL);
     CHECK(gives(context, "t", "(not 1)", "t:1:2: undefined name: not"));
     CHECK(gives(context, "t", "(first [1])", "1"));
     istle_context_destroy(context);
 }
 
 static void test_redefinition(void) {
-    istle_context *context = istle_context_create();
+    istle_context *context = istle_context_create(NULL);
     CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
     CHECK(gives(context, "t", "(define or (fn (a b) [a b])) (or 1 2)", "[1 2]"));
     CHECK(gives(context, "t", "(let (filter 1 when 2) [filter when])", "[1 2]"));
@@ -69,7 +69,7 @@ static void test_redefinition(void) {
 }
 
 static void test_code_without_a_name(void) {
-    istle_context *context = istle_context_create();
+    istle_context *context = istle_context_create(NULL);
     CHECK(gives(context, NULL, "(+ 1 2)", "3"));
     CHECK(gives(context, NULL, "(first 1)", "first: expected a list or a vector, got an integer"));
     CHECK(gives(context, NULL, ")", "unexpected )"));

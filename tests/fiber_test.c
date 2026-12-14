@@ -253,7 +253,7 @@ static istle_status pauses_init(istle_context *context) {
 }
 
 static istle_context *start_simulated(struct simulated *simulated) {
-    istle_context *context = istle_context_create();
+    istle_context *context = istle_context_create(NULL);
     CHECK(istle_event_loop_set(context, &simulated_loop, simulated) == ISTLE_OK);
     CHECK(istle_plugin_load(context, pauses_init) == ISTLE_OK);
     return context;
@@ -262,7 +262,7 @@ static istle_context *start_simulated(struct simulated *simulated) {
 /* --- Checks --- */
 
 static istle_context *start(void) {
-    istle_context *context = istle_context_create();
+    istle_context *context = istle_context_create(NULL);
     CHECK(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK);
     return context;
 }
@@ -480,7 +480,7 @@ static void test_nested(void) {
 static void test_simulated_loops(void) {
     struct simulated simulated = {0};
     struct slow slow = {.descriptor = 7, .not_ready = 2};
-    istle_context *context = istle_context_create();
+    istle_context *context = istle_context_create(NULL);
     CHECK(istle_event_loop_set(context, &simulated_loop, &simulated) == ISTLE_OK);
     CHECK(faults(context, istle_event_loop_set(context, &simulated_loop, NULL),
                  "there is an event loop already"));
@@ -627,7 +627,7 @@ static void test_pause_misuse(void) {
 /* Trying again is all that a fiber can do, after the others had their turn. */
 static void test_without_loop(void) {
     struct slow slow = {.descriptor = 7, .not_ready = 3};
-    istle_context *context = istle_context_create();
+    istle_context *context = istle_context_create(NULL);
     define_slow(context, &slow);
     CHECK(gives(context, "(define other (start (fn () (pause)))) (read slow) (wait other)", "nil"));
     CHECK(slow.not_ready == 0);

@@ -26,14 +26,14 @@ static bool gives(istle_context *context, const char *source, const char *expect
 }
 
 static istle_context *create_context(void) {
-    istle_context *context = istle_context_create();
+    istle_context *context = istle_context_create(NULL);
     CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
     CHECK(istle_plugin_load(context, istle_sequences_init) == ISTLE_OK);
     return context;
 }
 
 static void test_needs_the_prelude(void) {
-    istle_context *context = istle_context_create();
+    istle_context *context = istle_context_create(NULL);
     CHECK(istle_plugin_load(context, istle_sequences_init) == ISTLE_FAULT);
     CHECK(strcmp(istle_fault_message(context),
                  "plugin sequences needs prelude, which is not loaded") == 0);

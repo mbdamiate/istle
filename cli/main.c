@@ -1,9 +1,13 @@
+#define _DEFAULT_SOURCE /* glibc hides getentropy from -std=c11 */
+
 #include "istle.h"
 
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/random.h>
+#include <unistd.h>
 
 /* The istle executable: the core plus the bundled plugins. */
 
@@ -11,6 +15,7 @@ istle_init istle_event_loop_init;
 istle_init istle_standard_streams_init;
 istle_init istle_files_init;
 istle_init istle_clock_init;
+istle_init istle_randomness_init;
 istle_init istle_prelude_init;
 istle_init istle_sequences_init;
 istle_init istle_repl_init;
@@ -70,12 +75,18 @@ static istle_status define_arguments(istle_context *context, size_t count, char 
 /* Evaluates the source and, if it is a program, waits for the fibers that it started. */
 static int run(const char *name, const char *source, size_t length, bool is_program,
                size_t argument_count, char **arguments) {
-    istle_context *context = istle_context_create();
+    unsigned char seed[ISTLE_SEED_SIZE];
+    if (getentropy(seed, sizeof seed) != 0) {
+        fprintf(stderr, "istle: cannot get random bytes: %s\n", strerror(errno));
+        return EXIT_FAILURE;
+    }
+    istle_context *context = istle_context_create(seed);
     int exit_status = EXIT_SUCCESS;
     if (istle_plugin_load(context, istle_event_loop_init) != ISTLE_OK ||
         istle_plugin_load(context, istle_standard_streams_init) != ISTLE_OK ||
         istle_plugin_load(context, istle_files_init) != ISTLE_OK ||
         istle_plugin_load(context, istle_clock_init) != ISTLE_OK ||
+        istle_plugin_load(context, istle_randomness_init) != ISTLE_OK ||
         istle_plugin_load(context, istle_prelude_init) != ISTLE_OK ||
         istle_plugin_load(context, istle_sequences_init) != ISTLE_OK ||
         istle_plugin_load(context, istle_repl_init) != ISTLE_OK ||

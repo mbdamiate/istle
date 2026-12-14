@@ -120,7 +120,8 @@ static void test_deep_vectors(void) {
         }
     }
     CHECK(core_equal(deep[0], deep[1]));
-    CHECK(core_hash(deep[0]) == core_hash(deep[1]));
+    static const struct hash_seed seed = {0};
+    CHECK(core_hash(&seed, deep[0]) == core_hash(&seed, deep[1]));
     core_release(deep[0]);
     core_release(deep[1]);
 }

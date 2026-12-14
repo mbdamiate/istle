@@ -140,47 +140,119 @@ bool core_string_less(const struct string *a, const struct string *b) {
 
 /* --- Hashing --- */
 
-uint32_t core_hash_bytes(const char *bytes, size_t length) { /* FNV-1a */
-    uint32_t hash = 2166136261u;
-    for (size_t i = 0; i < length; i++) {
-        hash = (hash ^ (unsigned char)bytes[i]) * 16777619u;
-    }
-    return hash;
+/*
+ * SipHash-1-3, whose results nobody can predict without the seed (ADR-021). Everything that a
+ * program can choose goes through it.
+ */
+struct sip {
+    uint64_t a, b, c, d;
+};
+
+static uint64_t rotate(uint64_t bits, int count) { return bits << count | bits >> (64 - count); }
+
+static void sip_round(struct sip *sip) {
+    sip->a += sip->b;
+    sip->b = rotate(sip->b, 13) ^ sip->a;
+    sip->a = rotate(sip->a, 32);
+    sip->c += sip->d;
+    sip->d = rotate(sip->d, 16) ^ sip->c;
+    sip->a += sip->d;
+    sip->d = rotate(sip->d, 21) ^ sip->a;
+    sip->c += sip->b;
+    sip->b = rotate(sip->b, 17) ^ sip->c;
+    sip->c = rotate(sip->c, 32);
 }
 
-/* Spreads every bit over all the others, as the last step of MurmurHash3 does. */
+static struct sip sip_start(const struct hash_seed *seed) {
+    return (struct sip){.a = seed->first ^ 0x736F6D6570736575u,
+                        .b = seed->second ^ 0x646F72616E646F6Du,
+                        .c = seed->first ^ 0x6C7967656E657261u,
+                        .d = seed->second ^ 0x7465646279746573u};
+}
+
+static void sip_add(struct sip *sip, uint64_t word) {
+    sip->d ^= word;
+    sip_round(sip);
+    sip->a ^= word;
+}
+
+/* The last word holds the bytes left over and, at the top, the length of everything. */
+static uint64_t sip_finish(struct sip *sip, uint64_t last) {
+    sip_add(sip, last);
+    sip->c ^= 0xFF;
+    sip_round(sip);
+    sip_round(sip);
+    sip_round(sip);
+    return sip->a ^ sip->b ^ sip->c ^ sip->d;
+}
+
+/* Up to eight bytes, the first one being the lowest. */
+static uint64_t load_word(const unsigned char *bytes, size_t count) {
+    uint64_t word = 0;
+    for (size_t i = 0; i < count; i++) {
+        word |= (uint64_t)bytes[i] << (8 * i);
+    }
+    return word;
+}
+
+struct hash_seed core_hash_seed(const unsigned char bytes[ISTLE_SEED_SIZE]) {
+    return (struct hash_seed){.first = load_word(bytes, 8), .second = load_word(bytes + 8, 8)};
+}
+
+uint64_t core_hash_bytes(const struct hash_seed *seed, const char *bytes, size_t length) {
+    const unsigned char *next = (const unsigned char *)bytes;
+    struct sip sip = sip_start(seed);
+    size_t left = length;
+    for (; left >= 8; left -= 8, next += 8) {
+        sip_add(&sip, load_word(next, 8));
+    }
+    return sip_finish(&sip, (uint64_t)length << 56 | load_word(next, left));
+}
+
+static uint32_t fold(uint64_t hash) { return (uint32_t)(hash ^ hash >> 32); }
+
+static uint32_t hash_word(const struct hash_seed *seed, uint64_t word) {
+    struct sip sip = sip_start(seed);
+    sip_add(&sip, word);
+    return fold(sip_finish(&sip, UINT64_C(8) << 56));
+}
+
+static uint32_t hash_both(const struct hash_seed *seed, uint32_t a, uint32_t b) {
+    return hash_word(seed, (uint64_t)a << 32 | b);
+}
+
+/*
+ * Spreads every bit over all the others, as the last step of MurmurHash3 does. Different numbers
+ * stay different, so it needs no seed.
+ */
 static uint32_t mix(uint32_t hash) {
     hash = (hash ^ hash >> 16) * 0x85EBCA6Bu;
     hash = (hash ^ hash >> 13) * 0xC2B2AE35u;
     return hash ^ hash >> 16;
 }
 
-static uint32_t mix_wide(uint64_t bits) {
-    return mix(mix((uint32_t)(bits >> 32)) ^ (uint32_t)bits);
-}
-
 /* Values of different types are never equal, so the type starts the hash. */
 static uint32_t start_hash(istle_type type) { return mix((uint32_t)type + 1); }
 
-static uint32_t hash_simple(struct value value) {
+static uint32_t hash_simple(const struct hash_seed *seed, struct value value) {
     uint32_t hash = 0;
     switch (value.type) {
     case ISTLE_BOOLEAN:
         hash = value.as.boolean ? 1 : 0;
         break;
     case ISTLE_INTEGER:
-        hash = mix_wide((uint64_t)value.as.integer);
+        hash = hash_word(seed, (uint64_t)value.as.integer);
         break;
     case ISTLE_FLOAT: {
         double number = value.as.floating == 0 ? 0 : value.as.floating; /* 0.0 equals -0.0 */
         uint64_t bits;
         memcpy(&bits, &number, sizeof bits);
-        hash = mix_wide(bits);
+        hash = hash_word(seed, bits);
         break;
     }
     case ISTLE_STRING:
     case ISTLE_BUFFER:
-        hash = core_hash_bytes(value.as.string->bytes, value.as.string->length);
+        hash = fold(core_hash_bytes(seed, value.as.string->bytes, value.as.string->length));
         break;
     case ISTLE_SYMBOL:
     case ISTLE_KEYWORD:
@@ -189,7 +261,7 @@ static uint32_t hash_simple(struct value value) {
     case ISTLE_FUNCTION:
     case ISTLE_RESOURCE:
     case ISTLE_FIBER:
-        hash = mix_wide((uint64_t)(uintptr_t)value.as.object);
+        hash = hash_word(seed, (uint64_t)(uintptr_t)value.as.object);
         break;
     default:
         break;
@@ -206,14 +278,14 @@ struct hashing {
     bool has_key;
 };
 
-static void add_element(struct hashing *hashing, uint32_t element) {
+static void add_element(const struct hash_seed *seed, struct hashing *hashing, uint32_t element) {
     if (hashing->collection.type != ISTLE_TABLE) {
-        hashing->hash = mix(hashing->hash ^ element) + 1;
+        hashing->hash = hash_both(seed, hashing->hash, element);
     } else if (!hashing->has_key) {
         hashing->key = element;
         hashing->has_key = true;
     } else { /* a sum, since equal tables can have their pairs in different orders */
-        hashing->hash += mix(hashing->key ^ mix(element + 1));
+        hashing->hash += hash_both(seed, hashing->key, element);
         hashing->has_key = false;
     }
 }
@@ -228,7 +300,7 @@ static uint32_t finish_hash(const struct hashing *hashing) {
     return hash;
 }
 
-uint32_t core_hash(struct value value) {
+uint32_t core_hash(const struct hash_seed *seed, struct value value) {
     struct hashing *nested = NULL; /* from the outermost collection inwards */
     size_t count = 0;
     size_t capacity = 0;
@@ -245,11 +317,11 @@ uint32_t core_hash(struct value value) {
             }
             hash = finish_hash(&nested[--count]);
         } else {
-            hash = hash_simple(value);
+            hash = hash_simple(seed, value);
         }
         /* Hands the hash to the collection around it, which may complete that one too. */
         while (count > 0) {
-            add_element(&nested[count - 1], hash);
+            add_element(seed, &nested[count - 1], hash);
             if (core_cursor_next(&nested[count - 1].cursor, &value)) {
                 break;
             }

@@ -16,7 +16,7 @@ struct value core_error(struct value kind, struct value message, const struct va
 
 struct value core_error_data(istle_context *context, struct value error) {
     static const char *const names[] = {"kind", "message", "context"};
-    struct table *table = core_table_new();
+    struct table *table = core_table_new(&context->seed);
     const struct node *node = error.as.list;
     for (size_t i = 0; node != NULL; i++, node = node->rest) {
         struct value key = core_keyword(core_intern(context, names[i], strlen(names[i])));

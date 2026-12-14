@@ -31,7 +31,7 @@ struct session {
 static const char *program;
 
 static int run_repl(void) {
-    istle_context *context = istle_context_create();
+    istle_context *context = istle_context_create(NULL);
     bool passed = istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK &&
                   istle_plugin_load(context, istle_standard_streams_init) == ISTLE_OK &&
                   istle_plugin_load(context, istle_repl_init) == ISTLE_OK &&

@@ -100,7 +100,7 @@ static istle_status init(istle_context *context) {
 }
 
 static void test_plugin(void) {
-    istle_context *context = istle_context_create();
+    istle_context *context = istle_context_create(NULL);
     CHECK(istle_plugin_load(context, init) == ISTLE_OK);
     istle_value result;
     const char *bytes;
@@ -124,7 +124,7 @@ static void test_plugin(void) {
 }
 
 static void test_nested_evaluation(void) {
-    istle_context *context = istle_context_create();
+    istle_context *context = istle_context_create(NULL);
     CHECK(istle_plugin_load(context, init) == ISTLE_OK);
     istle_value result;
     int64_t number = 0;
@@ -203,7 +203,7 @@ static istle_status init_outer(istle_context *context) {
 }
 
 static void test_required_plugins(void) {
-    istle_context *context = istle_context_create();
+    istle_context *context = istle_context_create(NULL);
     CHECK(faulted_with(context, istle_plugin_load(context, init_dependent),
                        "plugin dependent needs library, which is not loaded"));
     CHECK(faulted_with(context, istle_plugin_load(context, init_faulty_library), "not today"));
@@ -216,15 +216,43 @@ static void test_required_plugins(void) {
                        "cannot require library before istle_plugin_declare"));
     istle_context_destroy(context);
 
-    context = istle_context_create();
+    context = istle_context_create(NULL);
     CHECK(istle_plugin_load(context, init_outer) == ISTLE_OK);
     istle_context_destroy(context);
 }
 
+/* The keys of a table, as text, in the order in which it has them. */
+static void write_keys(const unsigned char *seed, char *text, size_t size) {
+    istle_context *context = istle_context_create(seed);
+    istle_value keys;
+    const char *bytes = "";
+    size_t length;
+    CHECK(evaluate(context, "(keys (table 0 0 1 0 2 0 3 0 4 0 5 0 :a 0 \"b\" 0 'c 0))", &keys) ==
+          ISTLE_OK);
+    CHECK(istle_get_string(context, istle_to_text(context, keys), &bytes, &length) == ISTLE_OK);
+    snprintf(text, size, "%s", bytes);
+    istle_context_destroy(context);
+}
+
+static void test_seeds(void) {
+    unsigned char seed[ISTLE_SEED_SIZE] = {0};
+    char fixed[128];
+    char other[128];
+    write_keys(NULL, fixed, sizeof fixed);
+    write_keys(seed, other, sizeof other); /* NULL stands for zeros */
+    CHECK(strcmp(fixed, other) == 0);
+    for (size_t i = 0; i < ISTLE_SEED_SIZE; i++) { /* every byte counts */
+        seed[i] = 1;
+        write_keys(seed, other, sizeof other);
+        CHECK(strcmp(fixed, other) != 0 && strlen(fixed) == strlen(other));
+        seed[i] = 0;
+    }
+}
+
 static void test_rejected_plugins(void) {
-    istle_context *context = istle_context_create();
+    istle_context *context = istle_context_create(NULL);
     CHECK(faulted_with(context, istle_plugin_load(context, init_wrong_abi),
-                       "plugin future was built for ABI 3, but this is ABI 2"));
+                       "plugin future was built for ABI 4, but this is ABI 3"));
     CHECK(faulted_with(context, istle_plugin_load(context, init_undeclared),
                        "plugin did not declare its name and ABI version"));
     CHECK(faulted_with(context, istle_plugin_load(context, init_early_register),
@@ -235,7 +263,7 @@ static void test_rejected_plugins(void) {
 }
 
 static void test_values(void) {
-    istle_context *context = istle_context_create();
+    istle_context *context = istle_context_create(NULL);
     bool boolean = false;
     int64_t integer = 0;
     const char *bytes;
@@ -263,7 +291,7 @@ static void test_values(void) {
 }
 
 static void test_floats(void) {
-    istle_context *context = istle_context_create();
+    istle_context *context = istle_context_create(NULL);
     istle_value value;
     double number = 0;
     CHECK(istle_float(context, 1.5, &value) == ISTLE_OK);
@@ -277,7 +305,7 @@ static void test_floats(void) {
 }
 
 static void test_keywords_and_tables(void) {
-    istle_context *context = istle_context_create();
+    istle_context *context = istle_context_create(NULL);
     istle_value pairs[6];
     istle_value value;
     const char *name;
@@ -311,7 +339,7 @@ static void test_keywords_and_tables(void) {
 }
 
 static void test_errors(void) {
-    istle_context *context = istle_context_create();
+    istle_context *context = istle_context_create(NULL);
     CHECK(istle_plugin_load(context, init) == ISTLE_OK);
     istle_value error;
     istle_value data;
@@ -363,7 +391,7 @@ static void test_errors(void) {
 }
 
 static void test_incomplete(void) {
-    istle_context *context = istle_context_create();
+    istle_context *context = istle_context_create(NULL);
     CHECK(istle_plugin_load(context, init) == ISTLE_OK);
     CHECK(evaluate(context, "(define x 1) (+ x", NULL) == ISTLE_INCOMPLETE);
     CHECK(strcmp(istle_fault_message(context), "t:1:14: list is never closed") == 0);
@@ -375,7 +403,7 @@ static void test_incomplete(void) {
 }
 
 static void test_scopes(void) {
-    istle_context *context = istle_context_create();
+    istle_context *context = istle_context_create(NULL);
     istle_value kept = istle_integer(context, 1);
     istle_scope empty = istle_scope_open(context);
     for (int i = 0; i < 1000; i++) {
@@ -405,7 +433,7 @@ static void test_memory(void) {
 }
 
 static void test_context_survives_faults(void) {
-    istle_context *context = istle_context_create();
+    istle_context *context = istle_context_create(NULL);
     istle_value result;
     int64_t number = 0;
     CHECK(strcmp(istle_fault_message(context), "") == 0);
@@ -418,8 +446,8 @@ static void test_context_survives_faults(void) {
 }
 
 static void test_contexts_are_independent(void) {
-    istle_context *a = istle_context_create();
-    istle_context *b = istle_context_create();
+    istle_context *a = istle_context_create(NULL);
+    istle_context *b = istle_context_create(NULL);
     CHECK(evaluate(a, "(define x 1)", NULL) == ISTLE_OK);
     CHECK(evaluate(b, "x", NULL) == ISTLE_FAULT);
     istle_context_destroy(a);
@@ -427,7 +455,7 @@ static void test_contexts_are_independent(void) {
 }
 
 static void test_globals(void) {
-    istle_context *context = istle_context_create();
+    istle_context *context = istle_context_create(NULL);
     istle_value value;
     int64_t number = 0;
     CHECK(istle_global_define(context, "x", istle_integer(context, 1)) == ISTLE_OK);
@@ -443,7 +471,7 @@ static void test_globals(void) {
 }
 
 static void test_buffers(void) {
-    istle_context *context = istle_context_create();
+    istle_context *context = istle_context_create(NULL);
     const char *bytes;
     size_t length;
     istle_value buffer = istle_buffer(context, "a\0\xFF", 3);
@@ -477,7 +505,7 @@ static const istle_resource_type box_type = {.name = "box", .release = release_b
 static const istle_resource_type other_type = {.name = "other"};
 
 static void test_resources(void) {
-    istle_context *context = istle_context_create();
+    istle_context *context = istle_context_create(NULL);
     struct box box = {0};
     void *data = NULL;
     istle_scope scope = istle_scope_open(context);
@@ -508,7 +536,7 @@ static void test_resources(void) {
     istle_context_destroy(context);
     CHECK(box.released == 1);
 
-    context = istle_context_create();
+    context = istle_context_create(NULL);
     box.released = 0;
     scope = istle_scope_open(context);
     istle_resource(context, &box_type, &box);
@@ -519,7 +547,7 @@ static void test_resources(void) {
 }
 
 static void test_pins(void) {
-    istle_context *context = istle_context_create();
+    istle_context *context = istle_context_create(NULL);
     struct box boxes[4] = {0};
     istle_scope scope = istle_scope_open(context);
     istle_value inner = istle_pin(context, istle_resource(context, &box_type, &boxes[0]));
@@ -552,7 +580,7 @@ static void test_pins(void) {
 }
 
 static void test_vectors(void) {
-    istle_context *context = istle_context_create();
+    istle_context *context = istle_context_create(NULL);
     enum { COUNT = 100 };
     istle_value elements[COUNT];
     for (int64_t i = 0; i < COUNT; i++) {
@@ -576,6 +604,7 @@ static void test_vectors(void) {
 int main(void) {
     RUN(test_plugin);
     RUN(test_nested_evaluation);
+    RUN(test_seeds);
     RUN(test_rejected_plugins);
     RUN(test_required_plugins);
     RUN(test_values);

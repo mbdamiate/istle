@@ -127,8 +127,15 @@ struct vector {
     struct position *positions; /* of each item; NULL when they do not come from source text */
 };
 
+/* What makes the hashes of a context its own. */
+struct hash_seed {
+    uint64_t first;
+    uint64_t second;
+};
+
 struct table {
     struct object object;
+    const struct hash_seed *seed; /* that of the context */
     size_t length;
     struct table_node *root; /* NULL before the first pair */
     uint32_t hash;           /* meaningful when hashed */
@@ -311,6 +318,7 @@ struct plugin {
 };
 
 struct istle_context {
+    struct hash_seed seed;
     struct symbol **buckets;
     size_t bucket_count;
     size_t symbol_count;
@@ -426,7 +434,7 @@ struct vector_cursor core_vector_cursor(const struct vector *vector);
 const struct value *core_vector_next(struct vector_cursor *cursor); /* NULL at the end */
 
 /* table.c: updates work like those of vectors, except that core_table_remove only reads the key. */
-struct table *core_table_new(void);
+struct table *core_table_new(const struct hash_seed *seed); /* which must outlive it */
 struct table *core_table_put(struct table *table, struct value key, struct value value);
 struct table *core_table_remove(struct table *table, struct value key);
 
@@ -460,8 +468,9 @@ istle_status core_fault_uncaught(istle_context *context, struct value error);
 /* compare.c */
 bool core_equal(struct value a, struct value b);
 bool core_string_less(const struct string *a, const struct string *b); /* by code points */
-uint32_t core_hash(struct value value);
-uint32_t core_hash_bytes(const char *bytes, size_t length);
+struct hash_seed core_hash_seed(const unsigned char bytes[ISTLE_SEED_SIZE]);
+uint32_t core_hash(const struct hash_seed *seed, struct value value);
+uint64_t core_hash_bytes(const struct hash_seed *seed, const char *bytes, size_t length);
 
 /* number.c */
 

@@ -97,8 +97,8 @@ static void replace_value(struct entry *entry, struct value key, struct value va
 }
 
 /* Takes over the node, which may be NULL, the key and the value. */
-static struct table_node *put(struct table_node *node, uint32_t shift, uint32_t hash,
-                              struct value key, struct value value, bool *added) {
+static struct table_node *put(const struct hash_seed *seed, struct table_node *node, uint32_t shift,
+                              uint32_t hash, struct value key, struct value value, bool *added) {
     struct entry pair = {.key = key, .value = value};
     node = node == NULL ? new_node() : own_node(node);
     if (shift >= HASH_BITS) {
@@ -120,7 +120,7 @@ static struct table_node *put(struct table_node *node, uint32_t shift, uint32_t 
     }
     struct entry *entry = &node->entries[index];
     if (entry->child == NULL) {
-        uint32_t other = core_hash(entry->key);
+        uint32_t other = core_hash(seed, entry->key);
         if (other == hash && core_equal(entry->key, key)) {
             replace_value(entry, key, value);
             return node;
@@ -128,10 +128,10 @@ static struct table_node *put(struct table_node *node, uint32_t shift, uint32_t 
         /* Two keys share the group, so the pair moves down to a child. */
         bool ignored;
         struct table_node *child =
-            put(NULL, shift + BITS, other, entry->key, entry->value, &ignored);
+            put(seed, NULL, shift + BITS, other, entry->key, entry->value, &ignored);
         *entry = (struct entry){.child = child};
     }
-    entry->child = put(entry->child, shift + BITS, hash, key, value, added);
+    entry->child = put(seed, entry->child, shift + BITS, hash, key, value, added);
     return node;
 }
 
@@ -170,16 +170,16 @@ static struct table_node *delete(struct table_node *node, uint32_t shift, uint32
 
 /* --- Tables --- */
 
-struct table *core_table_new(void) {
+struct table *core_table_new(const struct hash_seed *seed) {
     struct table *table = istle_allocate(sizeof *table);
-    *table = (struct table){.object = core_object(OBJECT_TABLE)};
+    *table = (struct table){.object = core_object(OBJECT_TABLE), .seed = seed};
     return table;
 }
 
 /* Like own_node. The result forgets its hash, since it is about to change. */
 static struct table *own_table(struct table *table) {
     if (table->object.references > 1) {
-        struct table *copy = core_table_new();
+        struct table *copy = core_table_new(table->seed);
         copy->length = table->length;
         copy->root = table->root;
         core_retain_object(copy->root);
@@ -191,10 +191,10 @@ static struct table *own_table(struct table *table) {
 }
 
 struct table *core_table_put(struct table *table, struct value key, struct value value) {
-    uint32_t hash = core_hash(key);
+    uint32_t hash = core_hash(table->seed, key);
     bool added = false;
     table = own_table(table);
-    table->root = put(table->root, 0, hash, key, value, &added);
+    table->root = put(table->seed, table->root, 0, hash, key, value, &added);
     table->length += added ? 1 : 0;
     return table;
 }
@@ -203,7 +203,7 @@ struct table *core_table_remove(struct table *table, struct value key) {
     if (core_table_get(table, key) == NULL) {
         return table;
     }
-    uint32_t hash = core_hash(key);
+    uint32_t hash = core_hash(table->seed, key);
     table = own_table(table);
     table->root = delete(table->root, 0, hash, key);
     table->length--;
@@ -211,7 +211,7 @@ struct table *core_table_remove(struct table *table, struct value key) {
 }
 
 bool core_table_candidate(const struct table *table, struct value key, struct pair *pair) {
-    uint32_t hash = core_hash(key);
+    uint32_t hash = core_hash(table->seed, key);
     const struct table_node *node = table->root;
     for (uint32_t shift = 0; node != NULL; shift += BITS) {
         uint32_t index = 0;

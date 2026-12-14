@@ -24,7 +24,7 @@
 extern "C" {
 #endif
 
-#define ISTLE_ABI_VERSION 2
+#define ISTLE_ABI_VERSION 3
 
 /* An independent instance of the language. */
 typedef struct istle_context istle_context;
@@ -73,7 +73,15 @@ typedef istle_status istle_function(istle_context *context, size_t count,
 
 /* --- For embedders --- */
 
-istle_context *istle_context_create(void);
+#define ISTLE_SEED_SIZE 16 /* in bytes */
+
+/*
+ * The seed decides how tables spread their keys, and so the order of their pairs. Give random bytes
+ * from the operating system, different for each process and kept secret: otherwise, whoever chooses
+ * the keys of a table can make it slow. The bytes are copied. NULL stands for a seed that is always
+ * the same, only for tests and for programs that receive no data from outside.
+ */
+istle_context *istle_context_create(const unsigned char seed[ISTLE_SEED_SIZE]);
 void istle_context_destroy(istle_context *context);
 
 /* Runs a plugin's init function. Faults if the plugin was built for another ABI version. */

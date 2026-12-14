@@ -74,7 +74,7 @@ static void test_utf8_prefix(void) {
 }
 
 static void test_symbols(void) {
-    istle_context *context = istle_context_create();
+    istle_context *context = istle_context_create(NULL);
     struct symbol *symbol = core_intern(context, "name", 4);
     CHECK(core_intern(context, "named", 4) == symbol);
     CHECK(core_intern(context, "named", 5) != symbol);
@@ -88,7 +88,7 @@ static void test_symbols(void) {
 }
 
 static void test_scopes(void) {
-    istle_context *context = istle_context_create();
+    istle_context *context = istle_context_create(NULL);
     struct value text = string("kept");
     istle_value outer = core_handle(context, core_retain(text));
     istle_scope scope = istle_scope_open(context);

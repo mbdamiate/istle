@@ -21,7 +21,7 @@
 (define divide
   (fn (a b)
     (if (= b 0) (error :division-by-zero "no") (- a b))))
-(print (error-data (wait (start divide 1 0))))
+(print (= (wait (start divide 1 0)) (error :division-by-zero "no")))
 (define total (fn () (+ (try (wait (start divide 5 1))) (try (wait (start divide 5 0))))))
 (print (error? (total)))
 

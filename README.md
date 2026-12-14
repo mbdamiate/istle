@@ -1,6 +1,6 @@
 # Istle
 
-Istle is a small, embeddable Lisp written from scratch in C, in the spirit of Janet. Its core performs no I/O: standard input and output, files, the clock, networking and the event loop all come in as plugins behind a C API, so whoever embeds the language decides what it can do.
+Istle is a small, embeddable Lisp written from scratch in C, in the spirit of Janet. Its core performs no I/O: standard input and output, files, the clock, randomness, networking and the event loop all come in as plugins behind a C API, so whoever embeds the language decides what it can do.
 
 The name comes from istle, a plant fibre, a nod to the language's cooperative fibers. Source files use the `.ist` extension.
 

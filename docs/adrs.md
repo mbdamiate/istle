@@ -249,7 +249,7 @@ A function does not count a reference to the global environment, which would cre
 **Decision.** Vectors and tables are trees whose nodes have up to 32 branches. An update copies only the nodes from the root to the element and shares the rest.
 
 - **Vectors** follow the position of the element. They grow at the end, and leaving out the first element copies nothing.
-- **Tables** follow a 32-bit hash of the key, five bits at a time. Keys with the same hash share a list at the last level.
+- **Tables** follow a 32-bit hash of the key, five bits at a time. ADR-021 says which hash. Keys with the same hash share a list at the last level.
 
 A node with a single reference is changed in place (ADR-005). In practice that reaches temporary values, which no name refers to.
 
@@ -293,7 +293,7 @@ Discarding an error is a fault. That covers every expression whose value goes no
 
 **Decision.** `include/istle.h` becomes ABI 1.
 
-- **Version.** The number grows only when something that exists changes in an incompatible way, and the core accepts only its own version. Additions do not change it. ADR-020 moves it to 2.
+- **Version.** The number grows only when something that exists changes in an incompatible way, and the core accepts only its own version. Additions do not change it. ADR-020 moves it to 2, and ADR-021 to 3.
 - **Resources.** There is a single mechanism for the types of plugins. A **resource** is an opaque value made of a pointer that belongs to the plugin and a type, which is a struct with a name, a release function and, optionally, the stream operations. A stream is a resource that has them. A resource is the only value whose state can change, and it is equal only to itself.
 - **Release.** The core calls the release function exactly once, when the last reference goes away or the context is destroyed, whether or not a stream was closed. The function receives no context, so it cannot run programs or create values.
 - **Streams.** The operations are read, write and close. Each one answers that it is ready, that the stream ended, that it is not ready or that there was an error. "Not ready" comes with the descriptor to watch, if there is one, whether to wait for reading or writing and, since ADR-020, the longest time to wait. The core keeps track of closed streams: closing again does nothing, using one is a fault, and the plugin is never called for it.
@@ -427,6 +427,29 @@ A timer could have been a stream that ends at a certain time, with no new functi
 - Functions of plugins have no data of their own, so `running-time` counts from when the first context of the process loaded the plugin.
 - A program cannot limit how long it waits for a fiber. That needs a decision on what happens to the fiber left behind.
 
+## ADR-021 — Randomness: the seed of tables and random values
+
+**Status:** Accepted
+
+**Context.** Whoever chooses the keys of a table can pick many with the same hash, which makes the table slow enough to stop a program. Tables will soon hold data from the network, so their hashes must not be predictable. The core has no source of randomness (ADR-001), and programs need random values too.
+
+**Decision.**
+
+- **Hash.** Tables and symbols use SipHash-1-3 with a seed of 128 bits, written in the core. Seeding the previous function, FNV-1a, would not be enough, because some keys collide in it whatever the seed is.
+- **Seed.** `istle_context_create` receives it, since symbols exist from the start of a context. Every embedder therefore has to decide. NULL stands for a seed that is always the same, for tests and for programs that receive no data from outside.
+- **Version.** An existing function changes, so this is ABI 3. A second function would have kept ABI 2, but would leave unsafe whoever did not know about it.
+- **Executable.** `istle` asks the operating system for a seed each time it runs, and does not start without one. Nothing fixes the seed.
+- **In programs.** The `randomness` plugin offers `random-integer`, `random-float` and `random-buffer`. Their values come straight from the operating system, so a program cannot pick a weak source for a password by mistake.
+- **Without random bytes.** When the operating system gives none, these functions fault. It is no defect in the program, so this is an exception to ADR-014, similar to running out of memory: it practically never happens, and an error would ask for a `try` around every use.
+
+**Consequences.**
+
+- Tables are as fast as before: the difference is within the noise when filling one with a million integers or looking up strings of 25 bytes.
+- The order of the pairs of a table changes from one run of `istle` to the next. Programs and tests cannot depend on it.
+- A program that shows the order of its tables to others reveals a little about the seed.
+- Each random value takes a call to the operating system, which is slow for simulations that need millions.
+- A program cannot repeat a sequence of random values. That needs a generator with a state, which would be a resource, and waits for a need.
+
 ## Open questions
 
 - [ ] The language's name. Decided: Istle, after a plant fibre (a nod to cooperative fibers); source files use the .ist extension and C symbols the istle_ prefix.
@@ -434,4 +457,3 @@ A timer could have been a stream that ends at a certain time, with no new functi
 - [ ] Optional typing as a future plugin.
 - [ ] Parallelism across CPU cores.
 - [ ] Versions of the interfaces between plugins, and who defines each one. ADR-019 covers only whether a plugin is there.
-- [ ] A random seed for the hash of tables, given by the embedder. Without one, whoever controls the keys can choose some that collide and make a table slow, so this must be settled before tables hold data from the network.

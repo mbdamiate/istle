@@ -57,6 +57,7 @@ Parameters and bindings are lists, because code is represented as lists (ADR-003
 | `-` | Subtracts from the first number; with a single one, negates it | P01 |
 | `=` | Whether two values are equal | P01 |
 | `<` | Whether the first of two numbers is smaller | P01 |
+| `type-of` | `(type-of value)`: the type of a value, as a keyword | P08 |
 | `error` | `(error kind message context)`: creates an error from a keyword, a string and, optionally, a table | P04 |
 | `error?` | Whether a value is an error | P04 |
 | `error-data` | A table with the `:kind` and the `:message` of an error and, if it has one, its `:context` | P04 |
@@ -82,6 +83,7 @@ Parameters and bindings are lists, because code is represented as lists (ADR-003
 - Arithmetic goes from left to right: integers give an integer, and from the first float on the result is a float.
 - An arithmetic result that does not fit in 64 bits, or in a float, is a fault. There is no infinity and no "not a number".
 - `<` compares an integer with a float by their exact values, without rounding.
+- The types are `:nil`, `:boolean`, `:integer`, `:float`, `:string`, `:buffer`, `:symbol`, `:keyword`, `:list`, `:vector`, `:table`, `:error`, `:function`, `:resource` and `:fiber`. Every resource gives `:resource`, streams included.
 - `=` compares contents, except for functions, fibers and resources, which are equal only to themselves. Values of different types are never equal: `(= 1 1.0)` and `(= [1] '(1))` are false.
 
 ## Errors and faults
@@ -107,7 +109,7 @@ An error is a value that a function returns when something goes wrong in a corre
 
 ## Macros
 
-A macro receives code and gives the code to run in its place:
+A macro receives code and gives the code to run in its place. This is how the prelude defines `unless`:
 
 ```lisp
 (define unless
@@ -133,6 +135,38 @@ A macro receives code and gives the code to run in its place:
 - A unique symbol is written with a number, `value.1`. No source text can have that name.
 - To refuse its arguments, a macro gives an error: `(error :invalid-form "expected pairs")`. It becomes a fault at the call.
 - A fault in code that a macro made points to the call: `main.ist:10:3: in macro unless: ...`. Code that the caller wrote keeps its own position.
+
+## Prelude
+
+The `prelude` plugin adds these names, which are written in Istle. ADR-018 in *Istle ADRs* explains how.
+
+| Name | Meaning | Phase |
+| --- | --- | --- |
+| `or` | `(or expression ...)`: the first value that counts as true, otherwise the last one; `nil` without expressions | P08 |
+| `and` | `(and expression ...)`: the first value that counts as false, otherwise the last one; `true` without expressions | P08 |
+| `when` | `(when condition body...)`: evaluates the body if the condition is true, otherwise gives `nil` | P08 |
+| `unless` | `(unless condition body...)`: evaluates the body if the condition is false, otherwise gives `nil` | P08 |
+| `not` | Whether a value counts as false | P08 |
+| `>` `<=` `>=` | Compare two numbers, as `<` does | P08 |
+| `map` | `(map function sequence)`: a new sequence with what the function gives for each element | P08 |
+| `filter` | `(filter function sequence)`: a new sequence with the elements for which the function gives true | P08 |
+| `reduce` | `(reduce function initial sequence)`: calls the function with the result so far and each element, and gives the last result | P08 |
+| `each` | `(each function sequence)`: calls the function with each element, and gives `nil` | P08 |
+
+```lisp
+(define total
+  (fn (prices)
+    (reduce + 0 (filter (fn (price) (> price 0)) prices))))
+```
+
+- `or`, `and`, `when` and `unless` are macros, and the others are functions. `or` and `and` evaluate nothing after the expression that decides.
+- The last expression of these macros is in tail position.
+- An error counts as true for these macros, as it does for `if`. Use `try` to propagate it: `(and (try (load path)) 1)`.
+- `map` and `filter` give a sequence of the same type they receive.
+- The functions on sequences stop at the first error that the function they call gives, and give that error.
+- They accept only lists and vectors. For a table, use `keys` or `values`.
+- A fault caused by a wrong argument points to the call in the program.
+- Giving `reduce` another value changes `map`, `filter` and `each`, which use it.
 
 ## Buffers and streams
 

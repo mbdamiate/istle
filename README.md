@@ -31,6 +31,8 @@ If clang-format is not found, pass it explicitly: `make format-check CLANG_FORMA
 ./build/istle hello.ist
 ```
 
+Macros and functions such as `or`, `when` and `map` come from the prelude, a plugin written in Istle that an embedder can leave out.
+
 With no file, `istle` starts a REPL, where Ctrl-C discards the current input and Ctrl-D leaves:
 
 ```text

@@ -357,6 +357,27 @@ Discarding an error is a fault. That covers every expression whose value goes no
 - An error in a fiber that nobody waits for is noticed, but possibly long after it happened.
 - Generators, cancelling a fiber, communication between fibers, timers and starting fibers from C wait for a need.
 
+## ADR-018 — A prelude written in Istle, as a plugin
+
+**Status:** Accepted
+
+**Context.** Some macros and functions, such as `or` and `map`, are needed by almost every program and can be written in Istle itself. The core reads no files (ADR-001), and an embedder may not want them. Faults inside them would also point to code that the programmer did not write.
+
+**Decision.** The **prelude** is a plugin written in Istle.
+
+- **Source.** `prelude.ist` goes into the binary when it is built, and the init function of the plugin evaluates it. Nothing is read when a program starts.
+- **Optional.** An embedder leaves the prelude out by not loading it. The core and the other plugins never depend on it.
+- **Global names.** Its names are like any others, so a program can give them another value. The functions of the prelude that use them then see that value too.
+- **Code without a name.** `istle_evaluate` accepts NULL as the name of the source. That code has no positions, so a fault in it points to the nearest caller that has one. This is an addition to ABI 1, and any plugin can use it.
+
+**Consequences.**
+
+- The core stays small, and the prelude uses only what any plugin can.
+- A fault caused by a wrong argument points to the line of the program that is wrong, but its message names the function that found it.
+- A defect in the prelude itself is harder to locate.
+- Each context evaluates the prelude again when it is created.
+- Functions in the prelude are slower than in C, but can pause a fiber in the middle, which functions in C cannot (ADR-016).
+
 ## Open questions
 
 - [ ] The language's name. Decided: Istle, after a plant fibre (a nod to cooperative fibers); source files use the .ist extension and C symbols the istle_ prefix.

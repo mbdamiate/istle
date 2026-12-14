@@ -148,9 +148,28 @@ void core_prepare_argument(struct fiber *fiber, struct value argument) {
     keep_value(fiber, argument);
 }
 
+static struct position position_of(const struct activation *activation) {
+    struct position position = activation->at->position;
+    return position.source == NULL ? activation->caller : position;
+}
+
+/* Puts another expression in the place of the current one, which still has to be alive. */
+static void replace(struct activation *activation, const struct node *at) {
+    activation->caller = position_of(activation);
+    activation->at = at;
+}
+
+struct position core_fiber_position(const struct fiber *fiber) {
+    struct position position = {0};
+    for (size_t i = fiber->activation_count; i > 0 && position.source == NULL; i--) {
+        position = position_of(&fiber->activations[i - 1]);
+    }
+    return position;
+}
+
 void core_unwind(istle_context *context, struct fiber *fiber) {
+    core_locate_fault(context, core_fiber_position(fiber));
     while (fiber->activation_count > 0) {
-        core_locate_fault(context, fiber->activations[fiber->activation_count - 1].at->position);
         pop(fiber);
     }
     drop_values(fiber, 0); /* last, as they keep some of the code alive */
@@ -192,7 +211,7 @@ static enum step start_body(struct evaluator *evaluator, const struct node *body
         return give(evaluator, core_nil());
     }
     struct activation *activation = innermost(evaluator);
-    activation->at = body;
+    replace(activation, body);
     if (body->rest == NULL) {
         return STEP_START;
     }
@@ -527,7 +546,7 @@ static enum step choose(struct evaluator *evaluator, struct value condition) {
     if (branch == NULL) {
         return give(evaluator, core_nil());
     }
-    activation->at = branch;
+    replace(activation, branch);
     return STEP_START;
 }
 
@@ -672,14 +691,14 @@ void core_step(istle_context *context, struct fiber *fiber) {
 }
 
 istle_status core_apply_macro(istle_context *context, const struct node *call,
-                              struct value *result) {
+                              struct position position, struct value *result) {
     const struct symbol *name = call->first.as.symbol;
     if (core_check_argument_count(context, name->name, ": ", name->global.as.function,
                                   list_length(call->rest)) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     struct fiber *fiber = core_fiber_new(context);
-    fiber->origin.position = call->position;
+    fiber->origin.position = position;
     core_prepare_call(fiber, core_retain(name->global));
     fiber->activations[0].next = call->rest;
     for (const struct node *node = call->rest; node != NULL; node = node->rest) {

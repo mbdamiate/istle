@@ -63,6 +63,18 @@ $(BUILD)/test/obj/%.o: %.c
 $(BUILD)/obj/plugins/repl/line_editor.o $(BUILD)/test/obj/plugins/repl/line_editor.o: \
 	ISTLE_CFLAGS += -w
 
+# The prelude is written in Istle and goes into the binary as a list of bytes.
+PRELUDE_SOURCE := $(BUILD)/generated/prelude_source.inc
+
+$(PRELUDE_SOURCE): plugins/prelude/prelude.ist
+	@mkdir -p $(@D)
+	od -An -v -tu1 $< | sed 's/[0-9][0-9]*/&,/g' > $@
+
+$(BUILD)/obj/plugins/prelude/prelude.o $(BUILD)/test/obj/plugins/prelude/prelude.o: \
+	$(PRELUDE_SOURCE)
+$(BUILD)/obj/plugins/prelude/prelude.o $(BUILD)/test/obj/plugins/prelude/prelude.o: \
+	ISTLE_CFLAGS += -I$(BUILD)/generated
+
 $(BUILD)/test/%_test: $(BUILD)/test/obj/tests/%_test.o $(TEST_LIB_OBJS)
 	$(CC) $(SANITIZE) $(LDFLAGS) $^ -o $@
 

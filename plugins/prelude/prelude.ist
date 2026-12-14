@@ -1,0 +1,60 @@
+; The prelude: macros and functions of convenience, described in the Istle Naming Guide.
+;
+; The macros give code made only of special forms, so that no name of the caller gets in the way.
+
+(define or
+  (macro ((rest forms))
+    (if (empty? (rest forms))
+      (first forms)
+      (template
+        (let (value (fill (first forms)))
+          (if value value (or (fill-all (rest forms)))))))))
+
+(define and
+  (macro ((rest forms))
+    (if (empty? forms)
+      true
+      (if (empty? (rest forms))
+        (first forms)
+        (template
+          (let (value (fill (first forms)))
+            (if value (and (fill-all (rest forms))) value)))))))
+
+(define when
+  (macro (condition (rest body))
+    (template (if (fill condition) (do (fill-all body))))))
+
+(define unless
+  (macro (condition (rest body))
+    (template (if (fill condition) nil (do (fill-all body))))))
+
+(define not (fn (value) (if value false true)))
+(define > (fn (a b) (< b a)))
+(define <= (fn (a b) (if (< b a) false true)))
+(define >= (fn (a b) (if (< a b) false true)))
+
+; Takes the rest before anything else, which refuses what is not a sequence even when it is empty.
+(define reduce
+  (fn (function result sequence)
+    (let (others (rest sequence))
+      (if (empty? sequence)
+        result
+        (reduce function (try (function result (first sequence))) others)))))
+
+(define each
+  (fn (function sequence)
+    (reduce (fn (result element) (try (function element)) nil) nil sequence)))
+
+; Vectors are cheap to add to, so these make one first, even when they give a list.
+(define map
+  (fn (function sequence)
+    (let (add (fn (result element) (append result (try (function element))))
+          result (try (reduce add [] sequence)))
+      (if (= (type-of sequence) :list) (template ((fill-all result))) result))))
+
+(define filter
+  (fn (function sequence)
+    (let (add (fn (result element)
+                (if (try (function element)) (append result element) result))
+          result (try (reduce add [] sequence)))
+      (if (= (type-of sequence) :list) (template ((fill-all result))) result))))

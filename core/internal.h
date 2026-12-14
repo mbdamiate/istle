@@ -222,6 +222,7 @@ struct activation {
     enum work work;
     enum place place;
     const struct node *at;
+    struct position caller;   /* where code without positions was called from, if at is such code */
     const struct node *next;  /* the inner expression in progress, if it is one of many */
     struct frame *scope;      /* owned */
     struct function *running; /* owned; keeps the code under evaluation alive */
@@ -506,6 +507,9 @@ void core_prepare_argument(struct fiber *fiber, struct value argument);
 /* Runs a fiber until it pauses, ends or faults, which its state tells. */
 void core_step(istle_context *context, struct fiber *fiber);
 
+/* Of the innermost expression in progress that has one. */
+struct position core_fiber_position(const struct fiber *fiber);
+
 /* Drops everything that the fiber was doing. Its innermost position locates the current fault. */
 void core_unwind(istle_context *context, struct fiber *fiber);
 
@@ -519,7 +523,7 @@ istle_status core_check_argument_count(istle_context *context, const char *subje
 
 /* Calls the macro that the first element names with the others, which are not evaluated. */
 istle_status core_apply_macro(istle_context *context, const struct node *call,
-                              struct value *result);
+                              struct position position, struct value *result);
 
 /* Releases the value of an expression, which nobody will see. Faults if it is an error. */
 istle_status core_discard(istle_context *context, const struct node *at, struct value value);

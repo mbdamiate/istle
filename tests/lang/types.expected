@@ -1,0 +1,4 @@
+:nil :boolean :integer :float
+:string :buffer :symbol :keyword
+:list :vector :table :error
+:function :function :resource :fiber

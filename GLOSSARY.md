@@ -20,6 +20,10 @@ _Avoid_: Host, client
 The **core** together with the set of reference **plugins** that makes the language useful out of the box.
 _Avoid_: Standard library
 
+**Prelude**:
+The **plugin** with the **macros** and functions of convenience that are written in Istle itself.
+_Avoid_: Standard library, boot file
+
 **Reader**:
 The part of the **core** that turns source text into **values**.
 _Avoid_: Parser, lexer

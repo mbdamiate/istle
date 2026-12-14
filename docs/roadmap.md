@@ -8,8 +8,8 @@
 | --- | --- | --- |
 | P00 Project bootstrap | – | **Done (2026-12-14)** |
 | P01 Hello world | P00 | **Done (2026-12-14)** |
-| P02 REPL and basic data | P01 | Next |
-| P03 Tables | P02 | Planned |
+| P02 REPL and basic data | P01 | **Done (2026-12-14)** |
+| P03 Tables | P02 | Next |
 | P04 Errors as values | P03, an ADR on error syntax | Planned |
 | P05 Streams | P04, an ADR on the plugin API and ABI | Planned |
 | P06 Macros | P02, ADR-009 accepted | Planned |
@@ -46,13 +46,26 @@
 
 - `print` is a plain function of the stdout plugin that writes synchronously. This departs from ADR-007 until P05.
 - A runtime error ends the program, with the message written to stderr by `cli/`, until P04. The C API already reports it as a returned status.
-- ABI 0 leaves out the parts of ADR-010 that nothing uses yet: pinning, plugin types, the stream table, the core allocator for plugins and access to lists. Each one arrives with the phase that first needs it, at the latest with ABI 1 in P05.
+- ABI 0 leaves out the parts of ADR-010 that nothing uses yet: pinning, plugin types, the stream table and access to lists. Each one arrives with the phase that first needs it, at the latest with ABI 1 in P05.
 
 ## P02 REPL and basic data
 
 **Goal:** an interactive REPL, plus floats, keywords and vectors.
 
+**Scope:**
+
+- Types: float, keyword and vector.
+- The functions marked P02 in *Istle Naming Guide*. Division and adding at the end of a sequence are left out.
+- The REPL is the `repl` plugin, with line editing and a history that lasts for the session.
+- The public API gains scopes, the core allocator, floats and the status that tells incomplete source from an error. It is still ABI 0.
+
 **Done when:** `istle` with no file starts a REPL that survives errors, and the sequence functions accept lists and vectors alike.
+
+**Temporary limits:**
+
+- The REPL reads its input directly and blocks while it waits. This departs from ADR-007 until streams arrive in P05 and fibers in P07.
+- `prepend` copies a vector, and `rest` keeps the memory of the whole original vector in use, until persistent vectors arrive in P03.
+- Plugins see that a value is a keyword or a vector, but cannot read or create one, until a plugin needs it.
 
 ## P03 Tables
 

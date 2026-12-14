@@ -43,9 +43,64 @@ static void test_integers(void) {
     CHECK(reads("9223372036854775808", "t:1:1: number does not fit in 64 bits"));
     CHECK(reads("-9223372036854775809", "t:1:1: number does not fit in 64 bits"));
     CHECK(reads("99999999999999999999999", "t:1:1: number does not fit in 64 bits"));
-    CHECK(reads("1.5", "t:1:1: invalid number: 1.5"));
     CHECK(reads("12ab", "t:1:1: invalid number: 12ab"));
     CHECK(reads("+5", "t:1:1: invalid number: +5"));
+}
+
+static void test_floats(void) {
+    CHECK(reads("1.5 -0.5 007.250 1e3 1.5e-3 -2e0", "(1.5 -0.5 7.25 1000.0 0.0015 -2.0)"));
+    CHECK(reads("1e-400", "(0.0)"));
+    CHECK(reads("1e400", "t:1:1: number does not fit in a float"));
+    CHECK(reads("1.", "t:1:1: invalid number: 1."));
+    CHECK(reads("1.e3", "t:1:1: invalid number: 1.e3"));
+    CHECK(reads("1.5.2", "t:1:1: invalid number: 1.5.2"));
+    CHECK(reads("1e", "t:1:1: invalid number: 1e"));
+    CHECK(reads("1e-", "t:1:1: invalid number: 1e-"));
+    CHECK(reads("1e+3", "t:1:1: invalid number: 1e+3"));
+    CHECK(reads("1e2.5", "t:1:1: invalid number: 1e2.5"));
+    CHECK(reads(".5", "t:1:1: unexpected character: ."));
+}
+
+static void test_keywords(void) {
+    CHECK(reads(":a :empty? :olá :nil (:b)", "(:a :empty? :olá :nil (:b))"));
+    CHECK(reads(" : a", "t:1:2: keyword has no name"));
+    CHECK(reads(":", "t:1:1: keyword has no name"));
+    CHECK(reads("::a", "t:1:1: keyword has no name"));
+    CHECK(reads(":1a", "t:1:1: invalid keyword: :1a"));
+    CHECK(reads(":a:b", "t:1:3: unexpected character: :"));
+}
+
+static void test_vectors(void) {
+    CHECK(reads("[] [1 [a] (b [])]", "([] [1 [a] (b [])])"));
+    CHECK(reads("'[a]", "((quote [a]))"));
+    CHECK(reads("(a\n  [b", "t:2:3: vector is never closed"));
+    CHECK(reads("[a)", "t:1:3: unexpected )"));
+    CHECK(reads("(a]", "t:1:3: unexpected ]"));
+    CHECK(reads("]", "t:1:1: unexpected ]"));
+}
+
+static istle_status status_of(const char *source) {
+    istle_context *context = istle_context_create();
+    struct node *program = NULL;
+    istle_status status = core_read(context, NULL, source, strlen(source), &program);
+    if (status == ISTLE_OK) {
+        core_release_object(program);
+    }
+    istle_context_destroy(context);
+    return status;
+}
+
+static void test_incomplete(void) {
+    static const char *const incomplete[] = {"(",   "[",     "(a [b] ", "\"a", "\"a\\", "'",
+                                             "('a", "' ; b", "[1 '",    "a (", "(\"a)"};
+    for (size_t i = 0; i < sizeof incomplete / sizeof incomplete[0]; i++) {
+        CHECK(status_of(incomplete[i]) == ISTLE_INCOMPLETE);
+    }
+    /* More text cannot help these. */
+    static const char *const wrong[] = {")", "(]", "(')", "(1x", "(#", ":", "(\xFF"};
+    for (size_t i = 0; i < sizeof wrong / sizeof wrong[0]; i++) {
+        CHECK(status_of(wrong[i]) == ISTLE_ERROR);
+    }
 }
 
 static void test_strings(void) {
@@ -79,9 +134,7 @@ static void test_comments(void) {
 }
 
 static void test_reserved_syntax(void) {
-    CHECK(reads("[1]", "t:1:1: unexpected character: ["));
     CHECK(reads("{a 1}", "t:1:1: unexpected character: {"));
-    CHECK(reads(":key", "t:1:1: unexpected character: :"));
     CHECK(reads("`a", "t:1:1: unexpected character: `"));
     CHECK(reads("(a, b)", "t:1:3: unexpected character: ,"));
     CHECK(reads("a:b", "t:1:2: unexpected character: :"));
@@ -112,6 +165,9 @@ static void test_depth(void) {
     core_release_object(program);
     istle_context_destroy(context);
 
+    memset(source, '[', CORE_MAX_READ_DEPTH + 1);
+    CHECK(reads(source, "t:1:1001: code is nested too deeply"));
+
     memset(source, '\'', CORE_MAX_READ_DEPTH);
     source[CORE_MAX_READ_DEPTH] = 'a';
     source[CORE_MAX_READ_DEPTH + 1] = '\0';
@@ -121,6 +177,10 @@ static void test_depth(void) {
 int main(void) {
     RUN(test_atoms);
     RUN(test_integers);
+    RUN(test_floats);
+    RUN(test_keywords);
+    RUN(test_vectors);
+    RUN(test_incomplete);
     RUN(test_strings);
     RUN(test_lists);
     RUN(test_quote);

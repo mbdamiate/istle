@@ -42,6 +42,10 @@ _Avoid_: Cons cell, pair
 An indexed sequence of **values**, the default sequence for data.
 _Avoid_: Array, tuple
 
+**Sequence**:
+A **list** or a **vector**, whenever the difference does not matter.
+_Avoid_: Collection
+
 **Table**:
 An association of keys with **values**.
 _Avoid_: Map, dictionary, hash
@@ -67,6 +71,10 @@ _Avoid_: Null, none
 **Special form**:
 A form with its own evaluation rule, recognised by its name, such as `if`. It is not a **value**.
 _Avoid_: Keyword, statement
+
+**REPL**:
+An interactive session that reads an expression, evaluates it, prints its **value** and starts again.
+_Avoid_: Shell, console, prompt
 
 **Tail call**:
 A call that is the last thing a function does. It uses no stack, so it can repeat without limit.
@@ -118,6 +126,10 @@ _Avoid_: Gensym
 **Opaque value**:
 A **value** as a **plugin** sees it: usable only through the API, with its structure hidden.
 _Avoid_: Raw value, object pointer
+
+**Scope**:
+A stretch of a **plugin** call or of the **embedder**'s work that owns the **opaque values** created in it and releases them when it ends.
+_Avoid_: Arena, pool
 
 **Pin**:
 A **plugin**'s request to keep a **value** beyond the current call, in force until the matching unpin.

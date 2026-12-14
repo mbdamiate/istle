@@ -74,20 +74,44 @@ static void test_if_and_quote(void) {
 
 static void test_core_function_errors(void) {
     CHECK(gives("(first)", "t:1:1: first: expected 1 argument, got 0"));
-    CHECK(gives("(first nil)", "t:1:1: first: expected a list, got nil"));
-    CHECK(gives("(rest 1)", "t:1:1: rest: expected a list, got an integer"));
+    CHECK(gives("(first nil)", "t:1:1: first: expected a list or a vector, got nil"));
+    CHECK(gives("(rest 1)", "t:1:1: rest: expected a list or a vector, got an integer"));
     CHECK(gives("(prepend 1)", "t:1:1: prepend: expected 2 arguments, got 1"));
-    CHECK(gives("(prepend 1 2)", "t:1:1: prepend: expected a list, got an integer"));
-    CHECK(gives("(empty? \"\")", "t:1:1: empty?: expected a list, got a string"));
+    CHECK(gives("(prepend 1 2)", "t:1:1: prepend: expected a list or a vector, got an integer"));
+    CHECK(gives("(empty? \"\")", "t:1:1: empty?: expected a list or a vector, got a string"));
     CHECK(gives("(-)", "t:1:1: -: expected at least 1 argument, got 0"));
-    CHECK(gives("(+ 1 true)", "t:1:1: +: expected an integer, got a boolean"));
-    CHECK(gives("(- 'a 1)", "t:1:1: -: expected an integer, got a symbol"));
+    CHECK(gives("(+ 1 true)", "t:1:1: +: expected a number, got a boolean"));
+    CHECK(gives("(- 'a 1)", "t:1:1: -: expected a number, got a symbol"));
     CHECK(gives("(= 1)", "t:1:1: =: expected 2 arguments, got 1"));
     CHECK(gives("(< 1 2 3)", "t:1:1: <: expected 2 arguments, got 3"));
-    CHECK(gives("(< 1 first)", "t:1:1: <: expected an integer, got a function"));
+    CHECK(gives("(< 1 first)", "t:1:1: <: expected a number, got a function"));
+}
+
+static void test_vectors(void) {
+    CHECK(gives("(define x 1) [x (+ x 1) [x] 'x \"s\"]", "[1 2 [1] x \"s\"]"));
+    CHECK(gives("((fn (x) [x x]) 1)", "[1 1]"));
+    CHECK(gives("'[a (b c)]", "[a (b c)]"));
+    CHECK(gives("[1\n missing]", "t:2:2: undefined name: missing"));
+    CHECK(gives("(let (x 1) [(define y 1)])", "t:1:13: define: only allowed outside fn and let"));
+    CHECK(gives("([1] 0)", "t:1:1: cannot call a vector"));
+    CHECK(gives("(:a 0)", "t:1:1: cannot call a keyword"));
+    CHECK(gives("(fn [x] x)", "t:1:1: fn: expected a list of parameters"));
+    CHECK(gives("(let [x 1] x)", "t:1:1: let: expected a list of names and values"));
+}
+
+static void test_get_and_length(void) {
+    CHECK(gives("(get [1] 0.0)", "t:1:1: get: expected an integer, got a float"));
+    CHECK(gives("(get [1])", "t:1:1: get: expected 2 arguments, got 1"));
+    CHECK(gives("(get nil 0)", "t:1:1: get: expected a list or a vector, got nil"));
+    CHECK(gives("(get [1] -9223372036854775808)", "nil"));
+    CHECK(gives("(get '(1) 9223372036854775807)", "nil"));
+    CHECK(gives("(length \"abc\")", "t:1:1: length: expected a list or a vector, got a string"));
 }
 
 static void test_overflow(void) {
+    CHECK(gives("(* 1e308 10)", "t:1:1: *: result does not fit in a float"));
+    CHECK(gives("(- -1.7e308 1.7e308)", "t:1:1: -: result does not fit in a float"));
+    CHECK(gives("(+ 9223372036854775807 1.0)", "9.223372036854776e18"));
     CHECK(gives("(+ 9223372036854775807 1)", "t:1:1: +: result does not fit in 64 bits"));
     CHECK(gives("(- -9223372036854775808)", "t:1:1: -: result does not fit in 64 bits"));
     CHECK(gives("(- -9223372036854775808 1)", "t:1:1: -: result does not fit in 64 bits"));
@@ -107,6 +131,7 @@ static void test_depth(void) {
         gives("(define f (fn (n) (if (f n) 1))) (f 1)", "t:1:24: evaluation is nested too deeply"));
     CHECK(gives("(define f (fn (n) (let (x (f n)) x))) (f 1)",
                 "t:1:28: evaluation is nested too deeply"));
+    CHECK(gives("(define f (fn (n) [(f n)])) (f 1)", "t:1:21: evaluation is nested too deeply"));
 }
 
 int main(void) {
@@ -116,6 +141,8 @@ int main(void) {
     RUN(test_let);
     RUN(test_if_and_quote);
     RUN(test_core_function_errors);
+    RUN(test_vectors);
+    RUN(test_get_and_length);
     RUN(test_overflow);
     RUN(test_depth);
     return test_report("eval");

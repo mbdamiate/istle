@@ -2,7 +2,8 @@
 # Runs the language tests: sh tests/lang.sh <istle executable> <output directory>
 #
 # Each tests/lang/*.ist runs and its output is compared with the .expected file next to it. The
-# output is stdout, then stderr, then a line with the exit status when it is not zero.
+# output is stdout, then stderr, then a line with the exit status when it is not zero. Each
+# tests/lang/*.input goes to the standard input of the REPL instead.
 
 set -u
 
@@ -37,8 +38,13 @@ for source in *.ist; do
     check "$name" "$name.expected" "$source"
 done
 
+for input in *.input; do
+    name=${input%.input}
+    check "$name" "$name.expected" <"$input"
+done
+
 # The command line itself.
-check usage usage.expected
+check usage usage.expected one.ist two.ist
 check missing-file missing-file.expected does-not-exist.ist
 
 echo "lang: $count tests, $failures failures"

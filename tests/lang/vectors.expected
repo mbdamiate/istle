@@ -1,0 +1,9 @@
+[1 2 3 [2]] [] [1 "two" nil] [x (+ x 1)]
+1 [2 3] [0 1 2 3] false 3 2 nil
+1 (2 3) (0 1 2 3) false 3 2 nil
+nil [] [0] true 0 nil nil
+nil () (0) true 0 nil nil
+10 10
+[1 2 3]
+true false false false false
+true false

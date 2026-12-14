@@ -4,7 +4,7 @@ Istle is a small, embeddable Lisp written from scratch in C, in the spirit of Ja
 
 The name comes from istle, a plant fibre, a nod to the language's cooperative fibers. Source files use the `.ist` extension.
 
-> **Status:** early development. It runs small programs, with no REPL yet; `STATUS.md` says what comes next.
+> **Status:** early development. It runs small programs and has a REPL; `STATUS.md` says what comes next.
 
 ## Build
 
@@ -31,7 +31,20 @@ If clang-format is not found, pass it explicitly: `make format-check CLANG_FORMA
 ./build/istle hello.ist
 ```
 
+With no file, `istle` starts a REPL, where Ctrl-C discards the current input and Ctrl-D leaves:
+
+```text
+> (define double (fn (x) (* 2 x)))
+<function>
+> (double 1.5)
+3.0
+```
+
 More examples are in `tests/lang/`.
+
+## Third-party code
+
+The REPL includes [linenoise](https://github.com/antirez/linenoise), under the license in `plugins/repl/linenoise/LICENSE`.
 
 ## Documents
 

@@ -180,6 +180,8 @@ The core talks only to the plugin interface; I/O, networking and the event loop 
 3. **Stream table.** A struct with pointers to read, write, close and report which descriptor to wait on, which is the link to fibers (ADR-007 and ADR-008).
 4. **ABI version.** The plugin declares the version it was built for, and the core rejects incompatible versions.
 
+An embedder, which runs outside any plugin call, opens and closes scopes explicitly, and so does a plugin call that runs for long. Closing a scope releases the values created inside it.
+
 Escape hatch: when a plugin needs to keep a value beyond the current call (for example, a callback registered in an HTTP server), it asks the core to pin the value and later to unpin it.
 
 **Consequences.**
@@ -194,17 +196,18 @@ Escape hatch: when a plugin needs to keep a value beyond the current call (for e
 
 **Context.** Every value needs a representation in C. NaN-boxing packs a value into 8 bytes, but its payload is too small for the 64-bit integers of ADR-003. Keeping every value on the heap is uniform, but allocates for each integer.
 
-**Decision.** A value is a 16-byte struct: its type and a union of a boolean, a 64-bit integer or a pointer to a heap object. Heap objects start with a reference count. Two kinds of value are exceptions:
+**Decision.** A value is a 16-byte struct: its type and a union of a boolean, a 64-bit integer, a 64-bit float or a pointer to a heap object. Heap objects start with a reference count. Two kinds of value are exceptions:
 
 - **Symbols** belong to the context, are unique per name and are not counted. Each one holds its own global value, so looking up a global needs no table.
+- **Keywords** share the object of the symbol with the same name and differ only in the type.
 - **The empty list** has no object.
 
 A function does not count a reference to the global environment, which would create a cycle.
 
 **Consequences.**
 
-- Integers, booleans, nil and the empty list are never allocated, and symbols are compared by address.
-- Values take twice the space of NaN-boxing in lists and, later, in vectors.
+- Integers, floats, booleans, nil and the empty list are never allocated, and symbols and keywords are compared by address.
+- Values take twice the space of NaN-boxing in lists and vectors.
 - Symbols live until the context is destroyed, even those no longer used.
 - Plugins do not depend on this layout, because they only see handles (ADR-010).
 

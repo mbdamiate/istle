@@ -2,7 +2,8 @@
 
 /*
  * An expression is always the first element of some node: an element of a list, of a function body
- * or of the program. Passing that node around gives every expression a position.
+ * or of the program. Passing that node around gives every expression a position. The items of a
+ * vector have no node, so they get a temporary one.
  */
 
 /* What an evaluation is working on. A tail call replaces it instead of recursing. */
@@ -186,8 +187,8 @@ static istle_status call_native(istle_context *context, const struct activation 
     istle_value few[4];
     size_t count = list_length(operands);
     istle_value *arguments =
-        count <= sizeof few / sizeof few[0] ? few : core_allocate(count * sizeof *arguments);
-    struct slot_mark mark = core_scope_open(context);
+        count <= sizeof few / sizeof few[0] ? few : istle_allocate(count * sizeof *arguments);
+    istle_scope scope = istle_scope_open(context);
     istle_status status = ISTLE_OK;
     for (size_t i = 0; i < count && status == ISTLE_OK; i++, operands = operands->rest) {
         struct value argument;
@@ -206,11 +207,11 @@ static istle_status call_native(istle_context *context, const struct activation 
             core_fail(context, "function failed without a message");
         }
     }
-    core_scope_close(context, mark);
+    istle_scope_close(context, scope);
     if (arguments != few) {
-        core_free(arguments);
+        istle_free(arguments);
     }
-    return status;
+    return status == ISTLE_OK ? ISTLE_OK : ISTLE_ERROR;
 }
 
 /* Binds the arguments and moves the activation into the function, which it takes over. */
@@ -269,12 +270,36 @@ static enum step step_call(istle_context *context, struct activation *activation
     return status == ISTLE_OK ? STEP_DONE : STEP_FAILED;
 }
 
+static enum step step_vector(istle_context *context, const struct activation *activation,
+                             const struct vector *form, struct value *result) {
+    struct vector *vector = core_vector_new(form->length);
+    for (size_t i = 0; i < form->length; i++) {
+        /* A temporary node, which nothing keeps, gives the item its position. */
+        struct node item = {.first = form->items[i]};
+        if (form->positions != NULL) {
+            item.position = form->positions[i];
+        }
+        struct value value;
+        if (evaluate(context, &item, activation->scope, activation->top_level, &value) !=
+            ISTLE_OK) {
+            core_release_object(vector);
+            return STEP_FAILED;
+        }
+        core_vector_append(vector, value);
+    }
+    *result = core_vector(vector);
+    return STEP_DONE;
+}
+
 static enum step step(istle_context *context, struct activation *activation, struct value *result) {
     struct value form = activation->at->first;
     if (form.type == ISTLE_SYMBOL) {
         return look_up(context, form.as.symbol, activation->scope, result) == ISTLE_OK
                    ? STEP_DONE
                    : STEP_FAILED;
+    }
+    if (form.type == ISTLE_VECTOR) {
+        return step_vector(context, activation, form.as.vector, result);
     }
     if (form.type != ISTLE_LIST || form.as.list == NULL) {
         *result = core_retain(form);

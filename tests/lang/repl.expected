@@ -1,0 +1,11 @@
+3
+"text"
+nil
+3
+<function>
+8
+repl:1:2: undefined name: missing
+repl:1:13: cannot call a string
+repl:4:5: *: expected a number, got a string
+repl:1:1: unexpected )
+repl:1:1: repl: expected no arguments

@@ -1,5 +1,6 @@
 #include "internal.h"
 
+#include <math.h>
 #include <string.h>
 
 /* The public API, apart from creating and destroying contexts (context.c). */
@@ -9,7 +10,7 @@
 istle_status istle_plugin_load(istle_context *context, istle_init *init) {
     bool outer = context->plugin_declared;
     context->plugin_declared = false;
-    struct slot_mark mark = core_scope_open(context);
+    istle_scope scope = istle_scope_open(context);
     core_clear_error(context);
     istle_status status = init(context);
     if (status != ISTLE_OK && context->error == NULL) {
@@ -17,9 +18,9 @@ istle_status istle_plugin_load(istle_context *context, istle_init *init) {
     } else if (status == ISTLE_OK && !context->plugin_declared) {
         status = core_fail(context, "plugin did not declare its name and ABI version");
     }
-    core_scope_close(context, mark);
+    istle_scope_close(context, scope);
     context->plugin_declared = outer;
-    return status;
+    return status == ISTLE_OK ? ISTLE_OK : ISTLE_ERROR;
 }
 
 istle_status istle_plugin_declare(istle_context *context, const char *name, uint32_t abi_version) {
@@ -50,12 +51,12 @@ istle_status istle_evaluate(istle_context *context, const char *name, const char
                             size_t length, istle_value *result) {
     core_clear_error(context);
     struct node *program;
-    if (core_read(context, core_intern(context, name, strlen(name)), source, length, &program) !=
-        ISTLE_OK) {
-        return ISTLE_ERROR;
+    istle_status status =
+        core_read(context, core_intern(context, name, strlen(name)), source, length, &program);
+    if (status != ISTLE_OK) {
+        return status;
     }
     struct value last = core_nil();
-    istle_status status = ISTLE_OK;
     for (const struct node *node = program; node != NULL; node = node->rest) {
         core_release(last);
         status = core_evaluate(context, node, &last);
@@ -97,6 +98,14 @@ istle_value istle_integer(istle_context *context, int64_t value) {
     return core_handle(context, core_integer(value));
 }
 
+istle_status istle_float(istle_context *context, double value, istle_value *result) {
+    if (!isfinite(value)) {
+        return core_fail(context, "float is not a finite number");
+    }
+    *result = core_handle(context, core_float(value));
+    return ISTLE_OK;
+}
+
 istle_status istle_string(istle_context *context, const char *bytes, size_t length,
                           istle_value *result) {
     if (core_utf8_prefix(bytes, length) != length) {
@@ -131,6 +140,14 @@ istle_status istle_get_integer(istle_context *context, istle_value value, int64_
         return ISTLE_ERROR;
     }
     *result = value->value.as.integer;
+    return ISTLE_OK;
+}
+
+istle_status istle_get_float(istle_context *context, istle_value value, double *result) {
+    if (expect_type(context, value, ISTLE_FLOAT) != ISTLE_OK) {
+        return ISTLE_ERROR;
+    }
+    *result = value->value.as.floating;
     return ISTLE_OK;
 }
 

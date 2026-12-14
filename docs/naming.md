@@ -37,30 +37,42 @@ Parameters and bindings are lists, because code is represented as lists (ADR-003
 | `rest` | The sequence without its first element; empty if it is already empty | P01 |
 | `prepend` | A new sequence with one element added at the front | P01 |
 | `list` | Creates a list from its arguments | P01 |
+| `vector` | Creates a vector from its arguments | P02 |
+| `length` | How many elements a sequence has | P02 |
+| `get` | `(get sequence index)`: the element at an index, counted from zero; `nil` if there is none | P02 |
 | `empty?` | Whether a sequence has no elements | P01 |
-| `+` `*` | Sum and product of any number of integers | P01 |
-| `-` | Subtracts from the first integer; with a single one, negates it | P01 |
+| `+` `*` | Sum and product of any number of numbers | P01 |
+| `-` | Subtracts from the first number; with a single one, negates it | P01 |
 | `=` | Whether two values are equal | P01 |
-| `<` | Whether the first of two integers is smaller | P01 |
+| `<` | Whether the first of two numbers is smaller | P01 |
 
-- An arithmetic result that does not fit in 64 bits is an error.
-- `=` compares contents, except for functions, which are equal only to themselves. Values of different types are never equal.
+- A sequence is a list or a vector. `rest` and `prepend` give a sequence of the same type they receive.
+- Arithmetic goes from left to right: integers give an integer, and from the first float on the result is a float.
+- An arithmetic result that does not fit in 64 bits, or in a float, is an error. There is no infinity and no "not a number".
+- `<` compares an integer with a float by their exact values, without rounding.
+- `=` compares contents, except for functions, which are equal only to themselves. Values of different types are never equal: `(= 1 1.0)` and `(= [1] '(1))` are false.
 
 ## Plugin functions
 
 | Name | Plugin | Meaning | Phase |
 | --- | --- | --- | --- |
 | `print` | `stdout` | Writes its arguments, separated by spaces, and a line break | P01 |
+| `repl` | `repl` | Reads expressions from standard input and prints their values until the input ends | P02 |
 
 `print` writes strings as they are, and everything else as in source code, including strings inside lists.
 
 `print` writes synchronously until streams arrive in P05; see *Istle Roadmap*.
+
+`repl` prints the value of the last expression of each input, written as in source code. An error goes to standard error and does not end the session.
 
 ## Reading and truth
 
 - `;` starts a comment that runs to the end of the line.
 - Only `nil` and `false` count as false.
 - `()` is the empty list. It evaluates to itself, differs from `nil` and counts as true.
+- `[1 (+ 1 1)]` is a vector. It evaluates each element, unless it is quoted.
+- `:name` is a keyword. It evaluates to itself, and its name follows the rules for names.
+- A float has a fraction, an exponent or both, with digits on both sides of the point: `1.5`, `-0.5`, `1e3`, `1.5e-3`. It is written with the fewest digits that read back as the same float, and never as an integer: `2.0`.
 - Strings are between double quotes, may span lines and accept the escapes `\n`, `\t`, `\r`, `\"` and `\\`.
 - Names use letters, digits, any character outside ASCII and `+ - * / = < > ! ? _ % &`. They do not start like a number.
 - All other characters are reserved for later phases and are errors until then.

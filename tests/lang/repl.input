@@ -1,0 +1,18 @@
+(+ 1 2)
+
+; a comment alone prints nothing
+"text" ; strings are written as in source code
+nil
+1 2 3
+(define twice
+  (fn (x)
+
+    (* 2 x)))
+(missing)
+(twice 2.5) (
+"two
+lines")
+(twice "x")
+(twice 4)
+)
+(repl 1)

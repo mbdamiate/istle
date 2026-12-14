@@ -1,0 +1,8 @@
+(define original [1 2 3])
+(print (put original 1 "two") (append original 4) (append [] 1) (append '(1 2) 3) (append () 1))
+(print original)
+(print (put (append (rest original) 4) 0 "two") (rest original))
+
+(define count-up (fn (v n) (if (= (length v) n) v (count-up (append v (length v)) n))))
+(define many (count-up [] 5000))
+(print (length many) (get many 0) (get many 1234) (get many 4999) (get (put many 1234 :new) 1234))

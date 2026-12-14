@@ -39,15 +39,26 @@ Parameters and bindings are lists, because code is represented as lists (ADR-003
 | `prepend` | A new sequence with one element added at the front | P01 |
 | `list` | Creates a list from its arguments | P01 |
 | `vector` | Creates a vector from its arguments | P02 |
-| `length` | How many elements a sequence has | P02 |
-| `get` | `(get sequence index)`: the element at an index, counted from zero; `nil` if there is none | P02 |
-| `empty?` | Whether a sequence has no elements | P01 |
+| `length` | How many elements a sequence has, or keys a table has | P02 |
+| `append` | `(append sequence element)`: a new sequence with one element added at the end | P03 |
+| `get` | `(get collection key)`: the value of a key in a table, or the element at an index of a sequence, counted from zero; `nil` if there is none | P02 |
+| `table` | `(table key value ...)`: creates a table from keys and their values | P03 |
+| `put` | `(put collection key value)`: a new table with the key set to the value, or a new vector with the element at an index replaced | P03 |
+| `remove` | `(remove table key)`: a new table without the key | P03 |
+| `has?` | `(has? table key)`: whether a table has a key | P03 |
+| `keys` `values` | Vectors with the keys and with the values of a table, in the same order | P03 |
+| `empty?` | Whether a sequence or a table has no elements | P01 |
 | `+` `*` | Sum and product of any number of numbers | P01 |
 | `-` | Subtracts from the first number; with a single one, negates it | P01 |
 | `=` | Whether two values are equal | P01 |
 | `<` | Whether the first of two numbers is smaller | P01 |
 
-- A sequence is a list or a vector. `rest` and `prepend` give a sequence of the same type they receive.
+- A sequence is a list or a vector. `rest`, `prepend` and `append` give a sequence of the same type they receive.
+- Any value can be a key, and keys are compared as `=` does: `1` and `1.0` are different keys. When `table` receives a key twice, the last value stays.
+- A table can hold `nil`, which `get` does not tell from a missing key, but `has?` does.
+- The pairs of a table have no guaranteed order. Two tables are equal when they have the same keys with equal values.
+- `put` on an index that a vector does not have is an error. `remove` on a missing key gives the same table.
+- Adding to the end of a vector is cheap. `prepend` on a vector and `append` on a list copy the whole sequence.
 - Arithmetic goes from left to right: integers give an integer, and from the first float on the result is a float.
 - An arithmetic result that does not fit in 64 bits, or in a float, is an error. There is no infinity and no "not a number".
 - `<` compares an integer with a float by their exact values, without rounding.
@@ -72,6 +83,7 @@ Parameters and bindings are lists, because code is represented as lists (ADR-003
 - Only `nil` and `false` count as false.
 - `()` is the empty list. It evaluates to itself, differs from `nil` and counts as true.
 - `[1 (+ 1 1)]` is a vector. It evaluates each element, unless it is quoted.
+- A table has no notation of its own: it is created with `table` and written the same way, `(table :a 1)`.
 - `:name` is a keyword. It evaluates to itself, and its name follows the rules for names.
 - A float has a fraction, an exponent or both, with digits on both sides of the point: `1.5`, `-0.5`, `1e3`, `1.5e-3`. It is written with the fewest digits that read back as the same float, and never as an integer: `2.0`.
 - Strings are between double quotes, may span lines and accept the escapes `\n`, `\t`, `\r`, `\"` and `\\`.

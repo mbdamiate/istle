@@ -46,6 +46,7 @@ typedef enum {
     ISTLE_KEYWORD,
     ISTLE_LIST,
     ISTLE_VECTOR,
+    ISTLE_TABLE,
     ISTLE_FUNCTION
 } istle_type;
 

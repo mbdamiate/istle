@@ -78,7 +78,8 @@ static void test_core_function_errors(void) {
     CHECK(gives("(rest 1)", "t:1:1: rest: expected a list or a vector, got an integer"));
     CHECK(gives("(prepend 1)", "t:1:1: prepend: expected 2 arguments, got 1"));
     CHECK(gives("(prepend 1 2)", "t:1:1: prepend: expected a list or a vector, got an integer"));
-    CHECK(gives("(empty? \"\")", "t:1:1: empty?: expected a list or a vector, got a string"));
+    CHECK(gives("(empty? \"\")",
+                "t:1:1: empty?: expected a list, a vector or a table, got a string"));
     CHECK(gives("(-)", "t:1:1: -: expected at least 1 argument, got 0"));
     CHECK(gives("(+ 1 true)", "t:1:1: +: expected a number, got a boolean"));
     CHECK(gives("(- 'a 1)", "t:1:1: -: expected a number, got a symbol"));
@@ -102,10 +103,70 @@ static void test_vectors(void) {
 static void test_get_and_length(void) {
     CHECK(gives("(get [1] 0.0)", "t:1:1: get: expected an integer, got a float"));
     CHECK(gives("(get [1])", "t:1:1: get: expected 2 arguments, got 1"));
-    CHECK(gives("(get nil 0)", "t:1:1: get: expected a list or a vector, got nil"));
+    CHECK(gives("(get nil 0)", "t:1:1: get: expected a list, a vector or a table, got nil"));
     CHECK(gives("(get [1] -9223372036854775808)", "nil"));
     CHECK(gives("(get '(1) 9223372036854775807)", "nil"));
-    CHECK(gives("(length \"abc\")", "t:1:1: length: expected a list or a vector, got a string"));
+    CHECK(gives("(length \"abc\")",
+                "t:1:1: length: expected a list, a vector or a table, got a string"));
+}
+
+static void test_updates(void) {
+    CHECK(gives("(put [1 2] 2 3)", "t:1:1: put: no index 2 in a vector of length 2"));
+    CHECK(gives("(put [1] -1 3)", "t:1:1: put: no index -1 in a vector of length 1"));
+    CHECK(gives("(put [1] 0.0 3)", "t:1:1: put: expected an integer, got a float"));
+    CHECK(gives("(put '(1) 0 3)", "t:1:1: put: expected a table or a vector, got a list"));
+    CHECK(gives("(put [1] 0)", "t:1:1: put: expected 3 arguments, got 2"));
+    CHECK(gives("(append 1 2)", "t:1:1: append: expected a list or a vector, got an integer"));
+    CHECK(gives("(append (table) 2)", "t:1:1: append: expected a list or a vector, got a table"));
+    CHECK(gives("(first (table))", "t:1:1: first: expected a list or a vector, got a table"));
+}
+
+static void test_tables(void) {
+    CHECK(gives("(table)", "(table)"));
+    CHECK(gives("(table :a [(table 1 ())])", "(table :a [(table 1 ())])"));
+    CHECK(gives("(table :a)", "t:1:1: table: expected each key with its value, got 1 argument"));
+    CHECK(
+        gives("(table 1 2 3)", "t:1:1: table: expected each key with its value, got 3 arguments"));
+    CHECK(gives("(remove [1] 0)", "t:1:1: remove: expected a table, got a vector"));
+    CHECK(gives("(has? nil 0)", "t:1:1: has?: expected a table, got nil"));
+    CHECK(gives("(keys)", "t:1:1: keys: expected 1 argument, got 0"));
+    CHECK(gives("(values '())", "t:1:1: values: expected a table, got a list"));
+    CHECK(gives("((table :a 1) :a)", "t:1:1: cannot call a table"));
+}
+
+/* Remembers the object it receives and how many references there are to it. */
+static const struct object *seen[4];
+static uint32_t seen_references[4];
+static size_t seen_count;
+
+static istle_status see(istle_context *context, size_t count, const istle_value *arguments,
+                        istle_value *result) {
+    (void)context, (void)count;
+    seen[seen_count] = arguments[0]->value.as.object;
+    seen_references[seen_count++] = arguments[0]->value.as.object->references;
+    *result = arguments[0];
+    return ISTLE_OK;
+}
+
+static bool reuses(const char *source) {
+    istle_context *context = istle_context_create();
+    core_define_native(context, "see", see);
+    seen_count = 0;
+    CHECK(istle_evaluate(context, "t", source, strlen(source), NULL) == ISTLE_OK);
+    CHECK(seen_count == 2);
+    istle_context_destroy(context);
+    return seen_references[0] == 1 && seen[0] == seen[1];
+}
+
+/* An update reuses a temporary value, but never one that the program can still see. */
+static void test_reuse(void) {
+    CHECK(reuses("(see (put (see (table :a 1)) :b 2))"));
+    CHECK(reuses("(see (remove (see (table :a 1)) :a))"));
+    CHECK(reuses("(see (put (see [1 2]) 0 2))"));
+    CHECK(reuses("(see (append (see [1 2]) 3))"));
+    CHECK(!reuses("(let (t (table :a 1)) (see (put (see t) :b 2)))"));
+    CHECK(!reuses("(define v [1 2]) (see (append (see v) 3))"));
+    CHECK(!reuses("(see (append (see '[1 2]) 3))"));
 }
 
 static void test_overflow(void) {
@@ -143,6 +204,9 @@ int main(void) {
     RUN(test_core_function_errors);
     RUN(test_vectors);
     RUN(test_get_and_length);
+    RUN(test_updates);
+    RUN(test_tables);
+    RUN(test_reuse);
     RUN(test_overflow);
     RUN(test_depth);
     return test_report("eval");

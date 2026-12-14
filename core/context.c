@@ -6,14 +6,6 @@
 
 /* --- Symbols --- */
 
-static uint32_t hash_name(const char *name, size_t length) { /* FNV-1a */
-    uint32_t hash = 2166136261u;
-    for (size_t i = 0; i < length; i++) {
-        hash = (hash ^ (unsigned char)name[i]) * 16777619u;
-    }
-    return hash;
-}
-
 static void grow_buckets(istle_context *context) {
     size_t count = context->bucket_count == 0 ? 64 : context->bucket_count * 2;
     struct symbol **buckets = istle_allocate(count * sizeof *buckets);
@@ -35,7 +27,7 @@ static void grow_buckets(istle_context *context) {
 }
 
 struct symbol *core_intern(istle_context *context, const char *name, size_t length) {
-    uint32_t hash = hash_name(name, length);
+    uint32_t hash = core_hash_bytes(name, length);
     if (context->bucket_count > 0) {
         struct symbol *symbol = context->buckets[hash % context->bucket_count];
         for (; symbol != NULL; symbol = symbol->next) {

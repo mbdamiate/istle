@@ -9,8 +9,8 @@
 | P00 Project bootstrap | – | **Done (2026-12-14)** |
 | P01 Hello world | P00 | **Done (2026-12-14)** |
 | P02 REPL and basic data | P01 | **Done (2026-12-14)** |
-| P03 Tables | P02 | Next |
-| P04 Errors as values | P03, an ADR on error syntax | Planned |
+| P03 Tables | P02 | **Done (2026-12-14)** |
+| P04 Errors as values | P03, an ADR on error syntax | Next |
 | P05 Streams | P04, an ADR on the plugin API and ABI | Planned |
 | P06 Macros | P02, ADR-009 accepted | Planned |
 | P07 Fibers and event loop | P05, an ADR on the execution model | Planned |
@@ -64,12 +64,17 @@
 **Temporary limits:**
 
 - The REPL reads its input directly and blocks while it waits. This departs from ADR-007 until streams arrive in P05 and fibers in P07.
-- `prepend` copies a vector, and `rest` keeps the memory of the whole original vector in use, until persistent vectors arrive in P03.
 - Plugins see that a value is a keyword or a vector, but cannot read or create one, until a plugin needs it.
 
 ## P03 Tables
 
 **Goal:** tables, persistent structures for vectors and tables, and in-place reuse.
+
+**Scope:**
+
+- Tables, with the functions marked P03 in *Istle Naming Guide*.
+- The persistent structures of ADR-013, with reuse of temporary values.
+- The public API gains only the type of tables. Creating and reading them from a plugin arrives in P04, when errors need it.
 
 **Done when:** no update changes the original value, and C tests show that a value with a single reference is reused.
 

@@ -4,8 +4,6 @@
 #include <stdio.h>
 #include <string.h>
 
-enum object_kind { OBJECT_STRING, OBJECT_NODE, OBJECT_VECTOR, OBJECT_FRAME, OBJECT_FUNCTION };
-
 /* --- Construction --- */
 
 struct value core_nil(void) { return (struct value){.type = ISTLE_NIL}; }
@@ -38,13 +36,17 @@ struct value core_vector(struct vector *vector) {
     return (struct value){.type = ISTLE_VECTOR, .as.vector = vector};
 }
 
-static struct object new_object(enum object_kind kind) {
+struct value core_table(struct table *table) {
+    return (struct value){.type = ISTLE_TABLE, .as.table = table};
+}
+
+struct object core_object(enum object_kind kind) {
     return (struct object){.references = 1, .kind = (uint8_t)kind};
 }
 
 struct string *core_string_new(size_t length) {
     struct string *string = istle_allocate(sizeof *string + length + 1);
-    string->object = new_object(OBJECT_STRING);
+    string->object = core_object(OBJECT_STRING);
     string->length = length;
     string->bytes[length] = '\0';
     return string;
@@ -52,43 +54,21 @@ struct string *core_string_new(size_t length) {
 
 struct node *core_node_new(struct value first, struct node *rest) {
     struct node *node = istle_allocate(sizeof *node);
-    *node = (struct node){.object = new_object(OBJECT_NODE), .first = first, .rest = rest};
+    *node = (struct node){.object = core_object(OBJECT_NODE), .first = first, .rest = rest};
     return node;
-}
-
-struct vector *core_vector_new(size_t capacity) {
-    struct vector *vector = istle_allocate(sizeof *vector + capacity * sizeof vector->storage[0]);
-    *vector = (struct vector){.object = new_object(OBJECT_VECTOR)};
-    vector->items = vector->storage;
-    return vector;
-}
-
-void core_vector_append(struct vector *vector, struct value item) {
-    vector->storage[vector->length++] = item;
-}
-
-struct vector *core_vector_rest(struct vector *vector) {
-    struct vector *rest = core_vector_new(0);
-    if (vector->length > 1) {
-        rest->owner = vector->owner == NULL ? vector : vector->owner;
-        core_retain_object(rest->owner);
-        rest->length = vector->length - 1;
-        rest->items = vector->items + 1;
-    }
-    return rest;
 }
 
 struct frame *core_frame_new(struct frame *parent, const struct symbol *name, struct value value) {
     struct frame *frame = istle_allocate(sizeof *frame);
     *frame = (struct frame){
-        .object = new_object(OBJECT_FRAME), .parent = parent, .name = name, .value = value};
+        .object = core_object(OBJECT_FRAME), .parent = parent, .name = name, .value = value};
     return frame;
 }
 
 struct function *core_function_new(istle_function *native, struct node *parameters,
                                    struct node *body, struct frame *scope) {
     struct function *function = istle_allocate(sizeof *function);
-    *function = (struct function){.object = new_object(OBJECT_FUNCTION),
+    *function = (struct function){.object = core_object(OBJECT_FUNCTION),
                                   .native = native,
                                   .parameters = parameters,
                                   .body = body,
@@ -98,11 +78,12 @@ struct function *core_function_new(istle_function *native, struct node *paramete
 
 /* --- Reference counting --- */
 
-static struct object *counted_object(struct value value) {
+struct object *core_counted_object(struct value value) {
     switch (value.type) {
     case ISTLE_STRING:
     case ISTLE_LIST:
     case ISTLE_VECTOR:
+    case ISTLE_TABLE:
     case ISTLE_FUNCTION:
         return value.as.object;
     default:
@@ -111,11 +92,11 @@ static struct object *counted_object(struct value value) {
 }
 
 struct value core_retain(struct value value) {
-    core_retain_object(counted_object(value));
+    core_retain_object(core_counted_object(value));
     return value;
 }
 
-void core_release(struct value value) { core_release_object(counted_object(value)); }
+void core_release(struct value value) { core_release_object(core_counted_object(value)); }
 
 void core_retain_object(void *object) {
     if (object != NULL) {
@@ -123,8 +104,10 @@ void core_retain_object(void *object) {
     }
 }
 
-static void drop(void *pointer, struct object **dead) {
+/* Puts the object in the list of dead ones if this was the last reference to it. */
+static void drop(void *pointer, void *list) {
     struct object *object = pointer;
+    struct object **dead = list;
     if (object != NULL && --object->references == 0) {
         object->next_dead = *dead;
         *dead = object;
@@ -143,25 +126,33 @@ void core_release_object(void *pointer) {
             break;
         case OBJECT_NODE: {
             struct node *node = (struct node *)object;
-            drop(counted_object(node->first), &dead);
+            drop(core_counted_object(node->first), &dead);
             drop(node->rest, &dead);
             break;
         }
         case OBJECT_VECTOR: {
             struct vector *vector = (struct vector *)object;
-            if (vector->owner != NULL) {
-                drop(vector->owner, &dead);
-                break;
-            }
-            for (size_t i = 0; i < vector->length; i++) {
-                drop(counted_object(vector->items[i]), &dead);
-            }
+            drop(vector->root, &dead);
             istle_free(vector->positions);
             break;
         }
+        case OBJECT_VECTOR_NODE: {
+            struct vector_node *node = (struct vector_node *)object;
+            for (uint32_t i = 0; i < node->count; i++) {
+                union vector_slot slot = node->slots[i];
+                drop(node->leaf ? core_counted_object(slot.item) : (void *)slot.child, &dead);
+            }
+            break;
+        }
+        case OBJECT_TABLE:
+            drop(((struct table *)object)->root, &dead);
+            break;
+        case OBJECT_TABLE_NODE:
+            core_table_node_visit(object, drop, &dead);
+            break;
         case OBJECT_FRAME: {
             struct frame *frame = (struct frame *)object;
-            drop(counted_object(frame->value), &dead);
+            drop(core_counted_object(frame->value), &dead);
             drop(frame->parent, &dead);
             break;
         }
@@ -199,6 +190,8 @@ const char *core_type_name(istle_type type) {
         return "a list";
     case ISTLE_VECTOR:
         return "a vector";
+    case ISTLE_TABLE:
+        return "a table";
     case ISTLE_FUNCTION:
         return "a function";
     }
@@ -209,125 +202,59 @@ bool core_is_sequence(struct value value) {
     return value.type == ISTLE_LIST || value.type == ISTLE_VECTOR;
 }
 
-struct cursor core_cursor(struct value sequence) {
-    if (sequence.type == ISTLE_LIST) {
-        return (struct cursor){.is_list = true, .node = sequence.as.list};
-    }
-    const struct vector *vector = sequence.as.vector;
-    return (struct cursor){.items = vector->items, .remaining = vector->length};
+bool core_is_collection(struct value value) {
+    return core_is_sequence(value) || value.type == ISTLE_TABLE;
 }
 
-size_t core_cursor_count(struct cursor cursor) {
-    size_t count = cursor.remaining;
-    for (const struct node *node = cursor.node; node != NULL; node = node->rest) {
-        count++;
+struct cursor core_cursor(struct value collection) {
+    struct cursor cursor = {.type = collection.type};
+    if (collection.type == ISTLE_LIST) {
+        cursor.as.list = collection.as.list;
+    } else if (collection.type == ISTLE_VECTOR) {
+        cursor.as.vector = core_vector_cursor(collection.as.vector);
+    } else {
+        cursor.as.table = core_table_cursor(collection.as.table);
     }
-    return count;
+    return cursor;
+}
+
+/* Alternates between the key and the value of each pair. */
+static const struct value *next_in_table(struct cursor *cursor) {
+    const struct value *value = cursor->value;
+    cursor->value = NULL;
+    struct pair pair;
+    if (value != NULL || !core_table_next(&cursor->as.table, &pair)) {
+        return value;
+    }
+    cursor->value = pair.value;
+    return pair.key;
 }
 
 bool core_cursor_next(struct cursor *cursor, struct value *element) {
-    if (cursor->node != NULL) {
-        *element = cursor->node->first;
-        cursor->node = cursor->node->rest;
-        return true;
+    const struct value *next = NULL;
+    if (cursor->type == ISTLE_TABLE) {
+        next = next_in_table(cursor);
+    } else if (cursor->type == ISTLE_VECTOR) {
+        next = core_vector_next(&cursor->as.vector);
+    } else if (cursor->as.list != NULL) {
+        next = &cursor->as.list->first;
+        cursor->as.list = cursor->as.list->rest;
     }
-    if (cursor->remaining > 0) {
-        *element = *cursor->items++;
-        cursor->remaining--;
-        return true;
+    if (next != NULL) {
+        *element = *next;
     }
-    return false;
+    return next != NULL;
 }
 
-/* A growable stack of sequences still to visit, so that nested ones need no recursion. */
-struct pending {
-    struct cursor *items;
-    size_t count;
-    size_t capacity;
-};
-
-static void push(struct pending *pending, struct value sequence) {
-    if (pending->count == pending->capacity) {
-        pending->capacity = pending->capacity == 0 ? 16 : pending->capacity * 2;
-        pending->items =
-            istle_reallocate(pending->items, pending->capacity * sizeof *pending->items);
+void *core_make_room(void *items, size_t count, size_t *capacity, size_t item_size) {
+    if (count < *capacity) {
+        return items;
     }
-    pending->items[pending->count++] = core_cursor(sequence);
+    *capacity = *capacity == 0 ? 16 : *capacity * 2;
+    return istle_reallocate(items, *capacity * item_size);
 }
 
-/* Leaves out the elements of sequences, which the caller compares. */
-static bool equal_outside(struct value a, struct value b) {
-    if (a.type != b.type) {
-        return false;
-    }
-    switch (a.type) {
-    case ISTLE_NIL:
-        return true;
-    case ISTLE_BOOLEAN:
-        return a.as.boolean == b.as.boolean;
-    case ISTLE_INTEGER:
-        return a.as.integer == b.as.integer;
-    case ISTLE_FLOAT:
-        return a.as.floating == b.as.floating;
-    case ISTLE_STRING:
-        return a.as.string->length == b.as.string->length &&
-               memcmp(a.as.string->bytes, b.as.string->bytes, a.as.string->length) == 0;
-    case ISTLE_SYMBOL:
-    case ISTLE_KEYWORD:
-        return a.as.symbol == b.as.symbol;
-    case ISTLE_LIST:
-        return true;
-    case ISTLE_VECTOR:
-        return a.as.vector->length == b.as.vector->length;
-    case ISTLE_FUNCTION:
-        return a.as.function == b.as.function;
-    }
-    return false;
-}
-
-/* Compares two sequences, leaving their nested sequences in pending. */
-static bool equal_elements(struct pending *pending, struct cursor left, struct cursor right) {
-    /* Stops early at elements that both share. */
-    while (left.node != right.node || left.items != right.items) {
-        struct value a;
-        struct value b;
-        bool more = core_cursor_next(&left, &a);
-        if (core_cursor_next(&right, &b) != more) {
-            return false;
-        }
-        if (!more) {
-            return true;
-        }
-        if (!equal_outside(a, b)) {
-            return false;
-        }
-        if (core_is_sequence(a)) {
-            push(pending, a);
-            push(pending, b);
-        }
-    }
-    return true;
-}
-
-bool core_equal(struct value a, struct value b) {
-    if (!equal_outside(a, b)) {
-        return false;
-    }
-    if (!core_is_sequence(a)) {
-        return true;
-    }
-    struct pending pending = {0};
-    push(&pending, a);
-    push(&pending, b);
-    bool equal = true;
-    while (equal && pending.count > 0) {
-        pending.count -= 2;
-        equal = equal_elements(&pending, pending.items[pending.count],
-                               pending.items[pending.count + 1]);
-    }
-    istle_free(pending.items);
-    return equal;
-}
+/* --- Text --- */
 
 struct text {
     char *bytes;
@@ -406,6 +333,7 @@ static void append_atom(struct text *text, struct value value) {
         break;
     case ISTLE_LIST:
     case ISTLE_VECTOR:
+    case ISTLE_TABLE:
         break; /* the caller writes the elements */
     case ISTLE_FUNCTION:
         append_words(text, "<function>");
@@ -413,38 +341,40 @@ static void append_atom(struct text *text, struct value value) {
     }
 }
 
-static void append_sequence(struct text *text, struct value sequence) {
-    struct pending pending = {0};
-    push(&pending, sequence);
-    append_words(text, sequence.type == ISTLE_LIST ? "(" : "[");
-    bool opened = true; /* nothing was written since the last opening */
-    while (pending.count > 0) {
-        struct cursor *innermost = &pending.items[pending.count - 1];
-        struct value element;
-        if (!core_cursor_next(innermost, &element)) {
-            append_words(text, innermost->is_list ? ")" : "]");
-            pending.count--;
-            opened = false;
-            continue;
-        }
-        if (!opened) {
+static void append_collection(struct text *text, struct value collection) {
+    /* A growable stack, so that nested collections need no recursion. */
+    struct cursor *nested = NULL;
+    size_t count = 0;
+    size_t capacity = 0;
+    struct value value = collection;
+    bool separated = true; /* from whatever comes before, by an opening or a space */
+    do {
+        if (!separated) {
             append_words(text, " ");
         }
-        opened = core_is_sequence(element);
-        if (opened) {
-            push(&pending, element);
-            append_words(text, element.type == ISTLE_LIST ? "(" : "[");
+        separated = false;
+        if (core_is_collection(value)) {
+            nested = core_make_room(nested, count, &capacity, sizeof nested[0]);
+            nested[count++] = core_cursor(value);
+            append_words(text, value.type == ISTLE_VECTOR ? "["
+                               : value.type == ISTLE_LIST ? "("
+                                                          : "(table");
+            separated = value.type != ISTLE_TABLE;
         } else {
-            append_atom(text, element);
+            append_atom(text, value);
         }
-    }
-    istle_free(pending.items);
+        while (count > 0 && !core_cursor_next(&nested[count - 1], &value)) {
+            append_words(text, nested[--count].type == ISTLE_VECTOR ? "]" : ")");
+            separated = false;
+        }
+    } while (count > 0);
+    istle_free(nested);
 }
 
 struct value core_to_text(struct value value) {
     struct text text = {0};
-    if (core_is_sequence(value)) {
-        append_sequence(&text, value);
+    if (core_is_collection(value)) {
+        append_collection(&text, value);
     } else {
         append_atom(&text, value);
     }

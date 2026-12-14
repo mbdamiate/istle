@@ -1,5 +1,6 @@
 #include "internal.h"
 
+#include <inttypes.h>
 #include <math.h>
 
 /* The core functions of the Istle Naming Guide. */
@@ -51,6 +52,21 @@ static istle_status check_one_sequence(istle_context *context, const char *name,
     return check_sequence(context, name, arguments[0]);
 }
 
+/*
+ * Moves the value out of an argument, leaving nil. If the program does not refer to the value
+ * anymore, this was the only reference to it, and an update can reuse its memory.
+ */
+static struct value take(istle_value argument) {
+    struct istle_slot *slot = (struct istle_slot *)argument; /* only handles are read-only */
+    struct value value = slot->value;
+    slot->value = core_nil();
+    return value;
+}
+
+static bool has_index(const struct vector *vector, int64_t index) {
+    return index >= 0 && (uint64_t)index < vector->length;
+}
+
 /* --- Sequences --- */
 
 static istle_status first(istle_context *context, size_t count, const istle_value *arguments,
@@ -81,12 +97,12 @@ static istle_status rest(istle_context *context, size_t count, const istle_value
     return ISTLE_OK;
 }
 
-/* Copies the vector until persistent vectors arrive in P03. */
+/* A tree that grows to the right has no room at the front, so this copies the vector. */
 static struct vector *prepend_to_vector(struct value element, struct value sequence) {
     struct cursor cursor = core_cursor(sequence);
-    struct vector *vector = core_vector_new(sequence.as.vector->length + 1);
+    struct vector *vector = core_vector_new();
     do {
-        core_vector_append(vector, core_retain(element));
+        vector = core_vector_append(vector, core_retain(element));
     } while (core_cursor_next(&cursor, &element));
     return vector;
 }
@@ -109,6 +125,35 @@ static istle_status prepend(istle_context *context, size_t count, const istle_va
     return ISTLE_OK;
 }
 
+/* A list that also has the element at the end, which takes a copy. */
+static struct node *append_to_list(const struct node *list, struct value element) {
+    struct node *first = NULL;
+    struct node **tail = &first;
+    for (; list != NULL; list = list->rest) {
+        *tail = core_node_new(core_retain(list->first), NULL);
+        tail = &(*tail)->rest;
+    }
+    *tail = core_node_new(core_retain(element), NULL);
+    return first;
+}
+
+static istle_status append(istle_context *context, size_t count, const istle_value *arguments,
+                           istle_value *result) {
+    if (check_count(context, "append", count, 2) != ISTLE_OK ||
+        check_sequence(context, "append", arguments[0]) != ISTLE_OK) {
+        return ISTLE_ERROR;
+    }
+    struct value element = arguments[1]->value;
+    if (arguments[0]->value.type == ISTLE_LIST) {
+        struct node *list = append_to_list(arguments[0]->value.as.list, element);
+        *result = core_handle(context, core_list(list));
+        return ISTLE_OK;
+    }
+    struct vector *vector = take(arguments[0]).as.vector;
+    *result = core_handle(context, core_vector(core_vector_append(vector, core_retain(element))));
+    return ISTLE_OK;
+}
+
 static istle_status list(istle_context *context, size_t count, const istle_value *arguments,
                          istle_value *result) {
     struct node *node = NULL;
@@ -121,17 +166,108 @@ static istle_status list(istle_context *context, size_t count, const istle_value
 
 static istle_status vector(istle_context *context, size_t count, const istle_value *arguments,
                            istle_value *result) {
-    struct vector *vector = core_vector_new(count);
+    struct vector *vector = core_vector_new();
     for (size_t i = 0; i < count; i++) {
-        core_vector_append(vector, core_retain(arguments[i]->value));
+        vector = core_vector_append(vector, core_retain(arguments[i]->value));
     }
     *result = core_handle(context, core_vector(vector));
     return ISTLE_OK;
 }
 
+/* --- Tables --- */
+
+/* Checks the arguments of a function that takes a table and perhaps more. */
+static istle_status check_table(istle_context *context, const char *name, size_t count,
+                                size_t expected, const istle_value *arguments) {
+    if (check_count(context, name, count, expected) != ISTLE_OK) {
+        return ISTLE_ERROR;
+    }
+    return check_type(context, name, arguments[0], ISTLE_TABLE);
+}
+
+static istle_status table(istle_context *context, size_t count, const istle_value *arguments,
+                          istle_value *result) {
+    if (count % 2 != 0) {
+        return core_fail(context, "table: expected each key with its value, got %zu argument%s",
+                         count, count == 1 ? "" : "s");
+    }
+    struct table *table = core_table_new();
+    for (size_t i = 0; i < count; i += 2) {
+        table = core_table_put(table, core_retain(arguments[i]->value),
+                               core_retain(arguments[i + 1]->value));
+    }
+    *result = core_handle(context, core_table(table));
+    return ISTLE_OK;
+}
+
+static istle_status remove_key(istle_context *context, size_t count, const istle_value *arguments,
+                               istle_value *result) {
+    if (check_table(context, "remove", count, 2, arguments) != ISTLE_OK) {
+        return ISTLE_ERROR;
+    }
+    struct table *table = take(arguments[0]).as.table;
+    *result = core_handle(context, core_table(core_table_remove(table, arguments[1]->value)));
+    return ISTLE_OK;
+}
+
+static istle_status has(istle_context *context, size_t count, const istle_value *arguments,
+                        istle_value *result) {
+    if (check_table(context, "has?", count, 2, arguments) != ISTLE_OK) {
+        return ISTLE_ERROR;
+    }
+    const struct table *table = arguments[0]->value.as.table;
+    *result = istle_boolean(context, core_table_get(table, arguments[1]->value) != NULL);
+    return ISTLE_OK;
+}
+
+static istle_status keys(istle_context *context, size_t count, const istle_value *arguments,
+                         istle_value *result) {
+    if (check_table(context, "keys", count, 1, arguments) != ISTLE_OK) {
+        return ISTLE_ERROR;
+    }
+    struct table_cursor cursor = core_table_cursor(arguments[0]->value.as.table);
+    struct vector *vector = core_vector_new();
+    struct pair pair;
+    while (core_table_next(&cursor, &pair)) {
+        vector = core_vector_append(vector, core_retain(*pair.key));
+    }
+    *result = core_handle(context, core_vector(vector));
+    return ISTLE_OK;
+}
+
+static istle_status values(istle_context *context, size_t count, const istle_value *arguments,
+                           istle_value *result) {
+    if (check_table(context, "values", count, 1, arguments) != ISTLE_OK) {
+        return ISTLE_ERROR;
+    }
+    struct table_cursor cursor = core_table_cursor(arguments[0]->value.as.table);
+    struct vector *vector = core_vector_new();
+    struct pair pair;
+    while (core_table_next(&cursor, &pair)) {
+        vector = core_vector_append(vector, core_retain(*pair.value));
+    }
+    *result = core_handle(context, core_vector(vector));
+    return ISTLE_OK;
+}
+
+/* --- Sequences and tables --- */
+
+/* Checks the arguments of a function that takes a collection and perhaps more. */
+static istle_status check_collection(istle_context *context, const char *name, size_t count,
+                                     size_t expected, const istle_value *arguments) {
+    if (check_count(context, name, count, expected) != ISTLE_OK) {
+        return ISTLE_ERROR;
+    }
+    if (core_is_collection(arguments[0]->value)) {
+        return ISTLE_OK;
+    }
+    return core_fail(context, "%s: expected a list, a vector or a table, got %s", name,
+                     core_type_name(arguments[0]->value.type));
+}
+
 static istle_status is_empty(istle_context *context, size_t count, const istle_value *arguments,
                              istle_value *result) {
-    if (check_one_sequence(context, "empty?", count, arguments) != ISTLE_OK) {
+    if (check_collection(context, "empty?", count, 1, arguments) != ISTLE_OK) {
         return ISTLE_ERROR;
     }
     struct cursor cursor = core_cursor(arguments[0]->value);
@@ -142,34 +278,39 @@ static istle_status is_empty(istle_context *context, size_t count, const istle_v
 
 static istle_status length(istle_context *context, size_t count, const istle_value *arguments,
                            istle_value *result) {
-    if (check_one_sequence(context, "length", count, arguments) != ISTLE_OK) {
+    if (check_collection(context, "length", count, 1, arguments) != ISTLE_OK) {
         return ISTLE_ERROR;
     }
-    size_t elements = core_cursor_count(core_cursor(arguments[0]->value));
+    struct value collection = arguments[0]->value;
+    size_t elements = 0;
+    if (collection.type == ISTLE_TABLE) {
+        elements = collection.as.table->length;
+    } else if (collection.type == ISTLE_VECTOR) {
+        elements = collection.as.vector->length;
+    } else {
+        for (const struct node *node = collection.as.list; node != NULL; node = node->rest) {
+            elements++;
+        }
+    }
     *result = istle_integer(context, (int64_t)elements);
     return ISTLE_OK;
 }
 
-static istle_status get(istle_context *context, size_t count, const istle_value *arguments,
-                        istle_value *result) {
-    if (check_count(context, "get", count, 2) != ISTLE_OK ||
-        check_sequence(context, "get", arguments[0]) != ISTLE_OK ||
-        check_type(context, "get", arguments[1], ISTLE_INTEGER) != ISTLE_OK) {
+static istle_status get_from_sequence(istle_context *context, const istle_value *arguments,
+                                      istle_value *result) {
+    if (check_type(context, "get", arguments[1], ISTLE_INTEGER) != ISTLE_OK) {
         return ISTLE_ERROR;
     }
     struct value sequence = arguments[0]->value;
     int64_t index = arguments[1]->value.as.integer;
-    if (index < 0) {
-        return ISTLE_OK;
-    }
     if (sequence.type == ISTLE_VECTOR) {
-        const struct vector *vector = sequence.as.vector;
-        if ((uint64_t)index < vector->length) {
-            *result = core_handle(context, core_retain(vector->items[index]));
+        if (has_index(sequence.as.vector, index)) {
+            struct value item = core_vector_get(sequence.as.vector, (size_t)index);
+            *result = core_handle(context, core_retain(item));
         }
         return ISTLE_OK;
     }
-    const struct node *node = sequence.as.list;
+    const struct node *node = index < 0 ? NULL : sequence.as.list;
     while (node != NULL && index > 0) {
         node = node->rest;
         index--;
@@ -177,6 +318,52 @@ static istle_status get(istle_context *context, size_t count, const istle_value 
     if (node != NULL) {
         *result = core_handle(context, core_retain(node->first));
     }
+    return ISTLE_OK;
+}
+
+static istle_status get(istle_context *context, size_t count, const istle_value *arguments,
+                        istle_value *result) {
+    if (check_collection(context, "get", count, 2, arguments) != ISTLE_OK) {
+        return ISTLE_ERROR;
+    }
+    if (arguments[0]->value.type != ISTLE_TABLE) {
+        return get_from_sequence(context, arguments, result);
+    }
+    const struct value *value = core_table_get(arguments[0]->value.as.table, arguments[1]->value);
+    if (value != NULL) {
+        *result = core_handle(context, core_retain(*value));
+    }
+    return ISTLE_OK;
+}
+
+static istle_status put(istle_context *context, size_t count, const istle_value *arguments,
+                        istle_value *result) {
+    if (check_count(context, "put", count, 3) != ISTLE_OK) {
+        return ISTLE_ERROR;
+    }
+    struct value collection = arguments[0]->value;
+    struct value key = arguments[1]->value;
+    struct value value = arguments[2]->value;
+    if (collection.type == ISTLE_TABLE) {
+        struct table *table = take(arguments[0]).as.table;
+        table = core_table_put(table, core_retain(key), core_retain(value));
+        *result = core_handle(context, core_table(table));
+        return ISTLE_OK;
+    }
+    if (collection.type != ISTLE_VECTOR) {
+        return core_fail(context, "put: expected a table or a vector, got %s",
+                         core_type_name(collection.type));
+    }
+    if (check_type(context, "put", arguments[1], ISTLE_INTEGER) != ISTLE_OK) {
+        return ISTLE_ERROR;
+    }
+    if (!has_index(collection.as.vector, key.as.integer)) {
+        return core_fail(context, "put: no index %" PRId64 " in a vector of length %zu",
+                         key.as.integer, collection.as.vector->length);
+    }
+    struct vector *vector = take(arguments[0]).as.vector;
+    vector = core_vector_put(vector, (size_t)key.as.integer, core_retain(value));
+    *result = core_handle(context, core_vector(vector));
     return ISTLE_OK;
 }
 
@@ -306,10 +493,11 @@ void core_register_builtins(istle_context *context) {
         const char *name;
         istle_function *function;
     } builtins[] = {
-        {"vector", vector}, {"length", length},   {"get", get},    {"first", first},
-        {"rest", rest},     {"prepend", prepend}, {"list", list},  {"empty?", is_empty},
-        {"+", add},         {"-", subtract},      {"*", multiply}, {"=", equal},
-        {"<", less},
+        {"append", append},   {"table", table}, {"put", put},         {"remove", remove_key},
+        {"has?", has},        {"keys", keys},   {"values", values},   {"vector", vector},
+        {"length", length},   {"get", get},     {"first", first},     {"rest", rest},
+        {"prepend", prepend}, {"list", list},   {"empty?", is_empty}, {"+", add},
+        {"-", subtract},      {"*", multiply},  {"=", equal},         {"<", less},
     };
     for (size_t i = 0; i < sizeof builtins / sizeof builtins[0]; i++) {
         core_define_native(context, builtins[i].name, builtins[i].function);

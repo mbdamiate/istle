@@ -11,6 +11,17 @@
 
 /* --- Values --- */
 
+enum object_kind {
+    OBJECT_STRING,
+    OBJECT_NODE,
+    OBJECT_VECTOR,
+    OBJECT_VECTOR_NODE,
+    OBJECT_TABLE,
+    OBJECT_TABLE_NODE,
+    OBJECT_FRAME,
+    OBJECT_FUNCTION
+};
+
 /* Starts every reference-counted heap object. */
 struct object {
     struct object *next_dead; /* used only while releasing */
@@ -34,6 +45,7 @@ struct value {
         struct symbol *symbol; /* of a keyword too */
         struct node *list;
         struct vector *vector;
+        struct table *table;
         struct function *function;
     } as;
 };
@@ -79,22 +91,71 @@ struct node {
     struct position position;
 };
 
-/* The items are in the storage of this vector, or in that of its owner, which it shares. */
-struct vector {
-    struct object object;
-    struct vector *owner; /* NULL when the items are its own */
-    size_t length;
-    const struct value *items;
-    struct position *positions; /* of each item; NULL when they do not come from source text */
-    struct value storage[];
+/* A slot of a leaf is an item; any other is a child. */
+union vector_slot {
+    struct value item;
+    struct vector_node *child;
 };
 
-/* Walks through the elements of a list or a vector. Holds no references. */
+struct vector_node {
+    struct object object;
+    bool leaf;
+    uint32_t count;
+    union vector_slot slots[];
+};
+
+/* The items start at an offset in the tree, as rest leaves out the first without copying. */
+struct vector {
+    struct object object;
+    size_t offset;
+    size_t length;
+    uint32_t shift;             /* of a position, to get the slot in the root */
+    struct vector_node *root;   /* NULL before the first item */
+    struct position *positions; /* of each item; NULL when they do not come from source text */
+};
+
+struct table {
+    struct object object;
+    size_t length;
+    struct table_node *root; /* NULL before the first pair */
+    uint32_t hash;           /* meaningful when hashed */
+    bool hashed;
+};
+
+/* A key of a table and its value, without references to them. */
+struct pair {
+    const struct value *key;
+    const struct value *value;
+};
+
+struct vector_cursor {
+    const struct vector_node *root;
+    const struct vector_node *leaf; /* NULL at the start */
+    uint32_t shift;
+    size_t position;
+    size_t remaining;
+};
+
+/* One level for each five bits of a 32-bit hash, then one for keys with the same hash. */
+#define CORE_TABLE_LEVELS 8
+
+struct table_cursor {
+    const struct table_node *root;
+    uint32_t indexes[CORE_TABLE_LEVELS]; /* the path to the next pair */
+};
+
+/*
+ * Walks through the elements of a collection. Those of a table are each key followed by its value.
+ * Holds no references.
+ */
 struct cursor {
-    bool is_list;
-    const struct node *node;
-    const struct value *items;
-    size_t remaining; /* of the items */
+    istle_type type;
+    union {
+        const struct node *list;
+        struct vector_cursor vector;
+        struct table_cursor table;
+    } as;
+    const struct value *value; /* in a table, the one that comes next; NULL before a key */
 };
 
 /* One local name. Frames are chained from the innermost name outwards. */
@@ -151,18 +212,11 @@ struct value core_list(struct node *list);
 struct value core_symbol_value(struct symbol *symbol);
 struct value core_keyword(struct symbol *name);
 struct value core_vector(struct vector *vector);
+struct value core_table(struct table *table);
 
 /* The constructors below take over the references they are given. */
 struct string *core_string_new(size_t length); /* the caller fills in the bytes */
 struct node *core_node_new(struct value first, struct node *rest);
-
-/* An empty vector with room for the capacity, which core_vector_append fills. */
-struct vector *core_vector_new(size_t capacity);
-void core_vector_append(struct vector *vector, struct value item);
-
-/* A new vector with all but the first item, if any, which shares the storage of this one. */
-struct vector *core_vector_rest(struct vector *vector);
-
 struct frame *core_frame_new(struct frame *parent, const struct symbol *name, struct value value);
 struct function *core_function_new(istle_function *native, struct node *parameters,
                                    struct node *body, struct frame *scope);
@@ -172,19 +226,67 @@ void core_release(struct value value);
 void core_retain_object(void *object);  /* ignores NULL */
 void core_release_object(void *object); /* ignores NULL */
 
+struct object core_object(enum object_kind kind);       /* with one reference */
+struct object *core_counted_object(struct value value); /* NULL when there is none to count */
+
 const char *core_type_name(istle_type type); /* with its article */
-bool core_equal(struct value a, struct value b);
 struct value core_to_text(struct value value);
 
-bool core_is_sequence(struct value value);
-struct cursor core_cursor(struct value sequence);
-size_t core_cursor_count(struct cursor cursor); /* of the elements left */
+bool core_is_sequence(struct value value);   /* a list or a vector */
+bool core_is_collection(struct value value); /* a sequence or a table */
+struct cursor core_cursor(struct value collection);
 
 /* Takes the next element, without a reference to it. Returns whether there was one. */
 bool core_cursor_next(struct cursor *cursor, struct value *element);
 
+/* Makes room for one more item in an array, which it may move. */
+void *core_make_room(void *items, size_t count, size_t *capacity, size_t item_size);
+
 /* The length of the longest valid UTF-8 prefix. */
 size_t core_utf8_prefix(const char *bytes, size_t length);
+
+/*
+ * vector.c: updates take over the vector and the item, and return the new vector. They reuse
+ * whatever nothing else refers to.
+ */
+struct vector *core_vector_new(void);
+struct vector *core_vector_append(struct vector *vector, struct value item);
+struct vector *core_vector_put(struct vector *vector, size_t index, struct value item);
+
+/* The index must exist. Gives no reference to the item. */
+struct value core_vector_get(const struct vector *vector, size_t index);
+
+/* A new vector with all but the first item, if any, which shares the tree of this one. */
+struct vector *core_vector_rest(const struct vector *vector);
+
+struct vector_cursor core_vector_cursor(const struct vector *vector);
+const struct value *core_vector_next(struct vector_cursor *cursor); /* NULL at the end */
+
+/* table.c: updates work like those of vectors, except that core_table_remove only reads the key. */
+struct table *core_table_new(void);
+struct table *core_table_put(struct table *table, struct value key, struct value value);
+struct table *core_table_remove(struct table *table, struct value key);
+
+/* NULL when the table does not have the key. */
+const struct value *core_table_get(const struct table *table, struct value key);
+
+/*
+ * Finds the only pair whose key may be equal to this one, which the caller checks. It allows
+ * comparing nested tables without recursion, unless different keys have the same hash.
+ */
+bool core_table_candidate(const struct table *table, struct value key, struct pair *pair);
+
+struct table_cursor core_table_cursor(const struct table *table);
+bool core_table_next(struct table_cursor *cursor, struct pair *pair); /* false at the end */
+
+/* Visits every object that a node refers to, and NULL where there is none. */
+void core_table_node_visit(struct object *node, void (*visit)(void *object, void *data),
+                           void *data);
+
+/* compare.c */
+bool core_equal(struct value a, struct value b);
+uint32_t core_hash(struct value value);
+uint32_t core_hash_bytes(const char *bytes, size_t length);
 
 /* number.c */
 

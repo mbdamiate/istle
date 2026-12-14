@@ -19,7 +19,8 @@ enum object_kind {
     OBJECT_TABLE,
     OBJECT_TABLE_NODE,
     OBJECT_FRAME,
-    OBJECT_FUNCTION
+    OBJECT_FUNCTION,
+    OBJECT_RESOURCE
 };
 
 /* Starts every reference-counted heap object. */
@@ -41,15 +42,17 @@ struct value {
         int64_t integer;
         double floating; /* always finite */
         struct object *object;
-        struct string *string;
+        struct string *string; /* of a buffer too */
         struct symbol *symbol; /* of a keyword too */
         struct node *list;     /* of an error too */
         struct vector *vector;
         struct table *table;
         struct function *function;
+        struct resource *resource;
     } as;
 };
 
+/* The bytes are valid UTF-8 in a string, and can be any in a buffer. */
 struct string {
     struct object object;
     size_t length;
@@ -175,6 +178,13 @@ struct function {
     struct frame *scope;
 };
 
+struct resource {
+    struct object object;
+    const istle_resource_type *type;
+    void *data;
+    bool closed; /* only streams close */
+};
+
 /* --- Context --- */
 
 struct istle_slot {
@@ -192,12 +202,20 @@ struct slot_chunk {
     struct istle_slot slots[CORE_SLOTS_PER_CHUNK];
 };
 
+/* A handle outside any scope. */
+struct pin {
+    struct istle_slot slot; /* first, since its address is the handle */
+    struct pin *next;
+    struct pin **link; /* the pointer to this pin, in the list or in the previous pin */
+};
+
 struct istle_context {
     struct symbol **buckets;
     size_t bucket_count;
     size_t symbol_count;
     struct symbol *quote;
     struct slot_chunk *slots;
+    struct pin *pins;
     size_t depth; /* of nested evaluations */
     bool plugin_declared;
     char *fault; /* the message; NULL when there is none */
@@ -221,6 +239,8 @@ struct value core_symbol_value(struct symbol *symbol);
 struct value core_keyword(struct symbol *name);
 struct value core_vector(struct vector *vector);
 struct value core_table(struct table *table);
+struct value core_string(struct string *string);
+struct value core_buffer(struct string *bytes);
 
 /* The constructors below take over the references they are given. */
 struct string *core_string_new(size_t length); /* the caller fills in the bytes */
@@ -243,6 +263,7 @@ struct value core_to_text(struct value value);
 bool core_is_sequence(struct value value);   /* a list or a vector */
 bool core_is_collection(struct value value); /* a sequence or a table */
 bool core_has_elements(struct value value);  /* a collection or an error */
+bool core_is_stream(struct value value);
 struct cursor core_cursor(struct value collection);
 
 /* Takes the next element, without a reference to it. Returns whether there was one. */

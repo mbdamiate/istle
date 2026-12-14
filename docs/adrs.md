@@ -182,6 +182,8 @@ A plugin may depend on another only through an interface, never directly. The co
 3. **Stream table.** A struct with pointers to read, write, close and report which descriptor to wait on, which is the link to fibers (ADR-007 and ADR-008).
 4. **ABI version.** The plugin declares the version it was built for, and the core rejects incompatible versions.
 
+ADR-015 settles the details of the last three parts and of pinning.
+
 An embedder, which runs outside any plugin call, opens and closes scopes explicitly, and so does a plugin call that runs for long. Closing a scope releases the values created inside it.
 
 Escape hatch: when a plugin needs to keep a value beyond the current call (for example, a callback registered in an HTTP server), it asks the core to pin the value and later to unpin it.
@@ -258,7 +260,7 @@ A node with a single reference is changed in place (ADR-005). In practice that r
 - An **error** is what can go wrong in a correct program, such as a file that does not exist. It is a value of a type of its own, with a kind (a keyword), a message (a string) and, optionally, a context (a table).
 - A **fault** is a defect in the program, such as an argument of the wrong type or an arithmetic overflow. It ends the program, or the current input of the REPL, and the program cannot intercept it.
 
-A function that can fail returns its plain value or an error, with no wrapper around the success. The functions of the core fail only with faults.
+A function that can fail returns its plain value or an error, with no wrapper around the success. The functions of the core fail only with faults, with two exceptions: `string`, since bytes that are not valid text usually come from outside the program, and the functions that use a stream, which pass on its errors.
 
 The special form `(try expression)` gives the value of the expression. If that is an error, the function being run returns it right away. Outside any function, it is a fault.
 
@@ -272,12 +274,37 @@ Discarding an error is a fault. That covers every expression whose value goes no
 - A program cannot recover from an overflow or from a missing index; it has to check first.
 - The expression inside `try` is not in tail position (ADR-012), because its value is still to be examined.
 
+## ADR-015 — ABI 1: resources, streams and pins
+
+**Status:** Accepted
+
+**Context.** ADR-010 leaves open how a plugin creates types, what the stream table looks like and how a value is pinned. The first plugins that need them arrive with streams (ADR-007), and from then on plugins need an ABI that does not change under them.
+
+**Decision.** `include/istle.h` becomes ABI 1.
+
+- **Version.** The number grows only when something that exists changes in an incompatible way, and the core accepts only its own version. Additions do not change it.
+- **Resources.** There is a single mechanism for the types of plugins. A **resource** is an opaque value made of a pointer that belongs to the plugin and a type, which is a struct with a name, a release function and, optionally, the stream operations. A stream is a resource that has them. A resource is the only value whose state can change, and it is equal only to itself.
+- **Release.** The core calls the release function exactly once, when the last reference goes away or the context is destroyed, whether or not a stream was closed. The function receives no context, so it cannot run programs or create values.
+- **Streams.** The operations are read, write and close. Each one answers that it is ready, that the stream ended, that it is not ready or that there was an error. "Not ready" comes with the descriptor to watch, if there is one, and whether to wait for reading or writing. The core keeps track of closed streams: closing again does nothing, using one is a fault, and the plugin is never called for it.
+- **"Not ready" in programs.** It is an error of the kind `:not-ready`, without the descriptor. Once fibers exist, the core pauses the fiber instead.
+- **Pins.** Pinning a value gives a new handle, valid until it is unpinned. Unpinning needs no context, so a release function can do it. Destroying the context releases the values still pinned.
+- **Printing.** `print` belongs to the core. It formats its arguments and writes them to the stream that the global name `standard-output` refers to, which a plugin or the embedder defines.
+
+**Consequences.**
+
+- A plugin can build one stream on top of another, through the same functions that programs use.
+- A program that forgets to close a stream leaks nothing, but does not see an error that closing would have given.
+- A resource that pins itself lives until the context is destroyed.
+- The core knows the name `standard-output`, but works without it: `print` is then a fault.
+- Giving `standard-output` another value redirects `print` in the whole program, not in a part of it.
+- Changing the struct of a type or of the operations takes a new ABI version.
+- Reading lists and vectors and calling Istle functions from C wait for a plugin that needs them, as additions to ABI 1.
+
 ## Open questions
 
-- [ ] Details of the C plugin API: function names, opaque types and how plugin resources are released.
 - [ ] The language's name. Decided: Istle, after a plant fibre (a nod to cooperative fibers); source files use the .ist extension and C symbols the istle_ prefix.
 - [ ] Direct interpreter or bytecode compilation from the start.
-- [ ] How to represent unavoidable mutable state: explicit cell, opaque resources or both.
+- [ ] Whether mutable state needs an explicit cell, besides the resources of plugins (ADR-015).
 - [ ] Module system and plugin loading (static, dynamic or both).
 - [ ] Optional typing as a future plugin.
 - [ ] Parallelism across CPU cores.

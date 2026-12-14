@@ -1,0 +1,20 @@
+; write gives back what is left to write.
+(define write-all
+  (fn (stream bytes)
+    (if (empty? bytes)
+      nil
+      (write-all stream (try (write stream bytes))))))
+
+(print standard-input standard-output standard-error)
+(print (write-all standard-output (buffer "written\n")))
+(print-to standard-error "to standard error" [1 "two"])
+
+; Giving standard-output another value redirects print.
+(define original standard-output)
+(define standard-output standard-error)
+(print "redirected")
+(define standard-output original)
+(print "restored")
+
+(print-to standard-error (close standard-output) (close standard-output))
+(print "too late")

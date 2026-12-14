@@ -169,7 +169,7 @@ static istle_status init_bad_name(istle_context *context) {
 static void test_rejected_plugins(void) {
     istle_context *context = istle_context_create();
     CHECK(faulted_with(context, istle_plugin_load(context, init_wrong_abi),
-                       "plugin future was built for ABI 1, but this is ABI 0"));
+                       "plugin future was built for ABI 2, but this is ABI 1"));
     CHECK(faulted_with(context, istle_plugin_load(context, init_undeclared),
                        "plugin did not declare its name and ABI version"));
     CHECK(faulted_with(context, istle_plugin_load(context, init_early_register),
@@ -371,6 +371,131 @@ static void test_contexts_are_independent(void) {
     istle_context_destroy(b);
 }
 
+static void test_globals(void) {
+    istle_context *context = istle_context_create();
+    istle_value value;
+    int64_t number = 0;
+    CHECK(istle_global_define(context, "x", istle_integer(context, 1)) == ISTLE_OK);
+    CHECK(evaluate(context, "(define y (+ x 1))", NULL) == ISTLE_OK);
+    CHECK(istle_global_get(context, "y", &value) == ISTLE_OK);
+    CHECK(istle_get_integer(context, value, &number) == ISTLE_OK && number == 2);
+    CHECK(faulted_with(context, istle_global_get(context, "z", &value), "undefined name: z"));
+    CHECK(faulted_with(context, istle_global_define(context, "let", value),
+                       "cannot define a value with the name: let"));
+    CHECK(faulted_with(context, istle_global_define(context, "a b", value),
+                       "cannot define a value with the name: a b"));
+    istle_context_destroy(context);
+}
+
+static void test_buffers(void) {
+    istle_context *context = istle_context_create();
+    const char *bytes;
+    size_t length;
+    istle_value buffer = istle_buffer(context, "a\0\xFF", 3);
+    CHECK(istle_type_of(buffer) == ISTLE_BUFFER);
+    CHECK(istle_get_buffer(context, buffer, &bytes, &length) == ISTLE_OK);
+    CHECK(length == 3 && memcmp(bytes, "a\0\xFF", 3) == 0);
+    CHECK(istle_get_buffer(context, istle_buffer(context, NULL, 0), &bytes, &length) == ISTLE_OK);
+    CHECK(length == 0);
+    CHECK(faulted_with(context, istle_get_string(context, buffer, &bytes, &length),
+                       "expected a string, got a buffer"));
+    CHECK(faulted_with(context, istle_get_buffer(context, istle_nil(context), &bytes, &length),
+                       "expected a buffer, got nil"));
+    istle_context_destroy(context);
+}
+
+/* --- Resources and pins --- */
+
+/* A resource that counts its releases and may keep another value pinned. */
+struct box {
+    int released;
+    istle_value pinned;
+};
+
+static void release_box(void *data) {
+    struct box *box = data;
+    box->released++;
+    istle_unpin(box->pinned);
+}
+
+static const istle_resource_type box_type = {.name = "box", .release = release_box};
+static const istle_resource_type other_type = {.name = "other"};
+
+static void test_resources(void) {
+    istle_context *context = istle_context_create();
+    struct box box = {0};
+    void *data = NULL;
+    istle_scope scope = istle_scope_open(context);
+    istle_value value = istle_resource(context, &box_type, &box);
+    istle_value other = istle_resource(context, &other_type, NULL);
+    CHECK(istle_type_of(value) == ISTLE_RESOURCE);
+    CHECK(istle_get_resource(context, value, &box_type, &data) == ISTLE_OK && data == &box);
+    CHECK(faulted_with(context, istle_get_resource(context, other, &box_type, &data),
+                       "expected a resource of the type box, got one of the type other"));
+    CHECK(faulted_with(context, istle_get_resource(context, istle_nil(context), &box_type, &data),
+                       "expected a resource of the type box, got nil"));
+    istle_stream_answer answer;
+    CHECK(faulted_with(context, istle_stream_close(context, value, &answer),
+                       "expected a stream, got a resource"));
+
+    /* It lives for as long as a program refers to it. */
+    CHECK(istle_global_define(context, "box", value) == ISTLE_OK);
+    CHECK(istle_global_define(context, "other", other) == ISTLE_OK);
+    istle_scope_close(context, scope);
+    istle_value text;
+    const char *bytes;
+    size_t length;
+    CHECK(evaluate(context, "[box (= box box) (= box other) (get (table box 1) box)]", &text) ==
+          ISTLE_OK);
+    CHECK(istle_get_string(context, istle_to_text(context, text), &bytes, &length) == ISTLE_OK);
+    CHECK(strcmp(bytes, "[<box> true false 1]") == 0);
+    CHECK(box.released == 0);
+    istle_context_destroy(context);
+    CHECK(box.released == 1);
+
+    context = istle_context_create();
+    box.released = 0;
+    scope = istle_scope_open(context);
+    istle_resource(context, &box_type, &box);
+    istle_scope_close(context, scope);
+    CHECK(box.released == 1);
+    istle_context_destroy(context);
+    CHECK(box.released == 1);
+}
+
+static void test_pins(void) {
+    istle_context *context = istle_context_create();
+    struct box boxes[4] = {0};
+    istle_scope scope = istle_scope_open(context);
+    istle_value inner = istle_pin(context, istle_resource(context, &box_type, &boxes[0]));
+    istle_value again = istle_pin(context, inner);
+    istle_scope_close(context, scope);
+    CHECK(istle_type_of(inner) == ISTLE_RESOURCE && boxes[0].released == 0);
+    istle_unpin(inner);
+    CHECK(boxes[0].released == 0);
+
+    /* Releasing a resource unpins the one it was built on. */
+    boxes[1].pinned = again;
+    scope = istle_scope_open(context);
+    istle_resource(context, &box_type, &boxes[1]);
+    istle_scope_close(context, scope);
+    CHECK(boxes[0].released == 1 && boxes[1].released == 1);
+    istle_unpin(NULL);
+
+    /* A resource that pins itself, and one only a global refers to, until the context ends. */
+    scope = istle_scope_open(context);
+    boxes[2].pinned = istle_pin(context, istle_resource(context, &box_type, &boxes[2]));
+    boxes[3].pinned = istle_pin(
+        context, istle_string(context, "kept", 4, &inner) == ISTLE_OK ? inner : istle_nil(context));
+    istle_value last = istle_resource(context, &box_type, &boxes[3]);
+    CHECK(istle_global_define(context, "last", last) == ISTLE_OK);
+    istle_pin(context, istle_integer(context, 1)); /* never unpinned */
+    istle_scope_close(context, scope);
+    CHECK(boxes[2].released == 0 && boxes[3].released == 0);
+    istle_context_destroy(context);
+    CHECK(boxes[2].released == 1 && boxes[3].released == 1);
+}
+
 int main(void) {
     RUN(test_plugin);
     RUN(test_nested_evaluation);
@@ -380,6 +505,10 @@ int main(void) {
     RUN(test_keywords_and_tables);
     RUN(test_errors);
     RUN(test_incomplete);
+    RUN(test_globals);
+    RUN(test_buffers);
+    RUN(test_resources);
+    RUN(test_pins);
     RUN(test_scopes);
     RUN(test_memory);
     RUN(test_context_survives_faults);

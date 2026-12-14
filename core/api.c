@@ -32,16 +32,39 @@ istle_status istle_plugin_declare(istle_context *context, const char *name, uint
     return ISTLE_OK;
 }
 
+static bool can_define(istle_context *context, const char *name) {
+    return core_is_symbol_name(name) &&
+           core_intern(context, name, strlen(name))->special == NOT_SPECIAL;
+}
+
 istle_status istle_function_register(istle_context *context, const char *name,
                                      istle_function *function) {
     if (!context->plugin_declared) {
         return core_fault(context, "cannot register %s before istle_plugin_declare", name);
     }
-    if (!core_is_symbol_name(name) ||
-        core_intern(context, name, strlen(name))->special != NOT_SPECIAL) {
+    if (!can_define(context, name)) {
         return core_fault(context, "cannot register a function with the name: %s", name);
     }
     core_define_native(context, name, function);
+    return ISTLE_OK;
+}
+
+/* --- Global names --- */
+
+istle_status istle_global_define(istle_context *context, const char *name, istle_value value) {
+    if (!can_define(context, name)) {
+        return core_fault(context, "cannot define a value with the name: %s", name);
+    }
+    core_define(core_intern(context, name, strlen(name)), core_retain(value->value));
+    return ISTLE_OK;
+}
+
+istle_status istle_global_get(istle_context *context, const char *name, istle_value *result) {
+    const struct symbol *symbol = core_intern(context, name, strlen(name));
+    if (!symbol->defined) {
+        return core_fault(context, "undefined name: %s", name);
+    }
+    *result = core_handle(context, core_retain(symbol->global));
     return ISTLE_OK;
 }
 
@@ -104,17 +127,25 @@ istle_status istle_float(istle_context *context, double value, istle_value *resu
     return ISTLE_OK;
 }
 
+static struct string *copy_bytes(const char *bytes, size_t length) {
+    struct string *copy = core_string_new(length);
+    if (length > 0) { /* bytes may be NULL when there are none */
+        memcpy(copy->bytes, bytes, length);
+    }
+    return copy;
+}
+
 istle_status istle_string(istle_context *context, const char *bytes, size_t length,
                           istle_value *result) {
     if (core_utf8_prefix(bytes, length) != length) {
         return core_fault(context, "string is not valid UTF-8");
     }
-    struct string *string = core_string_new(length);
-    if (length > 0) { /* bytes may be NULL when there are none */
-        memcpy(string->bytes, bytes, length);
-    }
-    *result = core_handle(context, (struct value){.type = ISTLE_STRING, .as.string = string});
+    *result = core_handle(context, core_string(copy_bytes(bytes, length)));
     return ISTLE_OK;
+}
+
+istle_value istle_buffer(istle_context *context, const char *bytes, size_t length) {
+    return core_handle(context, core_buffer(copy_bytes(bytes, length)));
 }
 
 istle_status istle_keyword(istle_context *context, const char *name, istle_value *result) {
@@ -166,14 +197,24 @@ istle_status istle_get_float(istle_context *context, istle_value value, double *
     return ISTLE_OK;
 }
 
-istle_status istle_get_string(istle_context *context, istle_value value, const char **bytes,
-                              size_t *length) {
-    if (expect_type(context, value, ISTLE_STRING) != ISTLE_OK) {
+static istle_status get_bytes(istle_context *context, istle_value value, istle_type type,
+                              const char **bytes, size_t *length) {
+    if (expect_type(context, value, type) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     *bytes = value->value.as.string->bytes;
     *length = value->value.as.string->length;
     return ISTLE_OK;
+}
+
+istle_status istle_get_string(istle_context *context, istle_value value, const char **bytes,
+                              size_t *length) {
+    return get_bytes(context, value, ISTLE_STRING, bytes, length);
+}
+
+istle_status istle_get_buffer(istle_context *context, istle_value value, const char **bytes,
+                              size_t *length) {
+    return get_bytes(context, value, ISTLE_BUFFER, bytes, length);
 }
 
 istle_status istle_get_keyword(istle_context *context, istle_value value, const char **name) {
@@ -191,6 +232,30 @@ istle_status istle_table_get(istle_context *context, istle_value table, istle_va
     }
     const struct value *value = core_table_get(table->value.as.table, key->value);
     *result = core_handle(context, value == NULL ? core_nil() : core_retain(*value));
+    return ISTLE_OK;
+}
+
+/* --- Resources --- */
+
+istle_value istle_resource(istle_context *context, const istle_resource_type *type, void *data) {
+    struct resource *resource = istle_allocate(sizeof *resource);
+    *resource =
+        (struct resource){.object = core_object(OBJECT_RESOURCE), .type = type, .data = data};
+    return core_handle(context, (struct value){.type = ISTLE_RESOURCE, .as.resource = resource});
+}
+
+istle_status istle_get_resource(istle_context *context, istle_value value,
+                                const istle_resource_type *type, void **data) {
+    if (value->value.type != ISTLE_RESOURCE) {
+        return core_fault(context, "expected a resource of the type %s, got %s", type->name,
+                          core_type_name(value->value.type));
+    }
+    const struct resource *resource = value->value.as.resource;
+    if (resource->type != type) {
+        return core_fault(context, "expected a resource of the type %s, got one of the type %s",
+                          type->name, resource->type->name);
+    }
+    *data = resource->data;
     return ISTLE_OK;
 }
 

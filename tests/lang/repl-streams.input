@@ -1,0 +1,4 @@
+(print "a")
+(define standard-output standard-error)
+(define standard-output 1)
+2

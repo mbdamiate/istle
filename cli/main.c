@@ -7,15 +7,10 @@
 
 /* The istle executable: the core plus the bundled plugins. */
 
-istle_init istle_stdout_init;
+istle_init istle_standard_streams_init;
 istle_init istle_repl_init;
 
 enum { EXIT_USAGE = 2 };
-
-static void report(const char *message) {
-    fflush(stdout); /* keeps the program's output ahead of the message */
-    fprintf(stderr, "%s\n", message);
-}
 
 /* Returns the whole file, or NULL with errno set. */
 static char *read_file(const char *path, size_t *length) {
@@ -51,17 +46,13 @@ static char *read_file(const char *path, size_t *length) {
 static int run(const char *name, const char *source, size_t length) {
     istle_context *context = istle_context_create();
     int exit_status = EXIT_SUCCESS;
-    if (istle_plugin_load(context, istle_stdout_init) != ISTLE_OK ||
+    if (istle_plugin_load(context, istle_standard_streams_init) != ISTLE_OK ||
         istle_plugin_load(context, istle_repl_init) != ISTLE_OK ||
         istle_evaluate(context, name, source, length, NULL) != ISTLE_OK) {
-        report(istle_fault_message(context));
+        fprintf(stderr, "%s\n", istle_fault_message(context));
         exit_status = EXIT_FAILURE;
     }
     istle_context_destroy(context);
-    if (fflush(stdout) != 0 || ferror(stdout)) {
-        fprintf(stderr, "istle: cannot write to standard output\n");
-        exit_status = EXIT_FAILURE;
-    }
     return exit_status;
 }
 

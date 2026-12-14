@@ -11,8 +11,8 @@
 | P02 REPL and basic data | P01 | **Done (2026-12-14)** |
 | P03 Tables | P02 | **Done (2026-12-14)** |
 | P04 Errors as values | P03, an ADR on error syntax | **Done (2026-12-14)** |
-| P05 Streams | P04, an ADR on the plugin API and ABI | Next |
-| P06 Macros | P02, ADR-009 accepted | Planned |
+| P05 Streams | P04, an ADR on the plugin API and ABI | **Done (2026-12-14)** |
+| P06 Macros | P02, ADR-009 accepted | Next |
 | P07 Fibers and event loop | P05, an ADR on the execution model | Planned |
 
 **First milestone:** P01, a program that prints `hello, world`.
@@ -63,7 +63,7 @@
 
 **Temporary limits:**
 
-- The REPL reads its input directly and blocks while it waits. This departs from ADR-007 until streams arrive in P05 and fibers in P07.
+- The REPL reads its input directly and blocks while it waits. This departs from ADR-007 until P07.
 - Plugins see that a value is a keyword or a vector, but cannot read or create one, until a plugin needs it.
 
 ## P03 Tables
@@ -95,9 +95,20 @@
 
 **Goal:** buffers and the stream interface, with stdin, stdout and stderr as streams.
 
-**Needs first:** an ADR on the C plugin API, which fixes ABI 1.
+**Scope:**
+
+- Buffers and streams, with the functions marked P05 in *Istle Naming Guide*. Taking part of a buffer is left out until something needs it.
+- ABI 1, as ADR-015 describes: resources, stream operations, pins, buffers and global names. Reading lists and vectors from a plugin is left out until one needs it.
+- The `standard-streams` plugin replaces `stdout`, and `print` moves to the core.
+- The REPL writes through streams.
 
 **Done when:** tests run against simulated streams, "not ready" reaches the caller, and `print` writes through a stream.
+
+**Temporary limits:**
+
+- `standard-output` and `standard-error` block while they write. This departs from ADR-007 until P07, when the core can pause a fiber in the middle of a `print`.
+- A program can only wait for input by reading again, which keeps the processor busy, until P07.
+- The REPL still reads its input directly, without a stream, and blocks while it waits, until P07.
 
 ## P06 Macros
 

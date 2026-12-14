@@ -17,6 +17,7 @@
 
 /* Runs the REPL in a simulated terminal. Without a terminal it is tested by tests/lang.sh. */
 
+istle_init istle_standard_streams_init;
 istle_init istle_repl_init;
 
 struct session {
@@ -30,7 +31,8 @@ static const char *program;
 
 static int run_repl(void) {
     istle_context *context = istle_context_create();
-    bool passed = istle_plugin_load(context, istle_repl_init) == ISTLE_OK &&
+    bool passed = istle_plugin_load(context, istle_standard_streams_init) == ISTLE_OK &&
+                  istle_plugin_load(context, istle_repl_init) == ISTLE_OK &&
                   istle_evaluate(context, "t", "(repl)", 6, NULL) == ISTLE_OK;
     istle_context_destroy(context);
     return passed ? 0 : 1;

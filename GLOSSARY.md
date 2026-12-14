@@ -31,7 +31,7 @@ _Avoid_: Virtual machine, executor
 ## Values
 
 **Value**:
-Any piece of data in the language, code included. A value never changes.
+Any piece of data in the language, code included. A value never changes, except for the state inside a **resource**.
 _Avoid_: Object
 
 **List**:
@@ -53,6 +53,10 @@ _Avoid_: Map, dictionary, hash
 **Buffer**:
 A sequence of bytes, the unit that **streams** read and write.
 _Avoid_: Byte string, blob
+
+**Resource**:
+A **value** that belongs to a **plugin** and stands for something with a state of its own, such as an open file. A **stream** is one.
+_Avoid_: Handle, userdata, object
 
 **Symbol**:
 A name that code uses to refer to something else.

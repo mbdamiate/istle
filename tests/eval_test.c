@@ -79,7 +79,7 @@ static void test_core_function_faults(void) {
     CHECK(gives("(prepend 1)", "t:1:1: prepend: expected 2 arguments, got 1"));
     CHECK(gives("(prepend 1 2)", "t:1:1: prepend: expected a list or a vector, got an integer"));
     CHECK(gives("(empty? \"\")",
-                "t:1:1: empty?: expected a list, a vector or a table, got a string"));
+                "t:1:1: empty?: expected a list, a vector, a table or a buffer, got a string"));
     CHECK(gives("(-)", "t:1:1: -: expected at least 1 argument, got 0"));
     CHECK(gives("(+ 1 true)", "t:1:1: +: expected a number, got a boolean"));
     CHECK(gives("(- 'a 1)", "t:1:1: -: expected a number, got a symbol"));
@@ -103,11 +103,12 @@ static void test_vectors(void) {
 static void test_get_and_length(void) {
     CHECK(gives("(get [1] 0.0)", "t:1:1: get: expected an integer, got a float"));
     CHECK(gives("(get [1])", "t:1:1: get: expected 2 arguments, got 1"));
-    CHECK(gives("(get nil 0)", "t:1:1: get: expected a list, a vector or a table, got nil"));
+    CHECK(gives("(get nil 0)",
+                "t:1:1: get: expected a list, a vector, a table or a buffer, got nil"));
     CHECK(gives("(get [1] -9223372036854775808)", "nil"));
     CHECK(gives("(get '(1) 9223372036854775807)", "nil"));
     CHECK(gives("(length \"abc\")",
-                "t:1:1: length: expected a list, a vector or a table, got a string"));
+                "t:1:1: length: expected a list, a vector, a table or a buffer, got a string"));
 }
 
 static void test_updates(void) {
@@ -220,7 +221,7 @@ static void test_errors(void) {
     CHECK(gives("(first (error :a \"b\"))",
                 "t:1:1: first: expected a list or a vector, got an error"));
     CHECK(gives("(length (error :a \"b\"))",
-                "t:1:1: length: expected a list, a vector or a table, got an error"));
+                "t:1:1: length: expected a list, a vector, a table or a buffer, got an error"));
 }
 
 #define FAIL "(define fail (fn () (error :a \"b\"))) "

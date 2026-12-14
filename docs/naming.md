@@ -40,15 +40,15 @@ Parameters and bindings are lists, because code is represented as lists (ADR-003
 | `prepend` | A new sequence with one element added at the front | P01 |
 | `list` | Creates a list from its arguments | P01 |
 | `vector` | Creates a vector from its arguments | P02 |
-| `length` | How many elements a sequence has, or keys a table has | P02 |
+| `length` | How many elements a sequence has, keys a table has or bytes a buffer has | P02 |
 | `append` | `(append sequence element)`: a new sequence with one element added at the end | P03 |
-| `get` | `(get collection key)`: the value of a key in a table, or the element at an index of a sequence, counted from zero; `nil` if there is none | P02 |
+| `get` | `(get collection key)`: the value of a key in a table, or the element or byte at an index of a sequence or buffer, counted from zero; `nil` if there is none | P02 |
 | `table` | `(table key value ...)`: creates a table from keys and their values | P03 |
 | `put` | `(put collection key value)`: a new table with the key set to the value, or a new vector with the element at an index replaced | P03 |
 | `remove` | `(remove table key)`: a new table without the key | P03 |
 | `has?` | `(has? table key)`: whether a table has a key | P03 |
 | `keys` `values` | Vectors with the keys and with the values of a table, in the same order | P03 |
-| `empty?` | Whether a sequence or a table has no elements | P01 |
+| `empty?` | Whether a sequence or a table has no elements, or a buffer no bytes | P01 |
 | `+` `*` | Sum and product of any number of numbers | P01 |
 | `-` | Subtracts from the first number; with a single one, negates it | P01 |
 | `=` | Whether two values are equal | P01 |
@@ -56,6 +56,13 @@ Parameters and bindings are lists, because code is represented as lists (ADR-003
 | `error` | `(error kind message context)`: creates an error from a keyword, a string and, optionally, a table | P04 |
 | `error?` | Whether a value is an error | P04 |
 | `error-data` | A table with the `:kind` and the `:message` of an error and, if it has one, its `:context` | P04 |
+| `buffer` | `(buffer part ...)`: joins strings, buffers and bytes, given as integers from 0 to 255, into a buffer | P05 |
+| `string` | `(string part ...)`: joins strings and buffers into a string | P05 |
+| `read` | `(read stream)`: a buffer with the bytes available, up to 4 KiB, or `nil` at the end | P05 |
+| `write` | `(write stream buffer)`: writes what it can and gives a buffer with the bytes left to write | P05 |
+| `close` | `(close stream)`: closes a stream and gives `nil` | P05 |
+| `print` | Writes its arguments to `standard-output`, separated by spaces, and a line break; gives `nil` | P01 |
+| `print-to` | `(print-to stream value ...)`: does the same in another stream | P05 |
 
 - A sequence is a list or a vector. `rest`, `prepend` and `append` give a sequence of the same type they receive.
 - Any value can be a key, and keys are compared as `=` does: `1` and `1.0` are different keys. When `table` receives a key twice, the last value stays.
@@ -81,7 +88,7 @@ An error is a value that a function returns when something goes wrong in a corre
         (error :missing-setting "no port" (table :path path))))))
 ```
 
-- Core functions only fail with faults. Errors come from plugins and from functions written in Istle.
+- Most core functions only fail with faults. Errors come from plugins, from functions written in Istle, from `string` and from the functions that use a stream.
 - An error that nobody receives is a fault: one that is not the last value of a body, or that is at the top level of a file. A `define` keeps its value, so it does not count. To ignore an error on purpose, name it with `let`.
 - `try` outside any function turns an error into a fault.
 - An error is not a collection: `get` on one is a fault, and `error-data` gives the table to read.
@@ -89,20 +96,38 @@ An error is a value that a function returns when something goes wrong in a corre
 - An error is written the way it is created: `(error :not-found "no such file")`.
 - The kind says what went wrong, not where: `:not-found`, never `:load-failed-in-settings`.
 
-## Plugin functions
+## Buffers and streams
+
+A program writes a whole buffer by writing what is left until there is nothing:
+
+```lisp
+(define write-all
+  (fn (stream bytes)
+    (if (empty? bytes)
+      nil
+      (write-all stream (try (write stream bytes))))))
+```
+
+- A buffer is not a sequence: `first` and `rest` do not accept one. `get` gives a byte as an integer.
+- A buffer is written the way it is created: `(buffer "text")`, or `(buffer 255 0)` when its bytes are not valid UTF-8. It is never equal to a string.
+- `string` gives an error of the kind `:invalid-text` when the bytes are not valid UTF-8. A character can be split between two buffers, so join them first.
+- `read`, `write`, `close`, `print` and `print-to` can give an error. Its kind is `:not-ready` when the stream cannot proceed yet, and any other comes from the stream.
+- Closing a closed stream does nothing. Reading from one or writing to one is a fault, and so is using a stream in a direction it does not have.
+- `print` writes strings as they are, and everything else as in source code, including strings inside lists.
+- `print` looks `standard-output` up every time, so giving the name another stream redirects it. It is a fault if the name is not defined or is not a stream.
+- When `print` gives an error, part of the line may already be written.
+- A stream, like any other resource, is written as its type, `<standard-input>`, and is equal only to itself.
+
+## Plugin functions and values
 
 | Name | Plugin | Meaning | Phase |
 | --- | --- | --- | --- |
-| `print` | `stdout` | Writes its arguments, separated by spaces, and a line break | P01 |
+| `standard-input` `standard-output` `standard-error` | `standard-streams` | The standard streams of the process | P05 |
 | `repl` | `repl` | Reads expressions from standard input and prints their values until the input ends | P02 |
 
-`print` gives `nil`, or an error of the kind `:write-failed`.
+The errors of the standard streams have the kinds `:read-failed` and `:write-failed`. Closing one of these streams leaves the descriptor of the process open. Writing to them blocks until P07; see *Istle Roadmap*.
 
-`print` writes strings as they are, and everything else as in source code, including strings inside lists.
-
-`print` writes synchronously until streams arrive in P05; see *Istle Roadmap*.
-
-`repl` prints the value of the last expression of each input, written as in source code. The message of a fault goes to standard error and does not end the session. An error is printed like any other value.
+`repl` writes the value of the last expression of each input to `standard-output`, as in source code. The message of a fault goes to `standard-error` and does not end the session. An error is written like any other value. The session ends when the REPL cannot write.
 
 ## Reading and truth
 

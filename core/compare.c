@@ -28,6 +28,7 @@ static bool equal_outside(struct value a, struct value b) {
     case ISTLE_FLOAT:
         return a.as.floating == b.as.floating;
     case ISTLE_STRING:
+    case ISTLE_BUFFER:
         return a.as.string->length == b.as.string->length &&
                memcmp(a.as.string->bytes, b.as.string->bytes, a.as.string->length) == 0;
     case ISTLE_SYMBOL:
@@ -42,6 +43,8 @@ static bool equal_outside(struct value a, struct value b) {
         return a.as.table->length == b.as.table->length;
     case ISTLE_FUNCTION:
         return a.as.function == b.as.function;
+    case ISTLE_RESOURCE:
+        return a.as.resource == b.as.resource;
     }
     return false;
 }
@@ -166,6 +169,7 @@ static uint32_t hash_simple(struct value value) {
         break;
     }
     case ISTLE_STRING:
+    case ISTLE_BUFFER:
         hash = core_hash_bytes(value.as.string->bytes, value.as.string->length);
         break;
     case ISTLE_SYMBOL:
@@ -173,7 +177,8 @@ static uint32_t hash_simple(struct value value) {
         hash = value.as.symbol->hash;
         break;
     case ISTLE_FUNCTION:
-        hash = mix_wide((uint64_t)(uintptr_t)value.as.function);
+    case ISTLE_RESOURCE:
+        hash = mix_wide((uint64_t)(uintptr_t)value.as.object);
         break;
     default:
         break;

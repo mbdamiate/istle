@@ -40,6 +40,14 @@ struct value core_table(struct table *table) {
     return (struct value){.type = ISTLE_TABLE, .as.table = table};
 }
 
+struct value core_string(struct string *string) {
+    return (struct value){.type = ISTLE_STRING, .as.string = string};
+}
+
+struct value core_buffer(struct string *bytes) {
+    return (struct value){.type = ISTLE_BUFFER, .as.string = bytes};
+}
+
 struct object core_object(enum object_kind kind) {
     return (struct object){.references = 1, .kind = (uint8_t)kind};
 }
@@ -81,11 +89,13 @@ struct function *core_function_new(istle_function *native, struct node *paramete
 struct object *core_counted_object(struct value value) {
     switch (value.type) {
     case ISTLE_STRING:
+    case ISTLE_BUFFER:
     case ISTLE_LIST:
     case ISTLE_VECTOR:
     case ISTLE_TABLE:
     case ISTLE_ERROR:
     case ISTLE_FUNCTION:
+    case ISTLE_RESOURCE:
         return value.as.object;
     default:
         return NULL;
@@ -164,6 +174,13 @@ void core_release_object(void *pointer) {
             drop(function->scope, &dead);
             break;
         }
+        case OBJECT_RESOURCE: {
+            struct resource *resource = (struct resource *)object;
+            if (resource->type->release != NULL) {
+                resource->type->release(resource->data);
+            }
+            break;
+        }
         }
         istle_free(object);
     }
@@ -183,6 +200,8 @@ const char *core_type_name(istle_type type) {
         return "a float";
     case ISTLE_STRING:
         return "a string";
+    case ISTLE_BUFFER:
+        return "a buffer";
     case ISTLE_SYMBOL:
         return "a symbol";
     case ISTLE_KEYWORD:
@@ -197,6 +216,8 @@ const char *core_type_name(istle_type type) {
         return "an error";
     case ISTLE_FUNCTION:
         return "a function";
+    case ISTLE_RESOURCE:
+        return "a resource";
     }
     return "an unknown value";
 }
@@ -211,6 +232,10 @@ bool core_is_collection(struct value value) {
 
 bool core_has_elements(struct value value) {
     return core_is_collection(value) || value.type == ISTLE_ERROR;
+}
+
+bool core_is_stream(struct value value) {
+    return value.type == ISTLE_RESOURCE && value.as.resource->type->stream != NULL;
 }
 
 struct cursor core_cursor(struct value collection) {
@@ -308,6 +333,22 @@ static void append_quoted(struct text *text, const struct string *string) {
     append_words(text, "\"");
 }
 
+/* As the call that creates it, with the bytes one by one unless they are text. */
+static void append_buffer(struct text *text, const struct string *buffer) {
+    append_words(text, "(buffer");
+    if (core_utf8_prefix(buffer->bytes, buffer->length) < buffer->length) {
+        for (size_t i = 0; i < buffer->length; i++) {
+            char digits[8];
+            snprintf(digits, sizeof digits, " %d", (unsigned char)buffer->bytes[i]);
+            append_words(text, digits);
+        }
+    } else if (buffer->length > 0) {
+        append_words(text, " ");
+        append_quoted(text, buffer);
+    }
+    append_words(text, ")");
+}
+
 static void append_atom(struct text *text, struct value value) {
     switch (value.type) {
     case ISTLE_NIL:
@@ -331,6 +372,9 @@ static void append_atom(struct text *text, struct value value) {
     case ISTLE_STRING:
         append_quoted(text, value.as.string);
         break;
+    case ISTLE_BUFFER:
+        append_buffer(text, value.as.string);
+        break;
     case ISTLE_KEYWORD:
         append_words(text, ":");
         append(text, value.as.symbol->name, value.as.symbol->length);
@@ -345,6 +389,11 @@ static void append_atom(struct text *text, struct value value) {
         break; /* the caller writes the elements */
     case ISTLE_FUNCTION:
         append_words(text, "<function>");
+        break;
+    case ISTLE_RESOURCE:
+        append_words(text, "<");
+        append_words(text, value.as.resource->type->name);
+        append_words(text, ">");
         break;
     }
 }
@@ -400,7 +449,7 @@ struct value core_to_text(struct value value) {
     struct string *string = core_string_new(text.length);
     memcpy(string->bytes, text.bytes, text.length);
     istle_free(text.bytes);
-    return (struct value){.type = ISTLE_STRING, .as.string = string};
+    return core_string(string);
 }
 
 /* --- UTF-8 --- */

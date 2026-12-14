@@ -1,0 +1,5 @@
+a
+nil
+<standard-error>
+istle:1:1: expected a stream, got an integer
+exit status 1

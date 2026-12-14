@@ -1,0 +1,7 @@
+(buffer "olá, world") 11 111 161 nil nil
+(buffer) true false 0
+(buffer 255 0 97) 255 [(buffer "tab\t\"")]
+true false false
+1
+olá, world!  á
+(error :invalid-text "the bytes are not valid UTF-8")

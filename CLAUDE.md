@@ -10,7 +10,7 @@ Scope rule: keep it as small as possible and ship something runnable early. The 
 |----------|-------|
 | `STATUS.md` | Work in progress: current phase, next step, blockers. **Read it first in every session.** |
 | `docs/roadmap.md` (*Istle Roadmap*) | Phases, dependencies, done criteria, milestones, and phase status (**Done (date)**). |
-| `docs/adrs.md` (*Istle ADRs*) | Architecture decisions (ADR-001 to ADR-014) and open questions. |
+| `docs/adrs.md` (*Istle ADRs*) | Architecture decisions (ADR-001 to ADR-015) and open questions. |
 | `docs/tech-stack.md` (*Istle Tech Stack*) | Compilers, build tool, sanitizers, test and fuzz tools, with versions, and *Open items* still to decide. |
 | `docs/naming.md` (*Istle Naming Guide*) | Names of built-in functions and special forms, per ADR-002. |
 | `GLOSSARY.md` | Language and runtime terms (fiber, stream, pin, opaque value). No implementation details. |
@@ -58,7 +58,7 @@ The build tool and flags are recorded in *Istle Tech Stack*; change them there f
 - **Immutable by default (ADR-004).** No built-in mutates a value. "Updates" return new values.
 - **Reference counting (ADR-005).** In-place reuse when a value has a single reference is an optimization of the runtime, never visible to programs.
 - **Errors as values (ADR-006, ADR-014).** Functions that can fail return their plain value or an error, and `try` propagates it. A defect in the program is a *fault*, which ends it: never call one an error, in code or documents. No exceptions, and no `longjmp` across the plugin API.
-- **Streams (ADR-007).** All I/O goes through the stream interface (read, write, close on buffers). Stream operations never block: they return "not ready" and what to wait on.
+- **Streams (ADR-007).** All I/O goes through the stream interface (read, write, close on buffers). Stream operations never block: they return "not ready" and what to wait on. A stream is a resource with stream operations (ADR-015).
 - **Fibers (ADR-008).** Cooperative fibers on a single thread; the event loop is a plugin.
 - **Macros (ADR-009, proposed).** Unhygienic macros with automatic unique names in templates.
 

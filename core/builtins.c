@@ -2,6 +2,7 @@
 
 #include <inttypes.h>
 #include <math.h>
+#include <string.h>
 
 /* The core functions of the Istle Naming Guide. */
 
@@ -250,18 +251,18 @@ static istle_status values(istle_context *context, size_t count, const istle_val
     return ISTLE_OK;
 }
 
-/* --- Sequences and tables --- */
+/* --- Sequences, tables and buffers --- */
 
-/* Checks the arguments of a function that takes a collection and perhaps more. */
+/* Checks the arguments of a function that takes a collection or a buffer, and perhaps more. */
 static istle_status check_collection(istle_context *context, const char *name, size_t count,
                                      size_t expected, const istle_value *arguments) {
     if (check_count(context, name, count, expected) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    if (core_is_collection(arguments[0]->value)) {
+    if (core_is_collection(arguments[0]->value) || arguments[0]->value.type == ISTLE_BUFFER) {
         return ISTLE_OK;
     }
-    return core_fault(context, "%s: expected a list, a vector or a table, got %s", name,
+    return core_fault(context, "%s: expected a list, a vector, a table or a buffer, got %s", name,
                       core_type_name(arguments[0]->value.type));
 }
 
@@ -269,6 +270,10 @@ static istle_status is_empty(istle_context *context, size_t count, const istle_v
                              istle_value *result) {
     if (check_collection(context, "empty?", count, 1, arguments) != ISTLE_OK) {
         return ISTLE_FAULT;
+    }
+    if (arguments[0]->value.type == ISTLE_BUFFER) {
+        *result = istle_boolean(context, arguments[0]->value.as.string->length == 0);
+        return ISTLE_OK;
     }
     struct cursor cursor = core_cursor(arguments[0]->value);
     struct value ignored;
@@ -287,6 +292,8 @@ static istle_status length(istle_context *context, size_t count, const istle_val
         elements = collection.as.table->length;
     } else if (collection.type == ISTLE_VECTOR) {
         elements = collection.as.vector->length;
+    } else if (collection.type == ISTLE_BUFFER) {
+        elements = collection.as.string->length;
     } else {
         for (const struct node *node = collection.as.list; node != NULL; node = node->rest) {
             elements++;
@@ -296,8 +303,9 @@ static istle_status length(istle_context *context, size_t count, const istle_val
     return ISTLE_OK;
 }
 
-static istle_status get_from_sequence(istle_context *context, const istle_value *arguments,
-                                      istle_value *result) {
+/* An element of a sequence or a byte of a buffer. */
+static istle_status get_at_index(istle_context *context, const istle_value *arguments,
+                                 istle_value *result) {
     if (check_type(context, "get", arguments[1], ISTLE_INTEGER) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
@@ -307,6 +315,13 @@ static istle_status get_from_sequence(istle_context *context, const istle_value 
         if (has_index(sequence.as.vector, index)) {
             struct value item = core_vector_get(sequence.as.vector, (size_t)index);
             *result = core_handle(context, core_retain(item));
+        }
+        return ISTLE_OK;
+    }
+    if (sequence.type == ISTLE_BUFFER) {
+        const struct string *buffer = sequence.as.string;
+        if (index >= 0 && (uint64_t)index < buffer->length) {
+            *result = istle_integer(context, (unsigned char)buffer->bytes[index]);
         }
         return ISTLE_OK;
     }
@@ -327,7 +342,7 @@ static istle_status get(istle_context *context, size_t count, const istle_value 
         return ISTLE_FAULT;
     }
     if (arguments[0]->value.type != ISTLE_TABLE) {
-        return get_from_sequence(context, arguments, result);
+        return get_at_index(context, arguments, result);
     }
     const struct value *value = core_table_get(arguments[0]->value.as.table, arguments[1]->value);
     if (value != NULL) {
@@ -401,6 +416,204 @@ static istle_status error_data(istle_context *context, size_t count, const istle
     }
     *result = core_handle(context, core_error_data(context, arguments[0]->value));
     return ISTLE_OK;
+}
+
+/* --- Strings and buffers --- */
+
+static bool has_bytes(struct value value) {
+    return value.type == ISTLE_STRING || value.type == ISTLE_BUFFER;
+}
+
+/* Joins strings, buffers and integers, each of which stands for one byte. */
+static struct string *join(size_t count, const istle_value *parts) {
+    size_t length = 0;
+    for (size_t i = 0; i < count; i++) {
+        length += has_bytes(parts[i]->value) ? parts[i]->value.as.string->length : 1;
+    }
+    struct string *joined = core_string_new(length);
+    char *end = joined->bytes;
+    for (size_t i = 0; i < count; i++) {
+        struct value part = parts[i]->value;
+        if (has_bytes(part)) {
+            memcpy(end, part.as.string->bytes, part.as.string->length);
+            end += part.as.string->length;
+        } else {
+            *end++ = (char)(unsigned char)part.as.integer;
+        }
+    }
+    return joined;
+}
+
+static istle_status buffer(istle_context *context, size_t count, const istle_value *arguments,
+                           istle_value *result) {
+    for (size_t i = 0; i < count; i++) {
+        struct value part = arguments[i]->value;
+        if (part.type != ISTLE_INTEGER && !has_bytes(part)) {
+            return core_fault(context, "buffer: expected a string, a buffer or an integer, got %s",
+                              core_type_name(part.type));
+        }
+        if (part.type == ISTLE_INTEGER && (part.as.integer < 0 || part.as.integer > 255)) {
+            return core_fault(context, "buffer: expected a byte from 0 to 255, got %" PRId64,
+                              part.as.integer);
+        }
+    }
+    *result = core_handle(context, core_buffer(join(count, arguments)));
+    return ISTLE_OK;
+}
+
+static istle_status string(istle_context *context, size_t count, const istle_value *arguments,
+                           istle_value *result) {
+    for (size_t i = 0; i < count; i++) {
+        if (!has_bytes(arguments[i]->value)) {
+            return core_fault(context, "string: expected a string or a buffer, got %s",
+                              core_type_name(arguments[i]->value.type));
+        }
+    }
+    struct string *joined = join(count, arguments);
+    if (core_utf8_prefix(joined->bytes, joined->length) < joined->length) {
+        core_release_object(joined);
+        return istle_error(context, "invalid-text", "the bytes are not valid UTF-8", NULL, result);
+    }
+    *result = core_handle(context, core_string(joined));
+    return ISTLE_OK;
+}
+
+/* --- Streams --- */
+
+#define READ_SIZE 4096
+
+static istle_status check_stream(istle_context *context, const char *name, istle_value value) {
+    if (core_is_stream(value->value)) {
+        return ISTLE_OK;
+    }
+    return core_fault(context, "%s: expected a stream, got %s", name,
+                      core_type_name(value->value.type));
+}
+
+/* Gives the program the error in the answer of a stream that did not do what was asked. */
+static istle_status give_error(istle_context *context, const istle_stream_answer *answer,
+                               istle_value *result) {
+    if (answer->state == ISTLE_STREAM_NOT_READY) {
+        return istle_error(context, "not-ready", "the stream is not ready", NULL, result);
+    }
+    *result = answer->error;
+    return ISTLE_OK;
+}
+
+static istle_status read_stream(istle_context *context, size_t count, const istle_value *arguments,
+                                istle_value *result) {
+    char bytes[READ_SIZE];
+    istle_stream_answer answer;
+    if (check_count(context, "read", count, 1) != ISTLE_OK ||
+        check_stream(context, "read", arguments[0]) != ISTLE_OK ||
+        istle_stream_read(context, arguments[0], bytes, sizeof bytes, &answer) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    if (answer.state == ISTLE_STREAM_END) {
+        return ISTLE_OK;
+    }
+    if (answer.state != ISTLE_STREAM_READY) {
+        return give_error(context, &answer, result);
+    }
+    *result = istle_buffer(context, bytes, answer.count);
+    return ISTLE_OK;
+}
+
+static istle_status write_stream(istle_context *context, size_t count, const istle_value *arguments,
+                                 istle_value *result) {
+    if (check_count(context, "write", count, 2) != ISTLE_OK ||
+        check_stream(context, "write", arguments[0]) != ISTLE_OK ||
+        check_type(context, "write", arguments[1], ISTLE_BUFFER) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    const struct string *buffer = arguments[1]->value.as.string;
+    istle_stream_answer answer;
+    if (istle_stream_write(context, arguments[0], buffer->bytes, buffer->length, &answer) !=
+        ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    if (answer.state != ISTLE_STREAM_READY) {
+        return give_error(context, &answer, result);
+    }
+    *result = istle_buffer(context, buffer->bytes + answer.count, buffer->length - answer.count);
+    return ISTLE_OK;
+}
+
+static istle_status close_stream(istle_context *context, size_t count, const istle_value *arguments,
+                                 istle_value *result) {
+    istle_stream_answer answer;
+    if (check_count(context, "close", count, 1) != ISTLE_OK ||
+        check_stream(context, "close", arguments[0]) != ISTLE_OK ||
+        istle_stream_close(context, arguments[0], &answer) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    return answer.state == ISTLE_STREAM_READY ? ISTLE_OK : give_error(context, &answer, result);
+}
+
+/* The values separated by spaces, with a line break at the end. The caller frees it. */
+static char *make_line(size_t count, const istle_value *values, size_t *length) {
+    char *line = istle_allocate(1);
+    line[0] = '\n';
+    *length = 1;
+    for (size_t i = 0; i < count; i++) {
+        struct value value = values[i]->value;
+        struct value text = value.type == ISTLE_STRING ? core_retain(value) : core_to_text(value);
+        size_t added = text.as.string->length;
+        line = istle_reallocate(line, *length + added + 1);
+        if (i > 0) {
+            line[*length - 1] = ' ';
+        } else {
+            *length = 0;
+        }
+        memcpy(line + *length, text.as.string->bytes, added);
+        *length += added;
+        line[(*length)++] = '\n';
+        core_release(text);
+    }
+    return line;
+}
+
+static istle_status write_line(istle_context *context, istle_value stream, size_t count,
+                               const istle_value *values, istle_value *result) {
+    size_t length;
+    char *line = make_line(count, values, &length);
+    istle_status status = ISTLE_OK;
+    istle_stream_answer answer = {.state = ISTLE_STREAM_READY};
+    for (size_t written = 0; written < length; written += answer.count) {
+        status = istle_stream_write(context, stream, line + written, length - written, &answer);
+        if (status != ISTLE_OK || answer.state != ISTLE_STREAM_READY) {
+            break;
+        }
+    }
+    istle_free(line);
+    if (status != ISTLE_OK || answer.state == ISTLE_STREAM_READY) {
+        return status;
+    }
+    return give_error(context, &answer, result);
+}
+
+static istle_status print(istle_context *context, size_t count, const istle_value *arguments,
+                          istle_value *result) {
+    istle_value stream;
+    if (istle_global_get(context, "standard-output", &stream) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    if (!core_is_stream(stream->value)) {
+        return core_fault(context, "print: expected standard-output to be a stream, got %s",
+                          core_type_name(stream->value.type));
+    }
+    return write_line(context, stream, count, arguments, result);
+}
+
+static istle_status print_to(istle_context *context, size_t count, const istle_value *arguments,
+                             istle_value *result) {
+    if (count == 0) {
+        return core_fault(context, "print-to: expected at least 1 argument, got 0");
+    }
+    if (check_stream(context, "print-to", arguments[0]) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    return write_line(context, arguments[0], count - 1, arguments + 1, result);
 }
 
 /* --- Numbers --- */
@@ -552,6 +765,13 @@ void core_register_builtins(istle_context *context) {
         {"error", error},
         {"error?", is_error},
         {"error-data", error_data},
+        {"buffer", buffer},
+        {"string", string},
+        {"read", read_stream},
+        {"write", write_stream},
+        {"close", close_stream},
+        {"print", print},
+        {"print-to", print_to},
     };
     for (size_t i = 0; i < sizeof builtins / sizeof builtins[0]; i++) {
         core_define_native(context, builtins[i].name, builtins[i].function);

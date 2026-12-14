@@ -4,7 +4,8 @@
 /*
  * The public API of Istle, for embedders and plugins.
  *
- * ABI 0 is unstable: anything here may change until ABI 1.
+ * The ABI version grows only when something that exists changes in an incompatible way. Additions
+ * do not change it, so a switch over the enumerations below needs a default case.
  *
  * Functions that can fault return a status and leave a message in the context. A fault is a defect,
  * such as a value of the wrong type, and ends the evaluation. What can go wrong in a correct
@@ -23,7 +24,7 @@
 extern "C" {
 #endif
 
-#define ISTLE_ABI_VERSION 0
+#define ISTLE_ABI_VERSION 1
 
 /* An independent instance of the language. */
 typedef struct istle_context istle_context;
@@ -44,18 +45,20 @@ typedef enum {
     ISTLE_INTEGER,
     ISTLE_FLOAT,
     ISTLE_STRING,
+    ISTLE_BUFFER,
     ISTLE_SYMBOL,
     ISTLE_KEYWORD,
     ISTLE_LIST,
     ISTLE_VECTOR,
     ISTLE_TABLE,
     ISTLE_ERROR,
-    ISTLE_FUNCTION
+    ISTLE_FUNCTION,
+    ISTLE_RESOURCE
 } istle_type;
 
 /*
  * The single entry point of a plugin. It calls istle_plugin_declare first, then registers the
- * plugin's functions.
+ * plugin's functions and defines its other values.
  */
 typedef istle_status istle_init(istle_context *context);
 
@@ -103,6 +106,15 @@ typedef size_t istle_scope;
 istle_scope istle_scope_open(const istle_context *context);
 void istle_scope_close(istle_context *context, istle_scope scope);
 
+/*
+ * Keeps a value beyond the scope it belongs to. Returns another handle to it, valid until
+ * istle_unpin or the end of the context, which releases the values still pinned.
+ */
+istle_value istle_pin(istle_context *context, istle_value value);
+
+/* Takes a handle that istle_pin returned, or NULL, which it ignores. */
+void istle_unpin(istle_value pinned);
+
 /* --- Memory --- */
 
 /* The allocator of the core, shared by all contexts. These never return NULL. */
@@ -118,6 +130,14 @@ istle_status istle_plugin_declare(istle_context *context, const char *name, uint
 istle_status istle_function_register(istle_context *context, const char *name,
                                      istle_function *function);
 
+/* --- Global names --- */
+
+/* Gives the name a value, as define does. Faults if the name is not valid. */
+istle_status istle_global_define(istle_context *context, const char *name, istle_value value);
+
+/* Faults if the name has no value. */
+istle_status istle_global_get(istle_context *context, const char *name, istle_value *result);
+
 /* --- Values --- */
 
 istle_type istle_type_of(istle_value value);
@@ -132,6 +152,9 @@ istle_status istle_float(istle_context *context, double value, istle_value *resu
 /* Copies the bytes. Faults if they are not valid UTF-8. */
 istle_status istle_string(istle_context *context, const char *bytes, size_t length,
                           istle_value *result);
+
+/* Copies the bytes, which can be any. */
+istle_value istle_buffer(istle_context *context, const char *bytes, size_t length);
 
 /* Copies the name, which comes without the colon. Faults if a keyword cannot have it. */
 istle_status istle_keyword(istle_context *context, const char *name, istle_value *result);
@@ -151,6 +174,10 @@ istle_status istle_get_float(istle_context *context, istle_value value, double *
 istle_status istle_get_string(istle_context *context, istle_value value, const char **bytes,
                               size_t *length);
 
+/* The bytes live as long as the value. */
+istle_status istle_get_buffer(istle_context *context, istle_value value, const char **bytes,
+                              size_t *length);
+
 /* The name has no colon and lives as long as the context. */
 istle_status istle_get_keyword(istle_context *context, istle_value value, const char **name);
 
@@ -160,6 +187,81 @@ istle_status istle_table_get(istle_context *context, istle_value table, istle_va
 
 /* A string with the value written as in source code; a string gets quotes and escapes. */
 istle_value istle_to_text(istle_context *context, istle_value value);
+
+/* --- Streams --- */
+
+typedef enum {
+    ISTLE_STREAM_READY,     /* count bytes were read or written, or the stream was closed */
+    ISTLE_STREAM_END,       /* there is nothing more to read */
+    ISTLE_STREAM_NOT_READY, /* nothing was done yet; wait says what to watch */
+    ISTLE_STREAM_ERROR      /* error holds the value that says what went wrong */
+} istle_stream_state;
+
+/* What a stream that is not ready waits for. */
+typedef struct {
+    int descriptor; /* of the operating system; -1 when there is none to watch */
+    bool writing;   /* whether to wait until it can be written, instead of read */
+} istle_wait;
+
+typedef struct {
+    istle_stream_state state;
+    size_t count;
+    istle_wait wait;
+    istle_value error;
+} istle_stream_answer;
+
+/*
+ * How a plugin implements a stream. The operations never block. They fill in the answer, which
+ * starts as ready, with a count of 0, no descriptor and no error, and they return ISTLE_OK unless
+ * they fault.
+ *
+ * read and write are NULL when the stream does not support them. They are only called with room for
+ * at least one byte, or with at least one byte to write, and ready then means a count of at least
+ * one. None of them is called again once the stream is closed, which happens when close answers
+ * anything but not ready. A NULL close has nothing to do.
+ */
+typedef struct {
+    istle_status (*read)(istle_context *context, void *data, char *bytes, size_t capacity,
+                         istle_stream_answer *answer);
+    istle_status (*write)(istle_context *context, void *data, const char *bytes, size_t length,
+                          istle_stream_answer *answer);
+    istle_status (*close)(istle_context *context, void *data, istle_stream_answer *answer);
+} istle_stream_operations;
+
+/*
+ * Use a stream from C, as plugins that build one stream on top of another do. They fault if the
+ * value is not a stream, if it is closed or if it does not support the operation. Closing a closed
+ * stream does nothing.
+ */
+istle_status istle_stream_read(istle_context *context, istle_value stream, char *bytes,
+                               size_t capacity, istle_stream_answer *answer);
+istle_status istle_stream_write(istle_context *context, istle_value stream, const char *bytes,
+                                size_t length, istle_stream_answer *answer);
+istle_status istle_stream_close(istle_context *context, istle_value stream,
+                                istle_stream_answer *answer);
+
+/* --- Resources --- */
+
+/*
+ * A type of value that belongs to a plugin, such as a file. It must outlive the contexts that use
+ * it, so it is usually static. Its address tells it from the others.
+ *
+ * release, which may be NULL, is called exactly once, when nothing refers to the resource anymore.
+ * If the resource is a stream, it may not have been closed. Of this API, release can only use
+ * istle_unpin and istle_free.
+ */
+typedef struct {
+    const char *name; /* such as "file", for messages */
+    void (*release)(void *data);
+    const istle_stream_operations *stream; /* NULL when it is not a stream */
+} istle_resource_type;
+
+/* Creates a resource, which takes over the data. */
+istle_value istle_resource(istle_context *context, const istle_resource_type *type, void *data);
+
+/* Faults if the value is not a resource of this type. */
+istle_status istle_get_resource(istle_context *context, istle_value value,
+                                const istle_resource_type *type, void **data);
 
 /* --- Errors and faults --- */
 

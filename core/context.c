@@ -106,6 +106,57 @@ void istle_scope_close(istle_context *context, istle_scope scope) {
     }
 }
 
+/* --- Pins --- */
+
+static void link_pin(struct pin **list, struct pin *pin) {
+    pin->next = *list;
+    pin->link = list;
+    if (pin->next != NULL) {
+        pin->next->link = &pin->next;
+    }
+    *list = pin;
+}
+
+static void unlink_pin(struct pin *pin) {
+    *pin->link = pin->next;
+    if (pin->next != NULL) {
+        pin->next->link = pin->link;
+    }
+}
+
+istle_value istle_pin(istle_context *context, istle_value value) {
+    struct pin *pin = istle_allocate(sizeof *pin);
+    pin->slot.value = core_retain(value->value);
+    link_pin(&context->pins, pin);
+    return &pin->slot;
+}
+
+void istle_unpin(istle_value pinned) {
+    if (pinned == NULL) {
+        return;
+    }
+    struct pin *pin = (struct pin *)pinned; /* only handles are read-only */
+    struct value value = pin->slot.value;
+    unlink_pin(pin);
+    istle_free(pin);
+    core_release(value); /* last, as it may release a resource that unpins others */
+}
+
+/*
+ * Releases the values still pinned. The pins themselves move to another list, since a resource
+ * released from here on may still unpin them.
+ */
+static void empty_pins(istle_context *context, struct pin **emptied) {
+    while (context->pins != NULL) {
+        struct pin *pin = context->pins;
+        struct value value = pin->slot.value;
+        pin->slot.value = core_nil();
+        unlink_pin(pin);
+        link_pin(emptied, pin);
+        core_release(value);
+    }
+}
+
 /* --- Faults --- */
 
 static char *format_message(const char *format, va_list arguments) {
@@ -180,7 +231,9 @@ void istle_context_destroy(istle_context *context) {
     while (chunk->previous != NULL) {
         chunk = chunk->previous;
     }
+    struct pin *emptied = NULL;
     istle_scope_close(context, 0);
+    empty_pins(context, &emptied);
     while (chunk != NULL) {
         struct slot_chunk *next = chunk->next;
         istle_free(chunk);
@@ -196,6 +249,9 @@ void istle_context_destroy(istle_context *context) {
             istle_free(symbol);
             symbol = next;
         }
+    }
+    while (emptied != NULL) {
+        istle_unpin(&emptied->slot);
     }
     istle_free(context->buckets);
     istle_free(context->fault);

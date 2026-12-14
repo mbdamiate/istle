@@ -1,0 +1,10 @@
+(define hello (buffer "olá" 44 32 (buffer "world")))
+(print hello (length hello) (get hello 0) (get hello 3) (get hello 99) (get hello -1))
+(print (buffer) (empty? (buffer)) (empty? hello) (length (buffer)))
+(print (buffer 255 0 "a") (get (buffer 255) 0) [(buffer "tab\t\"")])
+(print (= (buffer "a") (buffer 97)) (= (buffer "a") "a") (= (buffer 1) (buffer 2)))
+(print (get (table (buffer "key") 1) (buffer "key")))
+
+; A string comes back only if the bytes are valid UTF-8.
+(print (string hello "!") (string) (string (buffer 195) (buffer 161)))
+(print (string (buffer 255)))

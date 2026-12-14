@@ -16,7 +16,7 @@ static uint32_t hash_name(const char *name, size_t length) { /* FNV-1a */
 
 static void grow_buckets(istle_context *context) {
     size_t count = context->bucket_count == 0 ? 64 : context->bucket_count * 2;
-    struct symbol **buckets = core_allocate(count * sizeof *buckets);
+    struct symbol **buckets = istle_allocate(count * sizeof *buckets);
     for (size_t i = 0; i < count; i++) {
         buckets[i] = NULL;
     }
@@ -29,7 +29,7 @@ static void grow_buckets(istle_context *context) {
             symbol = next;
         }
     }
-    core_free(context->buckets);
+    istle_free(context->buckets);
     context->buckets = buckets;
     context->bucket_count = count;
 }
@@ -49,7 +49,7 @@ struct symbol *core_intern(istle_context *context, const char *name, size_t leng
         grow_buckets(context);
     }
     struct symbol **bucket = &context->buckets[hash % context->bucket_count];
-    struct symbol *symbol = core_allocate(sizeof *symbol + length + 1);
+    struct symbol *symbol = istle_allocate(sizeof *symbol + length + 1);
     *symbol = (struct symbol){.next = *bucket, .hash = hash, .length = length};
     memcpy(symbol->name, name, length);
     symbol->name[length] = '\0';
@@ -74,7 +74,8 @@ void core_define_native(istle_context *context, const char *name, istle_function
 /* --- Scopes --- */
 
 static struct slot_chunk *new_chunk(struct slot_chunk *previous) {
-    struct slot_chunk *chunk = core_allocate(sizeof *chunk);
+    struct slot_chunk *chunk = istle_allocate(sizeof *chunk);
+    chunk->before = previous == NULL ? 0 : previous->before + previous->used;
     chunk->previous = previous;
     chunk->next = NULL;
     chunk->used = 0;
@@ -95,19 +96,18 @@ istle_value core_handle(istle_context *context, struct value value) {
     return slot;
 }
 
-struct slot_mark core_scope_open(const istle_context *context) {
-    return (struct slot_mark){.chunk = context->slots, .used = context->slots->used};
+istle_scope istle_scope_open(const istle_context *context) {
+    return context->slots->before + context->slots->used;
 }
 
 /* Emptied chunks stay allocated for the next scopes. */
-void core_scope_close(istle_context *context, struct slot_mark mark) {
+void istle_scope_close(istle_context *context, istle_scope scope) {
     for (;;) {
         struct slot_chunk *chunk = context->slots;
-        size_t keep = chunk == mark.chunk ? mark.used : 0;
-        while (chunk->used > keep) {
+        while (chunk->used > 0 && chunk->before + chunk->used > scope) {
             core_release(chunk->slots[--chunk->used].value);
         }
-        if (chunk == mark.chunk) {
+        if (chunk->before <= scope) {
             return;
         }
         context->slots = chunk->previous;
@@ -122,7 +122,7 @@ static char *format_message(const char *format, va_list arguments) {
     int length = vsnprintf(NULL, 0, format, copy);
     va_end(copy);
     size_t size = length < 0 ? 1 : (size_t)length + 1;
-    char *message = core_allocate(size);
+    char *message = istle_allocate(size);
     message[0] = '\0';
     vsnprintf(message, size, format, arguments);
     return message;
@@ -131,7 +131,7 @@ static char *format_message(const char *format, va_list arguments) {
 /* The arguments may include the current message, so that one is freed last. */
 static void set_error(istle_context *context, const char *format, va_list arguments) {
     char *message = format_message(format, arguments);
-    core_free(context->error);
+    istle_free(context->error);
     context->error = message;
 }
 
@@ -145,7 +145,7 @@ istle_status core_fail(istle_context *context, const char *format, ...) {
 }
 
 void core_clear_error(istle_context *context) {
-    core_free(context->error);
+    istle_free(context->error);
     context->error = NULL;
 }
 
@@ -168,7 +168,7 @@ istle_context *istle_context_create(void) {
         {"define", SPECIAL_DEFINE}, {"fn", SPECIAL_FN}, {"let", SPECIAL_LET},
         {"if", SPECIAL_IF},         {"do", SPECIAL_DO}, {"quote", SPECIAL_QUOTE},
     };
-    istle_context *context = core_allocate(sizeof *context);
+    istle_context *context = istle_allocate(sizeof *context);
     *context = (istle_context){.slots = new_chunk(NULL)};
     for (size_t i = 0; i < sizeof specials / sizeof specials[0]; i++) {
         core_intern(context, specials[i].name, strlen(specials[i].name))->special =
@@ -187,10 +187,10 @@ void istle_context_destroy(istle_context *context) {
     while (chunk->previous != NULL) {
         chunk = chunk->previous;
     }
-    core_scope_close(context, (struct slot_mark){.chunk = chunk, .used = 0});
+    istle_scope_close(context, 0);
     while (chunk != NULL) {
         struct slot_chunk *next = chunk->next;
-        core_free(chunk);
+        istle_free(chunk);
         chunk = next;
     }
     for (size_t i = 0; i < context->bucket_count; i++) {
@@ -200,11 +200,11 @@ void istle_context_destroy(istle_context *context) {
             if (symbol->defined) {
                 core_release(symbol->global);
             }
-            core_free(symbol);
+            istle_free(symbol);
             symbol = next;
         }
     }
-    core_free(context->buckets);
-    core_free(context->error);
-    core_free(context);
+    istle_free(context->buckets);
+    istle_free(context->error);
+    istle_free(context);
 }

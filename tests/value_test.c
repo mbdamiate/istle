@@ -63,6 +63,43 @@ static void test_deep_values(void) {
     core_release_object(frame);
 }
 
+static void test_vectors(void) {
+    struct value text = string("shared");
+    struct vector *vector = core_vector_new(3);
+    core_vector_append(vector, core_integer(1));
+    core_vector_append(vector, core_retain(text));
+    core_vector_append(vector, core_integer(3));
+    struct vector *rest = core_vector_rest(vector);
+    struct vector *last = core_vector_rest(rest);
+    struct vector *none = core_vector_rest(last);
+    CHECK(vector->object.references == 3); /* both share the storage of the first */
+    CHECK(rest->length == 2 && last->length == 1 && none->length == 0 && none->owner == NULL);
+    CHECK(last->items[0].as.integer == 3);
+    core_release_object(rest);
+    core_release_object(vector);
+    CHECK(text.as.object->references == 2);
+    core_release_object(last);
+    CHECK(text.as.object->references == 1);
+    core_release_object(none);
+    core_release(text);
+}
+
+static void test_deep_vectors(void) {
+    struct value a = core_integer(1);
+    struct value b = core_integer(1);
+    for (int i = 0; i < 200000; i++) {
+        struct vector *vector = core_vector_new(1);
+        core_vector_append(vector, a);
+        a = core_vector(vector);
+        vector = core_vector_new(1);
+        core_vector_append(vector, b);
+        b = core_vector(vector);
+    }
+    CHECK(core_equal(a, b));
+    core_release(a);
+    core_release(b);
+}
+
 static void test_utf8_prefix(void) {
     CHECK(core_utf8_prefix("", 0) == 0);
     CHECK(core_utf8_prefix("a\0b", 3) == 3);
@@ -91,12 +128,12 @@ static void test_scopes(void) {
     istle_context *context = istle_context_create();
     struct value text = string("kept");
     istle_value outer = core_handle(context, core_retain(text));
-    struct slot_mark mark = core_scope_open(context);
+    istle_scope scope = istle_scope_open(context);
     for (int i = 0; i < 3 * CORE_SLOTS_PER_CHUNK; i++) {
         core_handle(context, core_retain(text));
     }
     CHECK(text.as.object->references == 2 + 3 * CORE_SLOTS_PER_CHUNK);
-    core_scope_close(context, mark);
+    istle_scope_close(context, scope);
     CHECK(text.as.object->references == 2);
     CHECK(istle_type_of(outer) == ISTLE_STRING);
     istle_context_destroy(context);
@@ -109,6 +146,8 @@ int main(void) {
     RUN(test_references);
     RUN(test_objectless_values);
     RUN(test_deep_values);
+    RUN(test_vectors);
+    RUN(test_deep_vectors);
     RUN(test_utf8_prefix);
     RUN(test_symbols);
     RUN(test_scopes);

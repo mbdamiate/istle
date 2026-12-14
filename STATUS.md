@@ -1,13 +1,13 @@
 # Status
 
-**Current phase:** P02 REPL and basic data (not started)
+**Current phase:** P03 Tables (not started)
 
-**Next step:** on branch `p02-repl`, refine the scope of P02 in *Istle Roadmap* and propose its decisions for approval.
+**Next step:** on branch `p03-tables`, refine the scope of P03 in *Istle Roadmap* and propose its decisions for approval.
 
-**Pending decisions (P02):**
+**Pending decisions (P03):**
 
-- The syntax of vectors, keywords and floats.
-- How integers and floats mix in arithmetic and comparison.
-- Where the REPL reads its input from, since the core performs no I/O and streams arrive in P05.
+- The syntax of tables, and which values can be keys.
+- The functions that read and update tables and vectors, and whether `get` also serves tables.
+- The persistent structures for vectors and tables.
 
 **Blockers:** none

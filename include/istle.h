@@ -27,20 +27,25 @@ extern "C" {
 typedef struct istle_context istle_context;
 
 /*
- * An opaque value. It stays valid until the plugin call that received or created it returns;
- * outside any call, until the context is destroyed. It belongs to a single context.
+ * An opaque value. It stays valid until the scope it was created in closes: the innermost one
+ * opened with istle_scope_open, otherwise the plugin call that received or created it, otherwise
+ * the context. It belongs to a single context.
  */
 typedef const struct istle_slot *istle_value;
 
-typedef enum { ISTLE_OK, ISTLE_ERROR } istle_status;
+/* ISTLE_INCOMPLETE is an error that only istle_evaluate reports. */
+typedef enum { ISTLE_OK, ISTLE_ERROR, ISTLE_INCOMPLETE } istle_status;
 
 typedef enum {
     ISTLE_NIL,
     ISTLE_BOOLEAN,
     ISTLE_INTEGER,
+    ISTLE_FLOAT,
     ISTLE_STRING,
     ISTLE_SYMBOL,
+    ISTLE_KEYWORD,
     ISTLE_LIST,
+    ISTLE_VECTOR,
     ISTLE_FUNCTION
 } istle_type;
 
@@ -68,12 +73,34 @@ istle_status istle_plugin_load(istle_context *context, istle_init *init);
 /*
  * Reads all of the source, then evaluates each expression in order. *result receives the value of
  * the last one; result may be NULL. The name identifies the source in error messages.
+ *
+ * Returns ISTLE_INCOMPLETE, having evaluated nothing, when the source ends in the middle of an
+ * expression, so that more text could complete it.
  */
 istle_status istle_evaluate(istle_context *context, const char *name, const char *source,
                             size_t length, istle_value *result);
 
 /* The message of the latest failure, valid until the next call that takes the context. */
 const char *istle_error_message(const istle_context *context);
+
+/* --- Scopes --- */
+
+/*
+ * Closing a scope releases every value created since it was opened. Scopes nest, and closing one
+ * closes those opened after it. A plugin function closes only the scopes it opened; those left open
+ * close when it returns.
+ */
+typedef size_t istle_scope;
+
+istle_scope istle_scope_open(const istle_context *context);
+void istle_scope_close(istle_context *context, istle_scope scope);
+
+/* --- Memory --- */
+
+/* The allocator of the core, shared by all contexts. These never return NULL. */
+void *istle_allocate(size_t size);
+void *istle_reallocate(void *memory, size_t size); /* memory may be NULL */
+void istle_free(void *memory);                     /* ignores NULL */
 
 /* --- For init functions --- */
 
@@ -91,13 +118,17 @@ istle_value istle_nil(istle_context *context);
 istle_value istle_boolean(istle_context *context, bool value);
 istle_value istle_integer(istle_context *context, int64_t value);
 
+/* Fails if the number is infinite or not a number, which the language does not have. */
+istle_status istle_float(istle_context *context, double value, istle_value *result);
+
 /* Copies the bytes. Fails if they are not valid UTF-8. */
 istle_status istle_string(istle_context *context, const char *bytes, size_t length,
                           istle_value *result);
 
-/* The getters fail when the value has another type. */
+/* The getters fail when the value has another type; integers and floats do not convert. */
 istle_status istle_get_boolean(istle_context *context, istle_value value, bool *result);
 istle_status istle_get_integer(istle_context *context, istle_value value, int64_t *result);
+istle_status istle_get_float(istle_context *context, istle_value value, double *result);
 
 /*
  * The bytes live as long as the value. A null byte follows them, but they may also contain null

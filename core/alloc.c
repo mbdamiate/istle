@@ -4,14 +4,14 @@
 
 /* Running out of memory is unrecoverable (ADR-006). */
 
-void *core_allocate(size_t size) { return core_reallocate(NULL, size); }
+void *istle_allocate(size_t size) { return istle_reallocate(NULL, size); }
 
-void *core_reallocate(void *memory, size_t size) {
-    void *result = realloc(memory, size);
+void *istle_reallocate(void *memory, size_t size) {
+    void *result = realloc(memory, size == 0 ? 1 : size); /* NULL only ever means failure */
     if (result == NULL) {
         abort();
     }
     return result;
 }
 
-void core_free(void *memory) { free(memory); }
+void istle_free(void *memory) { free(memory); }

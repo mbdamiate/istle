@@ -59,6 +59,10 @@ $(BUILD)/test/obj/%.o: %.c
 	@mkdir -p $(@D)
 	$(CC) $(ISTLE_CFLAGS) $(SANITIZE) -c $< -o $@
 
+# Warnings in third-party code are not ours to fix.
+$(BUILD)/obj/plugins/repl/line_editor.o $(BUILD)/test/obj/plugins/repl/line_editor.o: \
+	ISTLE_CFLAGS += -w
+
 $(BUILD)/test/%_test: $(BUILD)/test/obj/tests/%_test.o $(TEST_LIB_OBJS)
 	$(CC) $(SANITIZE) $(LDFLAGS) $^ -o $@
 

@@ -1,6 +1,7 @@
 #include "istle.h"
 #include "test.h"
 
+#include <math.h>
 #include <string.h>
 
 /* Uses only the public header, as an embedder or a plugin would. */
@@ -192,6 +193,62 @@ static void test_values(void) {
     istle_context_destroy(context);
 }
 
+static void test_floats(void) {
+    istle_context *context = istle_context_create();
+    istle_value value;
+    double number = 0;
+    CHECK(istle_float(context, 1.5, &value) == ISTLE_OK);
+    CHECK(istle_type_of(value) == ISTLE_FLOAT);
+    CHECK(istle_get_float(context, value, &number) == ISTLE_OK && number == 1.5);
+    CHECK(failed_with(context, istle_float(context, HUGE_VAL, &value),
+                      "float is not a finite number"));
+    CHECK(failed_with(context, istle_get_float(context, istle_integer(context, 1), &number),
+                      "expected a float, got an integer"));
+    istle_context_destroy(context);
+}
+
+static void test_incomplete(void) {
+    istle_context *context = istle_context_create();
+    CHECK(istle_plugin_load(context, init) == ISTLE_OK);
+    CHECK(evaluate(context, "(define x 1) (+ x", NULL) == ISTLE_INCOMPLETE);
+    CHECK(strcmp(istle_error_message(context), "t:1:14: list is never closed") == 0);
+    CHECK(evaluate(context, "x", NULL) == ISTLE_ERROR); /* nothing was evaluated */
+    /* Inside a plugin call, the outer source is complete. */
+    CHECK(failed_with(context, evaluate(context, "(run \"(\")", NULL),
+                      "inner:1:1: list is never closed"));
+    istle_context_destroy(context);
+}
+
+static void test_scopes(void) {
+    istle_context *context = istle_context_create();
+    istle_value kept = istle_integer(context, 1);
+    istle_scope empty = istle_scope_open(context);
+    for (int i = 0; i < 1000; i++) {
+        istle_scope scope = istle_scope_open(context);
+        istle_value result;
+        CHECK(scope == empty);
+        CHECK(evaluate(context, "[1 2 3]", &result) == ISTLE_OK);
+        istle_to_text(context, result);
+        istle_scope_open(context); /* closed along with the outer one */
+        for (int j = 0; j < i; j++) {
+            istle_nil(context);
+        }
+        istle_scope_close(context, scope);
+    }
+    CHECK(istle_type_of(kept) == ISTLE_INTEGER);
+    istle_context_destroy(context);
+}
+
+static void test_memory(void) {
+    char *memory = istle_allocate(0);
+    memory = istle_reallocate(memory, 4);
+    memcpy(memory, "abc", 4);
+    memory = istle_reallocate(memory, 1000);
+    CHECK(strcmp(memory, "abc") == 0);
+    istle_free(memory);
+    istle_free(NULL);
+}
+
 static void test_context_survives_errors(void) {
     istle_context *context = istle_context_create();
     istle_value result;
@@ -219,6 +276,10 @@ int main(void) {
     RUN(test_nested_evaluation);
     RUN(test_rejected_plugins);
     RUN(test_values);
+    RUN(test_floats);
+    RUN(test_incomplete);
+    RUN(test_scopes);
+    RUN(test_memory);
     RUN(test_context_survives_errors);
     RUN(test_contexts_are_independent);
     return test_report("api");

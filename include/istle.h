@@ -297,6 +297,14 @@ istle_status istle_pause(istle_context *context, const istle_wait *wait, istle_f
  */
 istle_status istle_wait_for(istle_context *context, const istle_wait *wait);
 
+/*
+ * Ends the wait of every fiber that waits for this descriptor, as if it were ready, so that they
+ * try again. Call it right before closing a descriptor that istle_pause or istle_wait_for may be
+ * waiting for, or they could wait forever. Whoever waits for a stream needs no help: closing the
+ * stream already does this.
+ */
+istle_status istle_wake(istle_context *context, int descriptor);
+
 /* What can be done with a descriptor. */
 typedef struct {
     int descriptor;

@@ -5,6 +5,7 @@
 #include "test.h"
 
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdlib.h>
 #include <string.h>
@@ -22,6 +23,7 @@ istle_init istle_event_loop_init;
 istle_init istle_files_init;
 istle_init istle_clock_init;
 istle_init istle_randomness_init;
+istle_init istle_networking_init;
 istle_init istle_prelude_init;
 istle_init istle_sequences_init;
 
@@ -33,6 +35,7 @@ static istle_context *start(void) {
           istle_plugin_load(context, istle_files_init) == ISTLE_OK &&
           istle_plugin_load(context, istle_clock_init) == ISTLE_OK &&
           istle_plugin_load(context, istle_randomness_init) == ISTLE_OK &&
+          istle_plugin_load(context, istle_networking_init) == ISTLE_OK &&
           istle_plugin_load(context, istle_prelude_init) == ISTLE_OK &&
           istle_plugin_load(context, istle_sequences_init) == ISTLE_OK);
     return context;
@@ -236,6 +239,95 @@ static void test_close(void) {
     CHECK(gives(context, "(wait sleeper)", ":awake"));
     istle_context_destroy(context);
     delete_files("pipe", 1);
+}
+
+/* --- Networking --- */
+
+static const char server_definitions[] =
+    "(define listener (listen \"127.0.0.1\" 0))"
+    "(define port (listening-port listener))"
+    "(define echo (fn (connection)"
+    "  (let (bytes (try (read connection)))"
+    "    (if bytes (do (try (write-all connection bytes)) (echo connection)) nil))))"
+    "(define serve (fn ()"
+    "  (let (connection (try (accept listener)))"
+    "    (if connection (do (start echo connection) (serve)) :closed))))"
+    "(define server (start serve))";
+
+/* Many clients at once, over and over, each with both ends in this process. */
+static void test_connections(void) {
+    int before = count_descriptors();
+    istle_context *context = start();
+    CHECK(istle_evaluate(context, "t", server_definitions, strlen(server_definitions), NULL) ==
+          ISTLE_OK);
+    CHECK(
+        gives(context,
+              "(define talk (fn (connection n)"
+              "  (if (= n 0) (close connection)"
+              "    (let (sent (random-buffer 100))"
+              "      (do (try (write-all connection sent))"
+              "        (if (= sent (try (read connection))) (talk connection (- n 1)) :wrong))))))"
+              "(define client (fn (n) (if (= n 0) nil"
+              "  (do (try (talk (try (connect \"127.0.0.1\" port 60000)) 5)) (client (- n 1))))))"
+              "(define clients (map (fn (n) (start client 20)) (range 0 100)))"
+              "(define results (map (fn (client) (wait client)) clients))"
+              "(close listener)"
+              "[(filter (fn (result) result) results) (wait server)]",
+              "[[] :closed]"));
+    CHECK(istle_run(context) == ISTLE_OK);
+    istle_context_destroy(context);
+    CHECK(count_descriptors() == before);
+}
+
+/* Much more than the buffers of the system take, in both directions of each connection. */
+static void test_large_connections(void) {
+    istle_context *context = start();
+    CHECK(istle_evaluate(context, "t", server_definitions, strlen(server_definitions), NULL) ==
+          ISTLE_OK);
+    CHECK(gives(context,
+                "(define sent (random-buffer 3000000))"
+                "(define receive (fn (connection received)"
+                "  (if (< (length received) 3000000)"
+                "    (receive connection (buffer received (try (read connection))))"
+                "    (= received sent))))"
+                "(define client (fn ()"
+                "  (let (connection (try (connect \"127.0.0.1\" port))"
+                "        writer (start write-all connection sent)"
+                "        same (try (receive connection (buffer))))"
+                "    (do (try (wait writer)) (close connection) same))))"
+                "(define clients (map (fn (n) (start client)) (range 0 4)))"
+                "(define results (map (fn (client) (wait client)) clients))"
+                "(close listener)"
+                "results",
+                "[true true true true]"));
+    CHECK(istle_run(context) == ISTLE_OK);
+    istle_context_destroy(context);
+}
+
+/*
+ * Contexts that end while names are still being looked up and connections being made. The threads
+ * take a moment to end, and the system may keep a few descriptors to look up the next names, so
+ * this runs after the tests that count them.
+ */
+static void test_abandoned_connections(void) {
+    enum { KEPT = 8 };
+    int before = count_descriptors();
+    for (int i = 0; i < 100; i++) {
+        istle_context *context = start();
+        CHECK(gives(context,
+                    "(define listener (listen \"127.0.0.1\" 0))"
+                    "(define port (listening-port listener))"
+                    "(start accept listener)"
+                    "(each (fn (n) (start connect \"localhost\" port)) (range 0 5))"
+                    "(each (fn (n) (start connect \"127.0.0.1\" port 1000)) (range 0 5))"
+                    "(pause) 1",
+                    "1"));
+        istle_context_destroy(context);
+    }
+    for (int i = 0; i < 1000 && count_descriptors() > before + KEPT; i++) {
+        poll(NULL, 0, 10);
+    }
+    CHECK(count_descriptors() <= before + KEPT);
 }
 
 /* --- Contexts --- */
@@ -465,8 +557,11 @@ int main(void) {
     RUN_SHOWING_TIME(test_side_by_side);
     RUN_SHOWING_TIME(test_large_copy);
     RUN_SHOWING_TIME(test_close);
+    RUN_SHOWING_TIME(test_connections);
+    RUN_SHOWING_TIME(test_large_connections);
     RUN_SHOWING_TIME(test_abandoned_fibers);
     RUN_SHOWING_TIME(test_many_contexts);
+    RUN_SHOWING_TIME(test_abandoned_connections);
     RUN_SHOWING_TIME(test_table);
     RUN_SHOWING_TIME(test_vector);
     CHECK(rmdir(directory) == 0); /* each test leaves it empty */

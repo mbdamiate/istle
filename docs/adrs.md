@@ -450,6 +450,29 @@ A timer could have been a stream that ends at a certain time, with no new functi
 - Each random value takes a call to the operating system, which is slow for simulations that need millions.
 - A program cannot repeat a sequence of random values. That needs a generator with a state, which would be a resource, and waits for a need.
 
+## ADR-022 — Networking: TCP connections and listeners
+
+**Status:** Accepted
+
+**Context.** Networking is the first I/O that waits without a stream to wait for: connecting, accepting connections and looking up the name of a host. The other side can also be slow, or disappear at any moment, and the operating system has its own ways to say so: a signal when writing, and a function that blocks while it looks a name up.
+
+**Decision.** The `networking` plugin offers TCP, for clients and servers. UDP, TLS and Unix sockets are left out.
+
+- **Connections.** `connect` and `accept` give a stream that reads and writes.
+- **Listeners.** `listen` gives a resource that accepts connections. It is a stream that can only be closed, so `close` works on it and the ABI needs nothing new.
+- **Stopping a server.** `accept` gives `nil` once the listener is closed, even to a fiber that was already waiting, as `read` does at the end of a stream. A fault, as for a stream that closes while a fiber waits, would leave no way to stop a server without ending the program.
+- **Limits of time.** `connect` and `listen` receive an optional one. It covers the whole of connecting, then each wait to read or write, and those of the connections that a listener accepts. `accept` has none, because closing the listener ends it. A function that changes the limit of a stream would change a value, and a stream around another one would be more general, but more complex.
+- **Names of hosts.** `getaddrinfo` looks each one up in a thread of its own, which wakes the event loop by closing a pipe. The thread never touches a context or a value. An address given as numbers needs no thread. Accepting only addresses would make `connect` of little use, and a resolver of our own would be a lot of code that ignores how the system is configured.
+- **Waking by descriptor.** Closing a stream wakes the fibers that wait for it, but not those that `istle_pause` left waiting for a descriptor. `istle_wake` does that, and a plugin calls it before closing the descriptor. It is an addition to ABI 3.
+- **SIGPIPE.** Each write to a connection avoids the signal, so that the program receives an error, whoever embeds Istle. The `istle` executable does not ignore it, so `istle program.ist | head` ends in silence, as other programs do.
+
+**Consequences.**
+
+- A lookup that a program gives up on goes on in its thread until the operating system ends it. Many names at once take as many threads.
+- The build and whoever embeds the plugin need POSIX threads. The core still runs on a single thread and knows nothing about them.
+- Fibers that read from the same connection at the same time share the limit of the wait, so it can be shorter for the last to arrive. The same goes for writing, and for the first wait after a fault ended a fiber in the middle of one.
+- A program cannot say that it has finished writing and still read the answer, because `close` ends both directions.
+
 ## Open questions
 
 - [ ] The language's name. Decided: Istle, after a plant fibre (a nod to cooperative fibers); source files use the .ist extension and C symbols the istle_ prefix.

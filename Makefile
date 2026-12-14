@@ -4,7 +4,7 @@
 BUILD := build
 
 CFLAGS ?= -O2 -g
-ISTLE_CFLAGS := -std=c11 -Wall -Wextra -Wpedantic -Werror -Iinclude -Icore -MMD -MP
+ISTLE_CFLAGS := -std=c11 -Wall -Wextra -Wpedantic -Werror -Iinclude -Icore -pthread -MMD -MP
 SANITIZE := -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -g -O1
 
 CORE_SRCS := $(wildcard core/*.c)
@@ -53,7 +53,7 @@ $(BUILD)/libistle.a: $(CORE_OBJS)
 	$(AR) rcs $@ $^
 
 $(BUILD)/istle: $(CLI_OBJS) $(PLUGIN_OBJS) $(BUILD)/libistle.a
-	$(CC) $(CFLAGS) $(LDFLAGS) $^ -o $@
+	$(CC) $(CFLAGS) $(LDFLAGS) -pthread $^ -o $@
 
 $(BUILD)/obj/%.o: %.c
 	@mkdir -p $(@D)
@@ -82,17 +82,17 @@ endef
 $(foreach plugin,prelude sequences,$(eval $(call ISTLE_PLUGIN,$(plugin))))
 
 $(BUILD)/test/%_test: $(BUILD)/test/obj/tests/%_test.o $(TEST_LIB_OBJS)
-	$(CC) $(SANITIZE) $(LDFLAGS) $^ -o $@
+	$(CC) $(SANITIZE) $(LDFLAGS) -pthread $^ -o $@
 
 $(BUILD)/test/istle: $(TEST_CLI_OBJS) $(TEST_LIB_OBJS)
-	$(CC) $(SANITIZE) $(LDFLAGS) $^ -o $@
+	$(CC) $(SANITIZE) $(LDFLAGS) -pthread $^ -o $@
 
 test: $(TEST_BINS) $(BUILD)/test/istle
 	@status=0; for t in $(TEST_BINS); do ./$$t || status=1; done; \
 	sh tests/lang.sh $(BUILD)/test/istle $(BUILD)/test/lang || status=1; exit $$status
 
 $(BUILD)/test/stress: $(BUILD)/test/obj/tests/stress.o $(TEST_LIB_OBJS)
-	$(CC) $(SANITIZE) $(LDFLAGS) $^ -o $@
+	$(CC) $(SANITIZE) $(LDFLAGS) -pthread $^ -o $@
 
 stress: $(BUILD)/test/stress
 	./$<

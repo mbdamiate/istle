@@ -1,15 +1,15 @@
 # Status
 
-**Current phase:** P14 Networking, not started. P13 Robustness is done.
+**Current phase:** none. P14 Networking, the last phase in *Istle Roadmap*, is done.
 
-**Next step:** grill the user about the decisions below, then refine P14 in *Istle Roadmap* with its scope and done criteria.
+**Next step:** decide with the user what the next phase is, then add it to *Istle Roadmap* with its scope and done criteria.
 
 **Pending decisions:**
 
-- What programs see: the names of the functions to connect, to listen and to accept connections, what stands for a listening socket, and whether the first version has only TCP.
-- Names of hosts: the functions of the operating system that resolve them block every fiber. The options include accepting only addresses at first, a thread inside the plugin and a resolver of its own.
-- Time limits: how a program gives one to connecting, accepting, reading and writing. Any wait can have a timeout since ADR-020, but programs cannot ask for one yet.
-- The errors of connections and their kinds, such as a refused connection.
-- Writing to a closed connection: the operating system ends the process with SIGPIPE unless something ignores it, as already happens today with a pipe, so the program never sees the error. Who ignores it (the `istle` executable, each plugin or each write), and what `istle` does when its output goes to a closed pipe, as in `istle program.ist | head`.
+- The goal of the next phase. What the phases so far have left open, as a starting point:
+  - Programs cannot turn text into numbers, take part of a buffer or a string, or search in one. Reading a port from `program-arguments` or a request from a connection needs that.
+  - A program is a single file, and libraries by other people would reopen the question of modules (ADR-019).
+  - A program cannot end only the writing side of a connection, or see who connected.
+  - *Open items* in *Istle Tech Stack*: the license, without which the repository stays private, clang-tidy and Windows.
 
 **Blockers:** none

@@ -112,6 +112,14 @@ _Avoid_: Ignore, swallow
 Anything that can be read, written or closed in terms of **buffers**. Every form of I/O is one.
 _Avoid_: Port, channel, file handle
 
+**Connection**:
+A **stream** to another program, over the network, that both reads and writes.
+_Avoid_: Socket, session, link
+
+**Listener**:
+A **resource** that receives **connections** at a port of this machine, for a program to accept.
+_Avoid_: Server, server socket, acceptor
+
 **Not ready**:
 The answer of a **stream** that cannot proceed yet, saying what to wait on.
 _Avoid_: Would block, pending

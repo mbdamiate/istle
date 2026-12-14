@@ -41,7 +41,7 @@ File names: convention files at the root in capitals (`README.md`, `CLAUDE.md`, 
 - `make`: build the core library, the bundled plugins and the `istle` executable.
 - `make test`: build with AddressSanitizer and UndefinedBehaviorSanitizer and run all tests. This is the done criterion of every phase; run it before finishing.
 - `make format-check`: check formatting with clang-format.
-- `./build/istle file.ist`: run a program; `./build/istle` with no file starts the REPL.
+- `./build/istle file.ist`: run a program; `./build/istle` with no file starts the REPL (from P02; in P01 it prints the usage).
 
 The build tool and flags are recorded in *Istle Tech Stack*; change them there first.
 

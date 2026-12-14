@@ -1,0 +1,32 @@
+#ifndef ISTLE_TEST_H
+#define ISTLE_TEST_H
+
+/* Minimal test harness: one executable per *_test.c file, each with its own main. */
+
+#include <stdio.h>
+
+static int test_count;
+static int test_failures;
+
+/* Records a failure and carries on, so one run reports every broken check. */
+#define CHECK(condition)                                                                           \
+    do {                                                                                           \
+        if (!(condition)) {                                                                        \
+            test_failures++;                                                                       \
+            fprintf(stderr, "%s:%d: check failed: %s\n", __FILE__, __LINE__, #condition);          \
+        }                                                                                          \
+    } while (0)
+
+#define RUN(test)                                                                                  \
+    do {                                                                                           \
+        test_count++;                                                                              \
+        test();                                                                                    \
+    } while (0)
+
+/* Prints a summary and returns the exit status for main. */
+static int test_report(const char *name) {
+    printf("%s: %d tests, %d failed checks\n", name, test_count, test_failures);
+    return test_failures == 0 ? 0 : 1;
+}
+
+#endif

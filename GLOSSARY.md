@@ -1,0 +1,122 @@
+# Istle
+
+The language and runtime terms of Istle, a small embeddable Lisp whose core is extended through plugins.
+
+## Architecture
+
+**Core**:
+The part of Istle that is always present: **reader**, **evaluator**, **values**, **fibers** and the plugin interface. It performs no I/O.
+_Avoid_: Kernel, engine
+
+**Plugin**:
+A unit that adds functions and types to the language through the C API, chosen by the **embedder**.
+_Avoid_: Extension, module, native library
+
+**Embedder**:
+A program that hosts Istle and decides which **plugins** it gets.
+_Avoid_: Host, client
+
+**Standard distribution**:
+The **core** together with the set of reference **plugins** that makes the language useful out of the box.
+_Avoid_: Standard library
+
+**Reader**:
+The part of the **core** that turns source text into **values**.
+_Avoid_: Parser, lexer
+
+**Evaluator**:
+The part of the **core** that computes the result of code given as **values**.
+_Avoid_: Virtual machine, executor
+
+## Values
+
+**Value**:
+Any piece of data in the language, code included. A value never changes.
+_Avoid_: Object
+
+**List**:
+A linked sequence of **values**, the form in which code is represented.
+_Avoid_: Cons cell, pair
+
+**Vector**:
+An indexed sequence of **values**, the default sequence for data.
+_Avoid_: Array, tuple
+
+**Table**:
+An association of keys with **values**.
+_Avoid_: Map, dictionary, hash
+
+**Buffer**:
+A sequence of bytes, the unit that **streams** read and write.
+_Avoid_: Byte string, blob
+
+**Symbol**:
+A name that code uses to refer to something else.
+_Avoid_: Identifier, atom
+
+**Keyword**:
+A name that stands only for itself, typically a key in a **table**.
+_Avoid_: Atom, enum
+
+**Nil**:
+The **value** that represents absence.
+_Avoid_: Null, none
+
+## Errors
+
+**Result**:
+The outcome of a function that can fail: a success holding a **value**, or an error holding descriptive data.
+_Avoid_: Exception, status
+
+**Propagation operator**:
+The notation that hands an error **result** to the caller, or yields the **value** of a success.
+_Avoid_: Throw, rethrow
+
+## I/O and concurrency
+
+**Stream**:
+Anything that can be read, written or closed in terms of **buffers**. Every form of I/O is one.
+_Avoid_: Port, channel, file handle
+
+**Not ready**:
+The answer of a **stream** that cannot proceed yet, saying what to wait on.
+_Avoid_: Would block, pending
+
+**Fiber**:
+A function in progress that can pause and later resume where it stopped. Fibers cooperate: one runs until it pauses.
+_Avoid_: Thread, coroutine, task
+
+**Event loop**:
+The **plugin** that waits for whatever paused **fibers** depend on and says when they can resume.
+_Avoid_: Scheduler, reactor
+
+## Macros
+
+**Macro**:
+A function from code to code, applied before the resulting code is evaluated.
+
+**Template**:
+A piece of code with gaps that a **macro** fills in.
+_Avoid_: Quasiquote, backquote
+
+**Unique name**:
+A **symbol** guaranteed not to collide with any other, generated automatically inside a **template**.
+_Avoid_: Gensym
+
+## Plugin API
+
+**Opaque value**:
+A **value** as a **plugin** sees it: usable only through the API, with its structure hidden.
+_Avoid_: Raw value, object pointer
+
+**Pin**:
+A **plugin**'s request to keep a **value** beyond the current call, in force until the matching unpin.
+_Avoid_: Retain, reference, root
+
+**Init function**:
+The single entry point of a **plugin**, where it registers its functions and types.
+_Avoid_: Constructor, main
+
+**ABI version**:
+The version of the plugin interface that a **plugin** declares it was built for.
+_Avoid_: API version, release version

@@ -14,6 +14,9 @@ You need a C11 compiler, GNU Make and, for the format check, clang-format 22.
 | --- | --- |
 | `make` | Builds the core library, the bundled plugins and the `istle` executable. |
 | `make test` | Builds with AddressSanitizer and UndefinedBehaviorSanitizer and runs all tests. |
+| `make stress` | Runs large loads, with the same sanitizers. |
+| `make fuzz` | Runs random code for a minute, with the same sanitizers. |
+| `make coverage` | Shows how much of the code the tests reach. Needs clang. |
 | `make format-check` | Checks formatting with clang-format. |
 | `make format` | Applies the formatting. |
 

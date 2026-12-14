@@ -170,6 +170,38 @@ static void test_public_api(void) {
     istle_context_destroy(context);
 }
 
+/* A fault deep in a form lets go of the parts already made. */
+static void test_faults_inside_forms(void) {
+    static const char *const forms[] = {
+        "(let (a (list 1 2) b (broken)) a)", "(let (a 1) (list a) (broken))",
+        "(fn (a) (list a) (broken))",        "(if 1 [2 (broken)])",
+        "(define x (do 1 (broken)))",
+    };
+    for (size_t i = 0; i < sizeof forms / sizeof forms[0]; i++) {
+        char source[256];
+        snprintf(source, sizeof source, "(define broken (macro () (error :k \"no\"))) %s",
+                 forms[i]);
+        istle_context *context = istle_context_create(NULL);
+        CHECK(istle_evaluate(context, "t", source, strlen(source), NULL) == ISTLE_FAULT);
+        CHECK(strstr(istle_fault_message(context), "in macro broken: uncaught error: ") != NULL);
+        istle_context_destroy(context);
+    }
+    static const char fault[] = "fill-all: expected a list or a vector, got an integer";
+    static const char *const templates[] = {
+        "(template (fn ((fill-all 1)) a))",
+        "(template (fn (a) a [(fill-all 1)]))",
+        "(template (let (a (fill-all 1)) a))",
+        "(template (do a (b (fill-all 1))))",
+    };
+    for (size_t i = 0; i < sizeof templates / sizeof templates[0]; i++) {
+        istle_context *context = istle_context_create(NULL);
+        CHECK(istle_evaluate(context, "t", templates[i], strlen(templates[i]), NULL) ==
+              ISTLE_FAULT);
+        CHECK(strstr(istle_fault_message(context), fault) != NULL);
+        istle_context_destroy(context);
+    }
+}
+
 int main(void) {
     RUN(test_definition);
     RUN(test_expansion);
@@ -179,5 +211,6 @@ int main(void) {
     RUN(test_misuse);
     RUN(test_rest_parameters);
     RUN(test_public_api);
+    RUN(test_faults_inside_forms);
     return test_report("macro");
 }

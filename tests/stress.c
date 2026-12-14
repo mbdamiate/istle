@@ -1,0 +1,474 @@
+#define _DEFAULT_SOURCE  /* glibc hides parts of POSIX from -std=c11 */
+#define _DARWIN_C_SOURCE /* and so does macOS */
+
+#include "internal.h"
+#include "test.h"
+
+#include <fcntl.h>
+#include <signal.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/resource.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+/*
+ * Large loads, under the sanitizers, run by make stress. They check results and never times, which
+ * are only shown.
+ */
+
+istle_init istle_event_loop_init;
+istle_init istle_files_init;
+istle_init istle_clock_init;
+istle_init istle_randomness_init;
+istle_init istle_prelude_init;
+istle_init istle_sequences_init;
+
+/* --- Helpers --- */
+
+static istle_context *start(void) {
+    istle_context *context = istle_context_create(NULL);
+    CHECK(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK &&
+          istle_plugin_load(context, istle_files_init) == ISTLE_OK &&
+          istle_plugin_load(context, istle_clock_init) == ISTLE_OK &&
+          istle_plugin_load(context, istle_randomness_init) == ISTLE_OK &&
+          istle_plugin_load(context, istle_prelude_init) == ISTLE_OK &&
+          istle_plugin_load(context, istle_sequences_init) == ISTLE_OK);
+    return context;
+}
+
+/* Evaluates the source and compares the last value, as text, or the message of the fault. */
+static bool gives(istle_context *context, const char *source, const char *expected) {
+    istle_value result;
+    const char *actual = NULL;
+    size_t length;
+    istle_scope scope = istle_scope_open(context);
+    if (istle_evaluate(context, "t", source, strlen(source), &result) == ISTLE_OK) {
+        istle_get_string(context, istle_to_text(context, result), &actual, &length);
+    } else {
+        actual = istle_fault_message(context);
+    }
+    bool same = strcmp(actual, expected) == 0;
+    if (!same) {
+        fprintf(stderr, "got: %.500s\n", actual);
+    }
+    istle_scope_close(context, scope);
+    return same;
+}
+
+static uint32_t state = 1;
+
+static uint32_t below(uint32_t limit) {
+    state = state * 1103515245u + 12345u;
+    return (state >> 8) % limit;
+}
+
+enum { MAX_DESCRIPTORS = 1024 };
+
+static int count_descriptors(void) {
+    int count = 0;
+    for (int i = 0; i < MAX_DESCRIPTORS; i++) {
+        count += fcntl(i, F_GETFD) >= 0 ? 1 : 0;
+    }
+    return count;
+}
+
+static void make_pipes(int count) {
+    for (int i = 0; i < count; i++) {
+        char name[16];
+        snprintf(name, sizeof name, "pipe-%d", i);
+        CHECK(mkfifo(name, 0666) == 0);
+    }
+}
+
+static void delete_files(const char *prefix, int count) {
+    for (int i = 0; i < count; i++) {
+        char name[16];
+        snprintf(name, sizeof name, "%s-%d", prefix, i);
+        CHECK(unlink(name) == 0);
+    }
+}
+
+static void write_pattern(const char *path, size_t size) {
+    FILE *file = fopen(path, "wb");
+    for (size_t i = 0; i < size; i++) {
+        fputc((int)(i * 31 + i / 4096), file);
+    }
+    fclose(file);
+}
+
+static bool has_pattern(const char *path, size_t size) {
+    FILE *file = fopen(path, "rb");
+    bool same = file != NULL;
+    for (size_t i = 0; same && i < size; i++) {
+        same = fgetc(file) == (int)(i * 31 + i / 4096) % 256;
+    }
+    same = same && fgetc(file) == EOF;
+    if (file != NULL) {
+        fclose(file);
+    }
+    return same;
+}
+
+static const char definitions[] =
+    "(define open-all (fn (mode) (map (fn (name) (open-file name mode)) names)))"
+    "(define copy (fn (from to)"
+    "  (let (bytes (try (read from)))"
+    "    (if bytes (do (try (write-all to bytes)) (copy from to)) (close to)))))";
+
+/* Opens the first pipes in both directions, as the vectors ins and outs. */
+static istle_context *start_with_pipes(int count) {
+    istle_context *context = start();
+    istle_value *names = istle_allocate((size_t)count * sizeof *names);
+    for (int i = 0; i < count; i++) {
+        char name[16];
+        snprintf(name, sizeof name, "pipe-%d", i);
+        CHECK(istle_string(context, name, strlen(name), &names[i]) == ISTLE_OK);
+    }
+    CHECK(istle_global_define(context, "names", istle_vector(context, (size_t)count, names)) ==
+          ISTLE_OK);
+    CHECK(istle_global_define(context, "count", istle_integer(context, count)) == ISTLE_OK);
+    istle_free(names);
+    CHECK(istle_evaluate(context, "t", definitions, strlen(definitions), NULL) == ISTLE_OK);
+    /* Pipes open for writing only once they are open for reading. */
+    CHECK(gives(context, "(define ins (open-all :read)) (define outs (open-all :write)) 1", "1"));
+    return context;
+}
+
+/* --- Fibers --- */
+
+static void test_timers(void) {
+    istle_context *context = start();
+    CHECK(gives(context,
+                "(define tick (fn (n) (if (= n 0) 1"
+                "  (do (sleep (random-integer -2 20)) (tick (- n 1))))))"
+                "(define fibers (map (fn (n) (start tick 10)) (range 0 20000)))"
+                "(reduce (fn (total fiber) (+ total (wait fiber))) 0 fibers)",
+                "20000"));
+    CHECK(istle_run(context) == ISTLE_OK);
+    istle_context_destroy(context);
+}
+
+/* Every fiber waits for the one before it, and the first one for a timer. */
+static void test_chain(void) {
+    istle_context *context = start();
+    CHECK(
+        gives(context,
+              "(define link (fn (previous) (+ 1 (wait previous))))"
+              "(define first-link (start (fn () (do (sleep 20) 0))))"
+              "(wait (reduce (fn (previous n) (start link previous)) first-link (range 0 20000)))",
+              "20000"));
+    istle_context_destroy(context);
+}
+
+/* The bytes go through all the pipes, one after the other. */
+static void test_pipeline(void) {
+    enum { COUNT = 64, SIZE = 300000 };
+    make_pipes(COUNT);
+    write_pattern("input", SIZE);
+    istle_context *context = start_with_pipes(COUNT);
+    CHECK(gives(context,
+                "(define stages (map (fn (n) (start copy (get ins n) (get outs (+ n 1))))"
+                "  (range 0 (- count 1))))"
+                "(define source (start copy (open-file \"input\") (get outs 0)))"
+                "(copy (get ins (- count 1)) (open-file \"output\" :write))"
+                "[(wait source) (filter (fn (stage) (wait stage)) stages)]",
+                "[nil []]"));
+    istle_context_destroy(context);
+    CHECK(has_pattern("output", SIZE));
+    CHECK(unlink("input") == 0 && unlink("output") == 0);
+    delete_files("pipe", COUNT);
+}
+
+/* As many copies at once as there are pipes. */
+static void test_side_by_side(void) {
+    enum { COUNT = 100, SIZE = 200000 };
+    make_pipes(COUNT);
+    write_pattern("input", SIZE);
+    istle_context *context = start_with_pipes(COUNT);
+    CHECK(gives(context,
+                "(define writers (map (fn (n) (start copy (open-file \"input\") (get outs n)))"
+                "  (range 0 count)))"
+                "(define readers (map (fn (n) (start read-all (get ins n))) (range 0 count)))"
+                "(define input (read-all (open-file \"input\")))"
+                "[(length (filter (fn (reader) (= (wait reader) input)) readers))"
+                " (filter wait writers)]",
+                "[100 []]"));
+    CHECK(istle_run(context) == ISTLE_OK);
+    istle_context_destroy(context);
+    CHECK(unlink("input") == 0);
+    delete_files("pipe", COUNT);
+}
+
+static void test_large_copy(void) {
+    enum { SIZE = 24 << 20 };
+    make_pipes(1);
+    write_pattern("input", SIZE);
+    istle_context *context = start_with_pipes(1);
+    CHECK(gives(context,
+                "(define reader (start copy (get ins 0) (open-file \"output\" :write)))"
+                "(write-all (get outs 0) (read-all (open-file \"input\")))"
+                "(close (get outs 0)) (wait reader)",
+                "nil"));
+    istle_context_destroy(context);
+    CHECK(has_pattern("output", SIZE));
+    CHECK(unlink("input") == 0 && unlink("output") == 0);
+    delete_files("pipe", 1);
+}
+
+/* Closing a stream that many fibers wait for is a fault in each one of them. */
+static void test_close(void) {
+    enum { FIBERS = 2000 };
+    make_pipes(1);
+    istle_context *context = start_with_pipes(1);
+    CHECK(gives(context,
+                "(define in (get ins 0))"
+                "(define readers (map (fn (n) (start read in)) (range 0 2000)))"
+                "(pause) (define sleeper (start (fn () (do (sleep 1) :awake)))) (close in) 1",
+                "1"));
+    int faults = 0;
+    while (faults <= FIBERS && istle_run(context) != ISTLE_OK) {
+        CHECK(strstr(istle_fault_message(context), "cannot read from a closed stream") != NULL);
+        faults++;
+    }
+    CHECK(faults == FIBERS);
+    CHECK(gives(context, "(wait sleeper)", ":awake"));
+    istle_context_destroy(context);
+    delete_files("pipe", 1);
+}
+
+/* --- Contexts --- */
+
+/* Fibers in the middle of everything that can be waited for, deep in calls, when all ends. */
+static void test_abandoned_fibers(void) {
+    make_pipes(2);
+    int before = count_descriptors();
+    for (int turns = 0; turns < 5; turns++) {
+        istle_context *context = start_with_pipes(2);
+        CHECK(gives(context,
+                    "(define deep (fn (n action) (if (= n 0) (action)"
+                    "  (list n (deep (- n 1) action) [(string \"after\" \" it\")]))))"
+                    "(define grow (fn (bytes n) (if (= n 0) bytes (grow (buffer bytes bytes)"
+                    "  (- n 1)))))"
+                    "(define large (grow (buffer \"0123456789abcdef\") 14))"
+                    "(define sleeper (start deep 10 (fn () (sleep 1000000))))"
+                    "(define actions [(fn () (sleep 1000000)) (fn () (read (get ins 0)))"
+                    "  (fn () (write-all (get outs 1) large)) (fn () (wait sleeper)) pause"
+                    "  (fn () (map (fn (n) (do (pause) n)) (range 0 100)))])"
+                    "(define all (map (fn (n) (start deep (random-integer 0 60)"
+                    "  (get actions (random-integer 0 6)))) (range 0 2000)))"
+                    "1",
+                    "1"));
+        for (int i = 0; i < turns; i++) {
+            CHECK(gives(context, "(pause)", "nil"));
+        }
+        istle_context_destroy(context);
+        CHECK(count_descriptors() == before);
+    }
+    delete_files("pipe", 2);
+}
+
+static void test_many_contexts(void) {
+    int before = count_descriptors();
+    for (int i = 0; i < 1000; i++) {
+        istle_context *context = start();
+        CHECK(gives(context,
+                    "(define file (open-file \"data\" :write))"
+                    "(define other (start (fn () (do (write-all file (buffer \"text\")) "
+                    "  (pause) (read-all (open-file \"data\"))))))"
+                    "(start (fn () (sleep 1000000)))"
+                    "(sort < (map (fn (n) (string \"n\" (buffer (- 122 n)))) (range 0 20)))"
+                    "(wait other)",
+                    "(buffer \"text\")"));
+        CHECK(gives(context, "(first (wait 1))", "t:1:8: wait: expected a fiber, got an integer"));
+        istle_context_destroy(context);
+        CHECK(count_descriptors() == before);
+    }
+    CHECK(unlink("data") == 0);
+}
+
+/* --- Collections against simple models --- */
+
+enum { KEYS = 40000, TABLE_STEPS = 3000000, SNAPSHOTS = 4 };
+
+/* A different kind of key for each remainder, all with memory of their own. */
+static struct value make_key(uint32_t key) {
+    char text[32];
+    int length = snprintf(text, sizeof text, "key %u", key);
+    struct string *string = core_string_new((size_t)length);
+    memcpy(string->bytes, text, (size_t)length);
+    switch (key % 4) {
+    case 0:
+        core_release_object(string);
+        return core_integer((int64_t)key << 30);
+    case 1:
+        return core_string(string);
+    case 2:
+        return core_buffer(string);
+    default:
+        return core_vector(core_vector_append(
+            core_vector_append(core_vector_new(), core_string(string)), core_integer(key)));
+    }
+}
+
+static bool table_matches(const struct table *table, const int64_t *model) {
+    size_t expected = 0;
+    for (uint32_t i = 0; i < KEYS; i++) {
+        struct value key = make_key(i);
+        const struct value *value = core_table_get(table, key);
+        core_release(key);
+        expected += model[i] >= 0 ? 1 : 0;
+        if (value == NULL ? model[i] >= 0 : value->as.vector->length != (size_t)model[i]) {
+            return false;
+        }
+    }
+    size_t walked = 0;
+    struct table_cursor cursor = core_table_cursor(table);
+    struct pair pair;
+    while (core_table_next(&cursor, &pair)) {
+        walked++;
+    }
+    return walked == expected && table->length == expected;
+}
+
+static void test_table(void) {
+    static int64_t models[SNAPSHOTS + 1][KEYS]; /* the length of each value, or -1 */
+    struct table *tables[SNAPSHOTS];
+    int64_t *model = models[SNAPSHOTS];
+    const struct hash_seed seed = {.first = 1, .second = 2};
+    struct table *table = core_table_new(&seed);
+    for (size_t i = 0; i < KEYS; i++) {
+        model[i] = -1;
+    }
+    for (int step = 0; step < TABLE_STEPS; step++) {
+        if (step % (TABLE_STEPS / SNAPSHOTS) == TABLE_STEPS / SNAPSHOTS / 2) {
+            int snapshot = step / (TABLE_STEPS / SNAPSHOTS);
+            core_retain_object(table);
+            tables[snapshot] = table;
+            memcpy(models[snapshot], model, sizeof models[snapshot]);
+        }
+        uint32_t index = below(KEYS);
+        struct value key = make_key(index);
+        /* Grows in the first half and shrinks in the second. */
+        if (below(4) < (step < TABLE_STEPS / 2 ? 3u : 1u)) {
+            struct vector *value = core_vector_new();
+            int64_t length = below(3);
+            for (int64_t i = 0; i < length; i++) {
+                value = core_vector_append(value, core_retain(key));
+            }
+            table = core_table_put(table, key, core_vector(value));
+            model[index] = length;
+        } else {
+            table = core_table_remove(table, key);
+            model[index] = -1;
+            core_release(key);
+        }
+    }
+    CHECK(table_matches(table, model));
+    core_release_object(table);
+    for (size_t i = 0; i < SNAPSHOTS; i++) { /* the later changes did not touch them */
+        CHECK(table_matches(tables[i], models[i]));
+        core_release_object(tables[i]);
+    }
+}
+
+enum { VECTOR_STEPS = 3000000 };
+
+/* The items that a vector should have are those of an array, from an offset on. */
+struct vector_model {
+    struct vector *vector;
+    int64_t *items;
+    size_t start;
+    size_t end;
+};
+
+static bool vector_matches(const struct vector_model *model) {
+    if (model->vector->length != model->end - model->start) {
+        return false;
+    }
+    struct vector_cursor cursor = core_vector_cursor(model->vector);
+    for (size_t i = model->start; i < model->end; i++) {
+        const struct value *item = core_vector_next(&cursor);
+        struct value same = core_vector_get(model->vector, i - model->start);
+        if (item == NULL || item->as.integer != model->items[i] ||
+            same.as.integer != model->items[i]) {
+            return false;
+        }
+    }
+    return core_vector_next(&cursor) == NULL;
+}
+
+static void test_vector(void) {
+    const size_t size = VECTOR_STEPS * sizeof(int64_t);
+    struct vector_model model = {.vector = core_vector_new(), .items = istle_allocate(size)};
+    struct vector_model snapshots[SNAPSHOTS];
+    for (int step = 0; step < VECTOR_STEPS; step++) {
+        if (step % (VECTOR_STEPS / SNAPSHOTS) == VECTOR_STEPS / SNAPSHOTS / 2) {
+            struct vector_model *snapshot = &snapshots[step / (VECTOR_STEPS / SNAPSHOTS)];
+            *snapshot = model;
+            core_retain_object(model.vector);
+            snapshot->items = istle_allocate(size);
+            memcpy(snapshot->items, model.items, model.end * sizeof(int64_t));
+        }
+        uint32_t choice = below(8);
+        size_t length = model.end - model.start;
+        if (choice < 4 || length == 0) {
+            model.items[model.end++] = step;
+            model.vector = core_vector_append(model.vector, core_integer(step));
+        } else if (choice < 7) {
+            size_t index = below((uint32_t)length);
+            model.items[model.start + index] = step;
+            model.vector = core_vector_put(model.vector, index, core_integer(step));
+        } else {
+            struct vector *rest = core_vector_rest(model.vector);
+            core_release_object(model.vector);
+            model.vector = rest;
+            model.start++;
+        }
+    }
+    CHECK(vector_matches(&model));
+    core_release_object(model.vector);
+    istle_free(model.items);
+    for (size_t i = 0; i < SNAPSHOTS; i++) {
+        CHECK(vector_matches(&snapshots[i]));
+        core_release_object(snapshots[i].vector);
+        istle_free(snapshots[i].items);
+    }
+}
+
+/* --- The run --- */
+
+#define RUN_SHOWING_TIME(test)                                                                     \
+    do {                                                                                           \
+        time_t before = time(NULL);                                                                \
+        RUN(test);                                                                                 \
+        printf("stress: %s took %d s\n", #test, (int)(time(NULL) - before));                       \
+        fflush(stdout);                                                                            \
+    } while (0)
+
+int main(void) {
+    signal(SIGPIPE, SIG_IGN);
+    struct rlimit files; /* macOS starts with 256 descriptors */
+    if (getrlimit(RLIMIT_NOFILE, &files) == 0 && files.rlim_cur < MAX_DESCRIPTORS) {
+        files.rlim_cur = files.rlim_max < MAX_DESCRIPTORS ? files.rlim_max : MAX_DESCRIPTORS;
+        setrlimit(RLIMIT_NOFILE, &files);
+    }
+    char directory[] = "/tmp/istle-stress-XXXXXX";
+    if (mkdtemp(directory) == NULL || chdir(directory) != 0) {
+        perror("stress: cannot use a temporary directory");
+        return 1;
+    }
+    RUN_SHOWING_TIME(test_timers);
+    RUN_SHOWING_TIME(test_chain);
+    RUN_SHOWING_TIME(test_pipeline);
+    RUN_SHOWING_TIME(test_side_by_side);
+    RUN_SHOWING_TIME(test_large_copy);
+    RUN_SHOWING_TIME(test_close);
+    RUN_SHOWING_TIME(test_abandoned_fibers);
+    RUN_SHOWING_TIME(test_many_contexts);
+    RUN_SHOWING_TIME(test_table);
+    RUN_SHOWING_TIME(test_vector);
+    CHECK(rmdir(directory) == 0); /* each test leaves it empty */
+    return test_report("stress");
+}

@@ -44,6 +44,8 @@ File names: convention files at the root in capitals (`README.md`, `CLAUDE.md`, 
 
 - `make`: build the core library, the bundled plugins and the `istle` executable.
 - `make test`: build with AddressSanitizer and UndefinedBehaviorSanitizer and run all tests. This is the done criterion of every phase; run it before finishing.
+- `make stress` and `make fuzz`: large loads, and random code for a minute. Run both before the pull request of a phase that changes `core/` or an I/O plugin.
+- `make coverage`: show which lines the tests never reach.
 - `make format-check`: check formatting with clang-format.
 - `./build/istle file.ist [argument ...]`: run a program; `./build/istle` with no file starts the REPL.
 

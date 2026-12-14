@@ -40,7 +40,7 @@ static int run_repl(void) {
     return passed ? 0 : 1;
 }
 
-static bool start(struct session *session) {
+static bool start(struct session *session, const char *kind) {
     session->length = 0;
     session->terminal = posix_openpt(O_RDWR | O_NOCTTY);
     if (session->terminal < 0 || grantpt(session->terminal) != 0 ||
@@ -56,7 +56,7 @@ static bool start(struct session *session) {
     fflush(stdout);
     session->process = fork();
     if (session->process == 0) {
-        setenv("TERM", "xterm", 1);
+        setenv("TERM", kind, 1);
         dup2(inner, STDIN_FILENO);
         dup2(inner, STDOUT_FILENO);
         dup2(inner, STDERR_FILENO);
@@ -127,7 +127,7 @@ static bool ends(struct session *session) {
 static struct session session;
 
 static void test_lines(void) {
-    CHECK(start(&session));
+    CHECK(start(&session, "xterm"));
     CHECK(type(&session, "> ", "(define x 41)\r") && expect(&session, "\r\n41\r\n"));
     CHECK(type(&session, "> ", "(+ x\r"));
     CHECK(type(&session, ". ", "1)\r") && expect(&session, "\r\n42\r\n"));
@@ -139,7 +139,7 @@ static void test_lines(void) {
 }
 
 static void test_cancel(void) {
-    CHECK(start(&session));
+    CHECK(start(&session, "xterm"));
     CHECK(type(&session, "> ", "(1 2\r"));
     CHECK(type(&session, ". ", "3" CTRL_C));
     CHECK(type(&session, "> ", "5\r") && expect(&session, "\r\n5\r\n"));
@@ -152,7 +152,7 @@ static void test_cancel(void) {
 
 /* A pasted text keeps its line breaks and is evaluated as a whole. */
 static void test_paste(void) {
-    CHECK(start(&session));
+    CHECK(start(&session, "xterm"));
     CHECK(type(&session, "> ", "\x1b[200~(+ 1\r   2)\r(* 3 4)\x1b[201~\r"));
     CHECK(expect(&session, "\r\n12\r\n"));
     CHECK(type(&session, "> ", CTRL_D));
@@ -161,7 +161,7 @@ static void test_paste(void) {
 
 /* Other fibers run and fault while a line is being edited, and the line survives. */
 static void test_fibers(void) {
-    CHECK(start(&session));
+    CHECK(start(&session, "xterm"));
     CHECK(
         type(&session, "> ", "(define say (fn (n) (do (pause) (print \"fiber\" n) (first n))))\r"));
     CHECK(type(&session, "> ", "(start say 7)\r") && expect(&session, "<fiber>\r\n"));
@@ -174,6 +174,51 @@ static void test_fibers(void) {
     CHECK(ends(&session));
 }
 
+/* A terminal too simple for editing still gets prompts. Its lines come from standard-input. */
+static void test_simple_terminal(void) {
+    CHECK(start(&session, "dumb"));
+    CHECK(expect(&session, "> ") && write(session.terminal, "(+ 1\n", 5) == 5);
+    CHECK(expect(&session, ". ") && write(session.terminal, "2)\n", 3) == 3);
+    CHECK(expect(&session, "3\r\n> "));
+    /* Fibers go on, and fault, while it waits for a line. */
+    static const char fault[] = "(start (fn () (do (pause) (pause) (first 1))))\n";
+    CHECK(write(session.terminal, fault, strlen(fault)) == (ssize_t)strlen(fault));
+    CHECK(expect(&session, "first: expected a list or a vector, got an integer\r\n"));
+    CHECK(write(session.terminal, "4\n", 2) == 2 && expect(&session, "\r\n4\r\n"));
+    CHECK(expect(&session, "> ") && write(session.terminal, CTRL_D, 1) == 1);
+    CHECK(ends(&session));
+}
+
+/* Runs the REPL without a terminal. Gives its exit status, or -1. */
+static int run_with(int input, int output) {
+    fflush(stdout);
+    pid_t process = fork();
+    if (process == 0) {
+        dup2(input, STDIN_FILENO);
+        dup2(output, STDOUT_FILENO);
+        execl(program, program, "inside", (char *)NULL);
+        _exit(1);
+    }
+    int status = -1;
+    waitpid(process, &status, 0);
+    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
+/* Without a way to read or to write, the session ends with an error. */
+static void test_useless_streams(void) {
+    int unreadable = open("/dev/null", O_WRONLY);
+    int unwritable = open("/dev/null", O_RDONLY);
+    CHECK(run_with(unwritable, unreadable) == 0); /* nothing to read, nothing to write */
+    CHECK(run_with(unreadable, unreadable) == 1);
+    int ends[2];
+    CHECK(pipe(ends) == 0 && write(ends[1], "1\n2\n", 4) == 4);
+    close(ends[1]);
+    CHECK(run_with(ends[0], unwritable) == 1);
+    close(ends[0]);
+    close(unreadable);
+    close(unwritable);
+}
+
 int main(int argc, char **argv) {
     if (argc > 1) {
         return run_repl();
@@ -183,5 +228,7 @@ int main(int argc, char **argv) {
     RUN(test_cancel);
     RUN(test_paste);
     RUN(test_fibers);
+    RUN(test_simple_terminal);
+    RUN(test_useless_streams);
     return test_report("repl");
 }

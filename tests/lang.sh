@@ -50,6 +50,17 @@ check missing-file command-line/missing-file.expected does-not-exist.ist
 check arguments command-line/arguments.expected command-line/arguments.ist one "two words" -x "" é
 check invalid-argument command-line/invalid-argument.expected command-line/arguments.ist one \
     "$(printf '\377')"
+check directory command-line/directory.expected command-line
+
+# Longer than the first piece that the executable reads.
+i=0
+while [ "$i" -lt 2000 ]; do
+    echo "(define name-$i $i)"
+    i=$((i + 1))
+done >"$output/large-source.ist"
+echo "(print (+ name-0 name-1999))" >>"$output/large-source.ist"
+check large-source command-line/large-source.expected "$output/large-source.ist"
+
 check copy command-line/copy.expected command-line/copy.ist command-line/copy.ist "$output/copy.txt"
 
 echo "lang: $count tests, $failures failures"

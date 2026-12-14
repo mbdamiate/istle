@@ -5,8 +5,10 @@
 #include "test.h"
 
 #include <fcntl.h>
+#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -207,6 +209,95 @@ static void test_named_pipe(void) {
     istle_context_destroy(context);
 }
 
+/* A full pipe makes the writer wait for the reader, many times. */
+static void test_full_pipe(void) {
+    istle_context *context = create_context();
+    CHECK(mkfifo("pipe", 0666) == 0);
+    CHECK(gives(context,
+                "(define double (fn (bytes n) (if (= n 0) bytes (double (buffer bytes bytes) "
+                "(- n 1)))))"
+                "(define in (open-file \"pipe\"))"
+                "(define sent (double (buffer \"0123456789abcdef\") 16))"
+                "(define writer (start (fn () (let (out (open-file \"pipe\" :write))"
+                "  (try (write-all out sent)) (close out)))))"
+                "(pause)"
+                "[(= (read-all in) sent) (wait writer)]",
+                "[true nil]"));
+    CHECK(gives(context, "(delete-file \"pipe\")", "nil"));
+    istle_context_destroy(context);
+}
+
+static const char kind_of_write[] =
+    "(let (result (write-all out (buffer \"0123456789\")))"
+    "  (if (error? result) (get (error-data result) :kind) result))";
+
+/* The process must ignore SIGPIPE, or the write ends it. */
+static void test_broken_pipe(void) {
+    istle_context *context = create_context();
+    CHECK(mkfifo("pipe", 0666) == 0);
+    CHECK(gives(context, "(define in (open-file \"pipe\"))", "<file>"));
+    CHECK(gives(context, "(define out (open-file \"pipe\" :write))", "<file>"));
+    CHECK(gives(context, kind_of_write, "nil"));
+    CHECK(gives(context, "(close in)", "nil"));
+    CHECK(gives(context, kind_of_write, ":write-failed"));
+    CHECK(gives(context, "(close out)", "nil"));
+    /* Without a reader, a pipe does not even open for writing. */
+    CHECK(gives(context, "(get (error-data (open-file \"pipe\" :write)) :kind)", ":open-failed"));
+    CHECK(gives(context, "(delete-file \"pipe\")", "nil"));
+    istle_context_destroy(context);
+}
+
+/* Sets how much of something the process can use, and gives the previous limit. */
+static struct rlimit set_limit(int resource, rlim_t limit) {
+    struct rlimit previous;
+    CHECK(getrlimit(resource, &previous) == 0);
+    struct rlimit changed = {.rlim_cur = limit, .rlim_max = previous.rlim_max};
+    CHECK(setrlimit(resource, &changed) == 0);
+    return previous;
+}
+
+/* A file that cannot grow stands for a full disk: part of the buffer goes in, and then nothing. */
+static void test_size_limit(void) {
+    istle_context *context = create_context();
+    CHECK(gives(context, "(define out (open-file \"data\" :write))", "<file>"));
+    struct rlimit previous = set_limit(RLIMIT_FSIZE, 15);
+    CHECK(gives(context, kind_of_write, "nil"));
+    CHECK(gives(context, kind_of_write, ":write-failed"));
+    CHECK(setrlimit(RLIMIT_FSIZE, &previous) == 0);
+    CHECK(gives(context, "(read-all (open-file \"data\"))", "(buffer \"012345678901234\")"));
+    /* The stream still works once there is room. */
+    CHECK(gives(context, kind_of_write, "nil"));
+    CHECK(gives(context, "(length (read-all (open-file \"data\")))", "25"));
+    CHECK(gives(context, "(delete-file \"data\")", "nil"));
+    istle_context_destroy(context);
+}
+
+static void test_descriptor_limit(void) {
+    istle_context *context = create_context();
+    CHECK(gives(context, "(define file (open-file \"data\" :write))", "<file>"));
+    struct rlimit previous = set_limit(RLIMIT_NOFILE, (rlim_t)next_descriptor());
+    CHECK(gives(context, "(get (error-data (open-file \"data\")) :kind)", ":open-failed"));
+    istle_context *other = istle_context_create(NULL);
+    CHECK(istle_plugin_load(other, istle_event_loop_init) == ISTLE_FAULT);
+    CHECK(strcmp(istle_fault_message(other), "event-loop: cannot create the queue of events") == 0);
+    istle_context_destroy(other);
+    /* Closing a file makes room for another one. */
+    CHECK(gives(context, "(close file) (open-file \"data\")", "<file>"));
+    CHECK(setrlimit(RLIMIT_NOFILE, &previous) == 0);
+    CHECK(gives(context, "(delete-file \"data\")", "nil"));
+    istle_context_destroy(context);
+}
+
+#ifdef __linux__
+/* The first page of the memory of a process is never there. */
+static void test_failed_read(void) {
+    istle_context *context = create_context();
+    CHECK(gives(context, "(get (error-data (read-all (open-file \"/proc/self/mem\"))) :kind)",
+                ":read-failed"));
+    istle_context_destroy(context);
+}
+#endif
+
 /* Both functions pass on the errors of the stream, and write-all refuses what is not a buffer. */
 static void test_whole_streams(void) {
     istle_context *context = create_context();
@@ -218,6 +309,8 @@ static void test_whole_streams(void) {
 }
 
 int main(void) {
+    signal(SIGPIPE, SIG_IGN);
+    signal(SIGXFSZ, SIG_IGN);
     char directory[] = "/tmp/istle-files-XXXXXX";
     if (mkdtemp(directory) == NULL || chdir(directory) != 0) {
         perror("files: cannot use a temporary directory");
@@ -231,6 +324,13 @@ int main(void) {
     RUN(test_release);
     RUN(test_large_file);
     RUN(test_named_pipe);
+    RUN(test_full_pipe);
+    RUN(test_broken_pipe);
+    RUN(test_size_limit);
+    RUN(test_descriptor_limit);
+#ifdef __linux__
+    RUN(test_failed_read);
+#endif
     RUN(test_whole_streams);
     CHECK(rmdir(directory) == 0); /* each test leaves it empty */
     return test_report("files");

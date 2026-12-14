@@ -27,6 +27,10 @@ jobs:
       - run: make
       - run: make test
       - run: make format-check
+      - run: make stress
+        if: matrix.cc == 'clang'
+      - run: make fuzz
+        if: matrix.cc == 'clang'
 
   # Only on main; see docs/tech-stack.md.
   test-macos:

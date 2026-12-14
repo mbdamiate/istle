@@ -1,0 +1,728 @@
+#define _DEFAULT_SOURCE  /* glibc hides parts of POSIX from -std=c11 */
+#define _DARWIN_C_SOURCE /* and so does macOS */
+
+#include "internal.h"
+
+#include <dirent.h>
+#include <math.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+/*
+ * Runs code that nobody wrote, under the sanitizers: the programs of tests/lang/ with random
+ * changes, random calls that share their values, and random values that are written and read back.
+ * Runs from the root of the repository.
+ *
+ *     fuzz_test                     a short run, as part of make test
+ *     fuzz_test <seed> <count>      this many cases, from a seed on
+ *     fuzz_test <seed> <seconds>s   cases for this long
+ *
+ * Each case depends only on its seed and on the files in tests/lang/. When one fails, its seed is
+ * shown. A changed program is also saved next to the executable, and a single case of calls shows
+ * each one before it runs.
+ */
+
+istle_init istle_event_loop_init;
+istle_init istle_clock_init;
+istle_init istle_prelude_init;
+istle_init istle_sequences_init;
+
+/* --- Random numbers --- */
+
+static uint64_t state;
+
+static uint64_t next_random(void) { /* SplitMix64 */
+    uint64_t bits = state += 0x9E3779B97F4A7C15;
+    bits = (bits ^ bits >> 30) * 0xBF58476D1CE4E5B9;
+    bits = (bits ^ bits >> 27) * 0x94D049BB133111EB;
+    return bits ^ bits >> 31;
+}
+
+/* A number below the limit, which is not zero. */
+static size_t below(size_t limit) { return (size_t)(next_random() % limit); }
+
+/* --- Programs as tokens --- */
+
+struct token {
+    const char *bytes;
+    size_t length;
+};
+
+struct tokens {
+    struct token *items;
+    size_t count;
+    size_t capacity;
+};
+
+/* A range of tokens, such as a form. */
+struct range {
+    size_t start;
+    size_t end;
+};
+
+static void add_token(struct tokens *tokens, struct token token) {
+    tokens->items = core_make_room(tokens->items, tokens->count, &tokens->capacity, sizeof token);
+    tokens->items[tokens->count++] = token;
+}
+
+static bool is_one_of(char byte, const char *bytes) {
+    return byte != '\0' && strchr(bytes, byte) != NULL;
+}
+
+static bool is_space(struct token token) { return is_one_of(token.bytes[0], " \t\r\n;"); }
+
+static size_t token_length(const char *bytes) {
+    static const char spaces[] = " \t\r\n";
+    size_t length = 1;
+    if (bytes[0] == ';') {
+        return strcspn(bytes, "\n");
+    }
+    if (is_one_of(bytes[0], spaces)) {
+        return strspn(bytes, spaces);
+    }
+    if (bytes[0] == '"') {
+        while (bytes[length] != '\0' && bytes[length] != '"') {
+            length += bytes[length] == '\\' && bytes[length + 1] != '\0' ? 2 : 1;
+        }
+        return bytes[length] == '"' ? length + 1 : length;
+    }
+    if (is_one_of(bytes[0], "()[]'")) {
+        return 1;
+    }
+    while (bytes[length] != '\0' && !is_one_of(bytes[length], " \t\r\n;()[]'\"")) {
+        length++;
+    }
+    return length;
+}
+
+/* The tokens point into the source. */
+static struct tokens split(const char *source) {
+    static const char digits[] = "0123456789";
+    struct tokens tokens = {0};
+    while (*source != '\0') {
+        size_t length = token_length(source);
+        struct token token = {.bytes = source, .length = length};
+        if (length >= 4 && length <= 7 && strspn(source, digits) == length) {
+            token.length = 2; /* a smaller number, since many of these make programs repeat */
+        }
+        add_token(&tokens, token);
+        source += length;
+    }
+    return tokens;
+}
+
+/* The form that starts at a token, or just that token if it starts none. */
+static struct range form_at(const struct tokens *tokens, size_t start) {
+    size_t end = start;
+    while (end + 1 < tokens->count && tokens->items[end].bytes[0] == '\'') {
+        end++;
+    }
+    size_t depth = 0;
+    for (size_t i = end; i < tokens->count; i++) {
+        char first = tokens->items[i].bytes[0];
+        depth += first == '(' || first == '[' ? 1 : 0;
+        if ((first == ')' || first == ']') && depth > 0) {
+            depth--;
+        }
+        if (depth == 0) {
+            return (struct range){.start = start, .end = i + 1};
+        }
+    }
+    return (struct range){.start = start, .end = start + 1};
+}
+
+static struct range random_form(const struct tokens *tokens) {
+    size_t start = below(tokens->count);
+    while (start + 1 < tokens->count && is_space(tokens->items[start])) {
+        start++;
+    }
+    return form_at(tokens, start);
+}
+
+/* --- Changes --- */
+
+enum { MAX_FILES = 256, MAX_TOKENS = 20000 };
+
+static struct tokens files[MAX_FILES]; /* those of tests/lang/ */
+static size_t file_count;
+
+/* Values at the limits, and pieces that fit in many places. */
+static const char *const interesting[] = {
+    "0",
+    "1",
+    "-1",
+    "2",
+    "255",
+    "256",
+    "1.5",
+    "-0.0",
+    "1e308",
+    "5e-324",
+    "4611686018427387904",
+    "9223372036854775807",
+    "-9223372036854775808",
+    "nil",
+    "true",
+    "false",
+    "()",
+    "[]",
+    "(table)",
+    "\"\"",
+    "\"\\n\"",
+    ":key",
+    "'name",
+    "'(1 (2) [3])",
+    "(buffer 255 0)",
+    "(error :kind \"text\")",
+    "(fn (x) x)",
+    "(fn ((rest all)) all)",
+    "(start pause)",
+    "(pause)",
+    "(try 1)",
+    "+",
+    "first",
+    "(unique-symbol 'x)",
+    "(template (a (fill 1) (fill-all [2 3])))",
+    "(expand '(when a b))",
+    "(sleep 1)",
+    "(",
+    ")",
+    "[",
+    "]",
+    "'",
+    "\"",
+    ":",
+    "quote",
+    "define",
+    "macro",
+    "(rest x)",
+};
+
+/* Replaces a range of the program with tokens from anywhere. */
+static void replace(struct tokens *program, struct range range, const struct token *with,
+                    size_t count) {
+    struct tokens changed = {0};
+    static const struct token space = {.bytes = " ", .length = 1};
+    for (size_t i = 0; i < range.start; i++) {
+        add_token(&changed, program->items[i]);
+    }
+    add_token(&changed, space);
+    for (size_t i = 0; i < count; i++) {
+        add_token(&changed, with[i]);
+    }
+    add_token(&changed, space);
+    for (size_t i = range.end; i < program->count; i++) {
+        add_token(&changed, program->items[i]);
+    }
+    istle_free(program->items);
+    *program = changed;
+}
+
+static void change(struct tokens *program) {
+    struct range range = random_form(program);
+    size_t choice = below(10);
+    if (choice == 0) { /* leaves the form out */
+        replace(program, range, NULL, 0);
+        return;
+    }
+    if (choice <= 2) { /* puts the next one before it */
+        range.end = range.start;
+    }
+    if (choice <= 5) {
+        const char *text = interesting[below(sizeof interesting / sizeof interesting[0])];
+        struct token token = {.bytes = text, .length = strlen(text)};
+        replace(program, range, &token, 1);
+        return;
+    }
+    const struct tokens *source = choice == 6 ? program : &files[below(file_count)];
+    struct range form = random_form(source);
+    replace(program, range, source->items + form.start, form.end - form.start);
+}
+
+static struct string *join_tokens(const struct tokens *tokens) {
+    size_t length = 0;
+    for (size_t i = 0; i < tokens->count; i++) {
+        length += tokens->items[i].length;
+    }
+    struct string *joined = core_string_new(length);
+    char *end = joined->bytes;
+    for (size_t i = 0; i < tokens->count; i++) {
+        memcpy(end, tokens->items[i].bytes, tokens->items[i].length);
+        end += tokens->items[i].length;
+    }
+    return joined;
+}
+
+static struct string *make_program(void) {
+    struct tokens program = {0};
+    const struct tokens *file = &files[below(file_count)];
+    for (size_t i = 0; i < file->count; i++) {
+        add_token(&program, file->items[i]);
+    }
+    for (size_t i = below(6) + 1; i > 0 && program.count < MAX_TOKENS; i--) {
+        change(&program);
+    }
+    struct string *source = join_tokens(&program);
+    istle_free(program.items);
+    if (source->length > 0 && below(5) == 0) { /* breaks names, strings and UTF-8 */
+        source->bytes[below(source->length)] = (char)next_random();
+    }
+    return source;
+}
+
+/* --- Running programs --- */
+
+/* Accepts everything, sometimes a little at a time and after a wait. */
+static istle_status write_nowhere(istle_context *context, void *data, const char *bytes,
+                                  size_t length, istle_stream_answer *answer) {
+    (void)context;
+    (void)data;
+    (void)bytes;
+    static size_t calls;
+    if (calls++ % 3 == 0) {
+        answer->state = ISTLE_STREAM_NOT_READY;
+        answer->wait.descriptor = -1;
+    } else {
+        answer->count = length < 7 ? length : 7;
+    }
+    return ISTLE_OK;
+}
+
+/* Fails the process, and so the program, when something that must always hold does not. */
+static void require(bool condition, const char *what) {
+    if (!condition) {
+        fprintf(stderr, "fuzz: %s\n", what);
+        _exit(1);
+    }
+}
+
+static istle_context *create_context(void) {
+    static const istle_stream_operations operations = {.write = write_nowhere};
+    static const istle_resource_type type = {.name = "nowhere", .stream = &operations};
+    istle_context *context = istle_context_create(NULL);
+    require(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK &&
+                istle_plugin_load(context, istle_clock_init) == ISTLE_OK &&
+                istle_plugin_load(context, istle_prelude_init) == ISTLE_OK &&
+                istle_plugin_load(context, istle_sequences_init) == ISTLE_OK &&
+                istle_global_define(context, "standard-output",
+                                    istle_resource(context, &type, NULL)) == ISTLE_OK,
+            "cannot prepare the context");
+    return context;
+}
+
+static void run_program(const struct string *source) {
+    istle_context *context = create_context();
+    istle_value result;
+    istle_status status = istle_evaluate(context, "fuzz", source->bytes, source->length, &result);
+    if (status == ISTLE_OK) {
+        istle_to_text(context, result);
+    } else {
+        require(istle_fault_message(context)[0] != '\0', "a fault has no message");
+    }
+    /* Half of the programs leave their fibers behind. */
+    for (int faults = 0; source->length % 2 == 0 && faults < 100; faults++) {
+        if (istle_run(context) == ISTLE_OK) {
+            break;
+        }
+        require(istle_fault_message(context)[0] != '\0', "a fault has no message");
+    }
+    /* Whatever happened, the context goes on working, once the errors lost by fibers are over. */
+    require(context->depth == 0, "the depth is wrong");
+    int64_t number = 0;
+    status = ISTLE_FAULT;
+    for (int i = 0; i < 100000 && status != ISTLE_OK; i++) {
+        status = istle_evaluate(context, "after", "42", 2, &result);
+    }
+    require(status == ISTLE_OK && istle_get_integer(context, result, &number) == ISTLE_OK &&
+                number == 42,
+            "the context no longer works");
+    istle_context_destroy(context);
+}
+
+/* --- Calls that share values --- */
+
+enum { VALUES = 8, LARGEST_TEXT = 2000 };
+
+static const char *const functions[] = {
+    "first",         "rest",   "prepend", "append",     "put",    "put",
+    "put",           "remove", "remove",  "get",        "has?",   "keys",
+    "values",        "list",   "vector",  "table",      "table",  "length",
+    "empty?",        "+",      "-",       "*",          "=",      "<",
+    "type-of",       "error",  "error?",  "error-data", "buffer", "string",
+    "unique-symbol", "expand", "start",   "wait",       "or",     "when",
+    "map",           "filter", "reduce",  "each",       "sort",   "reverse",
+    "concatenate",   "take",   "drop",
+};
+
+static const char *const arguments[] = {
+    "0",
+    "1",
+    "2",
+    "-1",
+    "1.5",
+    "nil",
+    "true",
+    "()",
+    "[]",
+    "(table)",
+    ":a",
+    ":b",
+    "'a",
+    "\"text\"",
+    "(string \"new\" \" text\")",
+    "(buffer 1 2)",
+    "[(string \"in\" \"side\")]",
+    "<",
+    "+",
+    "put",
+    "append",
+    "vector",
+    "error",
+    "(fn (x) [x x])",
+    "(fn (a b) (put a b a))",
+    "(fn (a b) (do (pause) b))",
+    "(table 1 (string \"o\" \"ne\") 2 [2])",
+};
+
+/* Writes a call such as (put v1 2 v3), with arguments that are often those of the function. */
+static void write_call(char *source, size_t size) {
+    size_t length = (size_t)snprintf(source, size, "(%s",
+                                     functions[below(sizeof functions / sizeof functions[0])]);
+    for (size_t count = below(8) == 0 ? below(7) : below(3) + 1; count > 0; count--) {
+        if (below(3) > 0) {
+            length += (size_t)snprintf(source + length, size - length, " v%zu", below(VALUES));
+        } else {
+            length += (size_t)snprintf(source + length, size - length, " %s",
+                                       arguments[below(sizeof arguments / sizeof arguments[0])]);
+        }
+    }
+    snprintf(source + length, size - length, ")");
+}
+
+/* Gives a value to one of the names, and writes down its text. */
+static void keep(istle_context *context, size_t index, istle_value value, struct value *text) {
+    char name[8];
+    snprintf(name, sizeof name, "v%zu", index);
+    require(istle_global_define(context, name, value) == ISTLE_OK, "cannot define a name");
+    core_release(*text);
+    *text = core_to_text(value->value);
+}
+
+/* A value never changes, whatever is made from it, so its text stays the same. */
+static void run_calls(bool verbose) {
+    istle_context *context = create_context();
+    struct value texts[VALUES];
+    for (size_t i = 0; i < VALUES; i++) {
+        texts[i] = core_nil();
+        keep(context, i, istle_nil(context), &texts[i]);
+    }
+    for (int step = 0; step < 300; step++) {
+        istle_scope scope = istle_scope_open(context);
+        char source[512];
+        istle_value result;
+        write_call(source, sizeof source);
+        if (verbose) {
+            fprintf(stderr, "%s\n", source);
+        }
+        if (istle_evaluate(context, "calls", source, strlen(source), &result) == ISTLE_OK) {
+            size_t index = below(VALUES);
+            keep(context, index, result, &texts[index]);
+            if (texts[index].as.string->length > LARGEST_TEXT) { /* it would double every time */
+                keep(context, index, istle_nil(context), &texts[index]);
+            }
+        }
+        for (size_t i = 0; i < VALUES; i++) {
+            char name[8];
+            istle_value value;
+            snprintf(name, sizeof name, "v%zu", i);
+            require(istle_global_get(context, name, &value) == ISTLE_OK, "a name is gone");
+            struct value text = core_to_text(value->value);
+            require(core_equal(text, texts[i]), "a value has changed");
+            core_release(text);
+        }
+        istle_scope_close(context, scope);
+    }
+    for (size_t i = 0; i < VALUES; i++) {
+        core_release(texts[i]);
+    }
+    istle_context_destroy(context);
+}
+
+/* --- Values written and read back --- */
+
+static struct value random_text(istle_type type) {
+    struct value text = {.type = type};
+    if (type == ISTLE_BUFFER) {
+        text.as.string = core_string_new(below(20));
+        for (size_t i = 0; i < text.as.string->length; i++) {
+            text.as.string->bytes[i] = (char)next_random();
+        }
+        return text;
+    }
+    /* Whatever UTF-8 is in random bytes, with more of the characters that need care. */
+    char bytes[80];
+    size_t length = 0;
+    for (size_t count = below(20); count > 0; count--) {
+        size_t size = below(4) + 1;
+        for (size_t i = 0; i < size; i++) {
+            static const char special[] = "\"\\\n\t\r;()'";
+            size_t choice = below(3);
+            bytes[length + i] = choice == 0
+                                    ? special[below(sizeof special)]
+                                    : (char)(next_random() | (i == 0 && size > 1 ? 0xC0 : 0));
+            if (i > 0 && choice != 0) {
+                bytes[length + i] = (char)((bytes[length + i] & 0x3F) | 0x80);
+            }
+        }
+        if (core_utf8_prefix(bytes + length, size) == size) {
+            length += size;
+        }
+    }
+    text.as.string = core_string_new(length);
+    memcpy(text.as.string->bytes, bytes, length);
+    return text;
+}
+
+static struct value random_float(void) {
+    double number;
+    do {
+        uint64_t bits = next_random();
+        memcpy(&number, &bits, sizeof number);
+    } while (!isfinite(number));
+    return core_float(below(3) == 0 ? (double)below(1000) / 8 : number);
+}
+
+static struct value random_name(istle_context *context, istle_type type) {
+    static const char *const names[] = {"a", "name", "empty?", "->", "é", "quote", "x1", "*", "fn"};
+    const char *name = names[below(sizeof names / sizeof names[0])];
+    struct symbol *symbol = core_intern(context, name, strlen(name));
+    return type == ISTLE_SYMBOL ? core_symbol_value(symbol) : core_keyword(symbol);
+}
+
+static struct value random_value(istle_context *context, bool quoted, size_t depth);
+
+static struct value random_collection(istle_context *context, bool quoted, size_t depth) {
+    size_t count = below(8) == 0 ? below(100) : below(5);
+    size_t choice = below(quoted ? 2 : 3);
+    if (quoted && choice == 0) {
+        struct node *list = NULL;
+        for (; count > 0; count--) {
+            list = core_node_new(random_value(context, quoted, depth - 1), list);
+        }
+        return core_list(list);
+    }
+    if (choice == 1) {
+        struct table *table = core_table_new(&context->seed);
+        for (; !quoted && count > 0; count--) {
+            struct value key = random_value(context, quoted, depth - 1);
+            table = core_table_put(table, key, random_value(context, quoted, depth - 1));
+        }
+        if (!quoted) {
+            return core_table(table);
+        }
+        core_release_object(table);
+    }
+    if (choice == 2 && below(2) == 0) {
+        struct value kind = random_name(context, ISTLE_KEYWORD);
+        struct value message = random_text(ISTLE_STRING);
+        struct table *table = core_table_new(&context->seed);
+        struct value details = core_table(core_table_put(table, random_name(context, ISTLE_KEYWORD),
+                                                         random_value(context, quoted, depth - 1)));
+        struct value error = core_error(kind, message, below(2) == 0 ? &details : NULL);
+        core_release(message);
+        core_release(details);
+        return error;
+    }
+    struct vector *vector = core_vector_new();
+    for (; count > 0; count--) {
+        vector = core_vector_append(vector, random_value(context, quoted, depth - 1));
+    }
+    return core_vector(vector);
+}
+
+/*
+ * A value whose text gives it back: when it is quoted, or else when it is evaluated. Lists and
+ * symbols are the values that need to be quoted, and those that functions create cannot be.
+ */
+static struct value random_value(istle_context *context, bool quoted, size_t depth) {
+    if (depth > 0 && below(2) == 0) {
+        return random_collection(context, quoted, depth);
+    }
+    switch (below(8)) {
+    case 0:
+        return core_nil();
+    case 1:
+        return core_boolean(below(2) == 0);
+    case 2:
+        return core_integer((int64_t)next_random() >> below(64));
+    case 3:
+        return random_float();
+    case 4:
+        return random_name(context, quoted ? ISTLE_SYMBOL : ISTLE_KEYWORD);
+    case 5:
+        return random_text(quoted ? ISTLE_STRING : ISTLE_BUFFER);
+    case 6:
+        return core_list(NULL);
+    default:
+        return random_text(ISTLE_STRING);
+    }
+}
+
+static struct string *run_value(void) {
+    istle_context *context = istle_context_create(NULL);
+    bool quoted = below(2) == 0;
+    struct value value = random_value(context, quoted, 5);
+    struct value text = core_to_text(value);
+    struct string *source = core_string_new(text.as.string->length + (quoted ? 1 : 0));
+    source->bytes[0] = '\'';
+    memcpy(source->bytes + (quoted ? 1 : 0), text.as.string->bytes, text.as.string->length);
+    istle_value result;
+    if (istle_evaluate(context, "value", source->bytes, source->length, &result) != ISTLE_OK) {
+        fprintf(stderr, "%s\n", istle_fault_message(context));
+        require(false, "a value was not read back");
+    }
+    require(core_equal(value, result->value), "a value was read back as another one");
+    require(core_hash(&context->seed, value) == core_hash(&context->seed, result->value),
+            "equal values have different hashes");
+    core_release(value);
+    core_release(text);
+    istle_context_destroy(context);
+    return source;
+}
+
+/* --- The runs --- */
+
+static int compare_names(const void *a, const void *b) {
+    return strcmp(*(char *const *)a, *(char *const *)b);
+}
+
+static char *read_source(const char *path) {
+    FILE *file = fopen(path, "rb");
+    if (file == NULL) {
+        return NULL;
+    }
+    char *bytes = istle_allocate(1 << 16);
+    bytes[fread(bytes, 1, (1 << 16) - 1, file)] = '\0';
+    fclose(file);
+    return bytes;
+}
+
+/* Reads the programs of tests/lang/ in a fixed order. Their tokens point into the sources. */
+static bool read_files(char *sources[MAX_FILES]) {
+    char *names[MAX_FILES];
+    size_t count = 0;
+    DIR *directory = opendir("tests/lang");
+    if (directory == NULL) {
+        return false;
+    }
+    const struct dirent *entry;
+    while ((entry = readdir(directory)) != NULL && count < MAX_FILES) {
+        const char *extension = strrchr(entry->d_name, '.');
+        if (extension != NULL && strcmp(extension, ".ist") == 0) {
+            size_t size = strlen(entry->d_name) + sizeof "tests/lang/";
+            names[count] = istle_allocate(size);
+            snprintf(names[count++], size, "tests/lang/%s", entry->d_name);
+        }
+    }
+    closedir(directory);
+    qsort(names, count, sizeof names[0], compare_names);
+    for (size_t i = 0; i < count; i++) {
+        sources[i] = read_source(names[i]);
+        istle_free(names[i]);
+        if (sources[i] != NULL && sources[i][0] != '\0') {
+            files[file_count++] = split(sources[i]);
+        }
+    }
+    return file_count > 0;
+}
+
+/* Whether the seed stands for a changed program, the only case that may never end. */
+static bool is_program(uint64_t seed) { return seed % 4 >= 2; }
+
+/* In a process of its own, since it may crash or never end. */
+static void run_seed(uint64_t seed, bool verbose) {
+    enum { LONGEST = 2 }; /* seconds; some changes make a program repeat forever */
+    state = seed;
+    alarm(LONGEST);
+    if (seed % 4 == 0) {
+        for (int i = 0; i < 10; i++) {
+            core_release_object(run_value());
+        }
+        return;
+    }
+    if (seed % 4 == 1) {
+        run_calls(verbose);
+        return;
+    }
+    struct string *source = make_program();
+    run_program(source);
+    core_release_object(source);
+}
+
+static void report(const char *executable, uint64_t seed, int status) {
+    fprintf(stderr, "fuzz: seed %llu failed with status %d. To repeat it: %s %llu 1\n",
+            (unsigned long long)seed, status, executable, (unsigned long long)seed);
+    if (!is_program(seed)) {
+        return;
+    }
+    size_t size = strlen(executable) + 32;
+    char *path = istle_allocate(size);
+    snprintf(path, size, "%s-%llu.ist", executable, (unsigned long long)seed);
+    state = seed;
+    struct string *source = make_program();
+    FILE *file = fopen(path, "wb");
+    if (file != NULL) {
+        fwrite(source->bytes, 1, source->length, file);
+        fclose(file);
+        fprintf(stderr, "fuzz: the program is in %s\n", path);
+    }
+    core_release_object(source);
+    istle_free(path);
+}
+
+int main(int argc, char **argv) {
+    static char *sources[MAX_FILES];
+    if (!read_files(sources)) {
+        fprintf(stderr, "fuzz: cannot read tests/lang; run it from the root of the repository\n");
+        return 1;
+    }
+    uint64_t seed = argc > 2 ? strtoull(argv[1], NULL, 10) : 1;
+    char *unit = "";
+    unsigned long long limit = argc > 2 ? strtoull(argv[2], &unit, 10) : 400;
+    time_t end = time(NULL) + (time_t)limit;
+    int failures = 0;
+    unsigned long long unfinished = 0;
+    unsigned long long count = 0;
+    while (failures < 10 && (unit[0] == 's' ? time(NULL) < end : count < limit)) {
+        fflush(NULL);
+        pid_t process = fork();
+        if (process == 0) {
+            run_seed(seed, argc > 2 && limit == 1);
+            exit(0); /* which also looks for leaks, on Linux */
+        }
+        int status = -1;
+        waitpid(process, &status, 0);
+        if (WIFSIGNALED(status) && WTERMSIG(status) == SIGALRM && is_program(seed)) {
+            unfinished++;
+            printf("fuzz: seed %llu never ended\n", (unsigned long long)seed);
+        } else if (status != 0) {
+            failures++;
+            report(argv[0], seed, status);
+        }
+        seed++;
+        count++;
+    }
+    for (size_t i = 0; i < file_count; i++) {
+        istle_free(files[i].items);
+    }
+    for (size_t i = 0; i < MAX_FILES; i++) {
+        istle_free(sources[i]);
+    }
+    printf("fuzz: %llu runs, %llu never ended, %d failed\n", count, unfinished, failures);
+    return failures == 0 ? 0 : 1;
+}

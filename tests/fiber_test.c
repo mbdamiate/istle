@@ -647,6 +647,24 @@ static void test_file(void) {
     close(slow.descriptor);
 }
 
+/* Waiting for a descriptor that is not valid ends at once, and whoever uses it finds out. */
+static void test_invalid_descriptor(void) {
+    struct slow slow = {.descriptor = 100000, .not_ready = 2};
+    istle_context *context = start();
+    define_slow(context, &slow);
+    CHECK(gives(context, "(read slow)", "(buffer \"x\")"));
+    istle_wait wait = {.descriptor = 100000, .writing = true};
+    CHECK(istle_wait_for(context, &wait) == ISTLE_OK);
+    istle_context_destroy(context);
+}
+
+static void test_second_loop(void) {
+    istle_context *context = start();
+    CHECK(faults(context, istle_plugin_load(context, istle_event_loop_init),
+                 "there is an event loop already"));
+    istle_context_destroy(context);
+}
+
 int main(void) {
     RUN(test_alternating);
     RUN(test_full_pipe);
@@ -664,5 +682,7 @@ int main(void) {
     RUN(test_pause_misuse);
     RUN(test_without_loop);
     RUN(test_file);
+    RUN(test_invalid_descriptor);
+    RUN(test_second_loop);
     return test_report("fiber");
 }

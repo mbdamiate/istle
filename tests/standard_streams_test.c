@@ -5,7 +5,9 @@
 #include "test.h"
 
 #include <fcntl.h>
+#include <signal.h>
 #include <string.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 istle_init istle_event_loop_init;
@@ -71,6 +73,66 @@ static void test_output(void) {
     close(unwritable);
 }
 
+/* Another process writes to the descriptor, or reads from it until the end, but not right away. */
+static pid_t use_later(int descriptor, int unused, const char *bytes) {
+    fflush(stdout);
+    pid_t process = fork();
+    if (process == 0) {
+        close(unused);
+        usleep(50000);
+        char buffer[4096];
+        ssize_t count = bytes == NULL ? 1 : write(descriptor, bytes, strlen(bytes));
+        while (bytes == NULL && count > 0) {
+            count = read(descriptor, buffer, sizeof buffer);
+        }
+        _exit(count < 0 ? 1 : 0);
+    }
+    return process;
+}
+
+static bool succeeds(pid_t process) {
+    int status = -1;
+    return waitpid(process, &status, 0) == process && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
+/* The streams wait without blocking: other fibers run meanwhile. */
+static void test_not_ready(void) {
+    int ends[2];
+    CHECK(pipe(ends) == 0);
+    pid_t writer = use_later(ends[1], ends[0], "late");
+    CHECK(gives(STDIN_FILENO, ends[0],
+                "(define other (start (fn () (do (pause) (pause) 1))))"
+                "(define reader (start read standard-input))"
+                "[(wait other) (wait reader)]",
+                "[1 (buffer \"late\")]"));
+    CHECK(succeeds(writer));
+
+    /* More than the pipe holds. */
+    pid_t reader = use_later(ends[0], ends[1], NULL);
+    CHECK(gives(STDOUT_FILENO, ends[1],
+                "(define other (start (fn () (do (pause) (pause) 1))))"
+                "(define send (fn (bytes n) (if (= n 0) n"
+                "  (let (left (try (write standard-output bytes))) (send bytes (- n 1))))))"
+                "(define double (fn (bytes n) (if (= n 0) bytes (double (buffer bytes bytes) "
+                "(- n 1)))))"
+                "(define writer (start send (double (buffer 65) 12) 500))"
+                "[(wait other) (wait writer)]",
+                "[1 0]"));
+    close(ends[1]);
+    close(ends[0]);
+    CHECK(succeeds(reader));
+}
+
+/* The process must ignore SIGPIPE, or the write ends it. */
+static void test_broken_pipe(void) {
+    int ends[2];
+    CHECK(pipe(ends) == 0);
+    close(ends[0]);
+    CHECK(gives(STDOUT_FILENO, ends[1], "(print 1)",
+                "(error :write-failed \"cannot write to standard output\")"));
+    close(ends[1]);
+}
+
 static void test_directions(void) {
     CHECK(gives(STDIN_FILENO, STDIN_FILENO, "(write standard-input (buffer 1))",
                 "t:1:1: cannot write to the stream standard-input"));
@@ -79,8 +141,11 @@ static void test_directions(void) {
 }
 
 int main(void) {
+    signal(SIGPIPE, SIG_IGN);
     RUN(test_input);
     RUN(test_output);
+    RUN(test_not_ready);
+    RUN(test_broken_pipe);
     RUN(test_directions);
     return test_report("standard-streams");
 }

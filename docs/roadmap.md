@@ -19,7 +19,8 @@
 | P10 Files | P08, P09 | **Done (2026-12-14)** |
 | P11 Clock | P07, an ADR on time | **Done (2026-12-14)** |
 | P12 Randomness | P03 | **Done (2026-12-14)** |
-| P13 Networking | P11, P12 | |
+| P13 Robustness | P12 | **Done (2026-12-14)** |
+| P14 Networking | P11, P12, P13 | |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -233,7 +234,19 @@
 
 **Done when:** random integers stay within their limits, even in the largest range of 64 bits, keys that collide with one seed do not with another, tables with different seeds are equal when their contents are, and the language tests pass with the random seed of the executable.
 
-## P13 Networking
+## P13 Robustness
+
+**Goal:** tests that go beyond the cases that someone thought of, before networking relies on the same paths.
+
+**Scope:**
+
+- Tests for the failures of I/O that the operating system can provoke: broken and full pipes, files that cannot grow, too many open descriptors, and standard streams that are not ready.
+- A fuzzer, in `make test` and `make fuzz`, stress tests in `make stress` and a report in `make coverage`, as *Istle Tech Stack* describes.
+- The language and the public API do not change.
+
+**Done when:** `make test`, `make stress` and `make fuzz` pass on macOS and Linux, the failures of the I/O plugins that can be provoked have tests, any failure of the fuzzer can be repeated from its seed, and each bug found has a test.
+
+## P14 Networking
 
 **Goal:** programs that talk over the network, starting with TCP.
 

@@ -123,11 +123,19 @@ _Avoid_: Scheduler, reactor
 ## Macros
 
 **Macro**:
-A function from code to code, applied before the resulting code is evaluated.
+A function from code to code, applied before the resulting code is evaluated. It is not a **value**.
 
 **Template**:
-A piece of code with gaps that a **macro** fills in.
+A piece of code with **gaps**, which a **macro** fills in.
 _Avoid_: Quasiquote, backquote
+
+**Gap**:
+A place in a **template** for code that is only known when the template is used.
+_Avoid_: Unquote, hole, placeholder
+
+**Expansion**:
+Replacing the calls of **macros** with the code that they give, before it is evaluated. Also that code.
+_Avoid_: Compilation, preprocessing
 
 **Unique name**:
 A **symbol** guaranteed not to collide with any other, generated automatically inside a **template**.

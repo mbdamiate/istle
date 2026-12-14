@@ -64,6 +64,9 @@ istle_status istle_global_get(istle_context *context, const char *name, istle_va
     if (!symbol->defined) {
         return core_fault(context, "undefined name: %s", name);
     }
+    if (symbol->macro) {
+        return core_fault(context, "%s is a macro, not a value", name);
+    }
     *result = core_handle(context, core_retain(symbol->global));
     return ISTLE_OK;
 }
@@ -81,11 +84,17 @@ istle_status istle_evaluate(istle_context *context, const char *name, const char
     }
     struct value last = core_nil();
     for (const struct node *node = program; node != NULL; node = node->rest) {
-        status = core_evaluate(context, node, &last);
+        struct node *expanded;
+        status = core_expand(context, node, &expanded);
+        if (status != ISTLE_OK) {
+            break;
+        }
+        status = core_evaluate(context, expanded, NULL, TOP_LEVEL, &last);
         if (status == ISTLE_OK && (node->rest != NULL || result == NULL)) {
-            status = core_discard(context, node, last);
+            status = core_discard(context, expanded, last);
             last = core_nil();
         }
+        core_release_object(expanded);
         if (status != ISTLE_OK) {
             break;
         }

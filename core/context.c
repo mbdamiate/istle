@@ -1,5 +1,6 @@
 #include "internal.h"
 
+#include <inttypes.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -50,11 +51,30 @@ struct symbol *core_intern(istle_context *context, const char *name, size_t leng
     return symbol;
 }
 
+/* The number makes it unique, and the reader accepts no name with a dot. */
+struct symbol *core_unique_symbol(istle_context *context, const struct symbol *name) {
+    char number[24];
+    int digits = snprintf(number, sizeof number, ".%" PRIu64, ++context->unique_count);
+    size_t length = strcspn(name->name, "."); /* leaves out the number of another unique symbol */
+    char *unique = istle_allocate(length + (size_t)digits);
+    memcpy(unique, name->name, length);
+    memcpy(unique + length, number, (size_t)digits);
+    struct symbol *symbol = core_intern(context, unique, length + (size_t)digits);
+    istle_free(unique);
+    return symbol;
+}
+
 void core_define(struct symbol *symbol, struct value value) {
     struct value previous = symbol->defined ? symbol->global : core_nil();
     symbol->global = value;
     symbol->defined = true;
+    symbol->macro = false;
     core_release(previous);
+}
+
+void core_define_macro(struct symbol *symbol, struct value function) {
+    core_define(symbol, function);
+    symbol->macro = true;
 }
 
 void core_define_native(istle_context *context, const char *name, istle_function *function) {
@@ -192,12 +212,22 @@ void core_clear_fault(istle_context *context) {
     context->fault = NULL;
 }
 
+istle_status core_enter(istle_context *context, const char *activity) {
+    if (context->depth == CORE_MAX_EVALUATION_DEPTH) {
+        return core_fault(context, "%s is nested too deeply", activity);
+    }
+    context->depth++;
+    return ISTLE_OK;
+}
+
 void core_locate_fault(istle_context *context, struct position position) {
     if (context->fault_located || position.source == NULL) {
         return;
     }
-    core_fault(context, "%s:%lu:%lu: %s", position.source->name, (unsigned long)position.line,
-               (unsigned long)position.column, context->fault);
+    core_fault(context, "%s:%lu:%lu: %s%s%s%s", position.source->name, (unsigned long)position.line,
+               (unsigned long)position.column, position.macro == NULL ? "" : "in macro ",
+               position.macro == NULL ? "" : position.macro->name,
+               position.macro == NULL ? "" : ": ", context->fault);
     context->fault_located = true;
 }
 
@@ -208,9 +238,17 @@ istle_context *istle_context_create(void) {
         const char *name;
         enum special_form form;
     } specials[] = {
-        {"define", SPECIAL_DEFINE}, {"fn", SPECIAL_FN}, {"let", SPECIAL_LET},
-        {"if", SPECIAL_IF},         {"do", SPECIAL_DO}, {"quote", SPECIAL_QUOTE},
+        {"define", SPECIAL_DEFINE},
+        {"fn", SPECIAL_FN},
+        {"let", SPECIAL_LET},
+        {"if", SPECIAL_IF},
+        {"do", SPECIAL_DO},
+        {"quote", SPECIAL_QUOTE},
         {"try", SPECIAL_TRY},
+        {"macro", SPECIAL_MACRO},
+        {"template", SPECIAL_TEMPLATE},
+        {"fill", SPECIAL_FILL},
+        {"fill-all", SPECIAL_FILL_ALL},
     };
     istle_context *context = istle_allocate(sizeof *context);
     *context = (istle_context){.slots = new_chunk(NULL)};
@@ -219,6 +257,7 @@ istle_context *istle_context_create(void) {
             specials[i].form;
     }
     context->quote = core_intern(context, "quote", strlen("quote"));
+    context->rest = core_intern(context, "rest", strlen("rest"));
     core_register_builtins(context);
     return context;
 }

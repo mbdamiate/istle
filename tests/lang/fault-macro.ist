@@ -1,0 +1,7 @@
+(define first-of
+  (macro (value)
+    (template (first (fill value)))))
+
+(print "before")
+(list
+  (first-of 1))

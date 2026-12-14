@@ -128,10 +128,9 @@ static istle_status prepend(istle_context *context, size_t count, const istle_va
 
 /* A list that also has the element at the end, which takes a copy. */
 static struct node *append_to_list(const struct node *list, struct value element) {
-    struct node *first = NULL;
+    struct node *first = core_list_copy(list);
     struct node **tail = &first;
-    for (; list != NULL; list = list->rest) {
-        *tail = core_node_new(core_retain(list->first), NULL);
+    while (*tail != NULL) {
         tail = &(*tail)->rest;
     }
     *tail = core_node_new(core_retain(element), NULL);
@@ -737,6 +736,34 @@ static istle_status less(istle_context *context, size_t count, const istle_value
     return ISTLE_OK;
 }
 
+/* --- Macros --- */
+
+static istle_status unique_symbol(istle_context *context, size_t count,
+                                  const istle_value *arguments, istle_value *result) {
+    if (check_count(context, "unique-symbol", count, 1) != ISTLE_OK ||
+        check_type(context, "unique-symbol", arguments[0], ISTLE_SYMBOL) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    struct symbol *symbol = core_unique_symbol(context, arguments[0]->value.as.symbol);
+    *result = core_handle(context, core_symbol_value(symbol));
+    return ISTLE_OK;
+}
+
+static istle_status expand(istle_context *context, size_t count, const istle_value *arguments,
+                           istle_value *result) {
+    struct node *expanded;
+    if (check_count(context, "expand", count, 1) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    struct node form = {.first = arguments[0]->value};
+    if (core_expand(context, &form, &expanded) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    *result = core_handle(context, core_retain(expanded->first));
+    core_release_object(expanded);
+    return ISTLE_OK;
+}
+
 void core_register_builtins(istle_context *context) {
     static const struct {
         const char *name;
@@ -772,6 +799,8 @@ void core_register_builtins(istle_context *context) {
         {"close", close_stream},
         {"print", print},
         {"print-to", print_to},
+        {"unique-symbol", unique_symbol},
+        {"expand", expand},
     };
     for (size_t i = 0; i < sizeof builtins / sizeof builtins[0]; i++) {
         core_define_native(context, builtins[i].name, builtins[i].function);

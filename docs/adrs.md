@@ -157,17 +157,28 @@ A plugin may depend on another only through an interface, never directly. The co
 
 ## ADR-009 — Unhygienic macros with automatic unique names
 
-**Status:** Proposed
+**Status:** Accepted
 
 **Context.** Unhygienic macros (Common Lisp, Janet) are simple and powerful, but names created inside a macro can collide with the caller's. Hygienic macros (Scheme) solve this, but they are complex to implement and to understand.
 
-**Decision.** Unhygienic macros, with a template syntax that generates unique names for internal symbols automatically, as Clojure does. An explicit function to generate unique names remains available for advanced cases.
+**Decision.** Unhygienic macros, with templates that give unique names automatically to the names they create.
+
+- **Definition.** `(define name (macro (parameters) body...))`. A macro is a function from code to code, but not a value: its name can only be called, and `macro` is only allowed there.
+- **Expansion.** Each expression at the top level is expanded completely before any of it is evaluated. What a macro gives is expanded in turn. A local name hides a macro with the same name.
+- **Templates.** `(template form)` copies a form, where `(fill expression)` marks a gap and `(fill-all expression)` a gap for all the elements of a sequence. These are words rather than punctuation.
+- **Unique names.** The names that a template binds with `let` and `fn` are replaced by unique ones, different in each copy. What comes through a gap is never renamed, so `(fill 'it)` captures a name on purpose. `unique-symbol` creates a unique name explicitly.
+- **Positions.** Code of the caller keeps its position. The rest gets the position of the call, and the message of a fault names the macro.
+- **Misuse.** A macro that gives an error (ADR-014) was called in the wrong way, which is a fault at the call.
 
 **Consequences.**
 
 - Simple to implement in C, and most collisions are avoided.
+- A template cannot see names that another macro, called inside it, will bind. Those can still collide.
+- Functions that a template calls can be hidden by the caller's local names.
 - Deliberate name capture is still possible, which requires discipline.
-- The generator function's name follows ADR-002 (something like unique-symbol, not gensym).
+- A macro, and the functions it uses, must be defined in an earlier expression at the top level. Defining a macro again does not change the code already expanded.
+- Macros cost nothing when the program runs, and any future execution model, bytecode included, receives code without them.
+- Unique names live until the context is destroyed, like all symbols (ADR-011).
 
 ## ADR-010 — Plugin API: opaque values and core-managed references
 

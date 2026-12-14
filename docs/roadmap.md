@@ -12,8 +12,9 @@
 | P03 Tables | P02 | **Done (2026-12-14)** |
 | P04 Errors as values | P03, an ADR on error syntax | **Done (2026-12-14)** |
 | P05 Streams | P04, an ADR on the plugin API and ABI | **Done (2026-12-14)** |
-| P06 Macros | P02, ADR-009 accepted | Next |
-| P07 Fibers and event loop | P05, an ADR on the execution model | Planned |
+| P06 Macros | P02, ADR-009 accepted | **Done (2026-12-14)** |
+| P07 Fibers and event loop | P05, an ADR on the execution model | Next |
+| P08 Prelude | P06 | Planned |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -114,9 +115,20 @@
 
 **Goal:** macros and templates with automatic unique names.
 
-**Needs first:** ADR-009 accepted.
+**Scope:**
+
+- The special forms and functions marked P06 in *Istle Naming Guide*, as ADR-009 describes.
+- Parameters that take the remaining arguments, in functions too, so that a macro can receive a body.
+- Faults in code that a macro made point to the call and name the macro.
+- The public API does not change. Getting a macro through `istle_global_get` is a fault.
 
 **Done when:** a macro's internal names do not collide with the caller's, as shown by a test.
+
+**Temporary limits:**
+
+- A template inside another is a fault, until macros that make macros are needed.
+- The language has no macros of its own until P08.
+- A form that `fill` brings is located by its first element, one column after its parenthesis, and a name or a number by the call of the macro.
 
 ## P07 Fibers and event loop
 
@@ -125,3 +137,11 @@
 **Needs first:** an ADR on the execution model. An interpreter that recurses on the C stack cannot pause a fiber, so the open question "direct interpreter or bytecode" must be settled here.
 
 **Done when:** two fibers alternate I/O without blocking each other, on Linux and macOS.
+
+## P08 Prelude
+
+**Goal:** macros and functions of convenience, written in Istle, such as `or`, `and`, `unless`, `map` and `filter`.
+
+**To settle first:** which ones, where the prelude lives, how it is loaded and whether the embedder can leave it out.
+
+**Done when:** a program uses the prelude without defining anything itself.

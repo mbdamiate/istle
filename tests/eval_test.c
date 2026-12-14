@@ -91,6 +91,31 @@ static void test_core_function_faults(void) {
     CHECK(gives("(< \"a\" 1)", "t:1:1: <: expected a string, got an integer"));
 }
 
+static void test_buffer_faults(void) {
+    CHECK(gives("(buffer :a)",
+                "t:1:1: buffer: expected a string, a buffer or an integer, got a keyword"));
+    CHECK(gives("(buffer 256)", "t:1:1: buffer: expected a byte from 0 to 255, got 256"));
+    CHECK(gives("(buffer 1 -1)", "t:1:1: buffer: expected a byte from 0 to 255, got -1"));
+    CHECK(
+        gives("(string \"a\" 1)", "t:1:1: string: expected a string or a buffer, got an integer"));
+}
+
+static void test_fiber_faults(void) {
+    CHECK(gives("(start)", "t:1:1: start: expected at least 1 argument, got 0"));
+    CHECK(gives("(start 1)", "t:1:1: start: expected a function, got an integer"));
+    CHECK(gives("(wait)", "t:1:1: wait: expected 1 argument, got 0"));
+    CHECK(gives("(wait 1)", "t:1:1: wait: expected a fiber, got an integer"));
+    CHECK(gives("(pause 1)", "t:1:1: pause: expected no arguments, got 1"));
+}
+
+static void test_equality(void) {
+    CHECK(gives("[(= true true) (= true false) (= false nil) (= nil nil)]",
+                "[true false false true]"));
+    CHECK(gives("(define f (fn () 1)) [(= f f) (= f (fn () 1)) (get (table f 1 true 2) f)]",
+                "[true false 1]"));
+    CHECK(gives("(get (table true 1 false 2) false)", "2"));
+}
+
 static void test_string_order(void) {
     CHECK(gives("[(< \"a\" \"b\") (< \"b\" \"a\") (< \"a\" \"a\")]", "[true false false]"));
     CHECK(gives("[(< \"\" \"a\") (< \"a\" \"\") (< \"\" \"\")]", "[true false false]"));
@@ -279,6 +304,9 @@ int main(void) {
     RUN(test_let);
     RUN(test_if_and_quote);
     RUN(test_core_function_faults);
+    RUN(test_buffer_faults);
+    RUN(test_fiber_faults);
+    RUN(test_equality);
     RUN(test_string_order);
     RUN(test_vectors);
     RUN(test_get_and_length);

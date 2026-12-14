@@ -37,7 +37,11 @@ ifneq ($(CLI_SRCS),)
 TARGETS += $(BUILD)/istle
 endif
 
-.PHONY: all test format format-check check-clang-format
+# How long make fuzz runs, in seconds, and the seed that it starts from.
+FUZZ_SECONDS ?= 60
+FUZZ_SEED ?= 1
+
+.PHONY: all test stress fuzz coverage format format-check check-clang-format
 .SECONDARY:
 
 all: $(TARGETS)
@@ -87,6 +91,32 @@ test: $(TEST_BINS) $(BUILD)/test/istle
 	@status=0; for t in $(TEST_BINS); do ./$$t || status=1; done; \
 	sh tests/lang.sh $(BUILD)/test/istle $(BUILD)/test/lang || status=1; exit $$status
 
+$(BUILD)/test/stress: $(BUILD)/test/obj/tests/stress.o $(TEST_LIB_OBJS)
+	$(CC) $(SANITIZE) $(LDFLAGS) $^ -o $@
+
+stress: $(BUILD)/test/stress
+	./$<
+
+fuzz: $(BUILD)/test/fuzz_test
+	./$< $(FUZZ_SEED) $(FUZZ_SECONDS)s
+
+# Needs clang and the tools of the same LLVM, which xcrun finds on macOS.
+COVERAGE := $(BUILD)/coverage
+LLVM_PROFDATA ?= $(shell xcrun -f llvm-profdata 2>/dev/null || echo llvm-profdata)
+LLVM_COV ?= $(shell xcrun -f llvm-cov 2>/dev/null || echo llvm-cov)
+COVERAGE_ARGS := $(TEST_BINS:$(BUILD)/%=-object $(COVERAGE)/%) \
+	-instr-profile=$(COVERAGE)/all.profdata -ignore-filename-regex='tests/|linenoise'
+
+coverage:
+	rm -rf $(COVERAGE)/raw
+	LLVM_PROFILE_FILE=$(CURDIR)/$(COVERAGE)/raw/%m.profraw $(MAKE) test BUILD=$(COVERAGE) \
+		SANITIZE="-fprofile-instr-generate -fcoverage-mapping -g -O0"
+	$(LLVM_PROFDATA) merge -o $(COVERAGE)/all.profdata $(COVERAGE)/raw/*.profraw
+	$(LLVM_COV) show $(COVERAGE)/test/istle $(COVERAGE_ARGS) -format=html \
+		-output-dir=$(COVERAGE)/report
+	$(LLVM_COV) report $(COVERAGE)/test/istle $(COVERAGE_ARGS) -show-region-summary=false
+	@echo "Line by line: $(COVERAGE)/report/index.html"
+
 format: check-clang-format
 	$(CLANG_FORMAT) -i $(FORMAT_SRCS)
 
@@ -99,4 +129,4 @@ check-clang-format:
 		{ echo "clang-format $(CLANG_FORMAT_MAJOR) required" >&2; exit 1; }
 
 -include $(CORE_OBJS:.o=.d) $(PLUGIN_OBJS:.o=.d) $(CLI_OBJS:.o=.d) $(TEST_LIB_OBJS:.o=.d) \
-	$(TEST_CLI_OBJS:.o=.d) $(TEST_OBJS:.o=.d)
+	$(TEST_CLI_OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(BUILD)/test/obj/tests/stress.d

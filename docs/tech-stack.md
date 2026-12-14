@@ -41,6 +41,7 @@ The Makefile turns the source of `prelude` and `sequences`, such as `plugins/pre
 
 - **C unit tests:** each `tests/*_test.c` is its own executable, built with the sanitizers and linked against the core and the plugins.
 - **Language tests:** `tests/lang.sh` runs each `tests/lang/*.ist` with a sanitized `istle` and compares the output with the `.expected` file next to it: stdout, then stderr, then the exit status when it is not zero. Each `tests/lang/*.input` goes to the standard input of the REPL in the same way. The files in `tests/lang/command-line/` run with the arguments that `tests/lang.sh` gives them.
+- **Failures of I/O:** the tests provoke them with the operating system itself, such as a broken or full pipe, a limit on the size of files and a limit on descriptors. Nothing simulates system calls, so a failure that cannot be provoked has no test, like that of `getentropy`.
 - **Event loop:** `tests/fiber_test.c` runs fibers over pipes and sockets, with the real event loop, and also over simulated ones, which have a simulated clock.
 - **Clock:** `tests/clock_test.c` sleeps for real. Its upper limits are generous, because CI machines can be slow.
 - **Randomness:** `tests/randomness_test.c` checks limits and rough frequencies of real random values, with margins so wide that chance alone practically never breaks them.
@@ -48,6 +49,26 @@ The Makefile turns the source of `prelude` and `sequences`, such as `plugins/pre
 - **Order of tables:** C tests create contexts with the fixed seed, but the language tests run with a random one, so their output must not depend on the order of the pairs of a table.
 - **Files:** `tests/files_test.c` works in a temporary directory of its own, which it removes.
 - **REPL in a terminal:** `tests/repl_test.c` types into a pseudo-terminal.
+
+## Fuzzing
+
+`tests/fuzz_test.c` runs code that nobody wrote, with the sanitizers: the programs of `tests/lang/` with random changes, random calls that share their values, and random values that are written and read back. Besides crashes and leaks, it checks that:
+
+- a value never changes, whatever is made from it
+- a value read back is equal to the one written, with the same hash
+- a context goes on working after any fault
+
+Each case runs in a process of its own and depends only on its seed and on the files in `tests/lang/`. A failure shows the seed and the command that repeats it. `make test` runs 400 cases, always the same ones, and `make fuzz` runs for a minute; `make fuzz FUZZ_SECONDS=600 FUZZ_SEED=1000000` goes further. A changed program may repeat forever, so it stops after two seconds without failing.
+
+It was preferred over libFuzzer, which Apple clang does not ship.
+
+## Stress tests
+
+`make stress` runs `tests/stress.c`, with the sanitizers: thousands of fibers with timers and pipes, copies of many megabytes, contexts created and destroyed with fibers in the middle of a wait, and large tables and vectors compared with simple arrays. It checks results and never times, which it only shows.
+
+## Coverage
+
+`make coverage` runs the tests without the sanitizers, in `build/coverage/`, and shows how much of the core, the plugins and `cli/` they reach, with a report line by line. It needs clang and its `llvm-profdata` and `llvm-cov`. No minimum is required: part of the code that is never reached handles failures that no test can provoke.
 
 ## Stack limits
 
@@ -61,14 +82,12 @@ LLVM style with 4-space indentation and 100 columns. `make format-check` require
 
 ## CI
 
-On each pull request and each push to `main`, one Linux job with clang and one with gcc run `make`, `make test` and `make format-check`.
+On each pull request and each push to `main`, one Linux job with clang and one with gcc run `make`, `make test` and `make format-check`. The one with clang also runs `make stress` and `make fuzz`.
 
 On each push to `main`, a macOS job with clang runs `make` and `make test`. It does not run on pull requests, because macOS runners can stay in the queue for long and cost more. Development happens on macOS, where `make test` runs before each pull request.
 
 ## Open items
 
 - [ ] License. The repository stays private until it is chosen.
-- [ ] Fuzzing the reader. Apple clang does not ship libFuzzer.
 - [ ] Static analysis with clang-tidy.
 - [ ] Windows support.
-- [ ] Test coverage.

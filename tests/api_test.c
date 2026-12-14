@@ -142,6 +142,11 @@ static void test_nested_evaluation(void) {
     istle_context_destroy(context);
 }
 
+static istle_status init_silent(istle_context *context) {
+    (void)context;
+    return ISTLE_FAULT;
+}
+
 static istle_status init_wrong_abi(istle_context *context) {
     return istle_plugin_declare(context, "future", ISTLE_ABI_VERSION + 1);
 }
@@ -255,6 +260,8 @@ static void test_rejected_plugins(void) {
                        "plugin future was built for ABI 4, but this is ABI 3"));
     CHECK(faulted_with(context, istle_plugin_load(context, init_undeclared),
                        "plugin did not declare its name and ABI version"));
+    CHECK(faulted_with(context, istle_plugin_load(context, init_silent),
+                       "plugin faulted without a message"));
     CHECK(faulted_with(context, istle_plugin_load(context, init_early_register),
                        "cannot register nothing before istle_plugin_declare"));
     CHECK(faulted_with(context, istle_plugin_load(context, init_bad_name),

@@ -47,19 +47,13 @@ LLVM style with 4-space indentation and 100 columns. `make format-check` require
 
 ## CI
 
-Each job runs `make`, `make test` and `make format-check`:
+On each pull request and each push to `main`, one Linux job with clang and one with gcc run `make`, `make test` and `make format-check`.
 
-| Job | Pull requests | Pushes to `main` |
-| --- | --- | --- |
-| Linux with clang | Yes | Yes |
-| Linux with gcc | Yes | Yes |
-| macOS with clang | No | Yes |
-
-macOS stays out of pull requests because development happens on macOS, where `make test` runs before each one, and its runners are slower to start and cost more.
+macOS is disabled for now, because its runners can stay in the queue for long and cost more. Development happens on macOS, where `make test` runs before each pull request.
 
 ## Open items
 
-- [ ] Whether macOS returns to pull requests in P07, when the event loop gets code specific to it.
+- [ ] When macOS returns to CI. In P07 the event loop gets code specific to it.
 - [ ] License. The repository stays private until it is chosen.
 - [ ] Fuzzing the reader. Apple clang does not ship libFuzzer.
 - [ ] Static analysis with clang-tidy.

@@ -1,0 +1,11 @@
+started
+100
+200
+300
+[300 100 200]
+true
+nil nil
+true
+tick 3
+tick 2
+tick 1

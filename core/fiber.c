@@ -25,16 +25,77 @@ static void enqueue(struct fiber_queue *queue, struct fiber *fiber) {
     queue->count++;
 }
 
-/* Takes the fiber out of the queue that it is in, if any. */
-static void dequeue(struct fiber *fiber) {
-    struct fiber_queue *queue = fiber->queue;
-    if (queue == NULL) {
+/* --- Timers --- */
+
+static bool comes_before(const struct fiber *a, const struct fiber *b) {
+    return a->deadline < b->deadline ||
+           (a->deadline == b->deadline && a->timer_order < b->timer_order);
+}
+
+static void place_timer(struct fiber *fiber, size_t place) {
+    fiber->context->timers[place - 1] = fiber;
+    fiber->timer = place;
+}
+
+/* Moves a timer from a place that is free to where it belongs, up or down the heap. */
+static void settle_timer(struct fiber *fiber, size_t place) {
+    istle_context *context = fiber->context;
+    struct fiber **timers = context->timers;
+    while (place > 1 && comes_before(fiber, timers[place / 2 - 1])) {
+        place_timer(timers[place / 2 - 1], place);
+        place /= 2;
+    }
+    for (;;) {
+        size_t child = place * 2;
+        if (child < context->timer_count && comes_before(timers[child], timers[child - 1])) {
+            child++;
+        }
+        if (child > context->timer_count || comes_before(fiber, timers[child - 1])) {
+            break;
+        }
+        place_timer(timers[child - 1], place);
+        place = child;
+    }
+    place_timer(fiber, place);
+}
+
+/*
+ * The clock of the event loop leaves out the fraction of the current millisecond, so one more makes
+ * sure that the wait is never shorter than it should.
+ */
+static void add_timer(istle_context *context, struct fiber *fiber, int64_t timeout) {
+    int64_t now = context->event_loop->now(context->event_loop_data);
+    fiber->deadline = now >= INT64_MAX - timeout ? INT64_MAX : now + timeout + 1;
+    fiber->timer_order = context->timers_created++;
+    context->timers = core_make_room(context->timers, context->timer_count,
+                                     &context->timer_capacity, sizeof(struct fiber *));
+    context->timer_count++;
+    settle_timer(fiber, context->timer_count);
+}
+
+static void remove_timer(struct fiber *fiber) {
+    istle_context *context = fiber->context;
+    size_t place = fiber->timer;
+    if (place == 0) {
         return;
     }
-    *(fiber->previous == NULL ? &queue->first : &fiber->previous->next) = fiber->next;
-    *(fiber->next == NULL ? &queue->last : &fiber->next->previous) = fiber->previous;
-    queue->count--;
-    fiber->queue = NULL;
+    fiber->timer = 0;
+    struct fiber *last = context->timers[--context->timer_count];
+    if (last != fiber) {
+        settle_timer(last, place);
+    }
+}
+
+/* Takes the fiber out of the queue that it is in, if any, and forgets what it was waiting for. */
+static void dequeue(struct fiber *fiber) {
+    struct fiber_queue *queue = fiber->queue;
+    if (queue != NULL) {
+        *(fiber->previous == NULL ? &queue->first : &fiber->previous->next) = fiber->next;
+        *(fiber->next == NULL ? &queue->last : &fiber->next->previous) = fiber->previous;
+        queue->count--;
+        fiber->queue = NULL;
+    }
+    remove_timer(fiber);
     if (fiber->wait.descriptor >= 0) {
         fiber->context->watched--;
         fiber->wait.descriptor = -1;
@@ -112,6 +173,7 @@ void core_fibers_destroy(istle_context *context) {
         istle_free(context->watches[i]);
     }
     istle_free(context->watches);
+    istle_free(context->timers);
     if (context->event_loop != NULL && context->event_loop->release != NULL) {
         context->event_loop->release(context->event_loop_data);
     }
@@ -172,6 +234,11 @@ static istle_status update_watch(istle_context *context, int descriptor) {
     return check_event_loop(context, status);
 }
 
+/* Does the same after a fiber stopped waiting for the descriptor, if it was for any. */
+static istle_status stop_watching(istle_context *context, int descriptor) {
+    return descriptor < 0 ? ISTLE_OK : update_watch(context, descriptor);
+}
+
 static struct watch *find_watch(istle_context *context, int descriptor) {
     size_t index = (size_t)descriptor;
     if (index >= context->watch_capacity) {
@@ -190,12 +257,16 @@ static struct watch *find_watch(istle_context *context, int descriptor) {
 }
 
 /*
- * Pauses a fiber that is in no queue. Without anything to watch, it only goes to the end of the
+ * Pauses a fiber that is in no queue. Without anything to wait for, it only goes to the end of the
  * line. The stream can be NULL.
  */
-static istle_status pause_for_descriptor(istle_context *context, struct fiber *fiber,
-                                         struct resource *stream, const istle_wait *wait) {
-    if (wait->descriptor < 0 || context->event_loop == NULL) {
+static istle_status pause_for(istle_context *context, struct fiber *fiber, struct resource *stream,
+                              const istle_wait *wait) {
+    if (wait->timeout < 0) {
+        return core_fault(context, "cannot wait for a negative time");
+    }
+    bool watching = wait->descriptor >= 0;
+    if (context->event_loop == NULL || (!watching && wait->timeout == 0)) {
         core_fiber_start(fiber);
         return ISTLE_OK;
     }
@@ -205,6 +276,13 @@ static istle_status pause_for_descriptor(istle_context *context, struct fiber *f
     fiber->awaited_stream = stream;
     if (stream != NULL) {
         stream->waiting++;
+    }
+    if (wait->timeout > 0) {
+        add_timer(context, fiber, wait->timeout);
+    }
+    if (!watching) {
+        fiber->wait.descriptor = -1;
+        return ISTLE_OK;
     }
     enqueue(&find_watch(context, wait->descriptor)->fibers, fiber);
     context->watched++;
@@ -216,11 +294,12 @@ static istle_status pause_for_descriptor(istle_context *context, struct fiber *f
     return ISTLE_OK;
 }
 
-istle_status core_pause_for_stream(istle_context *context, istle_value stream,
-                                   const istle_wait *wait, istle_function *next, size_t count,
-                                   const istle_value *arguments) {
+/* Pauses the current fiber in the middle of a call, which another one will replace. */
+static istle_status pause_call(istle_context *context, struct resource *stream,
+                               const istle_wait *wait, istle_function *next, size_t count,
+                               const istle_value *arguments) {
     struct fiber *fiber = context->current;
-    if (pause_for_descriptor(context, fiber, stream->value.as.resource, wait) != ISTLE_OK) {
+    if (pause_for(context, fiber, stream, wait) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     core_prepare_call(fiber, core_function(core_function_new(next, NULL, NULL, NULL)));
@@ -230,13 +309,27 @@ istle_status core_pause_for_stream(istle_context *context, istle_value stream,
     return ISTLE_OK;
 }
 
+istle_status core_pause_for_stream(istle_context *context, istle_value stream,
+                                   const istle_wait *wait, istle_function *next, size_t count,
+                                   const istle_value *arguments) {
+    return pause_call(context, stream->value.as.resource, wait, next, count, arguments);
+}
+
+istle_status istle_pause(istle_context *context, const istle_wait *wait, istle_function *next,
+                         size_t count, const istle_value *arguments) {
+    if (context->current == NULL || context->current->state != FIBER_RUNNING) {
+        return core_fault(context, "there is no running fiber to pause");
+    }
+    return pause_call(context, NULL, wait, next, count, arguments);
+}
+
 istle_status core_wake_waiters(istle_context *context, struct resource *stream) {
     struct fiber *fiber = context->fibers;
     while (stream->waiting > 0 && fiber != NULL) {
         if (fiber->awaited_stream == stream) {
             int descriptor = fiber->wait.descriptor;
             wake(fiber);
-            if (update_watch(context, descriptor) != ISTLE_OK) {
+            if (stop_watching(context, descriptor) != ISTLE_OK) {
                 return ISTLE_FAULT;
             }
         }
@@ -261,12 +354,40 @@ static istle_status handle_event(istle_context *context, const istle_event *even
     return update_watch(context, event->descriptor);
 }
 
-/* Wakes the fibers whose descriptors are ready. */
+/* How long the event loop can sleep before a deadline. */
+static int64_t find_timeout(const istle_context *context) {
+    if (context->timer_count == 0) {
+        return -1;
+    }
+    int64_t now = context->event_loop->now(context->event_loop_data);
+    int64_t deadline = context->timers[0]->deadline;
+    return deadline > now ? deadline - now : 0;
+}
+
+/* Wakes the fibers whose deadlines have passed, from the earliest one on. */
+static istle_status wake_timers(istle_context *context) {
+    if (context->timer_count == 0) {
+        return ISTLE_OK;
+    }
+    int64_t now = context->event_loop->now(context->event_loop_data);
+    while (context->timer_count > 0 && context->timers[0]->deadline <= now) {
+        struct fiber *fiber = context->timers[0];
+        int descriptor = fiber->wait.descriptor;
+        wake(fiber);
+        if (stop_watching(context, descriptor) != ISTLE_OK) {
+            return ISTLE_FAULT;
+        }
+    }
+    return ISTLE_OK;
+}
+
+/* Wakes the fibers whose descriptors are ready or whose deadlines have passed. */
 static istle_status ask_event_loop(istle_context *context, bool block) {
     istle_event events[EVENTS_AT_ONCE];
     size_t count = 0;
+    int64_t timeout = block ? find_timeout(context) : 0;
     core_clear_fault(context);
-    istle_status status = context->event_loop->wait(context, context->event_loop_data, block,
+    istle_status status = context->event_loop->wait(context, context->event_loop_data, timeout,
                                                     events, EVENTS_AT_ONCE, &count);
     if (check_event_loop(context, status) != ISTLE_OK) {
         return ISTLE_FAULT;
@@ -276,7 +397,7 @@ static istle_status ask_event_loop(istle_context *context, bool block) {
             return ISTLE_FAULT;
         }
     }
-    return ISTLE_OK;
+    return wake_timers(context);
 }
 
 /* --- Running --- */
@@ -298,20 +419,25 @@ static void finish(struct fiber *fiber) {
     core_release_object(fiber);
 }
 
+/* The current fault comes before any that the event loop may give. */
+void core_cancel_pause(istle_context *context, struct fiber *fiber) {
+    int descriptor = fiber->wait.descriptor;
+    char *fault = context->fault;
+    bool located = context->fault_located;
+    dequeue(fiber);
+    fiber->state = FIBER_RUNNING;
+    context->fault = NULL;
+    stop_watching(context, descriptor);
+    istle_free(context->fault);
+    context->fault = fault;
+    context->fault_located = located;
+}
+
 /* Ends a paused fiber with the current fault. */
 static void abandon(istle_context *context, struct fiber *fiber) {
-    int descriptor = fiber->wait.descriptor;
-    dequeue(fiber);
+    core_cancel_pause(context, fiber);
     core_unwind(context, fiber);
     fiber->state = FIBER_FAULTED;
-    if (descriptor >= 0) {
-        char *fault = context->fault; /* which comes before any that the event loop may give */
-        context->fault = NULL;
-        update_watch(context, descriptor);
-        istle_free(context->fault);
-        context->fault = fault;
-        context->fault_located = true;
-    }
     finish(fiber);
 }
 
@@ -336,7 +462,8 @@ static istle_status run_turn(istle_context *context, struct fiber *fiber) {
  */
 static istle_status run_next(istle_context *context, bool *idle) {
     struct fiber_queue *ready = &context->ready;
-    if (context->watched == 0) {
+    bool has_waits = context->watched > 0 || context->timer_count > 0;
+    if (!has_waits) {
         context->turns = ready->count;
     } else if (ready->count == 0 || context->turns == 0) {
         if (ask_event_loop(context, ready->count == 0) != ISTLE_OK) {
@@ -346,7 +473,7 @@ static istle_status run_next(istle_context *context, bool *idle) {
     }
     struct fiber *fiber = ready->first;
     if (fiber == NULL) {
-        *idle = context->watched == 0;
+        *idle = !has_waits;
         return ISTLE_OK;
     }
     context->turns -= context->turns > 0 ? 1 : 0;
@@ -410,7 +537,7 @@ istle_status istle_wait_for(istle_context *context, const istle_wait *wait) {
     }
     /* A fiber with nothing to do takes the place of the caller. */
     struct fiber *fiber = core_fiber_new(context);
-    istle_status status = pause_for_descriptor(context, fiber, NULL, wait);
+    istle_status status = pause_for(context, fiber, NULL, wait);
     core_retain_object(fiber);
     status = run_until_end(context, fiber, status);
     core_release_object(fiber);

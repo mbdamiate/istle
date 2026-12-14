@@ -10,6 +10,7 @@
 istle_init istle_event_loop_init;
 istle_init istle_standard_streams_init;
 istle_init istle_files_init;
+istle_init istle_clock_init;
 istle_init istle_prelude_init;
 istle_init istle_sequences_init;
 istle_init istle_repl_init;
@@ -74,6 +75,7 @@ static int run(const char *name, const char *source, size_t length, bool is_prog
     if (istle_plugin_load(context, istle_event_loop_init) != ISTLE_OK ||
         istle_plugin_load(context, istle_standard_streams_init) != ISTLE_OK ||
         istle_plugin_load(context, istle_files_init) != ISTLE_OK ||
+        istle_plugin_load(context, istle_clock_init) != ISTLE_OK ||
         istle_plugin_load(context, istle_prelude_init) != ISTLE_OK ||
         istle_plugin_load(context, istle_sequences_init) != ISTLE_OK ||
         istle_plugin_load(context, istle_repl_init) != ISTLE_OK ||

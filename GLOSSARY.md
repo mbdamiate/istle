@@ -121,8 +121,16 @@ A function in progress that can pause and later resume where it stopped. Fibers 
 _Avoid_: Thread, coroutine, task
 
 **Event loop**:
-The **plugin** that waits for the descriptors that paused **fibers** depend on and says which are ready. The **core** then resumes the fibers.
+The **plugin** that waits for the descriptors and the **deadlines** that paused **fibers** depend on. It says which descriptors are ready and what time it is, and the **core** then resumes the fibers.
 _Avoid_: Scheduler, reactor
+
+**Timeout**:
+The longest that a wait can take, counted from when it starts.
+_Avoid_: Delay, interval
+
+**Deadline**:
+The moment when a **timeout** runs out.
+_Avoid_: Timer, expiry
 
 ## Macros
 

@@ -4,8 +4,10 @@
 #include "istle.h"
 
 #include <errno.h>
+#include <limits.h>
 #include <stdint.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #ifdef __linux__
@@ -15,8 +17,8 @@
 #endif
 
 /*
- * The event-loop plugin: waits for descriptors with epoll on Linux, and with kqueue on macOS and
- * the BSDs.
+ * The event-loop plugin: waits for descriptors and deadlines with epoll on Linux, and with kqueue
+ * on macOS and the BSDs.
  */
 
 #define MAX_EVENTS 64
@@ -55,9 +57,10 @@ static istle_status watch(istle_context *context, void *data, const istle_event 
     return ISTLE_OK;
 }
 
-static int wait_for_events(int queue, bool block, istle_event *events, int capacity) {
+/* The timeout is in milliseconds, with -1 for no limit. */
+static int wait_for_events(int queue, int timeout, istle_event *events, int capacity) {
     struct epoll_event ready[MAX_EVENTS];
-    int count = epoll_wait(queue, ready, capacity, block ? -1 : 0);
+    int count = epoll_wait(queue, ready, capacity, timeout);
     for (int i = 0; i < count; i++) {
         bool failed = (ready[i].events & (EPOLLERR | EPOLLHUP)) != 0;
         events[i] = (istle_event){.descriptor = ready[i].data.fd,
@@ -103,10 +106,11 @@ static istle_status watch(istle_context *context, void *data, const istle_event 
     return ISTLE_OK;
 }
 
-static int wait_for_events(int queue, bool block, istle_event *events, int capacity) {
+/* The timeout is in milliseconds, with -1 for no limit. */
+static int wait_for_events(int queue, int timeout, istle_event *events, int capacity) {
     struct kevent ready[MAX_EVENTS];
-    const struct timespec now = {0};
-    int count = kevent(queue, NULL, 0, ready, capacity, block ? NULL : &now);
+    const struct timespec limit = {.tv_sec = timeout / 1000, .tv_nsec = timeout % 1000 * 1000000L};
+    int count = kevent(queue, NULL, 0, ready, capacity, timeout < 0 ? NULL : &limit);
     for (int i = 0; i < count; i++) {
         events[i] = (istle_event){.descriptor = (int)ready[i].ident,
                                   .reading = ready[i].filter == EVFILT_READ,
@@ -117,10 +121,11 @@ static int wait_for_events(int queue, bool block, istle_event *events, int capac
 
 #endif
 
-static istle_status wait_for_any(istle_context *context, void *data, bool block,
+static istle_status wait_for_any(istle_context *context, void *data, int64_t timeout,
                                  istle_event *events, size_t capacity, size_t *count) {
     int limit = capacity < MAX_EVENTS ? (int)capacity : MAX_EVENTS;
-    int outcome = wait_for_events(to_queue(data), block, events, limit);
+    int longest = timeout < INT_MAX ? (int)timeout : INT_MAX; /* returning early is fine */
+    int outcome = wait_for_events(to_queue(data), longest, events, limit);
     if (outcome < 0 && errno != EINTR) {
         return istle_fault(context, "the event loop cannot wait");
     }
@@ -128,11 +133,18 @@ static istle_status wait_for_any(istle_context *context, void *data, bool block,
     return ISTLE_OK;
 }
 
+static int64_t now(void *data) {
+    (void)data;
+    struct timespec time;
+    clock_gettime(CLOCK_MONOTONIC, &time);
+    return (int64_t)time.tv_sec * 1000 + time.tv_nsec / 1000000;
+}
+
 istle_init istle_event_loop_init;
 
 istle_status istle_event_loop_init(istle_context *context) {
     static const istle_event_loop event_loop = {
-        .watch = watch, .wait = wait_for_any, .release = release};
+        .watch = watch, .wait = wait_for_any, .now = now, .release = release};
     if (istle_plugin_declare(context, "event-loop", ISTLE_ABI_VERSION) != ISTLE_OK) {
         return ISTLE_FAULT;
     }

@@ -267,7 +267,7 @@ This program copies in both directions at once, with `write-all` from the prelud
 ```
 
 - `start` does not run the fiber at once: the caller goes on until it pauses. Then fibers run in the order in which they became ready.
-- A fiber pauses when it waits for another one or for a stream, and when it calls `pause`. A long computation without any of these holds back all the others.
+- A fiber pauses when it waits for another one or for a stream, and when it calls `pause` or `sleep`. A long computation without any of these holds back all the others.
 - Several fibers can wait for the same one, even after it ended.
 - `start` takes functions, not macros. A wrong number of arguments is a fault at the `start`.
 - The program ends when all its fibers have ended. A REPL session ends them.
@@ -275,6 +275,30 @@ This program copies in both directions at once, with `write-all` from the prelud
 - A fault in any fiber ends the program. In the REPL, it ends that fiber and the current input. Waiting for that fiber later is a fault too.
 - Fibers that wait for each other, with nothing else to run, are a fault.
 - A fiber is written `<fiber>`.
+
+## Time
+
+The `clock` plugin adds these functions. They count time in milliseconds, as integers.
+
+| Name | Meaning | Phase |
+| --- | --- | --- |
+| `sleep` | `(sleep milliseconds)`: pauses the fiber for this long, and gives `nil` | P11 |
+| `running-time` | `(running-time)`: the time since the program started. It never goes back | P11 |
+| `current-time` | `(current-time)`: the time since the start of 1970, in UTC | P11 |
+
+```lisp
+(define every
+  (fn (milliseconds action)
+    (do
+      (try (action))
+      (sleep milliseconds)
+      (every milliseconds action))))
+```
+
+- `sleep` lets the other fibers run. It never ends early, but ends late if another fiber takes long to pause.
+- Zero or less does not wait, nor lets others run. `(sleep (- deadline (running-time)))` is right even when the deadline has passed.
+- Use `running-time` to measure how long something takes. `current-time` can jump, forwards or backwards, when the clock of the system is adjusted.
+- The program ends only after the fibers that sleep have ended.
 
 ## Plugin functions and values
 
@@ -285,7 +309,7 @@ This program copies in both directions at once, with `write-all` from the prelud
 
 The `istle` executable itself defines `program-arguments` (P10), a vector of strings with what comes after the file on the command line. It is empty in the REPL.
 
-The errors of the standard streams have the kinds `:read-failed` and `:write-failed`. Closing one of these streams leaves the descriptor of the process open. The `event-loop` plugin adds no names: it lets fibers wait for streams without keeping the processor busy.
+The errors of the standard streams have the kinds `:read-failed` and `:write-failed`. Closing one of these streams leaves the descriptor of the process open. The `event-loop` plugin adds no names: it lets fibers wait for streams and for time without keeping the processor busy.
 
 `repl` writes the value of the last expression of each input to `standard-output`, as in source code. The message of a fault goes to `standard-error` and does not end the session. An error is written like any other value. The session ends when the REPL cannot write. Other fibers run while it waits for input, and the messages of their faults go to `standard-error` too.
 

@@ -90,6 +90,7 @@ static void define_pipe(istle_context *context, const char *reader, const char *
 struct slow {
     int descriptor;
     int not_ready; /* how many of the next operations */
+    int64_t timeout;
 };
 
 static istle_status read_slow(istle_context *context, void *data, char *bytes, size_t capacity,
@@ -101,6 +102,7 @@ static istle_status read_slow(istle_context *context, void *data, char *bytes, s
         slow->not_ready--;
         answer->state = ISTLE_STREAM_NOT_READY;
         answer->wait.descriptor = slow->descriptor;
+        answer->wait.timeout = slow->timeout;
         return ISTLE_OK;
     }
     bytes[0] = 'x';
@@ -118,8 +120,14 @@ static void define_slow(istle_context *context, struct slow *slow) {
     istle_scope_close(context, scope);
 }
 
-/* An event loop where everything watched is ready at once. */
+/*
+ * An event loop where everything watched is ready at once, unless it is quiet. Waiting without any
+ * event takes exactly the timeout.
+ */
 struct simulated {
+    int64_t time;
+    int64_t timeout; /* of the latest wait */
+    bool quiet;
     istle_event watched;
     int watches;
     int released;
@@ -138,25 +146,118 @@ static istle_status watch_simulated(istle_context *context, void *data, const is
     return simulated->failing_to_watch ? ISTLE_FAULT : ISTLE_OK;
 }
 
-static istle_status wait_simulated(istle_context *context, void *data, bool block,
+static istle_status wait_simulated(istle_context *context, void *data, int64_t timeout,
                                    istle_event *events, size_t capacity, size_t *count) {
-    (void)block;
-    const struct simulated *simulated = data;
+    struct simulated *simulated = data;
+    simulated->timeout = timeout;
     if (simulated->failing_to_wait) {
         return istle_fault(context, "no more waiting");
     }
-    if (capacity > 1 && (simulated->watched.reading || simulated->watched.writing)) {
+    if (capacity > 1 && !simulated->quiet &&
+        (simulated->watched.reading || simulated->watched.writing)) {
         events[0] = simulated->watched;
         events[1] = (istle_event){.descriptor = 1000000, .reading = true}; /* unheard of */
         *count = 2;
+    } else if (timeout < 0) {
+        return istle_fault(context, "nothing would ever end this wait");
+    } else {
+        simulated->time += timeout;
     }
     return ISTLE_OK;
 }
 
+static int64_t now_simulated(void *data) { return ((struct simulated *)data)->time; }
+
 static void release_simulated(void *data) { ((struct simulated *)data)->released++; }
 
-static const istle_event_loop simulated_loop = {
-    .watch = watch_simulated, .wait = wait_simulated, .release = release_simulated};
+static const istle_event_loop simulated_loop = {.watch = watch_simulated,
+                                                .wait = wait_simulated,
+                                                .now = now_simulated,
+                                                .release = release_simulated};
+
+/* --- Functions that pause --- */
+
+static istle_status give_first(istle_context *context, size_t count, const istle_value *arguments,
+                               istle_value *result) {
+    (void)context;
+    CHECK(count == 1);
+    *result = arguments[0];
+    return ISTLE_OK;
+}
+
+static istle_status get_wait(istle_context *context, size_t count, const istle_value *arguments,
+                             istle_wait *wait) {
+    int64_t descriptor;
+    if (count != 3 || istle_get_integer(context, arguments[0], &descriptor) != ISTLE_OK ||
+        istle_get_integer(context, arguments[1], &wait->timeout) != ISTLE_OK) {
+        return istle_fault(context, "expected a descriptor, a timeout and a value");
+    }
+    wait->descriptor = (int)descriptor;
+    return ISTLE_OK;
+}
+
+/* (pause-for descriptor timeout value) gives the value after the wait. */
+static istle_status pause_for(istle_context *context, size_t count, const istle_value *arguments,
+                              istle_value *result) {
+    (void)result;
+    istle_wait wait = {0};
+    if (get_wait(context, count, arguments, &wait) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    return istle_pause(context, &wait, give_first, 1, &arguments[2]);
+}
+
+/* Breaks the rules: it asks for a second pause, which is refused. */
+static istle_status pause_twice(istle_context *context, size_t count, const istle_value *arguments,
+                                istle_value *result) {
+    istle_status status = pause_for(context, count, arguments, result);
+    return status == ISTLE_OK ? pause_for(context, count, arguments, result) : status;
+}
+
+/* (pause-in-order timeout) checks that the shortest pauses end first. */
+static int64_t latest_timeout;
+static int resumed;
+
+static istle_status check_order(istle_context *context, size_t count, const istle_value *arguments,
+                                istle_value *result) {
+    (void)count;
+    (void)result;
+    int64_t timeout;
+    if (istle_get_integer(context, arguments[0], &timeout) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    CHECK(timeout >= latest_timeout);
+    latest_timeout = timeout;
+    resumed++;
+    return ISTLE_OK;
+}
+
+static istle_status pause_in_order(istle_context *context, size_t count,
+                                   const istle_value *arguments, istle_value *result) {
+    (void)count;
+    (void)result;
+    istle_wait wait = {.descriptor = -1};
+    if (istle_get_integer(context, arguments[0], &wait.timeout) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    return istle_pause(context, &wait, check_order, 1, arguments);
+}
+
+static istle_status pauses_init(istle_context *context) {
+    if (istle_plugin_declare(context, "pauses", ISTLE_ABI_VERSION) != ISTLE_OK ||
+        istle_function_register(context, "pause-in-order", pause_in_order) != ISTLE_OK ||
+        istle_function_register(context, "pause-twice", pause_twice) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    return istle_function_register(context, "pause-for", pause_for);
+}
+
+static istle_context *start_simulated(struct simulated *simulated) {
+    istle_context *context = istle_context_create();
+    CHECK(istle_event_loop_set(context, &simulated_loop, simulated) == ISTLE_OK);
+    CHECK(istle_plugin_load(context, pauses_init) == ISTLE_OK);
+    return context;
+}
 
 /* --- Checks --- */
 
@@ -417,6 +518,112 @@ static void test_simulated_loops(void) {
     CHECK(simulated.released == 1);
 }
 
+static void test_deadlines(void) {
+    struct simulated simulated = {.time = 1000};
+    istle_context *context = start_simulated(&simulated);
+    /* The clock may be almost a millisecond late, so waits take one more. */
+    CHECK(gives(context, "(pause-for -1 50 :done)", ":done"));
+    CHECK(simulated.timeout == 51 && simulated.time == 1051);
+
+    /* The longest one decides how long they take, and those that end together keep their order. */
+    CHECK(gives(context,
+                "(define a (start pause-for -1 30 :a)) (define b (start pause-for -1 10 :b))"
+                "(define c (start pause-for -1 30 :c)) (pause-for -1 20 :d)",
+                ":d"));
+    CHECK(simulated.time == 1072);
+    CHECK(gives(context, "[(wait a) (wait b) (wait c)]", "[:a :b :c]"));
+    CHECK(simulated.time == 1082);
+
+    /* Others go on meanwhile, without letting the event loop sleep. */
+    CHECK(gives(context,
+                "(define sleeper (start pause-for -1 100 :slept))"
+                "(define turns (fn (n) (if (= n 0) n (do (pause) (turns (- n 1))))))"
+                "(turns 50)",
+                "0"));
+    CHECK(simulated.timeout == 0 && simulated.time == 1082);
+    CHECK(istle_run(context) == ISTLE_OK);
+    CHECK(simulated.time == 1183);
+
+    CHECK(gives(context, "(pause-for -1 9223372036854775807 :end)", ":end"));
+    CHECK(simulated.time == INT64_MAX);
+    istle_context_destroy(context);
+}
+
+static void test_descriptor_and_deadline(void) {
+    struct simulated simulated = {0};
+    struct slow slow = {.descriptor = 7, .not_ready = 1, .timeout = 40};
+    istle_context *context = start_simulated(&simulated);
+    define_slow(context, &slow);
+    /* The descriptor comes first. */
+    CHECK(gives(context, "(read slow)", "(buffer \"x\")"));
+    CHECK(simulated.time == 0 && simulated.watches == 2 && !simulated.watched.reading);
+
+    /* The deadline comes first, and the descriptor is not watched anymore. */
+    simulated.quiet = true;
+    slow.not_ready = 1;
+    CHECK(gives(context, "(read slow)", "(buffer \"x\")"));
+    CHECK(simulated.time == 41 && simulated.watches == 4 && !simulated.watched.reading);
+
+    /* A stream can have nothing but a deadline, and closing it ends the wait. */
+    slow = (struct slow){.descriptor = -1, .not_ready = 1, .timeout = 40};
+    CHECK(gives(context, "(read slow)", "(buffer \"x\")"));
+    CHECK(simulated.time == 82 && simulated.watches == 4);
+    slow.not_ready = 1;
+    CHECK(gives(context, "(define reader (start read slow)) (pause) (close slow) 1", "1"));
+    CHECK(faults(context, istle_run(context), "t:1:16: cannot read from a closed stream"));
+    CHECK(istle_run(context) == ISTLE_OK);
+    CHECK(simulated.time == 82);
+
+    istle_wait wait = {.descriptor = 7, .timeout = 10};
+    CHECK(istle_wait_for(context, &wait) == ISTLE_OK);
+    CHECK(simulated.time == 93);
+
+    /* Some still wait when the context goes away. */
+    CHECK(gives(context, "(start pause-for -1 10 1) (start pause-for 7 20 1) (pause) 1", "1"));
+    istle_context_destroy(context);
+    CHECK(simulated.time == 93 && simulated.released == 1);
+}
+
+/* Many deadlines in no order, while others leave from between them. */
+static void test_many_deadlines(void) {
+    struct simulated simulated = {.quiet = true};
+    istle_context *context = start_simulated(&simulated);
+    uint32_t random = 1;
+    char source[64];
+    for (int i = 0; i < 600; i++) {
+        random = random * 1103515245u + 12345u;
+        snprintf(source, sizeof source,
+                 i % 3 == 0 ? "(start pause-for 7 %u 1) 1" : "(start pause-in-order %u) 1",
+                 (random >> 16) % 1000 + 1);
+        CHECK(gives(context, source, "1"));
+    }
+    CHECK(gives(context, "(pause) 1", "1"));
+    CHECK(simulated.watched.reading && resumed == 0);
+    simulated.quiet = false;
+    CHECK(istle_run(context) == ISTLE_OK);
+    CHECK(!simulated.watched.reading && resumed == 400);
+    istle_context_destroy(context);
+}
+
+static void test_pause_misuse(void) {
+    struct simulated simulated = {0};
+    istle_context *context = start_simulated(&simulated);
+    const istle_wait wait = {.descriptor = -1, .timeout = 1};
+    const istle_wait negative = {.descriptor = -1, .timeout = -1};
+    CHECK(faults(context, istle_pause(context, &wait, give_first, 0, NULL),
+                 "there is no running fiber to pause"));
+    CHECK(faults(context, istle_wait_for(context, &negative), "cannot wait for a negative time"));
+    CHECK(gives(context, "(pause-for -1 -5 1)", "t:1:1: cannot wait for a negative time"));
+    /* A fault after the pause leaves nothing behind. */
+    CHECK(gives(context, "(pause-twice -1 5 1)", "t:1:1: there is no running fiber to pause"));
+    CHECK(gives(context, "(pause-twice 7 5 1)", "t:1:1: there is no running fiber to pause"));
+    CHECK(gives(context, "(pause-twice -1 0 1)", "t:1:1: there is no running fiber to pause"));
+    CHECK(!simulated.watched.reading);
+    CHECK(istle_run(context) == ISTLE_OK);
+    CHECK(simulated.time == 0);
+    istle_context_destroy(context);
+}
+
 /* Trying again is all that a fiber can do, after the others had their turn. */
 static void test_without_loop(void) {
     struct slow slow = {.descriptor = 7, .not_ready = 3};
@@ -424,6 +631,8 @@ static void test_without_loop(void) {
     define_slow(context, &slow);
     CHECK(gives(context, "(define other (start (fn () (pause)))) (read slow) (wait other)", "nil"));
     CHECK(slow.not_ready == 0);
+    CHECK(istle_plugin_load(context, pauses_init) == ISTLE_OK);
+    CHECK(gives(context, "(pause-for 7 1000000 :again)", ":again"));
     istle_context_destroy(context);
 }
 
@@ -449,6 +658,10 @@ int main(void) {
     RUN(test_wait_for);
     RUN(test_nested);
     RUN(test_simulated_loops);
+    RUN(test_deadlines);
+    RUN(test_descriptor_and_deadline);
+    RUN(test_many_deadlines);
+    RUN(test_pause_misuse);
     RUN(test_without_loop);
     RUN(test_file);
     return test_report("fiber");

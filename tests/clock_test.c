@@ -1,0 +1,135 @@
+#define _DEFAULT_SOURCE /* glibc hides parts of POSIX from -std=c11 */
+
+#include "istle.h"
+#include "test.h"
+
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+
+/* The clock plugin, with the real event loop and without any. */
+
+istle_init istle_event_loop_init;
+istle_init istle_clock_init;
+
+static istle_context *start(bool with_event_loop) {
+    istle_context *context = istle_context_create();
+    if (with_event_loop) {
+        CHECK(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK);
+    }
+    CHECK(istle_plugin_load(context, istle_clock_init) == ISTLE_OK);
+    return context;
+}
+
+static bool evaluate(istle_context *context, const char *source, istle_value *result) {
+    if (istle_evaluate(context, "t", source, strlen(source), result) != ISTLE_OK) {
+        fprintf(stderr, "got: %s\n", istle_fault_message(context));
+        return false;
+    }
+    return true;
+}
+
+/* Evaluates code that gives an integer; -1 when it does not. */
+static int64_t number(istle_context *context, const char *source) {
+    istle_value result;
+    int64_t integer = -1;
+    istle_scope scope = istle_scope_open(context);
+    CHECK(evaluate(context, source, &result) &&
+          istle_get_integer(context, result, &integer) == ISTLE_OK);
+    istle_scope_close(context, scope);
+    return integer;
+}
+
+static bool faults(istle_context *context, const char *source, const char *expected) {
+    istle_value result;
+    istle_status status = istle_evaluate(context, "t", source, strlen(source), &result);
+    return status == ISTLE_FAULT && strcmp(istle_fault_message(context), expected) == 0;
+}
+
+/* The upper limits are generous, since the machine may be busy. */
+static void test_sleep(bool with_event_loop) {
+    istle_context *context = start(with_event_loop);
+    static const char sleep[] = "(define before (running-time)) (sleep 50)"
+                                "(- (running-time) before)";
+    int64_t elapsed = number(context, sleep);
+    CHECK(elapsed >= 50 && elapsed < 5000);
+
+    /* Together they take as long as the longest one, not as their sum. */
+    elapsed = number(context, "(define before (running-time))"
+                              "(define many (fn (n) (if (= n 0) n"
+                              "  (do (start sleep 100) (many (- n 1))))))"
+                              "(many 100) (sleep 100) (- (running-time) before)");
+    CHECK(elapsed >= 100 && elapsed < 5000);
+    CHECK(istle_run(context) == ISTLE_OK);
+
+    elapsed = number(context, "(define before (running-time)) (sleep 0) (sleep -1000)"
+                              "(sleep -9223372036854775808) (- (running-time) before)");
+    CHECK(elapsed >= 0 && elapsed < 1000);
+
+    /* As long as it gets. The context goes away first. */
+    CHECK(number(context, "(start sleep 9223372036854775807) (pause) (pause) 1") == 1);
+    istle_context_destroy(context);
+}
+
+static void test_with_event_loop(void) { test_sleep(true); }
+
+static void test_without_event_loop(void) { test_sleep(false); }
+
+static void test_idle(void) {
+    istle_context *context = start(true);
+    clock_t before = clock();
+    CHECK(number(context, "(start sleep 300) (start sleep 200) (sleep 300) 1") == 1);
+    CHECK((clock() - before) * 1000 / CLOCKS_PER_SEC < 150);
+    istle_context_destroy(context);
+}
+
+/* A descriptor that becomes ready ends its wait, while another fiber sleeps. */
+static void test_descriptor(void) {
+    istle_context *context = start(true);
+    int ends[2];
+    CHECK(pipe(ends) == 0);
+    CHECK(number(context, "(define sleeper (start sleep 10000)) (pause) 1") == 1);
+    int64_t before = number(context, "(running-time)");
+    istle_wait wait = {.descriptor = ends[0], .timeout = 50};
+    CHECK(istle_wait_for(context, &wait) == ISTLE_OK);
+    int64_t elapsed = number(context, "(running-time)") - before;
+    CHECK(elapsed >= 50 && elapsed < 5000);
+
+    CHECK(write(ends[1], "x", 1) == 1);
+    wait.timeout = 10000;
+    CHECK(istle_wait_for(context, &wait) == ISTLE_OK);
+    CHECK(number(context, "(running-time)") - before < 5000);
+    close(ends[0]);
+    close(ends[1]);
+    istle_context_destroy(context);
+}
+
+static void test_times(void) {
+    istle_context *context = start(true);
+    int64_t earliest = (int64_t)time(NULL) * 1000;
+    int64_t current = number(context, "(current-time)");
+    CHECK(current >= earliest - 1000 && current <= (int64_t)time(NULL) * 1000 + 2000);
+    CHECK(number(context, "(running-time)") >= 0);
+    istle_context_destroy(context);
+}
+
+static void test_faults(void) {
+    istle_context *context = start(true);
+    static const char expected[] = "t:1:1: sleep: expected an integer, the number of milliseconds";
+    CHECK(faults(context, "(sleep)", expected));
+    CHECK(faults(context, "(sleep 1.5)", expected));
+    CHECK(faults(context, "(sleep 1 2)", expected));
+    CHECK(faults(context, "(running-time 1)", "t:1:1: running-time: expected no arguments"));
+    CHECK(faults(context, "(current-time 1)", "t:1:1: current-time: expected no arguments"));
+    istle_context_destroy(context);
+}
+
+int main(void) {
+    RUN(test_with_event_loop);
+    RUN(test_without_event_loop);
+    RUN(test_idle);
+    RUN(test_descriptor);
+    RUN(test_times);
+    RUN(test_faults);
+    return test_report("clock");
+}

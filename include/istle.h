@@ -24,7 +24,7 @@
 extern "C" {
 #endif
 
-#define ISTLE_ABI_VERSION 1
+#define ISTLE_ABI_VERSION 2
 
 /* An independent instance of the language. */
 typedef struct istle_context istle_context;
@@ -219,10 +219,14 @@ typedef enum {
     ISTLE_STREAM_ERROR      /* error holds the value that says what went wrong */
 } istle_stream_state;
 
-/* What a stream that is not ready waits for. */
+/*
+ * What a stream that is not ready waits for, or any other wait. With both a descriptor and a
+ * timeout, whichever comes first ends it, and whoever waited finds out which by trying again.
+ */
 typedef struct {
-    int descriptor; /* of the operating system; -1 when there is none to watch */
-    bool writing;   /* whether to wait until it can be written, instead of read */
+    int descriptor;  /* of the operating system; -1 when there is none to watch */
+    bool writing;    /* whether to wait until it can be written, instead of read */
+    int64_t timeout; /* the longest wait, in milliseconds; 0 for no limit, and never negative */
 } istle_wait;
 
 typedef struct {
@@ -234,8 +238,8 @@ typedef struct {
 
 /*
  * How a plugin implements a stream. The operations never block. They fill in the answer, which
- * starts as ready, with a count of 0, no descriptor and no error, and they return ISTLE_OK unless
- * they fault.
+ * starts as ready, with a count of 0, nothing to wait for and no error, and they return ISTLE_OK
+ * unless they fault.
  *
  * read and write are NULL when the stream does not support them. They are only called with room for
  * at least one byte, or with at least one byte to write, and ready then means a count of at least
@@ -265,11 +269,23 @@ istle_status istle_stream_close(istle_context *context, istle_value stream,
 /* --- Waiting --- */
 
 /*
- * Runs the other fibers until a stream that was not ready may be. Without a descriptor or an event
- * loop, each of them only gets a turn. Faults if one of them does, and can then be called again.
+ * Pauses the fiber that called the current function until the wait is over, while the others run.
+ * Then it calls next with these arguments, and the result of next takes the place of the one of
+ * the current function. next can pause again. With nothing to wait for, or without an event loop,
+ * the others only get a turn, so next has to check whether it can go on.
+ *
+ * Only for an istle_function, which must return the status right away, as in
+ * return istle_pause(...). An operation of a stream answers that it is not ready instead.
+ */
+istle_status istle_pause(istle_context *context, const istle_wait *wait, istle_function *next,
+                         size_t count, const istle_value *arguments);
+
+/*
+ * Runs the other fibers until the wait is over. With nothing to wait for, or without an event loop,
+ * each of them only gets a turn. Faults if one of them does, and can then be called again.
  *
  * The function that calls this does not pause. If another one calls it meanwhile, this only returns
- * after that one does. A stream should answer that it is not ready instead.
+ * after that one does. Where a fiber can pause, prefer istle_pause.
  */
 istle_status istle_wait_for(istle_context *context, const istle_wait *wait);
 
@@ -282,15 +298,19 @@ typedef struct {
 
 /*
  * How a plugin implements an event loop. It knows nothing about fibers: the core tells it which
- * descriptors to watch, and it tells the core which ones are ready.
+ * descriptors to watch and how long to wait, and it tells the core which ones are ready.
  *
  * watch replaces what is watched about a descriptor, which is nothing when the event has neither
  * reading nor writing. The descriptor may already be closed. It sets *always_ready, which starts as
  * false, if the descriptor cannot be watched because it never has to wait, as that of a file.
  *
  * wait fills in up to capacity events, which are at least one, and their count, which starts as 0.
- * A descriptor that failed is ready for everything. If block is set, it sleeps until there is some
- * event, though it may also return without any.
+ * A descriptor that failed is ready for everything. It sleeps until there is some event or the
+ * timeout passes, though it may also return earlier without any. The timeout is in milliseconds: 0
+ * does not sleep at all, and -1 has no limit.
+ *
+ * now reads the clock that timeouts follow, in whole milliseconds since any moment. It is never
+ * negative and never goes back.
  *
  * release, which may be NULL, is called when the context is destroyed. Of this API, it can only use
  * istle_unpin and istle_free.
@@ -298,14 +318,15 @@ typedef struct {
 typedef struct {
     istle_status (*watch)(istle_context *context, void *data, const istle_event *event,
                           bool *always_ready);
-    istle_status (*wait)(istle_context *context, void *data, bool block, istle_event *events,
+    istle_status (*wait)(istle_context *context, void *data, int64_t timeout, istle_event *events,
                          size_t capacity, size_t *count);
+    int64_t (*now)(void *data);
     void (*release)(void *data);
 } istle_event_loop;
 
 /*
  * Gives the context its event loop, which must outlive it and takes over the data. Faults if there
- * is one already. Without any, a fiber whose stream is not ready tries again after the others.
+ * is one already. Without any, a fiber that waits tries again after the others.
  */
 istle_status istle_event_loop_set(istle_context *context, const istle_event_loop *event_loop,
                                   void *data);

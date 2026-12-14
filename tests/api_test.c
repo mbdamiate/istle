@@ -224,7 +224,7 @@ static void test_required_plugins(void) {
 static void test_rejected_plugins(void) {
     istle_context *context = istle_context_create();
     CHECK(faulted_with(context, istle_plugin_load(context, init_wrong_abi),
-                       "plugin future was built for ABI 2, but this is ABI 1"));
+                       "plugin future was built for ABI 3, but this is ABI 2"));
     CHECK(faulted_with(context, istle_plugin_load(context, init_undeclared),
                        "plugin did not declare its name and ABI version"));
     CHECK(faulted_with(context, istle_plugin_load(context, init_early_register),

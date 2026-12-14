@@ -27,7 +27,11 @@ File names: convention files at the root in capitals (`README.md`, `CLAUDE.md`, 
 - Commit, push to the phase branch and open the pull request without asking: none of it touches `main`. Then ask whether to merge once CI is green.
 - Update `STATUS.md` (rewrite, do not append) whenever the current phase, the next step, a blocker or a pending decision changes.
 - The change that completes a phase marks it **Done (YYYY-MM-DD)** in the Roadmap and moves `STATUS.md` to the next phase.
-- After the merge, delete the phase branch (local and remote).
+- Check `STATUS.md` against the Roadmap and git at the start of a session, before opening the pull request and after the merge. Fix any difference on the phase branch or, after the merge, in a pull request of its own.
+- After the merge, finish the phase:
+  1. Check that CI on `main` is green.
+  2. Delete the phase branch (local and remote) and its worktrees. List any others and ask; never delete one with uncommitted changes without asking.
+  3. End with a prompt, in the chat, that starts the next phase in a new session. It points to `STATUS.md` and repeats nothing from it; anything else the next session needs goes into `STATUS.md` first.
 - A decision that is hard to reverse goes into an ADR; a tool choice goes into the Tech Stack. Ideas not yet decided stay out of the ADRs until the user asks for one.
 
 ## Conventions

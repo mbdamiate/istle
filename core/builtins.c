@@ -489,11 +489,15 @@ static istle_status check_stream(istle_context *context, const char *name, istle
                       core_type_name(value->value.type));
 }
 
-/* Gives the program the error in the answer of a stream that did not do what was asked. */
-static istle_status give_error(istle_context *context, const istle_stream_answer *answer,
-                               istle_value *result) {
+/*
+ * Does what a function does when a stream did not do what it asked: gives the error of the stream
+ * or, if it is not ready, pauses the fiber until another call with these arguments may go on.
+ */
+static istle_status give_up(istle_context *context, const istle_stream_answer *answer,
+                            istle_function *next, size_t count, const istle_value *arguments,
+                            istle_value *result) {
     if (answer->state == ISTLE_STREAM_NOT_READY) {
-        return istle_error(context, "not-ready", "the stream is not ready", NULL, result);
+        return core_pause_for_stream(context, arguments[0], &answer->wait, next, count, arguments);
     }
     *result = answer->error;
     return ISTLE_OK;
@@ -512,7 +516,7 @@ static istle_status read_stream(istle_context *context, size_t count, const istl
         return ISTLE_OK;
     }
     if (answer.state != ISTLE_STREAM_READY) {
-        return give_error(context, &answer, result);
+        return give_up(context, &answer, read_stream, count, arguments, result);
     }
     *result = istle_buffer(context, bytes, answer.count);
     return ISTLE_OK;
@@ -532,7 +536,7 @@ static istle_status write_stream(istle_context *context, size_t count, const ist
         return ISTLE_FAULT;
     }
     if (answer.state != ISTLE_STREAM_READY) {
-        return give_error(context, &answer, result);
+        return give_up(context, &answer, write_stream, count, arguments, result);
     }
     *result = istle_buffer(context, buffer->bytes + answer.count, buffer->length - answer.count);
     return ISTLE_OK;
@@ -546,7 +550,9 @@ static istle_status close_stream(istle_context *context, size_t count, const ist
         istle_stream_close(context, arguments[0], &answer) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    return answer.state == ISTLE_STREAM_READY ? ISTLE_OK : give_error(context, &answer, result);
+    return answer.state == ISTLE_STREAM_READY
+               ? ISTLE_OK
+               : give_up(context, &answer, close_stream, count, arguments, result);
 }
 
 /* The values separated by spaces, with a line break at the end. The caller frees it. */
@@ -572,23 +578,32 @@ static char *make_line(size_t count, const istle_value *values, size_t *length) 
     return line;
 }
 
+/* Takes a stream and a buffer, which it writes to the end. */
+static istle_status write_all(istle_context *context, size_t count, const istle_value *arguments,
+                              istle_value *result) {
+    const struct string *buffer = arguments[1]->value.as.string;
+    istle_stream_answer answer;
+    for (size_t written = 0; written < buffer->length; written += answer.count) {
+        const char *left = buffer->bytes + written;
+        size_t length = buffer->length - written;
+        if (istle_stream_write(context, arguments[0], left, length, &answer) != ISTLE_OK) {
+            return ISTLE_FAULT;
+        }
+        if (answer.state != ISTLE_STREAM_READY) {
+            istle_value rest[] = {arguments[0], istle_buffer(context, left, length)};
+            return give_up(context, &answer, write_all, count, rest, result);
+        }
+    }
+    return ISTLE_OK;
+}
+
 static istle_status write_line(istle_context *context, istle_value stream, size_t count,
                                const istle_value *values, istle_value *result) {
     size_t length;
     char *line = make_line(count, values, &length);
-    istle_status status = ISTLE_OK;
-    istle_stream_answer answer = {.state = ISTLE_STREAM_READY};
-    for (size_t written = 0; written < length; written += answer.count) {
-        status = istle_stream_write(context, stream, line + written, length - written, &answer);
-        if (status != ISTLE_OK || answer.state != ISTLE_STREAM_READY) {
-            break;
-        }
-    }
+    istle_value arguments[] = {stream, istle_buffer(context, line, length)};
     istle_free(line);
-    if (status != ISTLE_OK || answer.state == ISTLE_STREAM_READY) {
-        return status;
-    }
-    return give_error(context, &answer, result);
+    return write_all(context, 2, arguments, result);
 }
 
 static istle_status print(istle_context *context, size_t count, const istle_value *arguments,
@@ -801,6 +816,9 @@ void core_register_builtins(istle_context *context) {
         {"print-to", print_to},
         {"unique-symbol", unique_symbol},
         {"expand", expand},
+        {"start", core_start},
+        {"wait", core_wait},
+        {"pause", core_pause},
     };
     for (size_t i = 0; i < sizeof builtins / sizeof builtins[0]; i++) {
         core_define_native(context, builtins[i].name, builtins[i].function);

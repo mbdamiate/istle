@@ -8,6 +8,7 @@
 | Tests | In-repo harness, `tests/test.h` |
 | Line editing | linenoise, only in the `repl` plugin |
 | Formatting | clang-format 22 (CI pins 22.1.8) |
+| Event loop | kqueue on macOS, epoll on Linux, only in the `event-loop` plugin |
 | CI | GitHub Actions |
 
 ## Compiler flags
@@ -35,11 +36,14 @@ It was preferred over isocline, which is over four times larger and documents no
 
 - **C unit tests:** each `tests/*_test.c` is its own executable, built with the sanitizers and linked against the core and the plugins.
 - **Language tests:** `tests/lang.sh` runs each `tests/lang/*.ist` with a sanitized `istle` and compares the output with the `.expected` file next to it: stdout, then stderr, then the exit status when it is not zero. Each `tests/lang/*.input` goes to the standard input of the REPL in the same way.
+- **Event loop:** `tests/fiber_test.c` runs fibers over pipes and sockets, with the real event loop, and also over simulated ones.
 - **REPL in a terminal:** `tests/repl_test.c` types into a pseudo-terminal.
 
 ## Stack limits
 
-Code nests up to 1,000 levels in the reader and 5,000 evaluations in the evaluator (`core/internal.h`). Expanding macros and filling templates count towards the same limit. On macOS, reaching it takes up to 2.5 MiB of C stack in the `make` build and 6 MiB in the sanitized one, out of the 8 MiB a main thread usually has. An embedder that evaluates on a smaller thread stack can overflow it.
+The evaluator keeps its stack on the heap (ADR-016), where up to 100,000 expressions nest in each fiber. The C stack limits the rest: code nests up to 1,000 levels in the reader, and macro expansions, templates and evaluations started from C up to 5,000 together. All three limits are in `core/internal.h`.
+
+On macOS, macros that expand each other up to the limit take up to 1.8 MiB of C stack in the `make` build and 4.2 MiB in the sanitized one, out of the 8 MiB a main thread usually has. An embedder that evaluates on a smaller thread stack can overflow it.
 
 ## Formatting
 
@@ -49,11 +53,10 @@ LLVM style with 4-space indentation and 100 columns. `make format-check` require
 
 On each pull request and each push to `main`, one Linux job with clang and one with gcc run `make`, `make test` and `make format-check`.
 
-macOS is disabled for now, because its runners can stay in the queue for long and cost more. Development happens on macOS, where `make test` runs before each pull request.
+On each push to `main`, a macOS job with clang runs `make` and `make test`. It does not run on pull requests, because macOS runners can stay in the queue for long and cost more. Development happens on macOS, where `make test` runs before each pull request.
 
 ## Open items
 
-- [ ] When macOS returns to CI. In P07 the event loop gets code specific to it.
 - [ ] License. The repository stays private until it is chosen.
 - [ ] Fuzzing the reader. Apple clang does not ship libFuzzer.
 - [ ] Static analysis with clang-tidy.

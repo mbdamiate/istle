@@ -258,7 +258,7 @@ A node with a single reference is changed in place (ADR-005). In practice that r
 - Reading, replacing, and adding at the end of a vector take a handful of steps even with millions of elements.
 - Adding at the front of a vector copies all of it. Avoiding that takes a much more complex tree.
 - The pairs of a table have no guaranteed order.
-- A value held by a name is copied along the path even when that was the last use of the name. Reusing it too needs an analysis of last uses, which waits for the execution model.
+- A value held by a name is copied along the path even when that was the last use of the name. Reusing it too needs an analysis of last uses.
 
 ## ADR-014 — Errors, faults and `try`
 
@@ -269,7 +269,7 @@ A node with a single reference is changed in place (ADR-005). In practice that r
 **Decision.** There are two kinds of failure:
 
 - An **error** is what can go wrong in a correct program, such as a file that does not exist. It is a value of a type of its own, with a kind (a keyword), a message (a string) and, optionally, a context (a table).
-- A **fault** is a defect in the program, such as an argument of the wrong type or an arithmetic overflow. It ends the program, or the current input of the REPL, and the program cannot intercept it.
+- A **fault** is a defect in the program, such as an argument of the wrong type or an arithmetic overflow. It ends the program, or the current input of the REPL, and the program cannot intercept it. ADR-017 says what it does to fibers.
 
 A function that can fail returns its plain value or an error, with no wrapper around the success. The functions of the core fail only with faults, with two exceptions: `string`, since bytes that are not valid text usually come from outside the program, and the functions that use a stream, which pass on its errors.
 
@@ -297,7 +297,7 @@ Discarding an error is a fault. That covers every expression whose value goes no
 - **Resources.** There is a single mechanism for the types of plugins. A **resource** is an opaque value made of a pointer that belongs to the plugin and a type, which is a struct with a name, a release function and, optionally, the stream operations. A stream is a resource that has them. A resource is the only value whose state can change, and it is equal only to itself.
 - **Release.** The core calls the release function exactly once, when the last reference goes away or the context is destroyed, whether or not a stream was closed. The function receives no context, so it cannot run programs or create values.
 - **Streams.** The operations are read, write and close. Each one answers that it is ready, that the stream ended, that it is not ready or that there was an error. "Not ready" comes with the descriptor to watch, if there is one, and whether to wait for reading or writing. The core keeps track of closed streams: closing again does nothing, using one is a fault, and the plugin is never called for it.
-- **"Not ready" in programs.** It is an error of the kind `:not-ready`, without the descriptor. Once fibers exist, the core pauses the fiber instead.
+- **"Not ready" in programs.** They never see it: the core pauses the fiber until the stream may be ready (ADR-017).
 - **Pins.** Pinning a value gives a new handle, valid until it is unpinned. Unpinning needs no context, so a release function can do it. Destroying the context releases the values still pinned.
 - **Printing.** `print` belongs to the core. It formats its arguments and writes them to the stream that the global name `standard-output` refers to, which a plugin or the embedder defines.
 
@@ -311,10 +311,55 @@ Discarding an error is a fault. That covers every expression whose value goes no
 - Changing the struct of a type or of the operations takes a new ABI version.
 - Reading lists and vectors and calling Istle functions from C wait for a plugin that needs them, as additions to ABI 1.
 
+## ADR-016 — Execution model: the code tree, with a stack on the heap
+
+**Status:** Accepted
+
+**Context.** A fiber pauses in the middle of any expression (ADR-008). An interpreter that recurses on the C stack cannot do that, because its progress is spread over C calls. The options were to keep the tree-walking interpreter but hold its progress in memory, to compile to bytecode, and to give each fiber a C stack of its own.
+
+**Decision.** The evaluator walks the code tree without recursion. What is in progress lives in a stack on the heap, one for each fiber: an entry for each expression, with the values that it has so far. Pausing a fiber is simply not taking its next step.
+
+- **Depth.** Up to 100,000 expressions can nest in a fiber. Going past that is a fault.
+- **C stack.** Only reading code, expanding macros and filling templates still recurse in C, with lower limits.
+- **Functions in C.** They cannot pause in the middle. When one runs code, as macro expansion does, the fiber of that code can pause, but the function waits for it.
+
+**Consequences.**
+
+- The evaluator stays small: there is no compiler, and code has a single representation.
+- It is as fast as the recursive one was. Bytecode would probably be faster, and remains possible, since plugins do not see the evaluator. It waits for measurements that ask for it.
+- Nested calls no longer depend on the size of the C stack, and everything is portable C that the sanitizers understand.
+- Tail calls (ADR-012) replace an entry instead of adding one.
+
+## ADR-017 — Fibers and the entry point of event loops
+
+**Status:** Accepted
+
+**Context.** ADR-008 decides on cooperative fibers and an event loop in a plugin. It leaves open what programs see, what happens to errors and faults in a fiber, and how the core and an event loop talk.
+
+**Decision.**
+
+- **In programs.** `start` creates a fiber from a function and its arguments, `wait` gives the value of a fiber once it ends, and `pause` lets the others run. A fiber is a value, equal only to itself. Programs do not resume fibers; the core does.
+- **Order.** `start` only puts the fiber in a queue, and whoever called it goes on. Fibers run in the order in which they become ready.
+- **End.** A program ends when all its fibers have. If those left wait for each other, that is a fault.
+- **Errors.** The error that ends a fiber is its value, which `wait` gives. It is a fault if nobody can receive it anymore, or if the program ends and nobody did.
+- **Faults.** A fault ends its fiber and whatever was being evaluated, which is the whole program or the current input of the REPL. Other fibers can go on if the embedder wants them to. Waiting for a fiber that faulted is a fault.
+- **Streams.** When a stream is not ready, the core pauses the fiber and tries the operation again later. Closing a stream wakes the fibers that wait for it.
+- **Event loop.** A plugin gives the context its event loop, a struct with three operations: `watch` sets what to watch about a descriptor, `wait` tells which ones are ready, and `release` ends it. It can say that a descriptor never has to wait, as that of a file. It knows nothing about fibers.
+- **Without one.** A fiber that waits for a descriptor, or for a stream that gives none, tries again after the others had their turn.
+- **In C.** `istle_wait_for` runs the other fibers until a descriptor is ready, and `istle_run` until all have ended. `istle_evaluate` returns as soon as its own code ends. All are additions to ABI 1.
+
+**Consequences.**
+
+- Streams of plugins need nothing new: answering "not ready" is all that they do.
+- Trying again without a descriptor works anywhere, but keeps the processor busy.
+- A function in C that waits holds back the ones that started waiting before it: they only return after it does. Streams do not have this problem.
+- If a stream takes only a part of a line, what another fiber prints can end up in the middle of it.
+- An error in a fiber that nobody waits for is noticed, but possibly long after it happened.
+- Generators, cancelling a fiber, communication between fibers, timers and starting fibers from C wait for a need.
+
 ## Open questions
 
 - [ ] The language's name. Decided: Istle, after a plant fibre (a nod to cooperative fibers); source files use the .ist extension and C symbols the istle_ prefix.
-- [ ] Direct interpreter or bytecode compilation from the start.
 - [ ] Whether mutable state needs an explicit cell, besides the resources of plugins (ADR-015).
 - [ ] Module system and plugin loading (static, dynamic or both).
 - [ ] Optional typing as a future plugin.

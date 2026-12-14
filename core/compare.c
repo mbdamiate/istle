@@ -45,6 +45,8 @@ static bool equal_outside(struct value a, struct value b) {
         return a.as.function == b.as.function;
     case ISTLE_RESOURCE:
         return a.as.resource == b.as.resource;
+    case ISTLE_FIBER:
+        return a.as.fiber == b.as.fiber;
     }
     return false;
 }
@@ -178,6 +180,7 @@ static uint32_t hash_simple(struct value value) {
         break;
     case ISTLE_FUNCTION:
     case ISTLE_RESOURCE:
+    case ISTLE_FIBER:
         hash = mix_wide((uint64_t)(uintptr_t)value.as.object);
         break;
     default:

@@ -13,8 +13,8 @@
 | P04 Errors as values | P03, an ADR on error syntax | **Done (2026-12-14)** |
 | P05 Streams | P04, an ADR on the plugin API and ABI | **Done (2026-12-14)** |
 | P06 Macros | P02, ADR-009 accepted | **Done (2026-12-14)** |
-| P07 Fibers and event loop | P05, an ADR on the execution model | Next |
-| P08 Prelude | P06 | Planned |
+| P07 Fibers and event loop | P05, an ADR on the execution model | **Done (2026-12-14)** |
+| P08 Prelude | P06 | Next |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -132,11 +132,22 @@
 
 ## P07 Fibers and event loop
 
-**Goal:** cooperative fibers and event loop plugins on kqueue and epoll.
+**Goal:** cooperative fibers and an event loop plugin on kqueue and epoll.
 
-**Needs first:** an ADR on the execution model. An interpreter that recurses on the C stack cannot pause a fiber, so the open question "direct interpreter or bytecode" must be settled here.
+**Scope:**
+
+- The evaluator keeps its stack on the heap, as ADR-016 describes.
+- Fibers, with the functions marked P07 in *Istle Naming Guide*, as ADR-017 describes.
+- The `event-loop` plugin, with kqueue on macOS and epoll on Linux.
+- Reading, writing and printing pause the fiber when the stream is not ready. The standard streams and the REPL no longer block, which ends the temporary limits of P02 and P05.
+- The public API gains fibers as a type, event loops and waiting from C. The ABI is still 1.
 
 **Done when:** two fibers alternate I/O without blocking each other, on Linux and macOS.
+
+**Temporary limits:**
+
+- What a fiber prints while a line is being edited in the REPL appears in the middle of it, until the next key draws the line again.
+- There are no timers, until a plugin offers a clock.
 
 ## P08 Prelude
 

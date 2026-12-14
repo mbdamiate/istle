@@ -121,13 +121,10 @@ static bool gives(istle_context *context, const char *source, const char *expect
     return same;
 }
 
-#define NOT_READY "(error :not-ready \"the stream is not ready\")"
-
 static void test_read(void) {
     struct simulated stream = {.input = "hello", .step = 3, .not_ready = 1};
     istle_context *context = start(&stream);
     CHECK(gives(context, "s", "<simulated>"));
-    CHECK(gives(context, "(read s)", NOT_READY));
     CHECK(gives(context, "(read s)", "(buffer \"hel\")"));
     CHECK(gives(context, "(read s)", "(buffer \"lo\")"));
     CHECK(gives(context, "(read s)", "nil"));
@@ -142,7 +139,6 @@ static void test_read(void) {
 static void test_write(void) {
     struct simulated stream = {.step = 3, .not_ready = 1};
     istle_context *context = start(&stream);
-    CHECK(gives(context, "(write s (buffer \"hello\"))", NOT_READY));
     CHECK(gives(context, "(write s (buffer \"hello\"))", "(buffer \"lo\")"));
     CHECK(gives(context, "(write s (buffer \"lo\"))", "(buffer)"));
     CHECK(strcmp(stream.output, "hello") == 0);
@@ -157,8 +153,6 @@ static void test_write(void) {
 static void test_close(void) {
     struct simulated stream = {.not_ready = 1};
     istle_context *context = start(&stream);
-    CHECK(gives(context, "(close s)", NOT_READY));
-    CHECK(gives(context, "(write s (buffer \"last\"))", "(buffer)")); /* still open */
     CHECK(gives(context, "(close s)", "nil"));
     CHECK(gives(context, "(close s)", "nil"));
     CHECK(stream.closed == 1);
@@ -198,7 +192,7 @@ static void test_print(void) {
     CHECK(gives(context, "(print-to 1 s)", "t:1:1: print-to: expected a stream, got an integer"));
     CHECK(gives(context, "(print-to)", "t:1:1: print-to: expected at least 1 argument, got 0"));
     stream.not_ready = 1;
-    CHECK(gives(context, "(print 1)", NOT_READY));
+    CHECK(gives(context, "(print 1)", "nil"));
     stream.failing = true;
     CHECK(gives(context, "(print 1)", "(error :broken \"no luck\")"));
     CHECK(gives(context, "(print 1) 2", "t:1:1: uncaught error: (error :broken \"no luck\")"));

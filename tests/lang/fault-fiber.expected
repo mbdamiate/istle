@@ -1,0 +1,3 @@
+before
+fault-fiber.ist:2:25: first: expected a list or a vector, got an integer
+exit status 1

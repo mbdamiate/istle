@@ -95,7 +95,11 @@ istle_status istle_stream_close(istle_context *context, istle_value value,
     if (stream->closed) {
         return ISTLE_OK;
     }
-    istle_status status = ISTLE_OK;
+    /* Whoever waits for the stream tries again, before its descriptor can be gone. */
+    istle_status status = core_wake_waiters(context, stream);
+    if (status != ISTLE_OK) {
+        return status;
+    }
     if (stream->type->stream->close != NULL) {
         status = stream->type->stream->close(context, stream->data, answer);
         status = finish(context, stream, status, answer, 0, false);

@@ -5,9 +5,10 @@
 
 #include "istle.h"
 
-/* Both limits keep recursion within an 8 MiB C stack, sanitized builds included. */
+/* The first two limits keep recursion within an 8 MiB C stack, sanitized builds included. */
 #define CORE_MAX_READ_DEPTH 1000
-#define CORE_MAX_EVALUATION_DEPTH 5000
+#define CORE_MAX_NESTING 5000            /* of macro expansions, templates and fibers run from C */
+#define CORE_MAX_EVALUATION_DEPTH 100000 /* of a fiber, whose stack is not the one of C */
 
 /* --- Values --- */
 
@@ -20,7 +21,8 @@ enum object_kind {
     OBJECT_TABLE_NODE,
     OBJECT_FRAME,
     OBJECT_FUNCTION,
-    OBJECT_RESOURCE
+    OBJECT_RESOURCE,
+    OBJECT_FIBER
 };
 
 /* Starts every reference-counted heap object. */
@@ -49,6 +51,7 @@ struct value {
         struct table *table;
         struct function *function;
         struct resource *resource;
+        struct fiber *fiber;
     } as;
 };
 
@@ -188,7 +191,88 @@ struct resource {
     struct object object;
     const istle_resource_type *type;
     void *data;
-    bool closed; /* only streams close */
+    bool closed;    /* only streams close */
+    size_t waiting; /* fibers that wait for it to be ready */
+};
+
+/* --- Fibers --- */
+
+/* Where an expression is. It decides what define and try can do. */
+enum place { TOP_LEVEL, INSIDE_LET, INSIDE_FUNCTION };
+
+/* What the expression does with the value that it is waiting for. */
+enum work {
+    WORK_START,  /* nothing yet: the expression has not started */
+    WORK_BODY,   /* discards it and goes on */
+    WORK_DEFINE, /* names it globally */
+    WORK_LET,    /* names it locally */
+    WORK_IF,     /* chooses a branch */
+    WORK_TRY,    /* gives it, or leaves the function */
+    WORK_CALL,   /* these three keep it with the others, until there are enough */
+    WORK_VECTOR,
+    WORK_TEMPLATE
+};
+
+/*
+ * An expression in progress. It is always the first element of some node: an element of a list, of
+ * a function body or of the program. Keeping that node gives every expression a position. A tail
+ * call replaces the expression instead of adding another one (ADR-012).
+ */
+struct activation {
+    enum work work;
+    enum place place;
+    const struct node *at;
+    const struct node *next;  /* the inner expression in progress, if it is one of many */
+    struct frame *scope;      /* owned */
+    struct function *running; /* owned; keeps the code under evaluation alive */
+    size_t base;              /* where its values start, among those of the fiber */
+};
+
+enum fiber_state {
+    FIBER_READY,   /* in the queue */
+    FIBER_RUNNING, /* also while it waits for a function in C that runs other fibers */
+    FIBER_WAITING, /* for a descriptor or for another fiber */
+    FIBER_ENDED,
+    FIBER_FAULTED /* or left behind by the fault of another one */
+};
+
+struct fiber_queue {
+    struct fiber *first;
+    struct fiber *last;
+    size_t count;
+};
+
+/* A function or an expression in progress, with its own stack (ADR-016 and ADR-017). */
+struct fiber {
+    struct object object;
+    istle_context *context;
+    struct fiber *next_in_context;
+    struct fiber **link; /* the pointer to this fiber, in the context or in the previous one */
+    enum fiber_state state;
+    struct activation *activations; /* from the outermost one inwards */
+    size_t activation_count;
+    size_t activation_capacity;
+    struct value *values; /* of the expressions that keep them */
+    size_t value_count;
+    size_t value_capacity;
+    struct value result; /* nil until it ends */
+    bool awaited;        /* whether the program received the result */
+    struct node origin;  /* stands for the call that started it, and is not counted */
+
+    /* A fiber is in one queue at most. */
+    struct fiber_queue *queue;
+    struct fiber *previous;
+    struct fiber *next;
+    struct fiber_queue waiters;      /* fibers that wait for this one */
+    istle_wait wait;                 /* for a descriptor; -1 when it waits for none */
+    struct resource *awaited_stream; /* NULL when there is none; kept alive by the values */
+};
+
+/* The fibers that wait for a descriptor, and what the event loop was told to watch. */
+struct watch {
+    struct fiber_queue fibers;
+    bool reading;
+    bool writing;
 };
 
 /* --- Context --- */
@@ -224,17 +308,27 @@ struct istle_context {
     uint64_t unique_count; /* of unique symbols created */
     struct slot_chunk *slots;
     struct pin *pins;
-    size_t depth; /* of nested evaluations */
+    size_t depth; /* of recursion in C */
     bool plugin_declared;
     char *fault; /* the message; NULL when there is none */
     bool fault_located;
 
+    struct fiber *fibers;     /* every one that still exists */
+    struct fiber *current;    /* the one running; NULL outside any */
+    struct fiber_queue ready; /* in the order in which they run */
+    size_t turns;             /* of ready fibers, until the event loop is asked again */
+
+    const istle_event_loop *event_loop; /* NULL when there is none */
+    void *event_loop_data;
+    struct watch **watches; /* by descriptor; NULL where nothing ever waited */
+    size_t watch_capacity;
+    size_t watched; /* fibers waiting for a descriptor */
+
     /*
-     * While an error leaves a function because of try, evaluations end as they do in a fault,
-     * except that this is set.
+     * Errors that ended fibers and that nobody can receive anymore, with the positions where the
+     * fibers started. Each one becomes a fault.
      */
-    bool propagating;
-    struct value propagated; /* meaningful when propagating, which owns it */
+    struct node *lost_errors;
 };
 
 /* value.c */
@@ -249,6 +343,8 @@ struct value core_vector(struct vector *vector);
 struct value core_table(struct table *table);
 struct value core_string(struct string *string);
 struct value core_buffer(struct string *bytes);
+struct value core_function(struct function *function);
+struct value core_fiber(struct fiber *fiber);
 
 /* The constructors below take over the references they are given. */
 struct string *core_string_new(size_t length); /* the caller fills in the bytes */
@@ -392,12 +488,34 @@ istle_status core_read(istle_context *context, const struct symbol *source, cons
 bool core_is_name(const char *name);        /* of a symbol or a keyword */
 bool core_is_symbol_name(const char *name); /* leaves out nil, true and false */
 
-/* Where an expression is. It decides what define and try can do. */
-enum place { TOP_LEVEL, INSIDE_LET, INSIDE_FUNCTION };
+/* eval.c */
 
-/* eval.c: evaluates the first element of a node, whose position locates faults. */
-istle_status core_evaluate(istle_context *context, const struct node *at, struct frame *scope,
-                           enum place place, struct value *result);
+/*
+ * Prepares a fiber to evaluate the first element of a node, which must outlive it and whose
+ * position locates faults.
+ */
+void core_prepare_expression(struct fiber *fiber, const struct node *at);
+
+/*
+ * Prepare a fiber to call a function. A new one does it from the place of its origin, and one that
+ * pauses in a call does it in place of that call. They take over the references.
+ */
+void core_prepare_call(struct fiber *fiber, struct value function);
+void core_prepare_argument(struct fiber *fiber, struct value argument);
+
+/* Runs a fiber until it pauses, ends or faults, which its state tells. */
+void core_step(istle_context *context, struct fiber *fiber);
+
+/* Drops everything that the fiber was doing. Its innermost position locates the current fault. */
+void core_unwind(istle_context *context, struct fiber *fiber);
+
+/*
+ * Faults if a function does not accept this many arguments. The message starts with the subject and
+ * the separator, such as "f" and ": ".
+ */
+istle_status core_check_argument_count(istle_context *context, const char *subject,
+                                       const char *separator, const struct function *function,
+                                       size_t count);
 
 /* Calls the macro that the first element names with the others, which are not evaluated. */
 istle_status core_apply_macro(istle_context *context, const struct node *call,
@@ -406,12 +524,57 @@ istle_status core_apply_macro(istle_context *context, const struct node *call,
 /* Releases the value of an expression, which nobody will see. Faults if it is an error. */
 istle_status core_discard(istle_context *context, const struct node *at, struct value value);
 
+/* fiber.c */
+
+/* The caller prepares it, and then runs it or puts it in the queue. */
+struct fiber *core_fiber_new(istle_context *context);
+void core_fiber_start(struct fiber *fiber); /* puts it in the queue, which takes it over */
+
+/* Runs a fiber to its end, and others whenever it pauses. Takes over the fiber. */
+istle_status core_fiber_run(istle_context *context, struct fiber *fiber, const char *activity,
+                            struct value *result);
+
+/* Evaluates the first element of a node at the top level, in a fiber of its own. */
+istle_status core_evaluate(istle_context *context, const struct node *at, struct value *result);
+
+/*
+ * Pauses the current fiber until a stream may be ready. Then it calls a function with these
+ * arguments, whose result takes the place of the one of the current call. Only for functions of the
+ * core, which return the status right away.
+ */
+istle_status core_pause_for_stream(istle_context *context, istle_value stream,
+                                   const istle_wait *wait, istle_function *next, size_t count,
+                                   const istle_value *arguments);
+
+/* Wakes the fibers that wait for a stream about to close. */
+istle_status core_wake_waiters(istle_context *context, struct resource *stream);
+
+/* Faults if an error was lost, and forgets it. */
+istle_status core_check_lost_errors(istle_context *context);
+
+/* Frees the parts of a fiber that nothing refers to. Returns its result, left to the caller. */
+struct value core_fiber_free(struct fiber *fiber);
+void core_fibers_destroy(istle_context *context);
+
+/* The functions start, wait and pause. */
+istle_function core_start;
+istle_function core_wait;
+istle_function core_pause;
+
 /* expand.c: copies a node by itself, with the macros in its first element expanded. */
 istle_status core_expand(istle_context *context, const struct node *at, struct node **result);
 
 /* template.c */
-istle_status core_fill_template(istle_context *context, struct value form, struct frame *scope,
-                                enum place place, struct value *result);
+
+/*
+ * Gives a list with the expressions in the gaps of a form, in order. Each one has the position that
+ * it has in the gap.
+ */
+istle_status core_template_gaps(istle_context *context, struct value form, struct node **result);
+
+/* Copies the form with the values in its gaps, which it only reads. */
+istle_status core_fill_template(istle_context *context, struct value form,
+                                const struct value *values, struct value *result);
 
 /* builtins.c */
 void core_register_builtins(istle_context *context);

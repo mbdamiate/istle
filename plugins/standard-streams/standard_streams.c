@@ -3,6 +3,7 @@
 #include "istle.h"
 
 #include <errno.h>
+#include <limits.h>
 #include <poll.h>
 #include <unistd.h>
 
@@ -11,31 +12,36 @@
  *
  * The descriptors belong to the process, so closing a stream leaves its descriptor open. They may
  * also be shared with other processes, such as the shell, so they are not made non-blocking.
- * Reading asks first whether there is something to read. Writing blocks until fibers arrive in P07.
+ * Instead, each operation asks first whether it can go on, and only writes as much as a pipe that
+ * is ready takes without blocking.
  */
-
-/* macOS refuses to write more than INT_MAX bytes at once. */
-#define MAX_WRITE ((size_t)1 << 30)
 
 struct standard_stream {
     int descriptor;
     const char *failure; /* the message of the error */
 };
 
+/* Whether an operation can go on, even if only to find the end or a failure. */
+static bool is_ready(int descriptor, short events) {
+    struct pollfd request = {.fd = descriptor, .events = events};
+    return poll(&request, 1, 0) > 0;
+}
+
+static bool should_wait(void) { return errno == EINTR || errno == EAGAIN; }
+
 static istle_status read_input(istle_context *context, void *data, char *bytes, size_t capacity,
                                istle_stream_answer *answer) {
     const struct standard_stream *stream = data;
-    struct pollfd input = {.fd = stream->descriptor, .events = POLLIN};
     ssize_t count = -1;
-    int ready = poll(&input, 1, 0);
-    if (ready > 0) { /* even if only to find the end or a failure */
+    errno = EAGAIN;
+    if (is_ready(stream->descriptor, POLLIN)) {
         count = read(stream->descriptor, bytes, capacity);
     }
     if (count > 0) {
         answer->count = (size_t)count;
     } else if (count == 0) {
         answer->state = ISTLE_STREAM_END;
-    } else if (ready == 0 || errno == EINTR || errno == EAGAIN) {
+    } else if (should_wait()) {
         answer->state = ISTLE_STREAM_NOT_READY;
         answer->wait.descriptor = stream->descriptor;
     } else {
@@ -48,18 +54,20 @@ static istle_status read_input(istle_context *context, void *data, char *bytes, 
 static istle_status write_output(istle_context *context, void *data, const char *bytes,
                                  size_t length, istle_stream_answer *answer) {
     const struct standard_stream *stream = data;
-    size_t size = length < MAX_WRITE ? length : MAX_WRITE;
-    ssize_t count;
-    while ((count = write(stream->descriptor, bytes, size)) <= 0) {
-        if (count < 0 && errno == EAGAIN) { /* another process made the descriptor non-blocking */
-            struct pollfd output = {.fd = stream->descriptor, .events = POLLOUT};
-            poll(&output, 1, -1);
-        } else if (count == 0 || errno != EINTR) {
-            answer->state = ISTLE_STREAM_ERROR;
-            return istle_error(context, "write-failed", stream->failure, NULL, &answer->error);
-        }
+    ssize_t count = -1;
+    errno = EAGAIN;
+    if (is_ready(stream->descriptor, POLLOUT)) {
+        count = write(stream->descriptor, bytes, length < PIPE_BUF ? length : PIPE_BUF);
     }
-    answer->count = (size_t)count;
+    if (count > 0) {
+        answer->count = (size_t)count;
+    } else if (count < 0 && should_wait()) {
+        answer->state = ISTLE_STREAM_NOT_READY;
+        answer->wait = (istle_wait){.descriptor = stream->descriptor, .writing = true};
+    } else {
+        answer->state = ISTLE_STREAM_ERROR;
+        return istle_error(context, "write-failed", stream->failure, NULL, &answer->error);
+    }
     return ISTLE_OK;
 }
 

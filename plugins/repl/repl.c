@@ -1,99 +1,271 @@
 #include "istle.h"
 
-#include "linenoise/linenoise.h"
+#include "line_editor.h"
 
 #include <errno.h>
 #include <string.h>
+#include <unistd.h>
 
 /*
- * The repl plugin: reads expressions from standard input, evaluates them and writes the results to
- * the stream standard-output. Faults go to standard-error, and the session goes on. Both are global
- * names, which another plugin defines. Reading does not use a stream, and it blocks until fibers
- * arrive in P07.
+ * The repl plugin: reads expressions, evaluates them and writes the results to the stream
+ * standard-output. Faults go to standard-error, and the session goes on. Lines come from the
+ * terminal, where they can be edited, or else from the stream standard-input. The streams are
+ * global names, which another plugin defines.
+ *
+ * Other fibers run while the REPL waits. Without an event loop, it blocks in a terminal.
  */
 
-/* The lines read since the last complete input. */
-struct input {
+struct text {
     char *bytes;
     size_t length;
     size_t capacity;
 };
 
-static void add_line(struct input *input, const char *line) {
-    size_t length = strlen(line);
-    if (input->capacity - input->length < length + 1) {
-        input->capacity = (input->length + length + 1) * 2;
-        input->bytes = istle_reallocate(input->bytes, input->capacity);
+struct session {
+    struct text input;      /* the lines since the last complete input */
+    struct text incomplete; /* what the latest of them leaves open */
+    struct text unread;     /* what came from standard-input after the latest line */
+    struct text faults;     /* messages still to write */
+    bool ended;             /* whether standard-input has */
+};
+
+enum outcome { LINE_READ, LINE_CANCELLED, LINE_NONE };
+
+static void add(struct text *text, const char *bytes, size_t length) {
+    if (text->capacity - text->length < length) {
+        text->capacity = (text->length + length) * 2;
+        text->bytes = istle_reallocate(text->bytes, text->capacity);
     }
-    memcpy(input->bytes + input->length, line, length);
-    input->length += length;
-    input->bytes[input->length++] = '\n';
+    if (length > 0) {
+        memcpy(text->bytes + text->length, bytes, length);
+        text->length += length;
+    }
 }
 
-/* Whether the line has only blanks and a comment. */
-static bool is_blank(const char *line) {
-    line += strspn(line, " \t\r\n");
-    return *line == '\0' || *line == ';';
+static void add_fault(istle_context *context, struct text *text) {
+    const char *message = istle_fault_message(context);
+    add(text, message, strlen(message));
+    add(text, "\n", 1);
 }
+
+/* Lets the other fibers run. False, keeping the message, if one of them faulted first. */
+static bool wait_for(istle_context *context, struct session *session, const istle_wait *wait) {
+    if (istle_wait_for(context, wait) == ISTLE_OK) {
+        return true;
+    }
+    add_fault(context, &session->faults);
+    return false;
+}
+
+/* --- Output --- */
 
 /*
- * Writes the bytes and a line break to the stream that a global name refers to. *failure receives
- * the error if they cannot be written, and is otherwise left alone.
+ * Writes to the stream that a global name refers to. *failure receives the error if that is not
+ * possible, and is otherwise left alone.
  */
-static istle_status write_line(istle_context *context, const char *stream_name, const char *bytes,
-                               size_t length, istle_value *failure) {
+static istle_status write_text(istle_context *context, struct session *session,
+                               const char *stream_name, const struct text *text,
+                               istle_value *failure) {
     istle_value stream;
     if (istle_global_get(context, stream_name, &stream) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    char *line = istle_allocate(length + 1);
-    memcpy(line, bytes, length);
-    line[length++] = '\n';
-    istle_status status = ISTLE_OK;
-    istle_stream_answer answer = {.state = ISTLE_STREAM_READY};
-    for (size_t written = 0; written < length; written += answer.count) {
-        status = istle_stream_write(context, stream, line + written, length - written, &answer);
-        if (status != ISTLE_OK || answer.state != ISTLE_STREAM_READY) {
-            break;
+    size_t written = 0;
+    while (written < text->length) {
+        istle_stream_answer answer;
+        if (istle_stream_write(context, stream, text->bytes + written, text->length - written,
+                               &answer) != ISTLE_OK) {
+            return ISTLE_FAULT;
         }
+        if (answer.state == ISTLE_STREAM_NOT_READY) {
+            wait_for(context, session, &answer.wait);
+        } else if (answer.state == ISTLE_STREAM_ERROR) {
+            *failure = answer.error;
+            return ISTLE_OK;
+        }
+        written += answer.count;
     }
-    istle_free(line);
-    if (status == ISTLE_OK && answer.state == ISTLE_STREAM_ERROR) {
-        *failure = answer.error;
-    } else if (status == ISTLE_OK && answer.state == ISTLE_STREAM_NOT_READY) {
-        status = istle_error(context, "not-ready", "the stream is not ready", NULL, failure);
+    return ISTLE_OK;
+}
+
+/* Writes the messages of faults, including those of other fibers meanwhile. */
+static istle_status report_faults(istle_context *context, struct session *session,
+                                  istle_value *failure) {
+    istle_status status = ISTLE_OK;
+    while (status == ISTLE_OK && session->faults.length > 0 &&
+           istle_type_of(*failure) != ISTLE_ERROR) {
+        struct text messages = session->faults;
+        session->faults = (struct text){0};
+        status = write_text(context, session, "standard-error", &messages, failure);
+        istle_free(messages.bytes);
     }
     return status;
 }
 
-static istle_status report_fault(istle_context *context, istle_value *failure) {
-    const char *message = istle_fault_message(context);
-    const char *bytes;
-    size_t length;
-    /* Writing would discard the message, so this takes a copy. */
-    istle_value copy = istle_buffer(context, message, strlen(message));
-    istle_get_buffer(context, copy, &bytes, &length);
-    return write_line(context, "standard-error", bytes, length, failure);
+/* --- Input --- */
+
+static istle_status edit_line(istle_context *context, struct session *session, const char *prompt,
+                              struct text *line, enum outcome *outcome, istle_value *failure) {
+    static const istle_wait key = {.descriptor = STDIN_FILENO};
+    struct linenoiseState state;
+    *outcome = LINE_NONE;
+    if (!line_editor_start(&state, prompt)) {
+        return ISTLE_OK;
+    }
+    char *edited = linenoiseEditMore;
+    istle_status status = ISTLE_OK;
+    while (edited == linenoiseEditMore && status == ISTLE_OK &&
+           istle_type_of(*failure) != ISTLE_ERROR) {
+        if (wait_for(context, session, &key)) {
+            errno = 0;
+            edited = linenoiseEditFeed(&state);
+        } else {
+            linenoiseHide(&state);
+            status = report_faults(context, session, failure);
+            linenoiseShow(&state);
+        }
+    }
+    bool cancelled = edited == NULL && errno == EAGAIN; /* Ctrl-C */
+    line_editor_stop(&state);
+    if (edited == NULL) {
+        *outcome = cancelled ? LINE_CANCELLED : LINE_NONE;
+    } else if (edited != linenoiseEditMore) {
+        *outcome = LINE_READ;
+        linenoiseHistoryAdd(edited);
+        add(line, edited, strlen(edited));
+        linenoiseFree(edited);
+    }
+    return status;
+}
+
+/* Moves the first line out of what was read. The last one may have no line break. */
+static bool take_line(struct session *session, struct text *line) {
+    struct text *unread = &session->unread;
+    const char *end = unread->length == 0 ? NULL : memchr(unread->bytes, '\n', unread->length);
+    if (end == NULL && (!session->ended || unread->length == 0)) {
+        return false;
+    }
+    size_t length = end == NULL ? unread->length : (size_t)(end - unread->bytes);
+    size_t taken = end == NULL ? length : length + 1;
+    add(line, unread->bytes, length);
+    unread->length -= taken;
+    memmove(unread->bytes, unread->bytes + taken, unread->length);
+    return true;
+}
+
+static istle_status read_line(istle_context *context, struct session *session, struct text *line,
+                              enum outcome *outcome, istle_value *failure) {
+    while (!take_line(session, line)) {
+        if (session->ended) {
+            *outcome = LINE_NONE;
+            return ISTLE_OK;
+        }
+        char bytes[4096];
+        istle_value stream;
+        istle_stream_answer answer;
+        if (istle_global_get(context, "standard-input", &stream) != ISTLE_OK ||
+            istle_stream_read(context, stream, bytes, sizeof bytes, &answer) != ISTLE_OK) {
+            return ISTLE_FAULT;
+        }
+        if (answer.state == ISTLE_STREAM_READY) {
+            add(&session->unread, bytes, answer.count);
+        } else if (answer.state == ISTLE_STREAM_END) {
+            session->ended = true;
+        } else if (answer.state == ISTLE_STREAM_ERROR) {
+            *failure = answer.error;
+            *outcome = LINE_NONE;
+            return ISTLE_OK;
+        } else if (!wait_for(context, session, &answer.wait)) {
+            istle_status status = report_faults(context, session, failure);
+            if (status != ISTLE_OK || istle_type_of(*failure) == ISTLE_ERROR) {
+                *outcome = LINE_NONE;
+                return status;
+            }
+        }
+    }
+    *outcome = LINE_READ;
+    return ISTLE_OK;
+}
+
+static istle_status next_line(istle_context *context, struct session *session, struct text *line,
+                              enum outcome *outcome, istle_value *failure) {
+    const char *prompt = session->input.length == 0 ? "> " : ". ";
+    if (line_editor_is_supported()) {
+        return edit_line(context, session, prompt, line, outcome, failure);
+    }
+    if (isatty(STDIN_FILENO)) { /* one too simple for editing */
+        struct text text = {.bytes = (char *)prompt, .length = strlen(prompt)};
+        istle_status status = write_text(context, session, "standard-output", &text, failure);
+        if (status != ISTLE_OK || istle_type_of(*failure) == ISTLE_ERROR) {
+            *outcome = LINE_NONE;
+            return status;
+        }
+    }
+    return read_line(context, session, line, outcome, failure);
+}
+
+/* --- Evaluation --- */
+
+/* Whether the line has only blanks and a comment. */
+static bool is_blank(const struct text *line) {
+    size_t i = 0;
+    while (i < line->length && memchr(" \t\r\n", line->bytes[i], 4) != NULL) {
+        i++;
+    }
+    return i == line->length || line->bytes[i] == ';';
 }
 
 /*
  * Evaluates the input and forgets it, unless more lines could complete it. Faults, or sets
  * *failure, only if the outcome cannot be written.
  */
-static istle_status evaluate(istle_context *context, struct input *input, istle_value *failure) {
+static istle_status evaluate(istle_context *context, struct session *session,
+                             istle_value *failure) {
+    struct text *input = &session->input;
     istle_value value;
     istle_status status = istle_evaluate(context, "repl", input->bytes, input->length, &value);
     if (status == ISTLE_INCOMPLETE) {
+        session->incomplete.length = 0;
+        add_fault(context, &session->incomplete);
         return ISTLE_OK;
     }
     input->length = 0;
     if (status != ISTLE_OK) {
-        return report_fault(context, failure);
+        add_fault(context, &session->faults);
+        return report_faults(context, session, failure);
     }
     const char *bytes;
     size_t length;
+    struct text line = {0};
     istle_get_string(context, istle_to_text(context, value), &bytes, &length);
-    return write_line(context, "standard-output", bytes, length, failure);
+    add(&line, bytes, length);
+    add(&line, "\n", 1);
+    status = write_text(context, session, "standard-output", &line, failure);
+    istle_free(line.bytes);
+    if (status != ISTLE_OK || istle_type_of(*failure) == ISTLE_ERROR) {
+        return status;
+    }
+    return report_faults(context, session, failure);
+}
+
+/* Reads a line and evaluates the input if that completes it. Sets *over when there are no more. */
+static istle_status take_turn(istle_context *context, struct session *session, bool *over,
+                              istle_value *failure) {
+    struct text line = {0};
+    enum outcome outcome = LINE_NONE;
+    istle_status status = next_line(context, session, &line, &outcome, failure);
+    if (status == ISTLE_OK && outcome == LINE_READ &&
+        (session->input.length > 0 || !is_blank(&line))) {
+        add(&session->input, line.bytes, line.length);
+        add(&session->input, "\n", 1);
+        status = evaluate(context, session, failure);
+    } else if (outcome == LINE_CANCELLED) {
+        session->input.length = 0;
+    } else if (outcome == LINE_NONE) {
+        *over = true;
+    }
+    istle_free(line.bytes);
+    return status;
 }
 
 static istle_status repl(istle_context *context, size_t count, const istle_value *arguments,
@@ -103,35 +275,25 @@ static istle_status repl(istle_context *context, size_t count, const istle_value
         return istle_fault(context, "repl: expected no arguments");
     }
     linenoiseSetMultiLine(1); /* wraps long lines instead of scrolling them */
-    struct input input = {0};
+    struct session session = {0};
     istle_status status = ISTLE_OK;
+    bool over = false;
     /* Without a way to write, the session ends. Its last scope closes when this returns. */
-    while (status == ISTLE_OK && istle_type_of(*result) != ISTLE_ERROR) {
-        errno = 0;
-        /* Edits the line in a terminal; otherwise just reads it, with no prompt. */
-        char *line = linenoise(input.length == 0 ? "> " : ". ");
-        if (line == NULL && errno == EAGAIN) { /* Ctrl-C */
-            input.length = 0;
-            continue;
+    while (status == ISTLE_OK && !over && istle_type_of(*result) != ISTLE_ERROR) {
+        istle_scope scope = istle_scope_open(context);
+        status = take_turn(context, &session, &over, result);
+        if (status == ISTLE_OK && istle_type_of(*result) != ISTLE_ERROR) {
+            istle_scope_close(context, scope);
         }
-        if (line == NULL) {
-            if (input.length > 0) {
-                status = report_fault(context, result); /* says what was left incomplete */
-            }
-            break;
-        }
-        if (input.length > 0 || !is_blank(line)) {
-            linenoiseHistoryAdd(line);
-            add_line(&input, line);
-            istle_scope scope = istle_scope_open(context);
-            status = evaluate(context, &input, result);
-            if (status == ISTLE_OK && istle_type_of(*result) != ISTLE_ERROR) {
-                istle_scope_close(context, scope);
-            }
-        }
-        linenoiseFree(line);
     }
-    istle_free(input.bytes);
+    if (status == ISTLE_OK && istle_type_of(*result) != ISTLE_ERROR && session.input.length > 0) {
+        add(&session.faults, session.incomplete.bytes, session.incomplete.length);
+        status = report_faults(context, &session, result);
+    }
+    istle_free(session.input.bytes);
+    istle_free(session.incomplete.bytes);
+    istle_free(session.unread.bytes);
+    istle_free(session.faults.bytes);
     return status;
 }
 

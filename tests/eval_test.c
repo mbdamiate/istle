@@ -184,16 +184,16 @@ static void test_overflow(void) {
 /* Each way to recurse uses the C stack differently, and all must stop at the limit. */
 static void test_depth(void) {
     CHECK(
-        gives("(define f (fn (n) (+ 1 (f n)))) (f 1)", "t:1:25: evaluation is nested too deeply"));
-    CHECK(gives("(define f (fn (n) (f (f n)))) (f 1)", "t:1:23: evaluation is nested too deeply"));
-    CHECK(gives("(define f (fn (n) ((f n)))) (f 1)", "t:1:21: evaluation is nested too deeply"));
+        gives("(define f (fn (n) (+ 1 (f n)))) (f 1)", "t:1:24: evaluation is nested too deeply"));
+    CHECK(gives("(define f (fn (n) (f (f n)))) (f 1)", "t:1:22: evaluation is nested too deeply"));
+    CHECK(gives("(define f (fn (n) ((f n)))) (f 1)", "t:1:20: evaluation is nested too deeply"));
     CHECK(
-        gives("(define f (fn (n) (do (f n) 1))) (f 1)", "t:1:24: evaluation is nested too deeply"));
+        gives("(define f (fn (n) (do (f n) 1))) (f 1)", "t:1:23: evaluation is nested too deeply"));
     CHECK(
-        gives("(define f (fn (n) (if (f n) 1))) (f 1)", "t:1:24: evaluation is nested too deeply"));
+        gives("(define f (fn (n) (if (f n) 1))) (f 1)", "t:1:23: evaluation is nested too deeply"));
     CHECK(gives("(define f (fn (n) (let (x (f n)) x))) (f 1)",
-                "t:1:28: evaluation is nested too deeply"));
-    CHECK(gives("(define f (fn (n) [(f n)])) (f 1)", "t:1:21: evaluation is nested too deeply"));
+                "t:1:27: evaluation is nested too deeply"));
+    CHECK(gives("(define f (fn (n) [(f n)])) (f 1)", "t:1:20: evaluation is nested too deeply"));
 }
 
 static void test_errors(void) {

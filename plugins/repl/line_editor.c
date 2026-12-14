@@ -32,4 +32,29 @@ static char *duplicate(const char *text) {
 #define free istle_free
 #define strdup duplicate
 
+#include "line_editor.h"
 #include "linenoise/linenoise.c"
+
+bool line_editor_is_supported(void) { return isatty(STDIN_FILENO) && !isUnsupportedTerm(); }
+
+bool line_editor_start(struct linenoiseState *state, const char *prompt) {
+    char *buffer = istle_allocate(LINENOISE_INITIAL_BUFLEN);
+    if (linenoiseEditStart(state, STDIN_FILENO, STDOUT_FILENO, buffer, LINENOISE_INITIAL_BUFLEN,
+                           prompt) != 0) {
+        istle_free(buffer);
+        return false;
+    }
+    state->buflen_max = LINENOISE_MAX_LINE;
+    /* Other fibers may write meanwhile, and their line breaks must still return to the margin. */
+    struct termios mode;
+    if (tcgetattr(STDIN_FILENO, &mode) == 0) {
+        mode.c_oflag |= OPOST;
+        tcsetattr(STDIN_FILENO, TCSANOW, &mode);
+    }
+    return true;
+}
+
+void line_editor_stop(struct linenoiseState *state) {
+    linenoiseEditStop(state);
+    istle_free(state->buf);
+}

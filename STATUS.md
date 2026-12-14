@@ -6,7 +6,7 @@
 
 **Pending decisions (P03):**
 
-- The syntax of tables, and which values can be keys.
+- The syntax of tables, avoiding new punctuation (*Istle Naming Guide*), and which values can be keys.
 - The functions that read and update tables and vectors, and whether `get` also serves tables.
 - The persistent structures for vectors and tables.
 

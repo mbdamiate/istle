@@ -9,6 +9,7 @@ Names of special forms and built-in functions, per ADR-002. Every new built-in i
 - Words are joined with hyphens: `unique-symbol`.
 - A function that answers true or false ends in `?`: `empty?`.
 - Arithmetic and comparison use their usual symbols.
+- Everything else prefers words to punctuation, in syntax and in macros too. Any new punctuation is decided with the user first.
 
 ## Special forms
 

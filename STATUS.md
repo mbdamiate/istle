@@ -1,12 +1,13 @@
 # Status
 
-**Current phase:** P01 Hello world (not started)
+**Current phase:** P02 REPL and basic data (not started)
 
-**Next step:** on branch `p01-hello-world`, propose the decisions below for approval, then build the phase as described in *Istle Roadmap*.
+**Next step:** on branch `p02-repl`, refine the scope of P02 in *Istle Roadmap* and propose its decisions for approval.
 
-**Pending decisions (P01):**
+**Pending decisions (P02):**
 
-- The signatures in `include/istle.h` (ABI 0, unstable).
-- The internal value representation.
+- The syntax of vectors, keywords and floats.
+- How integers and floats mix in arithmetic and comparison.
+- Where the REPL reads its input from, since the core performs no I/O and streams arrive in P05.
 
 **Blockers:** none

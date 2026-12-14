@@ -62,6 +62,16 @@ _Avoid_: Atom, enum
 The **value** that represents absence.
 _Avoid_: Null, none
 
+## Evaluation
+
+**Special form**:
+A form with its own evaluation rule, recognised by its name, such as `if`. It is not a **value**.
+_Avoid_: Keyword, statement
+
+**Tail call**:
+A call that is the last thing a function does. It uses no stack, so it can repeat without limit.
+_Avoid_: Tail recursion
+
 ## Errors
 
 **Result**:

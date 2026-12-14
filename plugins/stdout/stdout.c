@@ -1,0 +1,40 @@
+#include "istle.h"
+
+#include <stdio.h>
+
+/*
+ * The stdout plugin. It writes synchronously until streams arrive in P05. Output goes through the
+ * buffer of stdio, so the embedder flushes it at the end.
+ */
+
+static istle_status print(istle_context *context, size_t count, const istle_value *arguments,
+                          istle_value *result) {
+    (void)result;
+    bool written = true;
+    for (size_t i = 0; i < count; i++) {
+        istle_value text = arguments[i];
+        if (istle_type_of(text) != ISTLE_STRING) {
+            text = istle_to_text(context, text);
+        }
+        const char *bytes;
+        size_t length;
+        if (istle_get_string(context, text, &bytes, &length) != ISTLE_OK) {
+            return ISTLE_ERROR;
+        }
+        written = written && (i == 0 || putchar(' ') != EOF) &&
+                  fwrite(bytes, 1, length, stdout) == length;
+    }
+    if (!written || putchar('\n') == EOF) {
+        return istle_fail(context, "print: cannot write to standard output");
+    }
+    return ISTLE_OK;
+}
+
+istle_init istle_stdout_init;
+
+istle_status istle_stdout_init(istle_context *context) {
+    if (istle_plugin_declare(context, "stdout", ISTLE_ABI_VERSION) != ISTLE_OK) {
+        return ISTLE_ERROR;
+    }
+    return istle_function_register(context, "print", print);
+}

@@ -1,0 +1,7 @@
+(print "plain" "" "tab\tquote\" backslash\\")
+(print (list "plain" "tab\tnew\nline\rquote\" backslash\\"))
+(print "olá, 世界")
+(print (= "a" "a") (= "a" "b") (= "a" "ab"))
+(print "two
+lines")
+(print)

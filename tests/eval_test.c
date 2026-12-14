@@ -1,0 +1,122 @@
+#include "internal.h"
+#include "test.h"
+
+#include <string.h>
+
+/* Evaluates the source and compares the last value, as text, or the error message. */
+static bool gives(const char *source, const char *expected) {
+    istle_context *context = istle_context_create();
+    istle_value result;
+    const char *actual;
+    size_t length;
+    if (istle_evaluate(context, "t", source, strlen(source), &result) == ISTLE_OK) {
+        istle_get_string(context, istle_to_text(context, result), &actual, &length);
+    } else {
+        actual = istle_error_message(context);
+    }
+    bool same = strcmp(actual, expected) == 0;
+    if (!same) {
+        fprintf(stderr, "got: %s\n", actual);
+    }
+    CHECK(context->depth == 0);
+    istle_context_destroy(context);
+    return same;
+}
+
+static void test_values(void) {
+    CHECK(gives("", "nil"));
+    CHECK(gives("1 \"two\"", "\"two\""));
+    CHECK(gives("()", "()"));
+    CHECK(gives("missing", "t:1:1: undefined name: missing"));
+    CHECK(gives("if", "t:1:1: if is a special form, not a value"));
+}
+
+static void test_define(void) {
+    CHECK(gives("(define x 1)", "1"));
+    CHECK(gives("(define x 1) (define x (+ x 1)) x", "2"));
+    CHECK(gives("(define x)", "t:1:1: define: expected a name and a value"));
+    CHECK(gives("(define 1 2)", "t:1:1: expected a name, got an integer"));
+    CHECK(gives("(define if 2)", "t:1:1: if is a special form and cannot be redefined"));
+    CHECK(gives("(let () (define x 1))", "t:1:9: define: only allowed outside fn and let"));
+    CHECK(gives("(let (y (define x 1)) y)", "t:1:9: define: only allowed outside fn and let"));
+    CHECK(gives("((fn () (define x 1)))", "t:1:9: define: only allowed outside fn and let"));
+}
+
+static void test_functions(void) {
+    CHECK(gives("((fn (x y) (- x y)) 5 3)", "2"));
+    CHECK(gives("(fn)", "t:1:1: fn: expected a list of parameters"));
+    CHECK(gives("(fn x x)", "t:1:1: fn: expected a list of parameters"));
+    CHECK(gives("(fn (1) 1)", "t:1:1: expected a name, got an integer"));
+    CHECK(gives("(fn (let) 1)", "t:1:1: let is a special form and cannot be redefined"));
+    CHECK(gives("(fn (a b a) 1)", "t:1:1: fn: repeated parameter: a"));
+    CHECK(gives("(define f (fn (x) x)) (f)", "t:1:23: f: expected 1 argument, got 0"));
+    CHECK(gives("((fn () 1) 1 2)", "t:1:1: expected 0 arguments, got 2"));
+    CHECK(gives("((fn (x y) x) 1 missing)", "t:1:17: undefined name: missing"));
+    CHECK(gives("(1 2)", "t:1:1: cannot call an integer"));
+    CHECK(gives("(\"f\")", "t:1:1: cannot call a string"));
+}
+
+static void test_let(void) {
+    CHECK(gives("(let (x 1 f (fn () x)) (f))", "1"));
+    CHECK(gives("(let)", "t:1:1: let: expected a list of names and values"));
+    CHECK(gives("(let (x) x)", "t:1:1: let: expected a list of names and values"));
+    CHECK(gives("(let (1 2) 3)", "t:1:1: expected a name, got an integer"));
+    CHECK(gives("(let (f (fn () (f))) (f))", "t:1:17: undefined name: f"));
+}
+
+static void test_if_and_quote(void) {
+    CHECK(gives("(if true 1 missing)", "1"));
+    CHECK(gives("(if)", "t:1:1: if: expected a condition and one or two expressions"));
+    CHECK(gives("(if 1 2 3 4)", "t:1:1: if: expected a condition and one or two expressions"));
+    CHECK(gives("(quote)", "t:1:1: quote: expected one form"));
+    CHECK(gives("(quote a b)", "t:1:1: quote: expected one form"));
+}
+
+static void test_core_function_errors(void) {
+    CHECK(gives("(first)", "t:1:1: first: expected 1 argument, got 0"));
+    CHECK(gives("(first nil)", "t:1:1: first: expected a list, got nil"));
+    CHECK(gives("(rest 1)", "t:1:1: rest: expected a list, got an integer"));
+    CHECK(gives("(prepend 1)", "t:1:1: prepend: expected 2 arguments, got 1"));
+    CHECK(gives("(prepend 1 2)", "t:1:1: prepend: expected a list, got an integer"));
+    CHECK(gives("(empty? \"\")", "t:1:1: empty?: expected a list, got a string"));
+    CHECK(gives("(-)", "t:1:1: -: expected at least 1 argument, got 0"));
+    CHECK(gives("(+ 1 true)", "t:1:1: +: expected an integer, got a boolean"));
+    CHECK(gives("(- 'a 1)", "t:1:1: -: expected an integer, got a symbol"));
+    CHECK(gives("(= 1)", "t:1:1: =: expected 2 arguments, got 1"));
+    CHECK(gives("(< 1 2 3)", "t:1:1: <: expected 2 arguments, got 3"));
+    CHECK(gives("(< 1 first)", "t:1:1: <: expected an integer, got a function"));
+}
+
+static void test_overflow(void) {
+    CHECK(gives("(+ 9223372036854775807 1)", "t:1:1: +: result does not fit in 64 bits"));
+    CHECK(gives("(- -9223372036854775808)", "t:1:1: -: result does not fit in 64 bits"));
+    CHECK(gives("(- -9223372036854775808 1)", "t:1:1: -: result does not fit in 64 bits"));
+    CHECK(gives("(* 4611686018427387904 2)", "t:1:1: *: result does not fit in 64 bits"));
+    CHECK(gives("(* 4611686018427387904 -2)", "-9223372036854775808"));
+}
+
+/* Each way to recurse uses the C stack differently, and all must stop at the limit. */
+static void test_depth(void) {
+    CHECK(
+        gives("(define f (fn (n) (+ 1 (f n)))) (f 1)", "t:1:25: evaluation is nested too deeply"));
+    CHECK(gives("(define f (fn (n) (f (f n)))) (f 1)", "t:1:23: evaluation is nested too deeply"));
+    CHECK(gives("(define f (fn (n) ((f n)))) (f 1)", "t:1:21: evaluation is nested too deeply"));
+    CHECK(
+        gives("(define f (fn (n) (do (f n) 1))) (f 1)", "t:1:24: evaluation is nested too deeply"));
+    CHECK(
+        gives("(define f (fn (n) (if (f n) 1))) (f 1)", "t:1:24: evaluation is nested too deeply"));
+    CHECK(gives("(define f (fn (n) (let (x (f n)) x))) (f 1)",
+                "t:1:28: evaluation is nested too deeply"));
+}
+
+int main(void) {
+    RUN(test_values);
+    RUN(test_define);
+    RUN(test_functions);
+    RUN(test_let);
+    RUN(test_if_and_quote);
+    RUN(test_core_function_errors);
+    RUN(test_overflow);
+    RUN(test_depth);
+    return test_report("eval");
+}

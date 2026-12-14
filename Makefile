@@ -19,6 +19,7 @@ CLI_OBJS := $(CLI_SRCS:%.c=$(BUILD)/obj/%.o)
 
 # Tests link against a separate, sanitized build of the core and the plugins.
 TEST_LIB_OBJS := $(CORE_SRCS:%.c=$(BUILD)/test/obj/%.o) $(PLUGIN_SRCS:%.c=$(BUILD)/test/obj/%.o)
+TEST_CLI_OBJS := $(CLI_SRCS:%.c=$(BUILD)/test/obj/%.o)
 TEST_OBJS := $(TEST_SRCS:%.c=$(BUILD)/test/obj/%.o)
 TEST_BINS := $(TEST_SRCS:tests/%.c=$(BUILD)/test/%)
 
@@ -61,8 +62,12 @@ $(BUILD)/test/obj/%.o: %.c
 $(BUILD)/test/%_test: $(BUILD)/test/obj/tests/%_test.o $(TEST_LIB_OBJS)
 	$(CC) $(SANITIZE) $(LDFLAGS) $^ -o $@
 
-test: $(TEST_BINS)
-	@status=0; for t in $(TEST_BINS); do ./$$t || status=1; done; exit $$status
+$(BUILD)/test/istle: $(TEST_CLI_OBJS) $(TEST_LIB_OBJS)
+	$(CC) $(SANITIZE) $(LDFLAGS) $^ -o $@
+
+test: $(TEST_BINS) $(BUILD)/test/istle
+	@status=0; for t in $(TEST_BINS); do ./$$t || status=1; done; \
+	sh tests/lang.sh $(BUILD)/test/istle $(BUILD)/test/lang || status=1; exit $$status
 
 format: check-clang-format
 	$(CLANG_FORMAT) -i $(FORMAT_SRCS)
@@ -75,4 +80,5 @@ check-clang-format:
 	@$(CLANG_FORMAT) --version | grep -q "version $(CLANG_FORMAT_MAJOR)\." || \
 		{ echo "clang-format $(CLANG_FORMAT_MAJOR) required" >&2; exit 1; }
 
--include $(CORE_OBJS:.o=.d) $(PLUGIN_OBJS:.o=.d) $(CLI_OBJS:.o=.d) $(TEST_LIB_OBJS:.o=.d) $(TEST_OBJS:.o=.d)
+-include $(CORE_OBJS:.o=.d) $(PLUGIN_OBJS:.o=.d) $(CLI_OBJS:.o=.d) $(TEST_LIB_OBJS:.o=.d) \
+	$(TEST_CLI_OBJS:.o=.d) $(TEST_OBJS:.o=.d)

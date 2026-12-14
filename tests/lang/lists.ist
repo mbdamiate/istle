@@ -1,0 +1,15 @@
+(print (list 1 "two" true nil 'four (list)) (list))
+(print (first (list 1 2)) (rest (list 1 2)) (prepend 0 (list 1 2)))
+(print (first ()) (rest ()) (prepend 1 ()))
+(print (empty? ()) (empty? (list nil)) (= () nil))
+(print (= (list 1 (list 2)) (list 1 (list 2))) (= (list 1) (list 1 2)) (= (list 1 2) (list 1)))
+
+; The original is unchanged.
+(define original (list 1 2 3))
+(prepend 0 original)
+(rest original)
+(print original)
+
+; Code is data.
+(print '(if x 'y "z") (first '(fn (x) x)) (quote quote))
+(print (= 'a 'a) (= 'a 'b) (= 'a "a"))

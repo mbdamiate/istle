@@ -14,33 +14,45 @@ Names of special forms and built-in functions, per ADR-002. Every new built-in i
 
 | Name | Form | Meaning | Phase |
 | --- | --- | --- | --- |
-| `define` | `(define name value)` | Names a value globally | P01 |
+| `define` | `(define name value)` | Names a value globally and returns it | P01 |
 | `fn` | `(fn (x y) body...)` | Creates a function | P01 |
 | `let` | `(let (x 1 y 2) body...)` | Names values locally | P01 |
-| `if` | `(if condition then else)` | Chooses between two expressions | P01 |
+| `if` | `(if condition then else)` | Chooses between two expressions; `else` is optional and defaults to `nil` | P01 |
 | `do` | `(do expression...)` | Evaluates in order and returns the last value | P01 |
 | `quote` | `(quote form)` or `'form` | Returns code as data | P01 |
 
 Parameters and bindings are lists, because code is represented as lists (ADR-003).
 
+- `define` is only allowed outside `fn` and `let`. Repeating it gives the name a new value, which functions already defined also see.
+- In `let`, each value sees the names before it, but not its own, so a local function cannot call itself.
+- A function takes exactly as many arguments as it has parameters.
+- A body with no expressions gives `nil`.
+- The names of special forms cannot be given to anything else. The names of core functions can.
+
 ## Core functions
 
 | Name | Meaning | Phase |
 | --- | --- | --- |
-| `first` | First element of a sequence | P01 |
-| `rest` | The sequence without its first element | P01 |
+| `first` | First element of a sequence; `nil` if it is empty | P01 |
+| `rest` | The sequence without its first element; empty if it is already empty | P01 |
 | `prepend` | A new sequence with one element added at the front | P01 |
 | `list` | Creates a list from its arguments | P01 |
 | `empty?` | Whether a sequence has no elements | P01 |
-| `+` `-` `*` | Arithmetic | P01 |
-| `=` | Equality | P01 |
-| `<` | Less than | P01 |
+| `+` `*` | Sum and product of any number of integers | P01 |
+| `-` | Subtracts from the first integer; with a single one, negates it | P01 |
+| `=` | Whether two values are equal | P01 |
+| `<` | Whether the first of two integers is smaller | P01 |
+
+- An arithmetic result that does not fit in 64 bits is an error.
+- `=` compares contents, except for functions, which are equal only to themselves. Values of different types are never equal.
 
 ## Plugin functions
 
 | Name | Plugin | Meaning | Phase |
 | --- | --- | --- | --- |
-| `print` | `stdout` | Writes its arguments followed by a line break | P01 |
+| `print` | `stdout` | Writes its arguments, separated by spaces, and a line break | P01 |
+
+`print` writes strings as they are, and everything else as in source code, including strings inside lists.
 
 `print` writes synchronously until streams arrive in P05; see *Istle Roadmap*.
 
@@ -48,3 +60,7 @@ Parameters and bindings are lists, because code is represented as lists (ADR-003
 
 - `;` starts a comment that runs to the end of the line.
 - Only `nil` and `false` count as false.
+- `()` is the empty list. It evaluates to itself, differs from `nil` and counts as true.
+- Strings are between double quotes, may span lines and accept the escapes `\n`, `\t`, `\r`, `\"` and `\\`.
+- Names use letters, digits, any character outside ASCII and `+ - * / = < > ! ? _ % &`. They do not start like a number.
+- All other characters are reserved for later phases and are errors until then.

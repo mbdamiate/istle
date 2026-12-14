@@ -1,0 +1,2 @@
+(print "nothing runs before a syntax error")
+(print (+ 1 2)

@@ -1,0 +1,5 @@
+(print "before")
+(define show (fn (x)
+  (print x missing)))
+(show 1)
+(print "after")

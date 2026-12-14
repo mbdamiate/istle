@@ -1,0 +1,2 @@
+error-overflow.ist:1:1: +: result does not fit in 64 bits
+exit status 1

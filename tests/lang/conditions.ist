@@ -1,0 +1,5 @@
+; Only nil and false count as false.
+(print (if nil 1 2) (if false 1 2) (if true 1 2) (if 0 1 2) (if "" 1 2) (if () 1 2))
+(print (if false 1) (if true 1))
+(if true (print "only this branch") (print "not this one"))
+(print (do) (do 1 2))

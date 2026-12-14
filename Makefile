@@ -63,17 +63,19 @@ $(BUILD)/test/obj/%.o: %.c
 $(BUILD)/obj/plugins/repl/line_editor.o $(BUILD)/test/obj/plugins/repl/line_editor.o: \
 	ISTLE_CFLAGS += -w
 
-# The prelude is written in Istle and goes into the binary as a list of bytes.
-PRELUDE_SOURCE := $(BUILD)/generated/prelude_source.inc
+# These plugins are written in Istle and go into the binary as lists of bytes.
+define ISTLE_PLUGIN
+$(BUILD)/generated/$(1)_source.inc: plugins/$(1)/$(1).ist
+	@mkdir -p $$(@D)
+	od -An -v -tu1 $$< | sed 's/[0-9][0-9]*/&,/g' > $$@
 
-$(PRELUDE_SOURCE): plugins/prelude/prelude.ist
-	@mkdir -p $(@D)
-	od -An -v -tu1 $< | sed 's/[0-9][0-9]*/&,/g' > $@
-
-$(BUILD)/obj/plugins/prelude/prelude.o $(BUILD)/test/obj/plugins/prelude/prelude.o: \
-	$(PRELUDE_SOURCE)
-$(BUILD)/obj/plugins/prelude/prelude.o $(BUILD)/test/obj/plugins/prelude/prelude.o: \
+$(BUILD)/obj/plugins/$(1)/$(1).o $(BUILD)/test/obj/plugins/$(1)/$(1).o: \
+	$(BUILD)/generated/$(1)_source.inc
+$(BUILD)/obj/plugins/$(1)/$(1).o $(BUILD)/test/obj/plugins/$(1)/$(1).o: \
 	ISTLE_CFLAGS += -I$(BUILD)/generated
+endef
+
+$(foreach plugin,prelude sequences,$(eval $(call ISTLE_PLUGIN,$(plugin))))
 
 $(BUILD)/test/%_test: $(BUILD)/test/obj/tests/%_test.o $(TEST_LIB_OBJS)
 	$(CC) $(SANITIZE) $(LDFLAGS) $^ -o $@

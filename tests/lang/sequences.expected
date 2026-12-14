@@ -1,0 +1,19 @@
+[1 2 3] (3 2 1) [] () [1]
+[-1 0 1.5 2 2.0]
+["" "Zoe" "app" "apple" "pear" "é"]
+[3 2 1] (3 2 1) [] ()
+[1 2 3 4] (1 2 3) [] ()
+[1 2] (1 2) [1] () []
+[3] (3) [] (1) [1]
+[0 1 2] [-2 -1 0] [] []
+[9223372036854775805 9223372036854775806]
+((let (b 1) b) (fill a)) ((c) (a b))
+["Bia" "Davi" "Ana" "Cid" "Eva"]
+(error :two "it is two")
+(1 3)
+[(error :old "an old error") 1] [(error :old "an old error")] [(error :old "an old error")] [(error :old "an old error") 1]
+2
+true true
+40000 19999 15000
+other fiber
+[1 2]

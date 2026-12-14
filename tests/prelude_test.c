@@ -34,11 +34,22 @@ static void test_faults(void) {
     CHECK(gives(context, "t", "(list (reduce + 0 (table)))",
                 "t:1:7: rest: expected a list or a vector, got a table"));
     CHECK(gives(context, "t", "(list (map 1 [2]))", "t:1:7: cannot call an integer"));
-    CHECK(gives(context, "t", "(list (> 1 nil))", "t:1:7: <: expected a number, got nil"));
+    CHECK(gives(context, "t", "(list (> 1 nil))",
+                "t:1:7: <: expected a number or a string, got nil"));
     CHECK(gives(context, "t", "(list (when))", "t:1:7: when: expected at least 1 argument, got 0"));
     /* The functions that they call have their own positions. */
     CHECK(gives(context, "t", "(map (fn (x)\n (first x)) [1])",
                 "t:2:2: first: expected a list or a vector, got an integer"));
+    istle_context_destroy(context);
+}
+
+/* Each use of a macro gets names of its own. */
+static void test_expansion(void) {
+    istle_context *context = istle_context_create();
+    CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
+    CHECK(gives(context, "t", "(expand '(or a (or b value)))",
+                "(let (value.1 a) (if value.1 value.1 "
+                "(let (value.2 b) (if value.2 value.2 value))))"));
     istle_context_destroy(context);
 }
 
@@ -77,6 +88,7 @@ static void test_code_without_a_name(void) {
 
 int main(void) {
     RUN(test_faults);
+    RUN(test_expansion);
     RUN(test_left_out);
     RUN(test_redefinition);
     RUN(test_code_without_a_name);

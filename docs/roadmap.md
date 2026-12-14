@@ -15,7 +15,7 @@
 | P06 Macros | P02, ADR-009 accepted | **Done (2026-12-14)** |
 | P07 Fibers and event loop | P05, an ADR on the execution model | **Done (2026-12-14)** |
 | P08 Prelude | P06 | **Done (2026-12-14)** |
-| P09 Sequence library | P08, an ADR on modules | Next |
+| P09 Sequence library | P08, an ADR on modules | **Done (2026-12-14)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -168,6 +168,16 @@
 
 ## P09 Sequence library
 
-**Goal:** more functions on sequences, such as `sort`, `reverse` and `range`.
+**Goal:** more functions on sequences, in a plugin of their own.
 
-**To settle first:** the module system, an open question in *Istle ADRs*; which functions; and whether `map`, `filter`, `reduce` and `each` move there from the prelude.
+**Scope:**
+
+- The `sequences` plugin, written in Istle, with the functions marked P09 in *Istle Naming Guide*. The `istle` executable always loads it. `map`, `filter`, `reduce` and `each` stay in the prelude.
+- Plugins that need other plugins, as ADR-019 describes, with `istle_plugin_require` in the public API. The ABI is still 1.
+- `<` compares strings too, so that they can be sorted.
+
+**Done when:** a program sorts numbers and strings without defining anything itself, and loading `sequences` without the prelude is a fault that says what is missing.
+
+**Temporary limits:**
+
+- As in the prelude, the message of a fault names the core function that found it: `(take 1.5 names)` says `get: expected an integer`.

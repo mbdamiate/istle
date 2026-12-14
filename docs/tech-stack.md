@@ -32,9 +32,9 @@ The `repl` plugin uses [linenoise](https://github.com/antirez/linenoise) for lin
 
 It was preferred over isocline, which is over four times larger and documents no way to read without blocking, and over GNU readline, whose license is the GPL.
 
-## Prelude
+## Plugins written in Istle
 
-The Makefile turns `plugins/prelude/prelude.ist` into a list of bytes with `od` and `sed`, in `build/generated/`, and the plugin includes it. C11 has no `#embed`, and compilers may refuse string literals as long as that file.
+The Makefile turns the source of `prelude` and `sequences`, such as `plugins/prelude/prelude.ist`, into a list of bytes with `od` and `sed`, in `build/generated/`, and the plugin includes it. C11 has no `#embed`, and compilers may refuse string literals as long as those files.
 
 ## Tests
 

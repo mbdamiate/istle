@@ -300,6 +300,12 @@ struct pin {
     struct pin **link; /* the pointer to this pin, in the list or in the previous pin */
 };
 
+/* A plugin that declared its name. */
+struct plugin {
+    struct plugin *next;
+    char name[];
+};
+
 struct istle_context {
     struct symbol **buckets;
     size_t bucket_count;
@@ -309,9 +315,10 @@ struct istle_context {
     uint64_t unique_count; /* of unique symbols created */
     struct slot_chunk *slots;
     struct pin *pins;
-    size_t depth; /* of recursion in C */
-    bool plugin_declared;
-    char *fault; /* the message; NULL when there is none */
+    size_t depth;            /* of recursion in C */
+    struct plugin *plugins;  /* those loaded */
+    struct plugin *declared; /* the one whose init function is running; NULL until it declares */
+    char *fault;             /* the message; NULL when there is none */
     bool fault_located;
 
     struct fiber *fibers;     /* every one that still exists */
@@ -443,6 +450,7 @@ istle_status core_fault_uncaught(istle_context *context, struct value error);
 
 /* compare.c */
 bool core_equal(struct value a, struct value b);
+bool core_string_less(const struct string *a, const struct string *b); /* by code points */
 uint32_t core_hash(struct value value);
 uint32_t core_hash_bytes(const char *bytes, size_t length);
 
@@ -457,7 +465,7 @@ bool core_parse_float(const char *bytes, size_t length, double *result);
 void core_format_float(double number, char text[CORE_FLOAT_TEXT_SIZE]);
 
 double core_to_float(struct value number);      /* rounds large integers */
-bool core_less(struct value a, struct value b); /* compares numbers exactly */
+bool core_less(struct value a, struct value b); /* compares two numbers exactly */
 
 /* context.c */
 struct symbol *core_intern(istle_context *context, const char *name, size_t length);

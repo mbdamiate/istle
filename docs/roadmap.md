@@ -7,8 +7,8 @@
 | Phase | Depends on | Status |
 | --- | --- | --- |
 | P00 Project bootstrap | – | **Done (2026-12-14)** |
-| P01 Hello world | P00 | Next |
-| P02 REPL and basic data | P01 | Planned |
+| P01 Hello world | P00 | **Done (2026-12-14)** |
+| P02 REPL and basic data | P01 | Next |
 | P03 Tables | P02 | Planned |
 | P04 Errors as values | P03, an ADR on error syntax | Planned |
 | P05 Streams | P04, an ADR on the plugin API and ABI | Planned |
@@ -46,6 +46,7 @@
 
 - `print` is a plain function of the stdout plugin that writes synchronously. This departs from ADR-007 until P05.
 - A runtime error ends the program, with the message written to stderr by `cli/`, until P04. The C API already reports it as a returned status.
+- ABI 0 leaves out the parts of ADR-010 that nothing uses yet: pinning, plugin types, the stream table, the core allocator for plugins and access to lists. Each one arrives with the phase that first needs it, at the latest with ABI 1 in P05.
 
 ## P02 REPL and basic data
 

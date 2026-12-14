@@ -1,0 +1,2 @@
+(define forever (fn (n) (+ 1 (forever n))))
+(forever 1)

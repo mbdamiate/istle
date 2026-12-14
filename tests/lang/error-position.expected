@@ -1,0 +1,2 @@
+error-position.ist:2:13: first: expected a list, got an integer
+exit status 1

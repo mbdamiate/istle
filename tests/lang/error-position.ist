@@ -1,0 +1,2 @@
+; Columns count characters, not bytes.
+(list "olá" (first 1))

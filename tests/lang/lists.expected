@@ -1,0 +1,8 @@
+(1 "two" true nil four ()) ()
+1 (2) (0 1 2)
+nil () (1)
+true false false
+true false false
+(1 2 3)
+(if x (quote y) "z") fn quote
+true false false

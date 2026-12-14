@@ -20,7 +20,11 @@ Apple clang's AddressSanitizer does not detect leaks, so leaks are caught only b
 ## Tests
 
 - **C unit tests:** each `tests/*_test.c` is its own executable, built with the sanitizers and linked against the core and the plugins.
-- **Language tests (from P01):** a shell script runs each `tests/lang/*.ist` and compares the output with the `.expected` file next to it.
+- **Language tests:** `tests/lang.sh` runs each `tests/lang/*.ist` with a sanitized `istle` and compares the output with the `.expected` file next to it: stdout, then stderr, then the exit status when it is not zero.
+
+## Stack limits
+
+Code nests up to 1,000 levels in the reader and 5,000 evaluations in the evaluator (`core/internal.h`). On macOS, reaching the evaluator's limit takes about 1.5 MiB of C stack in the `make` build and 5 MiB in the sanitized one, out of the 8 MiB a main thread usually has. An embedder that evaluates on a smaller thread stack can overflow it.
 
 ## Formatting
 
@@ -28,14 +32,19 @@ LLVM style with 4-space indentation and 100 columns. `make format-check` require
 
 ## CI
 
-Every pull request and every push to `main` runs `make`, `make test` and `make format-check` on:
+Each job runs `make`, `make test` and `make format-check`:
 
-- Linux with clang
-- Linux with gcc
-- macOS with clang
+| Job | Pull requests | Pushes to `main` |
+| --- | --- | --- |
+| Linux with clang | Yes | Yes |
+| Linux with gcc | Yes | Yes |
+| macOS with clang | No | Yes |
+
+macOS stays out of pull requests because development happens on macOS, where `make test` runs before each one, and its runners are slower to start and cost more.
 
 ## Open items
 
+- [ ] Whether macOS returns to pull requests in P07, when the event loop gets code specific to it.
 - [ ] License. The repository stays private until it is chosen.
 - [ ] Fuzzing the reader. Apple clang does not ship libFuzzer.
 - [ ] Static analysis with clang-tidy.

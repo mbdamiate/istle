@@ -1,0 +1,11 @@
+; Calls in tail position use no stack, through if, do, let and the end of a function.
+(define count (fn (n) (if (= n 0) "done" (do nil (let (next (- n 1)) (count next))))))
+(print (count 200000))
+
+(define even? (fn (n) (if (= n 0) true (odd? (- n 1)))))
+(define odd? (fn (n) (if (= n 0) false (even? (- n 1)))))
+(print (even? 200001))
+
+; Deep values are built, compared and released without recursing.
+(define nest (fn (n value) (if (= n 0) value (nest (- n 1) (list value)))))
+(print (= (nest 100000 1) (nest 100000 1)) (= (nest 100000 1) (nest 100000 2)))

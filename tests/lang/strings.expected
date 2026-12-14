@@ -1,0 +1,7 @@
+plain  tab	quote" backslash\
+("plain" "tab\tnew\nline\rquote\" backslash\\")
+olá, 世界
+true false false
+two
+lines
+

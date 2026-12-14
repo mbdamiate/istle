@@ -188,6 +188,40 @@ Escape hatch: when a plugin needs to keep a value beyond the current call (for e
 - Values pinned and never unpinned can still leak; in debug mode the core can report them at shutdown.
 - Every access goes through an API function, at a small cost; hot paths can get specialised functions later.
 
+## ADR-011 — Value representation
+
+**Status:** Accepted
+
+**Context.** Every value needs a representation in C. NaN-boxing packs a value into 8 bytes, but its payload is too small for the 64-bit integers of ADR-003. Keeping every value on the heap is uniform, but allocates for each integer.
+
+**Decision.** A value is a 16-byte struct: its type and a union of a boolean, a 64-bit integer or a pointer to a heap object. Heap objects start with a reference count. Two kinds of value are exceptions:
+
+- **Symbols** belong to the context, are unique per name and are not counted. Each one holds its own global value, so looking up a global needs no table.
+- **The empty list** has no object.
+
+A function does not count a reference to the global environment, which would create a cycle.
+
+**Consequences.**
+
+- Integers, booleans, nil and the empty list are never allocated, and symbols are compared by address.
+- Values take twice the space of NaN-boxing in lists and, later, in vectors.
+- Symbols live until the context is destroyed, even those no longer used.
+- Plugins do not depend on this layout, because they only see handles (ADR-010).
+
+## ADR-012 — Guaranteed tail calls
+
+**Status:** Accepted
+
+**Context.** The language has no loops, so recursion is the only way to repeat. If every call consumed stack, the length of a repetition would be limited by the C stack.
+
+**Decision.** A call in tail position uses no stack. Tail positions are the last expression of a function, of `do` and of `let`, and the branches of `if` that are themselves in tail position. Other calls nest up to a fixed limit, and going past it is an ordinary error, never a crash.
+
+**Consequences.**
+
+- A repetition written as a tail call can run forever.
+- Any future execution model, bytecode included, must keep this guarantee.
+- Error messages cannot list the callers that a tail call replaced.
+
 ## Open questions
 
 - [ ] Details of the C plugin API: function names, opaque types and how plugin resources are released.

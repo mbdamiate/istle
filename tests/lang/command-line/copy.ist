@@ -1,0 +1,18 @@
+; Copies one file to another, both given on the command line.
+(define copy
+  (fn (from to)
+    (let (bytes (try (read-all (try (open-file from)))))
+      (write-all (try (open-file to :write)) bytes))))
+
+(define from (first program-arguments))
+(define to (get program-arguments 1))
+
+(print (copy from to) (file-exists? to))
+(print (= (read-all (open-file from)) (read-all (open-file to))))
+(delete-file to)
+
+; A program can handle a file that does not exist.
+(define outcome (copy "does-not-exist" to))
+(if (= (get (error-data outcome) :kind) :not-found)
+  (print (get (error-data outcome) :message)))
+(print (file-exists? to))

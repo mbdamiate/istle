@@ -43,13 +43,13 @@ static void test_faults(void) {
     istle_context_destroy(context);
 }
 
-/* Each use of a macro gets names of its own. */
+/* Each use of a macro gets names of its own. The prelude itself uses the first one. */
 static void test_expansion(void) {
     istle_context *context = istle_context_create();
     CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
     CHECK(gives(context, "t", "(expand '(or a (or b value)))",
-                "(let (value.1 a) (if value.1 value.1 "
-                "(let (value.2 b) (if value.2 value.2 value))))"));
+                "(let (value.2 a) (if value.2 value.2 "
+                "(let (value.3 b) (if value.3 value.3 value))))"));
     istle_context_destroy(context);
 }
 

@@ -1,0 +1,237 @@
+#define _DEFAULT_SOURCE /* mkdtemp and mkfifo */
+#define _DARWIN_C_SOURCE
+
+#include "istle.h"
+#include "test.h"
+
+#include <fcntl.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+/* Covers plugins/files/, and reading and writing whole files with the prelude. */
+
+istle_init istle_event_loop_init;
+istle_init istle_files_init;
+istle_init istle_prelude_init;
+
+/* Evaluates the source and compares the last value, as text, or the message of the fault. */
+static bool gives(istle_context *context, const char *source, const char *expected) {
+    istle_value result;
+    const char *actual;
+    size_t length;
+    if (istle_evaluate(context, "t", source, strlen(source), &result) == ISTLE_OK) {
+        istle_get_string(context, istle_to_text(context, result), &actual, &length);
+    } else {
+        actual = istle_fault_message(context);
+    }
+    bool same = strcmp(actual, expected) == 0;
+    if (!same) {
+        fprintf(stderr, "got: %s\n", actual);
+    }
+    return same;
+}
+
+static istle_context *create_context(void) {
+    istle_context *context = istle_context_create();
+    CHECK(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK);
+    CHECK(istle_plugin_load(context, istle_files_init) == ISTLE_OK);
+    CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
+    return context;
+}
+
+/* The tests run inside an empty directory of their own. */
+
+static void test_modes(void) {
+    istle_context *context = create_context();
+    CHECK(gives(context, "(write-all (open-file \"data\" :write) (buffer \"one\"))", "nil"));
+    CHECK(gives(context, "(write-all (open-file \"data\" :append) (buffer \" two\"))", "nil"));
+    CHECK(gives(context, "(read-all (open-file \"data\"))", "(buffer \"one two\")"));
+    CHECK(gives(context, "(write-all (open-file \"data\" :write) (buffer \"3\"))", "nil"));
+    CHECK(gives(context, "(read-all (open-file \"data\" :read))", "(buffer \"3\")"));
+    CHECK(gives(context, "(open-file \"data\" :append)", "<file>"));
+    CHECK(gives(context, "(write-all (open-file \"new\" :append) (buffer 255 0))", "nil"));
+    CHECK(gives(context, "(read-all (open-file \"new\"))", "(buffer 255 0)"));
+    CHECK(gives(context, "(open-file \"empty\" :write)", "<file>"));
+    CHECK(gives(context, "(let (file (open-file \"empty\")) [(read file) (read-all file)])",
+                "[nil (buffer)]"));
+    CHECK(gives(context, "[(delete-file \"data\") (delete-file \"new\") (delete-file \"empty\")]",
+                "[nil nil nil]"));
+    istle_context_destroy(context);
+}
+
+static void test_existence(void) {
+    istle_context *context = create_context();
+    CHECK(gives(context, "(file-exists? \"data\")", "false"));
+    CHECK(
+        gives(context, "(do (close (open-file \"data\" :write)) (file-exists? \"data\"))", "true"));
+    CHECK(gives(context, "(do (delete-file \"data\") (file-exists? \"data\"))", "false"));
+    CHECK(gives(context, "(file-exists? \".\")", "false"));
+    istle_context_destroy(context);
+}
+
+static void test_errors(void) {
+    istle_context *context = create_context();
+    CHECK(gives(context, "(open-file \"none\")",
+                "(error :not-found \"cannot open none: No such file or directory\" "
+                "(table :path \"none\"))"));
+    CHECK(gives(context, "(delete-file \"none\")",
+                "(error :not-found \"cannot delete none: No such file or directory\" "
+                "(table :path \"none\"))"));
+    CHECK(mkdir("folder", 0777) == 0);
+    const char *on_directories[] = {"(open-file \"folder\")", "(open-file \"folder\" :write)",
+                                    "(open-file \"folder\" :append)", "(delete-file \"folder\")"};
+    for (size_t i = 0; i < sizeof on_directories / sizeof on_directories[0]; i++) {
+        char source[128];
+        snprintf(source, sizeof source, "(get (error-data %s) :kind)", on_directories[i]);
+        CHECK(gives(context, source, ":is-directory"));
+    }
+    CHECK(rmdir("folder") == 0);
+    if (geteuid() != 0) { /* nothing is denied to root */
+        CHECK(gives(context, "(close (open-file \"secret\" :write))", "nil"));
+        CHECK(chmod("secret", 0) == 0);
+        CHECK(gives(context, "(get (error-data (open-file \"secret\")) :kind)",
+                    ":permission-denied"));
+        CHECK(gives(context, "(delete-file \"secret\")", "nil"));
+    }
+    CHECK(symlink("loop", "loop") == 0);
+    CHECK(gives(context, "(get (error-data (open-file \"loop\")) :kind)", ":open-failed"));
+    CHECK(gives(context, "(delete-file \"loop\")", "nil"));
+#ifdef __linux__
+    CHECK(gives(context,
+                "(get (error-data (write (open-file \"/dev/full\" :write) (buffer 1))) :kind)",
+                ":write-failed"));
+#endif
+    istle_context_destroy(context);
+}
+
+/* A path with a null byte, which the reader has no escape for. */
+static void test_invalid_path(void) {
+    istle_context *context = create_context();
+    CHECK(gives(context, "(define path (string (buffer 97 0 98))) (length (buffer path))", "3"));
+    CHECK(gives(context, "(get (error-data (open-file path)) :kind)", ":invalid-path"));
+    CHECK(gives(context, "(get (error-data (delete-file path)) :message)",
+                "\"a path cannot have a null byte\""));
+    CHECK(gives(context, "(file-exists? path)", "false"));
+    istle_context_destroy(context);
+}
+
+static void test_faults(void) {
+    istle_context *context = create_context();
+    CHECK(
+        gives(context, "(open-file)", "t:1:1: open-file: expected a path and, optionally, a mode"));
+    CHECK(gives(context, "(open-file 1)", "t:1:1: open-file: expected a string, got an integer"));
+    CHECK(gives(context, "(open-file \"a\" 1)",
+                "t:1:1: open-file: expected a keyword, got an integer"));
+    CHECK(gives(context, "(open-file \"a\" :both)",
+                "t:1:1: open-file: expected the mode :read, :write or :append"));
+    CHECK(gives(context, "(delete-file)", "t:1:1: delete-file: expected a path"));
+    CHECK(gives(context, "(delete-file nil)", "t:1:1: delete-file: expected a string, got nil"));
+    CHECK(gives(context, "(file-exists? \"a\" \"b\")", "t:1:1: file-exists?: expected a path"));
+    CHECK(gives(context, "(file-exists? :a)",
+                "t:1:1: file-exists?: expected a string, got a keyword"));
+    CHECK(gives(context, "(read (open-file \"a\" :write))",
+                "t:1:1: cannot read from the stream file"));
+    CHECK(gives(context, "(write (open-file \"a\") (buffer 1))",
+                "t:1:1: cannot write to the stream file"));
+    CHECK(gives(context, "(let (file (open-file \"a\")) (close file) (close file) (read file))",
+                "t:1:55: cannot read from a closed stream"));
+    CHECK(gives(context, "(delete-file \"a\")", "nil"));
+    istle_context_destroy(context);
+}
+
+/* The lowest descriptor that is free, which tells whether another one is still open. */
+static int next_descriptor(void) {
+    int descriptor = open("/dev/null", O_RDONLY);
+    close(descriptor);
+    return descriptor;
+}
+
+static void test_release(void) {
+    istle_context *context = create_context();
+    int before = next_descriptor();
+    CHECK(gives(context, "(do (open-file \"data\" :write) nil)", "nil"));
+    CHECK(next_descriptor() == before);
+    CHECK(gives(context, "(define file (open-file \"data\"))", "<file>"));
+    CHECK(next_descriptor() != before);
+    CHECK(gives(context, "(close file)", "nil"));
+    CHECK(next_descriptor() == before);
+    CHECK(gives(context, "(define file (open-file \"data\"))", "<file>"));
+    CHECK(gives(context, "(delete-file \"data\")", "nil"));
+    istle_context_destroy(context);
+    CHECK(next_descriptor() <= before); /* the event loop is gone too */
+}
+
+/* Many pieces of different sizes, joined in the right order. */
+static void test_large_file(void) {
+    istle_context *context = create_context();
+    enum { COUNT = 100000 };
+    FILE *file = fopen("large", "wb");
+    for (int i = 0; i < COUNT; i++) {
+        fprintf(file, "%d\n", i);
+    }
+    fclose(file);
+    CHECK(
+        gives(context, "(define bytes (read-all (open-file \"large\"))) (length bytes)", "588890"));
+    CHECK(gives(context, "(write-all (open-file \"copy\" :write) bytes)", "nil"));
+    file = fopen("copy", "rb");
+    bool same = file != NULL;
+    char line[16];
+    char expected[16];
+    for (int i = 0; i < COUNT && same; i++) {
+        snprintf(expected, sizeof expected, "%d\n", i);
+        same = fgets(line, sizeof line, file) != NULL && strcmp(line, expected) == 0;
+    }
+    CHECK(same && fgetc(file) == EOF);
+    if (file != NULL) {
+        fclose(file);
+    }
+    CHECK(gives(context, "[(delete-file \"large\") (delete-file \"copy\")]", "[nil nil]"));
+    istle_context_destroy(context);
+}
+
+/* A named pipe is not always ready, so a fiber that reads from one waits. */
+static void test_named_pipe(void) {
+    istle_context *context = create_context();
+    CHECK(mkfifo("pipe", 0666) == 0);
+    int both_ends = open("pipe", O_RDWR | O_NONBLOCK); /* so that it never ends */
+    CHECK(both_ends >= 0);
+    CHECK(
+        gives(context,
+              "(let (reader (start read (open-file \"pipe\")))"
+              " (pause) (write-all (open-file \"pipe\" :append) (buffer \"late\")) (wait reader))",
+              "(buffer \"late\")"));
+    close(both_ends);
+    CHECK(gives(context, "(delete-file \"pipe\")", "nil"));
+    istle_context_destroy(context);
+}
+
+/* Both functions pass on the errors of the stream, and write-all refuses what is not a buffer. */
+static void test_whole_streams(void) {
+    istle_context *context = create_context();
+    CHECK(gives(context, "(read-all 5)", "t:1:1: read: expected a stream, got an integer"));
+    CHECK(gives(context, "(write-all (open-file \"a\" :write) \"text\")",
+                "t:1:1: write: expected a buffer, got a string"));
+    CHECK(gives(context, "(delete-file \"a\")", "nil"));
+    istle_context_destroy(context);
+}
+
+int main(void) {
+    char directory[] = "/tmp/istle-files-XXXXXX";
+    if (mkdtemp(directory) == NULL || chdir(directory) != 0) {
+        perror("files: cannot use a temporary directory");
+        return 1;
+    }
+    RUN(test_modes);
+    RUN(test_existence);
+    RUN(test_errors);
+    RUN(test_invalid_path);
+    RUN(test_faults);
+    RUN(test_release);
+    RUN(test_large_file);
+    RUN(test_named_pipe);
+    RUN(test_whole_streams);
+    CHECK(rmdir(directory) == 0); /* each test leaves it empty */
+    return test_report("files");
+}

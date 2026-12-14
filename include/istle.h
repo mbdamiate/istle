@@ -178,6 +178,9 @@ istle_value istle_buffer(istle_context *context, const char *bytes, size_t lengt
 /* Copies the name, which comes without the colon. Faults if a keyword cannot have it. */
 istle_status istle_keyword(istle_context *context, const char *name, istle_value *result);
 
+/* The elements may be NULL when there are none. */
+istle_value istle_vector(istle_context *context, size_t count, const istle_value *elements);
+
 /* The pairs are each key followed by its value. When a key repeats, the last value stays. */
 istle_value istle_table(istle_context *context, size_t pair_count, const istle_value *pairs);
 

@@ -309,7 +309,7 @@ Discarding an error is a fault. That covers every expression whose value goes no
 - The core knows the name `standard-output`, but works without it: `print` is then a fault.
 - Giving `standard-output` another value redirects `print` in the whole program, not in a part of it.
 - Changing the struct of a type or of the operations takes a new ABI version.
-- Reading lists and vectors and calling Istle functions from C wait for a plugin that needs them, as additions to ABI 1.
+- Reading lists and vectors and calling Istle functions from C wait for a plugin that needs them, as additions to ABI 1. Creating vectors, with `istle_vector`, was added for the arguments of the command line.
 
 ## ADR-016 — Execution model: the code tree, with a stack on the heap
 

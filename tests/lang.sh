@@ -3,7 +3,8 @@
 #
 # Each tests/lang/*.ist runs and its output is compared with the .expected file next to it. The
 # output is stdout, then stderr, then a line with the exit status when it is not zero. Each
-# tests/lang/*.input goes to the standard input of the REPL instead.
+# tests/lang/*.input goes to the standard input of the REPL instead. The files in
+# tests/lang/command-line/ run with the arguments given below.
 
 set -u
 
@@ -44,8 +45,12 @@ for input in *.input; do
 done
 
 # The command line itself.
-check usage usage.expected one.ist two.ist
-check missing-file missing-file.expected does-not-exist.ist
+check usage command-line/usage.expected --option
+check missing-file command-line/missing-file.expected does-not-exist.ist
+check arguments command-line/arguments.expected command-line/arguments.ist one "two words" -x "" é
+check invalid-argument command-line/invalid-argument.expected command-line/arguments.ist one \
+    "$(printf '\377')"
+check copy command-line/copy.expected command-line/copy.ist command-line/copy.ist "$output/copy.txt"
 
 echo "lang: $count tests, $failures failures"
 [ "$failures" -eq 0 ]

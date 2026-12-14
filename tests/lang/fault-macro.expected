@@ -1,0 +1,3 @@
+before
+fault-macro.ist:7:3: in macro first-of: first: expected a list or a vector, got an integer
+exit status 1

@@ -238,6 +238,34 @@ bool core_is_stream(struct value value) {
     return value.type == ISTLE_RESOURCE && value.as.resource->type->stream != NULL;
 }
 
+enum special_form core_special(struct value form) {
+    if (form.type != ISTLE_LIST || form.as.list == NULL ||
+        form.as.list->first.type != ISTLE_SYMBOL) {
+        return NOT_SPECIAL;
+    }
+    return form.as.list->first.as.symbol->special;
+}
+
+bool core_is_rest_parameter(const istle_context *context, struct value parameter) {
+    if (parameter.type != ISTLE_LIST || parameter.as.list == NULL) {
+        return false;
+    }
+    const struct node *list = parameter.as.list;
+    return list->first.type == ISTLE_SYMBOL && list->first.as.symbol == context->rest &&
+           list->rest != NULL && list->rest->rest == NULL;
+}
+
+struct node *core_list_copy(const struct node *list) {
+    struct node *first = NULL;
+    struct node **tail = &first;
+    for (; list != NULL; list = list->rest) {
+        *tail = core_node_new(core_retain(list->first), NULL);
+        (*tail)->position = list->position;
+        tail = &(*tail)->rest;
+    }
+    return first;
+}
+
 struct cursor core_cursor(struct value collection) {
     struct cursor cursor = {.type = collection.type};
     if (collection.type == ISTLE_LIST || collection.type == ISTLE_ERROR) {

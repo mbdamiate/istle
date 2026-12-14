@@ -39,7 +39,7 @@ It was preferred over isocline, which is over four times larger and documents no
 
 ## Stack limits
 
-Code nests up to 1,000 levels in the reader and 5,000 evaluations in the evaluator (`core/internal.h`). On macOS, reaching the evaluator's limit takes about 1.5 MiB of C stack in the `make` build and 5 MiB in the sanitized one, out of the 8 MiB a main thread usually has. An embedder that evaluates on a smaller thread stack can overflow it.
+Code nests up to 1,000 levels in the reader and 5,000 evaluations in the evaluator (`core/internal.h`). Expanding macros and filling templates count towards the same limit. On macOS, reaching it takes up to 2.5 MiB of C stack in the `make` build and 6 MiB in the sanitized one, out of the 8 MiB a main thread usually has. An embedder that evaluates on a smaller thread stack can overflow it.
 
 ## Formatting
 

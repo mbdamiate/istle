@@ -374,15 +374,7 @@ static istle_status read_vector(struct reader *reader, struct value *result) {
     if (status != ISTLE_OK) {
         return status;
     }
-    struct vector *vector = core_vector_new();
-    for (const struct node *node = list; node != NULL; node = node->rest) {
-        vector = core_vector_append(vector, core_retain(node->first));
-    }
-    vector->positions = istle_allocate(vector->length * sizeof *vector->positions);
-    size_t index = 0;
-    for (const struct node *node = list; node != NULL; node = node->rest) {
-        vector->positions[index++] = node->position;
-    }
+    struct vector *vector = core_vector_from_list(list);
     core_release_object(list);
     *result = core_vector(vector);
     return ISTLE_OK;

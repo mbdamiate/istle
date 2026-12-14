@@ -174,6 +174,34 @@ struct vector *core_vector_rest(const struct vector *vector) {
     return rest;
 }
 
+struct vector *core_vector_from_list(const struct node *list) {
+    struct vector *vector = core_vector_new();
+    for (const struct node *node = list; node != NULL; node = node->rest) {
+        vector = core_vector_append(vector, core_retain(node->first));
+    }
+    vector->positions = istle_allocate(vector->length * sizeof *vector->positions);
+    size_t index = 0;
+    for (const struct node *node = list; node != NULL; node = node->rest) {
+        vector->positions[index++] = node->position;
+    }
+    return vector;
+}
+
+struct node *core_vector_to_list(const struct vector *vector) {
+    struct node *first = NULL;
+    struct node **tail = &first;
+    struct vector_cursor cursor = core_vector_cursor(vector);
+    const struct value *item;
+    for (size_t i = 0; (item = core_vector_next(&cursor)) != NULL; i++) {
+        *tail = core_node_new(core_retain(*item), NULL);
+        if (vector->positions != NULL) {
+            (*tail)->position = vector->positions[i];
+        }
+        tail = &(*tail)->rest;
+    }
+    return first;
+}
+
 /* --- Walking --- */
 
 struct vector_cursor core_vector_cursor(const struct vector *vector) {

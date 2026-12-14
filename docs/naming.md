@@ -22,12 +22,16 @@ Names of special forms and built-in functions, per ADR-002. Every new built-in i
 | `do` | `(do expression...)` | Evaluates in order and returns the last value | P01 |
 | `quote` | `(quote form)` or `'form` | Returns code as data | P01 |
 | `try` | `(try expression)` | Gives the value of the expression; if it is an error, returns it from the current function | P04 |
+| `macro` | `(define name (macro (x y) body...))` | Creates a macro; only allowed there | P06 |
+| `template` | `(template form)` | Gives a copy of the form with its gaps filled | P06 |
+| `fill` | `(fill expression)` | A gap of a template, for the value of the expression | P06 |
+| `fill-all` | `(fill-all expression)` | A gap of a template, for each element of a list or a vector | P06 |
 
 Parameters and bindings are lists, because code is represented as lists (ADR-003).
 
 - `define` is only allowed outside `fn` and `let`. Repeating it gives the name a new value, which functions already defined also see.
 - In `let`, each value sees the names before it, but not its own, so a local function cannot call itself.
-- A function takes exactly as many arguments as it has parameters.
+- A function takes exactly as many arguments as it has parameters, unless the last one is `(rest name)`. That name receives a list with the remaining arguments, which may be empty: `(fn (a (rest others)) others)`.
 - A body with no expressions gives `nil`.
 - The names of special forms cannot be given to anything else. The names of core functions can.
 
@@ -61,6 +65,8 @@ Parameters and bindings are lists, because code is represented as lists (ADR-003
 | `read` | `(read stream)`: a buffer with the bytes available, up to 4 KiB, or `nil` at the end | P05 |
 | `write` | `(write stream buffer)`: writes what it can and gives a buffer with the bytes left to write | P05 |
 | `close` | `(close stream)`: closes a stream and gives `nil` | P05 |
+| `unique-symbol` | `(unique-symbol 'name)`: a new symbol, different from any other | P06 |
+| `expand` | `(expand form)`: the form with all its macros expanded | P06 |
 | `print` | Writes its arguments to `standard-output`, separated by spaces, and a line break; gives `nil` | P01 |
 | `print-to` | `(print-to stream value ...)`: does the same in another stream | P05 |
 
@@ -95,6 +101,35 @@ An error is a value that a function returns when something goes wrong in a corre
 - An error counts as true, and two errors are equal when their kinds, messages and contexts are.
 - An error is written the way it is created: `(error :not-found "no such file")`.
 - The kind says what went wrong, not where: `:not-found`, never `:load-failed-in-settings`.
+
+## Macros
+
+A macro receives code and gives the code to run in its place:
+
+```lisp
+(define unless
+  (macro (condition (rest body))
+    (template
+      (if (fill condition)
+        nil
+        (do (fill-all body))))))
+
+(unless (empty? names)
+  (print "first:" (first names))
+  (print "done"))
+```
+
+- A macro is called like a function and accepts the same parameters, but is not a value: `(list unless)` is a fault, and the `define` that creates it gives `nil`.
+- A macro, and any function it calls, must be defined in an earlier expression at the top level. Giving the name of a macro another value does not change the functions already defined.
+- A local name hides a macro with the same name.
+- A template is ordinary code: it can be used in functions too, and a macro can make its code without one.
+- The names that a template binds with `let` and `fn` become unique, everywhere in the template except inside `quote`. Names given by `define` and names that come through gaps stay as they are.
+- To give the caller a name on purpose, fill it in: `(let ((fill 'it) 1) ...)`.
+- Names that another macro binds are not seen by a template that calls it. Use `unique-symbol` for those.
+- In the names of a `let`, `fill-all` stands for names along with their values.
+- A unique symbol is written with a number, `value.1`. No source text can have that name.
+- To refuse its arguments, a macro gives an error: `(error :invalid-form "expected pairs")`. It becomes a fault at the call.
+- A fault in code that a macro made points to the call: `main.ist:10:3: in macro unless: ...`. Code that the caller wrote keeps its own position.
 
 ## Buffers and streams
 

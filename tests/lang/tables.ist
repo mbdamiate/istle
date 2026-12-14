@@ -29,6 +29,6 @@
 (define numbers (table 1 10 2 20 3 30))
 (print (sum-pairs (keys numbers) (values numbers) 0))
 
-(define fill (fn (t n) (if (= n 0) t (fill (put t n (* n n)) (- n 1)))))
-(define squares (fill (table) 5000))
+(define fill-table (fn (t n) (if (= n 0) t (fill-table (put t n (* n n)) (- n 1)))))
+(define squares (fill-table (table) 5000))
 (print (length squares) (get squares 70) (get squares 5000) (get squares 5001))

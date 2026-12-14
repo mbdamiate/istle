@@ -67,7 +67,11 @@ enum special_form {
     SPECIAL_IF,
     SPECIAL_DO,
     SPECIAL_TRY,
-    SPECIAL_QUOTE
+    SPECIAL_QUOTE,
+    SPECIAL_MACRO,
+    SPECIAL_TEMPLATE,
+    SPECIAL_FILL,
+    SPECIAL_FILL_ALL
 };
 
 /* Unique per name within a context, so symbols are compared by address. */
@@ -76,6 +80,7 @@ struct symbol {
     uint32_t hash;
     enum special_form special;
     bool defined;
+    bool macro;          /* defined as one, so the global is its function and not a value */
     struct value global; /* meaningful when defined */
     size_t length;
     char name[]; /* followed by a null byte */
@@ -83,6 +88,7 @@ struct symbol {
 
 struct position {
     const struct symbol *source; /* NULL when the node does not come from source text */
+    const struct symbol *macro;  /* when it made the node, and the position is that of its call */
     uint32_t line;
     uint32_t column;
 };
@@ -214,6 +220,8 @@ struct istle_context {
     size_t bucket_count;
     size_t symbol_count;
     struct symbol *quote;
+    struct symbol *rest;
+    uint64_t unique_count; /* of unique symbols created */
     struct slot_chunk *slots;
     struct pin *pins;
     size_t depth; /* of nested evaluations */
@@ -266,6 +274,14 @@ bool core_has_elements(struct value value);  /* a collection or an error */
 bool core_is_stream(struct value value);
 struct cursor core_cursor(struct value collection);
 
+/* The special form that a form is a call of, if any. */
+enum special_form core_special(struct value form);
+
+/* Whether the parameter is (rest name), which takes the remaining arguments. */
+bool core_is_rest_parameter(const istle_context *context, struct value parameter);
+
+struct node *core_list_copy(const struct node *list); /* with the positions */
+
 /* Takes the next element, without a reference to it. Returns whether there was one. */
 bool core_cursor_next(struct cursor *cursor, struct value *element);
 
@@ -288,6 +304,10 @@ struct value core_vector_get(const struct vector *vector, size_t index);
 
 /* A new vector with all but the first item, if any, which shares the tree of this one. */
 struct vector *core_vector_rest(const struct vector *vector);
+
+/* These copy the positions too. */
+struct vector *core_vector_from_list(const struct node *list);
+struct node *core_vector_to_list(const struct vector *vector);
 
 struct vector_cursor core_vector_cursor(const struct vector *vector);
 const struct value *core_vector_next(struct vector_cursor *cursor); /* NULL at the end */
@@ -344,8 +364,12 @@ bool core_less(struct value a, struct value b); /* compares numbers exactly */
 
 /* context.c */
 struct symbol *core_intern(istle_context *context, const char *name, size_t length);
-void core_define(struct symbol *symbol, struct value value); /* takes over the value */
+void core_define(struct symbol *symbol, struct value value);          /* takes over the value */
+void core_define_macro(struct symbol *symbol, struct value function); /* takes it over */
 void core_define_native(istle_context *context, const char *name, istle_function *function);
+
+/* A new symbol, named after another, that no source text can write. */
+struct symbol *core_unique_symbol(istle_context *context, const struct symbol *name);
 
 /* Moves a value into the current scope and returns its handle. */
 istle_value core_handle(istle_context *context, struct value value);
@@ -356,6 +380,9 @@ __attribute__((format(printf, 2, 3)))
 istle_status core_fault(istle_context *context, const char *format, ...);
 void core_clear_fault(istle_context *context);
 
+/* Goes one level deeper, up to a limit. After ISTLE_OK, the caller decrements the depth. */
+istle_status core_enter(istle_context *context, const char *activity);
+
 /* Puts a position before the message, unless it already has one. */
 void core_locate_fault(istle_context *context, struct position position);
 
@@ -365,11 +392,26 @@ istle_status core_read(istle_context *context, const struct symbol *source, cons
 bool core_is_name(const char *name);        /* of a symbol or a keyword */
 bool core_is_symbol_name(const char *name); /* leaves out nil, true and false */
 
+/* Where an expression is. It decides what define and try can do. */
+enum place { TOP_LEVEL, INSIDE_LET, INSIDE_FUNCTION };
+
 /* eval.c: evaluates the first element of a node, whose position locates faults. */
-istle_status core_evaluate(istle_context *context, const struct node *at, struct value *result);
+istle_status core_evaluate(istle_context *context, const struct node *at, struct frame *scope,
+                           enum place place, struct value *result);
+
+/* Calls the macro that the first element names with the others, which are not evaluated. */
+istle_status core_apply_macro(istle_context *context, const struct node *call,
+                              struct value *result);
 
 /* Releases the value of an expression, which nobody will see. Faults if it is an error. */
 istle_status core_discard(istle_context *context, const struct node *at, struct value value);
+
+/* expand.c: copies a node by itself, with the macros in its first element expanded. */
+istle_status core_expand(istle_context *context, const struct node *at, struct node **result);
+
+/* template.c */
+istle_status core_fill_template(istle_context *context, struct value form, struct frame *scope,
+                                enum place place, struct value *result);
 
 /* builtins.c */
 void core_register_builtins(istle_context *context);

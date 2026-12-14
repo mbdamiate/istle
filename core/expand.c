@@ -1,0 +1,278 @@
+#include "internal.h"
+
+/*
+ * Macro expansion (ADR-009). An expression is copied with its macros replaced by what they give,
+ * before any of it is evaluated.
+ *
+ * The copy of every element has a position, which locates faults. Code that a macro made has none,
+ * so it gets that of the call, along with the name of the macro.
+ */
+
+/* What the copied text is. */
+enum text {
+    CODE,
+    DATA,    /* quoted: copied as it is, without positions, which would be those of a macro */
+    TEMPLATE /* only the expressions in its gaps are code */
+};
+
+struct expander {
+    istle_context *context;
+    struct position origin;       /* the macro call that the current code comes from, if any */
+    const struct symbol **locals; /* names around the current code, which hide macros */
+    size_t count;
+    size_t capacity;
+};
+
+static istle_status expand(struct expander *expander, enum text text, struct value form,
+                           struct position *position, struct value *result);
+
+static void add_local(struct expander *expander, struct value name) {
+    if (name.type != ISTLE_SYMBOL) {
+        return; /* a fault, which the evaluator reports */
+    }
+    expander->locals = core_make_room(expander->locals, expander->count, &expander->capacity,
+                                      sizeof expander->locals[0]);
+    expander->locals[expander->count++] = name.as.symbol;
+}
+
+static bool is_macro(const struct expander *expander, struct value name) {
+    if (name.type != ISTLE_SYMBOL || !name.as.symbol->macro) {
+        return false;
+    }
+    for (size_t i = 0; i < expander->count; i++) {
+        if (expander->locals[i] == name.as.symbol) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* A list or a vector without a position of its own takes that of its first element. */
+static struct position find_position(const struct expander *expander, struct value form,
+                                     struct position position) {
+    if (position.source == NULL && form.type == ISTLE_LIST && form.as.list != NULL) {
+        position = form.as.list->position;
+    } else if (position.source == NULL && form.type == ISTLE_VECTOR &&
+               form.as.vector->positions != NULL && form.as.vector->length > 0) {
+        position = form.as.vector->positions[0];
+    }
+    return position.source == NULL ? expander->origin : position;
+}
+
+static istle_status expand_elements(struct expander *expander, enum text text,
+                                    const struct node *elements, struct node **result) {
+    struct node *first = NULL;
+    struct node **tail = &first;
+    for (; elements != NULL; elements = elements->rest) {
+        struct position position = elements->position;
+        struct value element;
+        if (expand(expander, text, elements->first, &position, &element) != ISTLE_OK) {
+            core_release_object(first);
+            return ISTLE_FAULT;
+        }
+        *tail = core_node_new(element, NULL);
+        (*tail)->position = position;
+        tail = &(*tail)->rest;
+    }
+    *result = first;
+    return ISTLE_OK;
+}
+
+/* The same element, followed by others, which this takes over. */
+static struct node *copy_element(const struct node *element, struct node *rest) {
+    struct node *copy = core_node_new(core_retain(element->first), rest);
+    copy->position = element->position;
+    return copy;
+}
+
+/* Copies a list whose first element stays as it is. */
+static istle_status expand_operands(struct expander *expander, enum text text,
+                                    const struct node *call, struct node **result) {
+    struct node *operands;
+    if (expand_elements(expander, text, call->rest, &operands) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    *result = copy_element(call, operands);
+    return ISTLE_OK;
+}
+
+static istle_status expand_function(struct expander *expander, const struct node *call,
+                                    struct node **result) {
+    const struct node *parameters = call->rest;
+    size_t outer = expander->count;
+    for (const struct node *node = parameters->first.as.list; node != NULL; node = node->rest) {
+        bool rest = core_is_rest_parameter(expander->context, node->first);
+        add_local(expander, rest ? node->first.as.list->rest->first : node->first);
+    }
+    struct node *body;
+    istle_status status = expand_elements(expander, CODE, parameters->rest, &body);
+    expander->count = outer;
+    if (status == ISTLE_OK) {
+        *result = copy_element(call, copy_element(parameters, body));
+    }
+    return status;
+}
+
+/* Each value sees the names before it. */
+static istle_status expand_bindings(struct expander *expander, const struct node *bindings,
+                                    struct node **result) {
+    struct node *first = NULL;
+    struct node **tail = &first;
+    while (bindings != NULL) {
+        const struct node *name = bindings;
+        *tail = copy_element(name, NULL);
+        tail = &(*tail)->rest;
+        bindings = name->rest;
+        if (bindings != NULL) {
+            struct node value = {.first = bindings->first, .position = bindings->position};
+            if (expand_elements(expander, CODE, &value, tail) != ISTLE_OK) {
+                core_release_object(first);
+                return ISTLE_FAULT;
+            }
+            tail = &(*tail)->rest;
+            bindings = bindings->rest;
+        }
+        add_local(expander, name->first);
+    }
+    *result = first;
+    return ISTLE_OK;
+}
+
+static istle_status expand_let(struct expander *expander, const struct node *call,
+                               struct node **result) {
+    size_t outer = expander->count;
+    struct node *bindings;
+    istle_status status = expand_bindings(expander, call->rest->first.as.list, &bindings);
+    if (status == ISTLE_OK) {
+        struct node *body;
+        status = expand_elements(expander, CODE, call->rest->rest, &body);
+        if (status == ISTLE_OK) {
+            struct node *names = core_node_new(core_list(bindings), body);
+            names->position = call->rest->position;
+            *result = copy_element(call, names);
+        } else {
+            core_release_object(bindings);
+        }
+    }
+    expander->count = outer;
+    return status;
+}
+
+/* What the macro gives is expanded in turn, so a macro can use others. */
+static istle_status expand_macro(struct expander *expander, const struct node *call,
+                                 struct position *position, struct value *result) {
+    istle_context *context = expander->context;
+    struct value form;
+    if (core_apply_macro(context, call, &form) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    struct position outer = expander->origin;
+    expander->origin = *position;
+    if (expander->origin.macro == NULL) { /* otherwise another macro wrote this call */
+        expander->origin.macro = call->first.as.symbol;
+    }
+    istle_status status;
+    if (form.type == ISTLE_ERROR) {
+        status = core_fault_uncaught(context, form);
+        core_locate_fault(context, expander->origin);
+    } else {
+        *position = (struct position){0};
+        status = expand(expander, CODE, form, position, result);
+    }
+    expander->origin = outer;
+    core_release(form);
+    return status;
+}
+
+static istle_status expand_code(struct expander *expander, const struct node *call,
+                                struct node **result) {
+    bool has_list = call->rest != NULL && call->rest->first.type == ISTLE_LIST;
+    switch (core_special(core_list((struct node *)call))) {
+    case SPECIAL_QUOTE:
+        return expand_operands(expander, DATA, call, result);
+    case SPECIAL_TEMPLATE:
+        return expand_operands(expander, TEMPLATE, call, result);
+    case SPECIAL_FN:
+    case SPECIAL_MACRO:
+        if (has_list) {
+            return expand_function(expander, call, result);
+        }
+        break;
+    case SPECIAL_LET:
+        if (has_list) {
+            return expand_let(expander, call, result);
+        }
+        break;
+    default:
+        break;
+    }
+    return expand_elements(expander, CODE, call, result);
+}
+
+static istle_status expand_list(struct expander *expander, enum text text, const struct node *list,
+                                struct node **result) {
+    if (text == CODE) {
+        return expand_code(expander, list, result);
+    }
+    enum special_form special = core_special(core_list((struct node *)list));
+    bool gap = text == TEMPLATE && (special == SPECIAL_FILL || special == SPECIAL_FILL_ALL);
+    return gap ? expand_operands(expander, CODE, list, result)
+               : expand_elements(expander, text, list, result);
+}
+
+static istle_status expand_vector(struct expander *expander, enum text text,
+                                  const struct vector *vector, struct value *result) {
+    struct node *items = core_vector_to_list(vector);
+    struct node *expanded;
+    istle_status status = expand_elements(expander, text, items, &expanded);
+    core_release_object(items);
+    if (status == ISTLE_OK) {
+        *result = core_vector(core_vector_from_list(expanded));
+        core_release_object(expanded);
+    }
+    return status;
+}
+
+/* Copies a form. The position is that of the form, and becomes that of the copy. */
+static istle_status expand(struct expander *expander, enum text text, struct value form,
+                           struct position *position, struct value *result) {
+    istle_context *context = expander->context;
+    *position = text == DATA ? (struct position){0} : find_position(expander, form, *position);
+    bool is_list = form.type == ISTLE_LIST && form.as.list != NULL;
+    if (!is_list && form.type != ISTLE_VECTOR) {
+        *result = core_retain(form);
+        return ISTLE_OK;
+    }
+    istle_status status = core_enter(context, "macro expansion");
+    if (status == ISTLE_OK) {
+        if (!is_list) {
+            status = expand_vector(expander, text, form.as.vector, result);
+        } else if (text == CODE && is_macro(expander, form.as.list->first)) {
+            status = expand_macro(expander, form.as.list, position, result);
+        } else {
+            struct node *list;
+            status = expand_list(expander, text, form.as.list, &list);
+            if (status == ISTLE_OK) {
+                *result = core_list(list);
+            }
+        }
+        context->depth--;
+    }
+    if (status != ISTLE_OK) {
+        core_locate_fault(context, *position);
+    }
+    return status;
+}
+
+istle_status core_expand(istle_context *context, const struct node *at, struct node **result) {
+    if (core_enter(context, "macro expansion") != ISTLE_OK) {
+        core_locate_fault(context, at->position);
+        return ISTLE_FAULT;
+    }
+    struct expander expander = {.context = context};
+    struct node single = {.first = at->first, .position = at->position};
+    istle_status status = expand_elements(&expander, CODE, &single, result);
+    istle_free(expander.locals);
+    context->depth--;
+    return status;
+}

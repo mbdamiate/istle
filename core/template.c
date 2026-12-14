@@ -1,0 +1,276 @@
+#include "internal.h"
+
+/*
+ * Templates (ADR-009): copies a form, fills its gaps and gives unique names to the ones that it
+ * binds itself. The copy has no positions, except in the elements that fill-all brings.
+ */
+
+enum text {
+    CODE,
+    QUOTED,    /* names stay as they are */
+    PARAMETERS /* the elements are the parameters of a function */
+};
+
+struct renaming {
+    const struct symbol *name;
+    struct symbol *unique;
+};
+
+struct filling {
+    istle_context *context;
+    struct frame *scope; /* where the expressions in the gaps are evaluated */
+    enum place place;
+    struct renaming *renamings;
+    size_t count;
+    size_t capacity;
+};
+
+static istle_status fill(struct filling *filling, enum text text, struct value form,
+                         struct value *result);
+
+static bool is_gap(struct value form) {
+    enum special_form special = core_special(form);
+    return special == SPECIAL_FILL || special == SPECIAL_FILL_ALL;
+}
+
+/* --- Names --- */
+
+static struct value rename_symbol(const struct filling *filling, struct value name) {
+    for (size_t i = 0; i < filling->count; i++) {
+        if (filling->renamings[i].name == name.as.symbol) {
+            return core_symbol_value(filling->renamings[i].unique);
+        }
+    }
+    return name;
+}
+
+static void add_name(struct filling *filling, struct value name) {
+    if (name.type != ISTLE_SYMBOL || name.as.symbol->special != NOT_SPECIAL ||
+        rename_symbol(filling, name).as.symbol != name.as.symbol) {
+        return;
+    }
+    filling->renamings = core_make_room(filling->renamings, filling->count, &filling->capacity,
+                                        sizeof filling->renamings[0]);
+    filling->renamings[filling->count++] = (struct renaming){
+        .name = name.as.symbol, .unique = core_unique_symbol(filling->context, name.as.symbol)};
+}
+
+/* A gap that takes several elements stands for names along with their values. */
+static void add_bindings(struct filling *filling, const struct node *bindings) {
+    while (bindings != NULL) {
+        if (core_special(bindings->first) != SPECIAL_FILL_ALL) {
+            add_name(filling, bindings->first);
+            bindings = bindings->rest;
+        }
+        bindings = bindings == NULL ? NULL : bindings->rest;
+    }
+}
+
+static void add_parameters(struct filling *filling, const struct node *parameters) {
+    for (; parameters != NULL; parameters = parameters->rest) {
+        bool rest = core_is_rest_parameter(filling->context, parameters->first);
+        add_name(filling, rest ? parameters->first.as.list->rest->first : parameters->first);
+    }
+}
+
+/* Finds the names that let and fn bind anywhere in the form, outside gaps and quotes. */
+static istle_status find_names(struct filling *filling, struct value form) {
+    if (!core_is_sequence(form)) {
+        return ISTLE_OK;
+    }
+    enum special_form special = core_special(form);
+    if (special == SPECIAL_QUOTE || is_gap(form)) {
+        return ISTLE_OK;
+    }
+    if (special != NOT_SPECIAL && form.as.list->rest != NULL &&
+        form.as.list->rest->first.type == ISTLE_LIST) {
+        struct value names = form.as.list->rest->first;
+        if (special == SPECIAL_LET && !is_gap(names)) {
+            add_bindings(filling, names.as.list);
+        } else if ((special == SPECIAL_FN || special == SPECIAL_MACRO) && !is_gap(names)) {
+            add_parameters(filling, names.as.list);
+        }
+    }
+    if (core_enter(filling->context, "template") != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    struct cursor cursor = core_cursor(form);
+    struct value element;
+    istle_status status = ISTLE_OK;
+    while (status == ISTLE_OK && core_cursor_next(&cursor, &element)) {
+        status = find_names(filling, element);
+    }
+    filling->context->depth--;
+    return status;
+}
+
+/* --- Gaps --- */
+
+/* Evaluates the expression in a gap. */
+static istle_status evaluate_gap(struct filling *filling, const struct node *gap,
+                                 struct value *result) {
+    if (gap->rest == NULL || gap->rest->rest != NULL) {
+        return core_fault(filling->context, "%s: expected one expression",
+                          gap->first.as.symbol->name);
+    }
+    return core_evaluate(filling->context, gap->rest, filling->scope, filling->place, result);
+}
+
+/* Gives the elements for a gap that takes several, with their positions. */
+static istle_status fill_all(struct filling *filling, const struct node *gap,
+                             struct node **result) {
+    struct value sequence;
+    if (evaluate_gap(filling, gap, &sequence) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    istle_status status = ISTLE_OK;
+    if (sequence.type == ISTLE_LIST) {
+        *result = core_list_copy(sequence.as.list);
+    } else if (sequence.type == ISTLE_VECTOR) {
+        *result = core_vector_to_list(sequence.as.vector);
+    } else {
+        status = core_fault(filling->context, "fill-all: expected a list or a vector, got %s",
+                            core_type_name(sequence.type));
+    }
+    core_release(sequence);
+    return status;
+}
+
+/* --- Copying --- */
+
+static istle_status fill_elements(struct filling *filling, enum text text,
+                                  const struct node *elements, struct node **result) {
+    struct node *first = NULL;
+    struct node **tail = &first;
+    for (; elements != NULL; elements = elements->rest) {
+        istle_status status;
+        if (core_special(elements->first) == SPECIAL_FILL_ALL) {
+            status = fill_all(filling, elements->first.as.list, tail);
+        } else {
+            struct value element;
+            status = fill(filling, text, elements->first, &element);
+            if (status == ISTLE_OK) {
+                *tail = core_node_new(element, NULL);
+            }
+        }
+        if (status != ISTLE_OK) {
+            if (!filling->context->propagating) {
+                core_locate_fault(filling->context, elements->position);
+            }
+            core_release_object(first);
+            return ISTLE_FAULT;
+        }
+        while (*tail != NULL) {
+            tail = &(*tail)->rest;
+        }
+    }
+    *result = first;
+    return ISTLE_OK;
+}
+
+/* Copies a list whose first element stays as it is. */
+static istle_status fill_operands(struct filling *filling, enum text text, const struct node *list,
+                                  struct node **result) {
+    struct node *operands;
+    if (fill_elements(filling, text, list->rest, &operands) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    *result = core_node_new(core_retain(list->first), operands);
+    return ISTLE_OK;
+}
+
+static istle_status fill_function(struct filling *filling, const struct node *list,
+                                  struct node **result) {
+    struct node *parameters;
+    struct node *body;
+    if (fill_elements(filling, PARAMETERS, list->rest->first.as.list, &parameters) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    if (fill_elements(filling, CODE, list->rest->rest, &body) != ISTLE_OK) {
+        core_release_object(parameters);
+        return ISTLE_FAULT;
+    }
+    *result = core_node_new(list->first, core_node_new(core_list(parameters), body));
+    return ISTLE_OK;
+}
+
+static istle_status fill_list(struct filling *filling, enum text text, const struct node *list,
+                              struct node **result) {
+    struct value form = core_list((struct node *)list);
+    if (text == PARAMETERS && core_is_rest_parameter(filling->context, form)) {
+        return fill_operands(filling, CODE, list, result); /* rest is not a name here */
+    }
+    if (text == QUOTED) {
+        return fill_elements(filling, QUOTED, list, result);
+    }
+    enum special_form special = core_special(form);
+    if (special == SPECIAL_QUOTE) {
+        return fill_operands(filling, QUOTED, list, result);
+    }
+    if ((special == SPECIAL_FN || special == SPECIAL_MACRO) && list->rest != NULL &&
+        list->rest->first.type == ISTLE_LIST && !is_gap(list->rest->first)) {
+        return fill_function(filling, list, result);
+    }
+    return fill_elements(filling, CODE, list, result);
+}
+
+static istle_status fill_sequence(struct filling *filling, enum text text, struct value form,
+                                  struct value *result) {
+    struct node *filled;
+    if (form.type == ISTLE_LIST) {
+        istle_status status = fill_list(filling, text, form.as.list, &filled);
+        if (status == ISTLE_OK) {
+            *result = core_list(filled);
+        }
+        return status;
+    }
+    struct node *items = core_vector_to_list(form.as.vector);
+    istle_status status = fill_elements(filling, text, items, &filled);
+    core_release_object(items);
+    if (status == ISTLE_OK) {
+        *result = core_vector(core_vector_from_list(filled));
+        core_release_object(filled);
+    }
+    return status;
+}
+
+static istle_status fill(struct filling *filling, enum text text, struct value form,
+                         struct value *result) {
+    istle_context *context = filling->context;
+    switch (core_special(form)) {
+    case SPECIAL_FILL:
+        return evaluate_gap(filling, form.as.list, result);
+    case SPECIAL_FILL_ALL:
+        return core_fault(context, "fill-all: only allowed inside a list or a vector");
+    case SPECIAL_TEMPLATE:
+        return core_fault(context, "template: cannot be inside another template");
+    default:
+        break;
+    }
+    if (!core_is_sequence(form)) {
+        bool renamed = form.type == ISTLE_SYMBOL && text != QUOTED;
+        *result = renamed ? rename_symbol(filling, form) : core_retain(form);
+        return ISTLE_OK;
+    }
+    if (form.type == ISTLE_LIST && form.as.list == NULL) {
+        *result = form;
+        return ISTLE_OK;
+    }
+    if (core_enter(context, "template") != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    istle_status status = fill_sequence(filling, text, form, result);
+    context->depth--;
+    return status;
+}
+
+istle_status core_fill_template(istle_context *context, struct value form, struct frame *scope,
+                                enum place place, struct value *result) {
+    struct filling filling = {.context = context, .scope = scope, .place = place};
+    istle_status status = find_names(&filling, form);
+    if (status == ISTLE_OK) {
+        status = fill(&filling, CODE, form, result);
+    }
+    istle_free(filling.renamings);
+    return status;
+}

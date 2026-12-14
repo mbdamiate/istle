@@ -77,8 +77,9 @@ istle_status istle_evaluate(istle_context *context, const char *name, const char
                             size_t length, istle_value *result) {
     core_clear_fault(context);
     struct node *program;
-    istle_status status =
-        core_read(context, core_intern(context, name, strlen(name)), source, length, &program);
+    const struct symbol *source_name =
+        name == NULL ? NULL : core_intern(context, name, strlen(name));
+    istle_status status = core_read(context, source_name, source, length, &program);
     if (status != ISTLE_OK) {
         return status;
     }

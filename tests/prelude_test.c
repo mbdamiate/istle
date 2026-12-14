@@ -1,0 +1,84 @@
+#include "istle.h"
+#include "test.h"
+
+#include <string.h>
+
+/* Covers plugins/prelude/ and code without a name, which the prelude is. */
+
+istle_init istle_prelude_init;
+
+/* Evaluates the source and compares the last value, as text, or the message of the fault. */
+static bool gives(istle_context *context, const char *name, const char *source,
+                  const char *expected) {
+    istle_value result;
+    const char *actual;
+    size_t length;
+    if (istle_evaluate(context, name, source, strlen(source), &result) == ISTLE_OK) {
+        istle_get_string(context, istle_to_text(context, result), &actual, &length);
+    } else {
+        actual = istle_fault_message(context);
+    }
+    bool same = strcmp(actual, expected) == 0;
+    if (!same) {
+        fprintf(stderr, "got: %s\n", actual);
+    }
+    return same;
+}
+
+static void test_faults(void) {
+    istle_context *context = istle_context_create();
+    CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
+    /* They point to the program, and not into the prelude. */
+    CHECK(gives(context, "t", "(list\n (map - 5))",
+                "t:2:2: rest: expected a list or a vector, got an integer"));
+    CHECK(gives(context, "t", "(list (reduce + 0 (table)))",
+                "t:1:7: rest: expected a list or a vector, got a table"));
+    CHECK(gives(context, "t", "(list (map 1 [2]))", "t:1:7: cannot call an integer"));
+    CHECK(gives(context, "t", "(list (> 1 nil))", "t:1:7: <: expected a number, got nil"));
+    CHECK(gives(context, "t", "(list (when))", "t:1:7: when: expected at least 1 argument, got 0"));
+    /* The functions that they call have their own positions. */
+    CHECK(gives(context, "t", "(map (fn (x)\n (first x)) [1])",
+                "t:2:2: first: expected a list or a vector, got an integer"));
+    istle_context_destroy(context);
+}
+
+static void test_left_out(void) {
+    istle_context *context = istle_context_create();
+    CHECK(gives(context, "t", "(not 1)", "t:1:2: undefined name: not"));
+    CHECK(gives(context, "t", "(first [1])", "1"));
+    istle_context_destroy(context);
+}
+
+static void test_redefinition(void) {
+    istle_context *context = istle_context_create();
+    CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
+    CHECK(gives(context, "t", "(define or (fn (a b) [a b])) (or 1 2)", "[1 2]"));
+    CHECK(gives(context, "t", "(let (filter 1 when 2) [filter when])", "[1 2]"));
+    istle_context_destroy(context);
+}
+
+static void test_code_without_a_name(void) {
+    istle_context *context = istle_context_create();
+    CHECK(gives(context, NULL, "(+ 1 2)", "3"));
+    CHECK(gives(context, NULL, "(first 1)", "first: expected a list or a vector, got an integer"));
+    CHECK(gives(context, NULL, ")", "unexpected )"));
+    CHECK(gives(context, NULL, "(define f (fn (x) (first x) 1)) (define m (macro (x) (first x)))",
+                "nil"));
+    CHECK(gives(context, "t", "[(f 1)]",
+                "t:1:2: first: expected a list or a vector, got an integer"));
+    CHECK(gives(context, "t", "[(m 1)]",
+                "t:1:2: first: expected a list or a vector, got an integer"));
+    /* A fiber that it starts belongs to the caller too. */
+    CHECK(gives(context, NULL, "(define g (fn () (start first 1) nil))", "<function>"));
+    CHECK(gives(context, "t", "[(g) (pause)]",
+                "t:1:2: first: expected a list or a vector, got an integer"));
+    istle_context_destroy(context);
+}
+
+int main(void) {
+    RUN(test_faults);
+    RUN(test_left_out);
+    RUN(test_redefinition);
+    RUN(test_code_without_a_name);
+    return test_report("prelude");
+}

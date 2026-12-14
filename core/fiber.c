@@ -482,7 +482,7 @@ istle_status core_start(istle_context *context, size_t count, const istle_value 
     }
     const struct fiber *current = context->current;
     struct fiber *fiber = core_fiber_new(context);
-    fiber->origin.position = current->activations[current->activation_count - 1].at->position;
+    fiber->origin.position = core_fiber_position(current);
     core_prepare_call(fiber, core_retain(function));
     for (size_t i = 1; i < count; i++) {
         core_prepare_argument(fiber, core_retain(arguments[i]->value));

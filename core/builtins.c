@@ -751,6 +751,16 @@ static istle_status less(istle_context *context, size_t count, const istle_value
     return ISTLE_OK;
 }
 
+static istle_status type_of(istle_context *context, size_t count, const istle_value *arguments,
+                            istle_value *result) {
+    if (check_count(context, "type-of", count, 1) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    const char *name = core_type_name(arguments[0]->value.type);
+    const char *article_end = strchr(name, ' ');
+    return istle_keyword(context, article_end == NULL ? name : article_end + 1, result);
+}
+
 /* --- Macros --- */
 
 static istle_status unique_symbol(istle_context *context, size_t count,
@@ -804,6 +814,7 @@ void core_register_builtins(istle_context *context) {
         {"*", multiply},
         {"=", equal},
         {"<", less},
+        {"type-of", type_of},
         {"error", error},
         {"error?", is_error},
         {"error-data", error_data},

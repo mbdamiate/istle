@@ -14,7 +14,8 @@
 | P05 Streams | P04, an ADR on the plugin API and ABI | **Done (2026-12-14)** |
 | P06 Macros | P02, ADR-009 accepted | **Done (2026-12-14)** |
 | P07 Fibers and event loop | P05, an ADR on the execution model | **Done (2026-12-14)** |
-| P08 Prelude | P06 | Next |
+| P08 Prelude | P06 | **Done (2026-12-14)** |
+| P09 Sequence library | P08, an ADR on modules | Next |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -151,8 +152,22 @@
 
 ## P08 Prelude
 
-**Goal:** macros and functions of convenience, written in Istle, such as `or`, `and`, `unless`, `map` and `filter`.
+**Goal:** macros and functions of convenience, written in Istle.
 
-**To settle first:** which ones, where the prelude lives, how it is loaded and whether the embedder can leave it out.
+**Scope:**
 
-**Done when:** a program uses the prelude without defining anything itself.
+- The `prelude` plugin, as ADR-018 describes, with the macros and functions marked P08 in *Istle Naming Guide*. The `istle` executable always loads it.
+- `type-of` in the core, so that `map` and `filter` can give a sequence of the type that they receive.
+- `istle_evaluate` accepts code without a name, whose faults point to the caller. The ABI is still 1.
+
+**Done when:** a program uses the prelude without defining anything itself, and a context without the prelude works.
+
+**Temporary limits:**
+
+- The message of a fault names the core function that found it, not that of the prelude: `(map f 5)` says `rest: expected a list or a vector`.
+
+## P09 Sequence library
+
+**Goal:** more functions on sequences, such as `sort`, `reverse` and `range`.
+
+**To settle first:** the module system, an open question in *Istle ADRs*; which functions; and whether `map`, `filter`, `reduce` and `each` move there from the prelude.

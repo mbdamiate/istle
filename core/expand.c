@@ -163,7 +163,7 @@ static istle_status expand_macro(struct expander *expander, const struct node *c
                                  struct position *position, struct value *result) {
     istle_context *context = expander->context;
     struct value form;
-    if (core_apply_macro(context, call, &form) != ISTLE_OK) {
+    if (core_apply_macro(context, call, *position, &form) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     struct position outer = expander->origin;

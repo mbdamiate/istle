@@ -81,7 +81,8 @@ istle_status istle_plugin_load(istle_context *context, istle_init *init);
 
 /*
  * Reads all of the source, then evaluates each expression in order. *result receives the value of
- * the last one. The name identifies the source in the messages of faults.
+ * the last one. The name identifies the source in the messages of faults. If it is NULL, faults in
+ * this code point to the nearest caller that has a name, or to nowhere if there is none.
  *
  * A discarded error is a fault. The values discarded are those of all expressions but the last, and
  * that one too if result is NULL.

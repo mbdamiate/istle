@@ -1,13 +1,14 @@
 # Status
 
-**Current phase:** P08 Prelude (not started)
+**Current phase:** P09 Sequence library (not started)
 
-**Next step:** on branch `p08-prelude`, grill the user about the decisions below, then refine the scope of P08 in *Istle Roadmap*.
+**Next step:** on branch `p09-sequence-library`, grill the user about the decisions below, then refine the scope of P09 in *Istle Roadmap*.
 
-**Pending decisions (P08):**
+**Pending decisions (P09):**
 
-- Which macros and functions go into the prelude. *Istle Roadmap* suggests `or`, `and`, `unless`, `map` and `filter`.
-- Where the prelude lives and how it is loaded, as the core reads no files.
-- Whether the embedder can leave it out.
+- The module system, which an ADR must settle first. Today every name is global, and a library is a plugin.
+- Whether a plugin can use the names of another, such as `or` from the prelude. *Istle ADRs* has it as an open question.
+- Which functions go into the library. *Istle Roadmap* suggests `sort`, `reverse` and `range`.
+- Whether `map`, `filter`, `reduce` and `each` move there from the prelude.
 
 **Blockers:** none

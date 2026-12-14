@@ -196,6 +196,14 @@ istle_status istle_keyword(istle_context *context, const char *name, istle_value
     return ISTLE_OK;
 }
 
+istle_value istle_vector(istle_context *context, size_t count, const istle_value *elements) {
+    struct vector *vector = core_vector_new();
+    for (size_t i = 0; i < count; i++) {
+        vector = core_vector_append(vector, core_retain(elements[i]->value));
+    }
+    return core_handle(context, core_vector(vector));
+}
+
 istle_value istle_table(istle_context *context, size_t pair_count, const istle_value *pairs) {
     struct table *table = core_table_new();
     for (size_t i = 0; i < pair_count; i++) {

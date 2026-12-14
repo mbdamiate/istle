@@ -58,3 +58,25 @@
                 (if (try (function element)) (append result element) result))
           result (try (reduce add [] sequence)))
       (if (= (type-of sequence) :list) (template ((fill-all result))) result))))
+
+; Joining each piece to all the bytes so far would copy them every time. The pieces wait in a list
+; instead, the latest first, and are joined when they are at least as long as the one before.
+(define read-all
+  (fn (stream)
+    (let (join (fn (join pieces)
+                 (let (last (first pieces)
+                       others (rest pieces))
+                   (if (or (empty? others) (< (length last) (length (first others))))
+                     pieces
+                     (join join (prepend (buffer (first others) last) (rest others))))))
+          add (fn (add pieces)
+                (let (bytes (try (read stream)))
+                  (if bytes
+                    (add add (join join (prepend bytes pieces)))
+                    (reduce (fn (result piece) (buffer piece result)) (buffer) pieces)))))
+      (add add '()))))
+
+(define write-all
+  (fn (stream bytes)
+    (let (left (try (write stream bytes)))
+      (if (empty? left) nil (write-all stream left)))))

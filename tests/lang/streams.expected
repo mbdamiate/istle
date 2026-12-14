@@ -5,5 +5,5 @@ restored
 to standard error [1 "two"]
 redirected
 nil nil
-streams.ist:20:1: cannot write to a closed stream
+streams.ist:13:1: cannot write to a closed stream
 exit status 1

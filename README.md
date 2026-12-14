@@ -33,6 +33,17 @@ If clang-format is not found, pass it explicitly: `make format-check CLANG_FORMA
 
 Macros and functions such as `or`, `when` and `map` come from the prelude, and `sort`, `range` and others on sequences from the `sequences` plugin. Both are written in Istle, and an embedder can leave them out.
 
+What comes after the file goes to the program, in the vector `program-arguments`. This one shows a text file:
+
+```lisp
+; show.ist
+(print (string (try (read-all (try (open-file (first program-arguments)))))))
+```
+
+```sh
+./build/istle show.ist README.md
+```
+
 With no file, `istle` starts a REPL, where Ctrl-C discards the current input and Ctrl-D leaves:
 
 ```text

@@ -16,6 +16,7 @@
 | P07 Fibers and event loop | P05, an ADR on the execution model | **Done (2026-12-14)** |
 | P08 Prelude | P06 | **Done (2026-12-14)** |
 | P09 Sequence library | P08, an ADR on modules | **Done (2026-12-14)** |
+| P10 Files | P08, P09 | **Done (2026-12-14)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -181,3 +182,22 @@
 **Temporary limits:**
 
 - As in the prelude, the message of a fault names the core function that found it: `(take 1.5 names)` says `get: expected an integer`.
+
+## P10 Files
+
+**Goal:** files as streams, and programs that receive their paths from the command line.
+
+**Scope:**
+
+- The `files` plugin, with the functions marked P10 in *Istle Naming Guide*. Directories, renaming, permissions, metadata and moving the position in a file are left out.
+- `read-all` and `write-all` in the prelude, for any stream.
+- `program-arguments`, which the `istle` executable defines with what comes after the file. A first argument that starts with `-` is kept for options.
+- The public API gains creating vectors. The ABI is still 1.
+
+**Done when:** a program copies a file whose path comes from the command line, a missing file gives an error that the program can handle, and a file that nothing refers to anymore is closed.
+
+**Temporary limits:**
+
+- The operating system always says that a regular file is ready, so a slow disk holds back the other fibers.
+- Paths are strings, so a file whose name is not valid UTF-8 cannot be opened. An argument that is not valid UTF-8 keeps the program from starting.
+- `write-all` copies what is left after each part that the stream takes. The standard streams take up to 4 KiB at a time, or less, so writing many megabytes to them in one buffer is slow. Regular files usually take everything at once.

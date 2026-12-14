@@ -551,6 +551,28 @@ static void test_pins(void) {
     CHECK(boxes[2].released == 1 && boxes[3].released == 1);
 }
 
+static void test_vectors(void) {
+    istle_context *context = istle_context_create();
+    enum { COUNT = 100 };
+    istle_value elements[COUNT];
+    for (int64_t i = 0; i < COUNT; i++) {
+        elements[i] = istle_integer(context, i);
+    }
+    istle_value empty = istle_vector(context, 0, NULL);
+    CHECK(istle_type_of(empty) == ISTLE_VECTOR);
+    istle_value nested[] = {empty, istle_vector(context, 2, elements)};
+    CHECK(istle_global_define(context, "nested", istle_vector(context, 2, nested)) == ISTLE_OK);
+    CHECK(istle_global_define(context, "long", istle_vector(context, COUNT, elements)) == ISTLE_OK);
+    istle_value result;
+    bool same = false;
+    CHECK(evaluate(context, "(= nested [[] [0 1]])", &result) == ISTLE_OK);
+    CHECK(istle_get_boolean(context, result, &same) == ISTLE_OK && same);
+    int64_t last = 0;
+    CHECK(evaluate(context, "(get long 99)", &result) == ISTLE_OK);
+    CHECK(istle_get_integer(context, result, &last) == ISTLE_OK && last == 99);
+    istle_context_destroy(context);
+}
+
 int main(void) {
     RUN(test_plugin);
     RUN(test_nested_evaluation);
@@ -559,6 +581,7 @@ int main(void) {
     RUN(test_values);
     RUN(test_floats);
     RUN(test_keywords_and_tables);
+    RUN(test_vectors);
     RUN(test_errors);
     RUN(test_incomplete);
     RUN(test_globals);

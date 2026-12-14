@@ -153,6 +153,8 @@ The `prelude` plugin adds these names, which are written in Istle. ADR-018 in *I
 | `filter` | `(filter function sequence)`: a new sequence with the elements for which the function gives true | P08 |
 | `reduce` | `(reduce function initial sequence)`: calls the function with the result so far and each element, and gives the last result | P08 |
 | `each` | `(each function sequence)`: calls the function with each element, and gives `nil` | P08 |
+| `read-all` | `(read-all stream)`: a buffer with all the bytes until the end of the stream | P10 |
+| `write-all` | `(write-all stream buffer)`: writes the whole buffer, and gives `nil` | P10 |
 
 ```lisp
 (define total
@@ -167,7 +169,8 @@ The `prelude` plugin adds these names, which are written in Istle. ADR-018 in *I
 - The functions on sequences stop at the first error that the function they call gives, and give that error.
 - They accept only lists and vectors. For a table, use `keys` or `values`.
 - A fault caused by a wrong argument points to the call in the program.
-- Giving `reduce` another value changes `map`, `filter` and `each`, which use it.
+- Giving `reduce` another value changes `map`, `filter`, `each` and `read-all`, which use it.
+- `read-all` and `write-all` pause the fiber as `read` and `write` do, and stop at the first error, which they give. They do not close the stream.
 
 ## Sequences
 
@@ -197,14 +200,13 @@ The `sequences` plugin adds these functions, which are written in Istle and use 
 
 ## Buffers and streams
 
-A program writes a whole buffer by writing what is left until there is nothing:
+`write` may take only a part of a buffer, so a program writes what is left until there is nothing. `write-all`, in the prelude, does that:
 
 ```lisp
 (define write-all
   (fn (stream bytes)
-    (if (empty? bytes)
-      nil
-      (write-all stream (try (write stream bytes))))))
+    (let (left (try (write stream bytes)))
+      (if (empty? left) nil (write-all stream left)))))
 ```
 
 - A buffer is not a sequence: `first` and `rest` do not accept one. `get` gives a byte as an integer.
@@ -220,9 +222,36 @@ A program writes a whole buffer by writing what is left until there is nothing:
 - Closing a stream that another fiber is waiting for is a fault in that fiber.
 - A stream, like any other resource, is written as its type, `<standard-input>`, and is equal only to itself.
 
+## Files
+
+The `files` plugin adds these functions.
+
+| Name | Meaning | Phase |
+| --- | --- | --- |
+| `open-file` | `(open-file path mode)`: opens a file as a stream. The mode is `:read`, `:write` or `:append`, and `:read` when it is left out | P10 |
+| `delete-file` | `(delete-file path)`: deletes a file and gives `nil` | P10 |
+| `file-exists?` | `(file-exists? path)`: whether there is a file at the path | P10 |
+
+```lisp
+(define copy
+  (fn (from to)
+    (let (bytes (try (read-all (try (open-file from)))))
+      (write-all (try (open-file to :write)) bytes))))
+
+(try (copy (first program-arguments) (get program-arguments 1)))
+```
+
+- `:write` creates the file, or removes what it had. `:append` creates it if needed and writes at the end. Any other mode is a fault.
+- A path is a string. When it is relative, it starts at the directory where the program was run, not at that of its source.
+- A file is closed when nothing refers to it anymore. Use `close` to do it earlier, or to see an error of closing.
+- `open-file` and `delete-file` give an error of the kind `:not-found`, `:permission-denied` or `:is-directory`, and otherwise `:open-failed` or `:delete-failed`. The streams give `:read-failed`, `:write-failed` and `:close-failed`. The context of all of them has the `:path`.
+- A path with a null byte gives an error of the kind `:invalid-path`.
+- `file-exists?` never gives an error, which would count as true. It gives false for directories and for what cannot be reached. The file can be gone right after it, so prefer to open the file and handle `:not-found`.
+- A file is written `<file>`.
+
 ## Fibers
 
-This program copies in both directions at once, with `write-all` as defined above:
+This program copies in both directions at once, with `write-all` from the prelude:
 
 ```lisp
 (define copy
@@ -253,6 +282,8 @@ This program copies in both directions at once, with `write-all` as defined abov
 | --- | --- | --- | --- |
 | `standard-input` `standard-output` `standard-error` | `standard-streams` | The standard streams of the process | P05 |
 | `repl` | `repl` | Reads expressions from standard input and prints their values until the input ends | P02 |
+
+The `istle` executable itself defines `program-arguments` (P10), a vector of strings with what comes after the file on the command line. It is empty in the REPL.
 
 The errors of the standard streams have the kinds `:read-failed` and `:write-failed`. Closing one of these streams leaves the descriptor of the process open. The `event-loop` plugin adds no names: it lets fibers wait for streams without keeping the processor busy.
 

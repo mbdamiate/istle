@@ -9,12 +9,14 @@
 | Line editing | linenoise, only in the `repl` plugin |
 | Formatting | clang-format 22 (CI pins 22.1.8) |
 | Event loop | kqueue on macOS, epoll on Linux, only in the `event-loop` plugin |
+| Names of hosts | `getaddrinfo` in POSIX threads, only in the `networking` plugin |
 | Random bytes | `getentropy`, only in the `randomness` plugin and in `cli/` |
 | CI | GitHub Actions |
 
 ## Compiler flags
 
 - Always: `-std=c11 -Wall -Wextra -Wpedantic -Werror`
+- Always, when linking too: `-pthread`, for the `networking` plugin
 - `make`: `-O2 -g`
 - `make test`: `-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -g -O1`
 
@@ -48,6 +50,7 @@ The Makefile turns the source of `prelude` and `sequences`, such as `plugins/pre
 - **Hash:** `tests/table_test.c` compares SipHash-1-3 with values from CPython, which uses the same function.
 - **Order of tables:** C tests create contexts with the fixed seed, but the language tests run with a random one, so their output must not depend on the order of the pairs of a table.
 - **Files:** `tests/files_test.c` works in a temporary directory of its own, which it removes.
+- **Networking:** `tests/networking_test.c` only connects inside the machine, partly to sockets that the test itself handles. It looks up `localhost` and a name under `.invalid`, which never exists, though some systems need a network to say so. Connecting past the limit of time is only tested on Linux, because macOS refuses the connections that a full queue leaves waiting on Linux. No test provokes `:unreachable` or `:permission-denied`, which depend on the machine.
 - **REPL in a terminal:** `tests/repl_test.c` types into a pseudo-terminal.
 
 ## Fuzzing
@@ -64,7 +67,7 @@ It was preferred over libFuzzer, which Apple clang does not ship.
 
 ## Stress tests
 
-`make stress` runs `tests/stress.c`, with the sanitizers: thousands of fibers with timers and pipes, copies of many megabytes, contexts created and destroyed with fibers in the middle of a wait, and large tables and vectors compared with simple arrays. It checks results and never times, which it only shows.
+`make stress` runs `tests/stress.c`, with the sanitizers: thousands of fibers with timers and pipes, copies of many megabytes, a server with a hundred clients at once, contexts created and destroyed with fibers in the middle of a wait, and large tables and vectors compared with simple arrays. It checks results and never times, which it only shows.
 
 ## Coverage
 

@@ -1,0 +1,55 @@
+; A server and its clients in the same program. The system chooses the port.
+(define listener (listen "127.0.0.1" 0))
+(define port (listening-port listener))
+(print listener (< 0 port))
+
+; Answers each piece until the client closes the connection. An error ends only this connection.
+(define answer
+  (fn (connection)
+    (let (bytes (try (read connection)))
+      (when bytes
+        (try (write-all connection (buffer "you said " bytes)))
+        (answer connection)))))
+
+(define serve
+  (fn ()
+    (let (connection (try (accept listener)))
+      (if connection
+        (do
+          (start (fn () (let (outcome (answer connection)) nil)))
+          (serve))
+        "the server stopped"))))
+
+(define server (start serve))
+
+(define ask
+  (fn (connection text)
+    (do
+      (try (write-all connection (buffer text)))
+      (string (try (read connection))))))
+
+; The first client stays quiet for a while, which does not delay the others.
+(define quiet (connect "127.0.0.1" port))
+(print quiet)
+(define clients
+  (map
+    (fn (name) (start (fn () (ask (try (connect "127.0.0.1" port)) name))))
+    ["one" "two" "three"]))
+(print (map (fn (client) (wait client)) clients))
+(print (ask quiet "at last"))
+(print (close quiet))
+
+(define kind-of
+  (fn (value)
+    (if (error? value) (get (error-data value) :kind) value)))
+
+; A server that accepts but never answers.
+(define silent (listen "127.0.0.1" 0))
+(define waiting (connect "127.0.0.1" (listening-port silent) 20))
+(print (kind-of (read waiting)))
+
+(print (kind-of (listen "127.0.0.1" port)))
+(print (close listener) (wait server) (accept listener))
+(print (kind-of (connect "127.0.0.1" port)))
+(print (kind-of (connect "" 80)))
+(connect "127.0.0.1" 0)

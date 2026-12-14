@@ -45,6 +45,19 @@ Fibers wait without holding back the others:
 (start remind 1000 "one second")
 ```
 
+Connections are streams too. This server answers each client once, and `nc 127.0.0.1 8080` talks to it:
+
+```lisp
+; server.ist
+(define listener (try (listen "127.0.0.1" 8080)))
+(define serve
+  (fn ()
+    (let (connection (try (accept listener)))
+      (let (outcome (write-all connection (buffer "hello from istle\n"))) nil)
+      (serve))))
+(serve)
+```
+
 What comes after the file goes to the program, in the vector `program-arguments`. This one shows a text file:
 
 ```lisp

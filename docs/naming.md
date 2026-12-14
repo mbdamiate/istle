@@ -267,7 +267,7 @@ This program copies in both directions at once, with `write-all` from the prelud
 ```
 
 - `start` does not run the fiber at once: the caller goes on until it pauses. Then fibers run in the order in which they became ready.
-- A fiber pauses when it waits for another one or for a stream, and when it calls `pause` or `sleep`. A long computation without any of these holds back all the others.
+- A fiber pauses when it waits for another one, for a stream or for the network, and when it calls `pause` or `sleep`. A long computation without any of these holds back all the others.
 - Several fibers can wait for the same one, even after it ended.
 - `start` takes functions, not macros. A wrong number of arguments is a fault at the `start`.
 - The program ends when all its fibers have ended. A REPL session ends them.
@@ -299,6 +299,61 @@ The `clock` plugin adds these functions. They count time in milliseconds, as int
 - Zero or less does not wait, nor lets others run. `(sleep (- deadline (running-time)))` is right even when the deadline has passed.
 - Use `running-time` to measure how long something takes. `current-time` can jump, forwards or backwards, when the clock of the system is adjusted.
 - The program ends only after the fibers that sleep have ended.
+
+## Networking
+
+The `networking` plugin adds these functions, for connections over TCP.
+
+| Name | Meaning | Phase |
+| --- | --- | --- |
+| `connect` | `(connect host port limit)`: connects to a server, and gives the connection, a stream that reads and writes | P14 |
+| `listen` | `(listen host port limit)`: starts to receive connections at an address of this machine, and gives a listener | P14 |
+| `accept` | `(accept listener)`: the next connection, for which it pauses the fiber; `nil` once the listener is closed | P14 |
+| `listening-port` | `(listening-port listener)`: the port where a listener receives connections | P14 |
+
+This server sends back what it receives. Each connection has a fiber of its own:
+
+```lisp
+(define echo
+  (fn (connection)
+    (let (bytes (try (read connection)))
+      (when bytes
+        (try (write-all connection bytes))
+        (echo connection)))))
+
+(define serve
+  (fn (listener)
+    (let (connection (try (accept listener)))
+      (when connection
+        (start (fn () (let (outcome (echo connection)) nil)))
+        (serve listener)))))
+
+(try (serve (try (listen "127.0.0.1" 8080 60000))))
+```
+
+- A host is a string with a name or an address, of IPv4 or IPv6. When a name has several addresses, each one is tried until one works.
+- A port goes from 1 to 65535. `listen` also accepts 0, for any port that is free, which `listening-port` tells.
+- `listen` on `"127.0.0.1"` receives connections only from this machine, and on `"::"` from any other.
+- The limit, in milliseconds, is optional, and without it there is none. `connect` takes at most this long, and then each wait to read from the connection or to write to it does too. For `listen`, it is the limit of the connections that it accepts. `accept` itself waits for as long as it takes.
+- Connecting, accepting and looking up a name pause only their own fiber.
+- `read` gives `nil` when the other side has closed the connection.
+- `close` on a listener stops it, and the connections that it accepted go on. A connection or a listener is closed when nothing refers to it anymore.
+- Closing a connection before reading all that the other side sent can make it lose the end of what was written to it.
+- An error that ends a fiber is a fault if nobody receives it, and would end the whole server when a client disappears. That is why the example names the `outcome` of `echo`.
+- The errors have the `:host` and the `:port` in their context, and these kinds:
+
+| Kind | When |
+| --- | --- |
+| `:not-found` | No host has this name |
+| `:connection-refused` | Nothing receives connections at this port |
+| `:unreachable` | There is no way to the host |
+| `:timed-out` | The limit ran out, or that of the operating system |
+| `:connection-closed` | The other side ended the connection in the middle of reading or writing |
+| `:address-in-use` | Another listener has the port |
+| `:permission-denied` | The operating system does not allow it, as with some low ports |
+| `:connect-failed` `:listen-failed` `:accept-failed` `:read-failed` `:write-failed` `:close-failed` | Anything else |
+
+- A connection is written `<connection>`, and a listener `<listener>`.
 
 ## Randomness
 

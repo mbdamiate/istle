@@ -624,6 +624,31 @@ static void test_pause_misuse(void) {
     istle_context_destroy(context);
 }
 
+/* Ends every wait for a descriptor, with and without a deadline, and no other. */
+static void test_wake(void) {
+    struct simulated simulated = {.quiet = true};
+    istle_context *context = start_simulated(&simulated);
+    CHECK(gives(context,
+                "(define first-one (start pause-for 7 0 :first))"
+                "(define second-one (start pause-for 7 1000 :second))"
+                "(define other (start pause-for 8 50 :other))"
+                "(pause) 1",
+                "1"));
+    CHECK(istle_wake(context, 7) == ISTLE_OK);
+    CHECK(simulated.watched.descriptor == 7 && !simulated.watched.reading);
+    CHECK(gives(context, "[(wait first-one) (wait second-one)]", "[:first :second]"));
+    CHECK(simulated.time == 0);
+    CHECK(gives(context, "(wait other)", ":other"));
+    CHECK(simulated.time >= 50);
+    /* Nobody waits for these. */
+    int watches = simulated.watches;
+    CHECK(istle_wake(context, 7) == ISTLE_OK);
+    CHECK(istle_wake(context, -1) == ISTLE_OK);
+    CHECK(istle_wake(context, 1000000) == ISTLE_OK);
+    CHECK(simulated.watches == watches);
+    istle_context_destroy(context);
+}
+
 /* Trying again is all that a fiber can do, after the others had their turn. */
 static void test_without_loop(void) {
     struct slow slow = {.descriptor = 7, .not_ready = 3};
@@ -680,6 +705,7 @@ int main(void) {
     RUN(test_descriptor_and_deadline);
     RUN(test_many_deadlines);
     RUN(test_pause_misuse);
+    RUN(test_wake);
     RUN(test_without_loop);
     RUN(test_file);
     RUN(test_invalid_descriptor);

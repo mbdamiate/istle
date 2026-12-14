@@ -20,7 +20,7 @@
 | P11 Clock | P07, an ADR on time | **Done (2026-12-14)** |
 | P12 Randomness | P03 | **Done (2026-12-14)** |
 | P13 Robustness | P12 | **Done (2026-12-14)** |
-| P14 Networking | P11, P12, P13 | |
+| P14 Networking | P11, P12, P13 | **Done (2026-12-14)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -250,6 +250,14 @@
 
 **Goal:** programs that talk over the network, starting with TCP.
 
-**Scope:** a networking plugin whose connections are streams.
+**Scope:**
 
-**Done when:** refined when the phase starts.
+- The `networking` plugin, with the functions marked P14 in *Istle Naming Guide*, as ADR-022 describes. UDP, TLS, Unix sockets, the address of who connected and ending only the writing side of a connection are left out.
+- The public API gains `istle_wake`, for plugins that close a descriptor that fibers wait for. The ABI is still 3.
+
+**Done when:** a server and several clients talk in the same program without a slow connection delaying the others, closing the listener stops the server, looking up a name does not hold back other fibers, and a refused connection, a port in use, a host that does not exist, a limit of time and a connection that goes away give errors that the program can handle.
+
+**Temporary limits:**
+
+- Writing to a named pipe, opened with `open-file`, that nobody reads anymore still ends the process with SIGPIPE, as does writing to the standard streams. Only connections give an error instead.
+- Each lookup of a name that is in progress takes a thread.

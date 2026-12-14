@@ -338,12 +338,29 @@ istle_status core_wake_waiters(istle_context *context, struct resource *stream) 
     return ISTLE_OK;
 }
 
-static istle_status handle_event(istle_context *context, const istle_event *event) {
-    if (event->descriptor < 0 || (size_t)event->descriptor >= context->watch_capacity ||
-        context->watches[event->descriptor] == NULL) {
+/* Gives what the fibers wait for about a descriptor, or NULL if none ever did. */
+static struct watch *get_watch(const istle_context *context, int descriptor) {
+    bool known = descriptor >= 0 && (size_t)descriptor < context->watch_capacity;
+    return known ? context->watches[descriptor] : NULL;
+}
+
+istle_status istle_wake(istle_context *context, int descriptor) {
+    struct watch *watch = get_watch(context, descriptor);
+    if (watch == NULL) {
         return ISTLE_OK;
     }
-    struct fiber *fiber = context->watches[event->descriptor]->fibers.first;
+    while (watch->fibers.first != NULL) {
+        wake(watch->fibers.first);
+    }
+    return update_watch(context, descriptor);
+}
+
+static istle_status handle_event(istle_context *context, const istle_event *event) {
+    const struct watch *watch = get_watch(context, event->descriptor);
+    if (watch == NULL) {
+        return ISTLE_OK;
+    }
+    struct fiber *fiber = watch->fibers.first;
     while (fiber != NULL) {
         struct fiber *next = fiber->next;
         if (fiber->wait.writing ? event->writing : event->reading) {

@@ -16,10 +16,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: ubuntu-latest, cc: clang }
-          - { os: ubuntu-latest, cc: gcc }
-          - { os: macos-latest, cc: clang }
+        os: [ubuntu-latest]
+        cc: [clang, gcc]
+        # macOS runs only after the merge; see docs/tech-stack.md.
+        include: ${{ fromJSON(github.event_name == 'push' && '[{"os":"macos-latest","cc":"clang"}]' || '[]') }}
     env:
       CC: ${{ matrix.cc }}
     steps:

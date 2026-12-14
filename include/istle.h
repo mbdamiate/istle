@@ -6,7 +6,9 @@
  *
  * ABI 0 is unstable: anything here may change until ABI 1.
  *
- * Functions that can fail return a status and leave a message in the context. Running out of memory
+ * Functions that can fault return a status and leave a message in the context. A fault is a defect,
+ * such as a value of the wrong type, and ends the evaluation. What can go wrong in a correct
+ * program is an error instead: a value like any other, made with istle_error. Running out of memory
  * is not reported: it aborts the process.
  *
  * A context must be used by one thread at a time. Evaluation uses the C stack and expects the 8 MiB
@@ -33,8 +35,8 @@ typedef struct istle_context istle_context;
  */
 typedef const struct istle_slot *istle_value;
 
-/* ISTLE_INCOMPLETE is an error that only istle_evaluate reports. */
-typedef enum { ISTLE_OK, ISTLE_ERROR, ISTLE_INCOMPLETE } istle_status;
+/* ISTLE_INCOMPLETE is a fault that only istle_evaluate reports. */
+typedef enum { ISTLE_OK, ISTLE_FAULT, ISTLE_INCOMPLETE } istle_status;
 
 typedef enum {
     ISTLE_NIL,
@@ -47,6 +49,7 @@ typedef enum {
     ISTLE_LIST,
     ISTLE_VECTOR,
     ISTLE_TABLE,
+    ISTLE_ERROR,
     ISTLE_FUNCTION
 } istle_type;
 
@@ -57,8 +60,9 @@ typedef enum {
 typedef istle_status istle_init(istle_context *context);
 
 /*
- * A function provided by a plugin. *result starts as nil. To fail, return istle_fail(...) or the
- * error status of another call.
+ * A function provided by a plugin. *result starts as nil. To report an error, make it the result,
+ * as in return istle_error(...). To fault, return istle_fault(...) or the status of another call
+ * that faulted.
  */
 typedef istle_status istle_function(istle_context *context, size_t count,
                                     const istle_value *arguments, istle_value *result);
@@ -68,12 +72,15 @@ typedef istle_status istle_function(istle_context *context, size_t count,
 istle_context *istle_context_create(void);
 void istle_context_destroy(istle_context *context);
 
-/* Runs a plugin's init function. Fails if the plugin was built for another ABI version. */
+/* Runs a plugin's init function. Faults if the plugin was built for another ABI version. */
 istle_status istle_plugin_load(istle_context *context, istle_init *init);
 
 /*
  * Reads all of the source, then evaluates each expression in order. *result receives the value of
- * the last one; result may be NULL. The name identifies the source in error messages.
+ * the last one. The name identifies the source in the messages of faults.
+ *
+ * A discarded error is a fault. The values discarded are those of all expressions but the last, and
+ * that one too if result is NULL.
  *
  * Returns ISTLE_INCOMPLETE, having evaluated nothing, when the source ends in the middle of an
  * expression, so that more text could complete it.
@@ -81,8 +88,8 @@ istle_status istle_plugin_load(istle_context *context, istle_init *init);
 istle_status istle_evaluate(istle_context *context, const char *name, const char *source,
                             size_t length, istle_value *result);
 
-/* The message of the latest failure, valid until the next call that takes the context. */
-const char *istle_error_message(const istle_context *context);
+/* The message of the latest fault, valid until the next call that takes the context. */
+const char *istle_fault_message(const istle_context *context);
 
 /* --- Scopes --- */
 
@@ -119,14 +126,20 @@ istle_value istle_nil(istle_context *context);
 istle_value istle_boolean(istle_context *context, bool value);
 istle_value istle_integer(istle_context *context, int64_t value);
 
-/* Fails if the number is infinite or not a number, which the language does not have. */
+/* Faults if the number is infinite or not a number, which the language does not have. */
 istle_status istle_float(istle_context *context, double value, istle_value *result);
 
-/* Copies the bytes. Fails if they are not valid UTF-8. */
+/* Copies the bytes. Faults if they are not valid UTF-8. */
 istle_status istle_string(istle_context *context, const char *bytes, size_t length,
                           istle_value *result);
 
-/* The getters fail when the value has another type; integers and floats do not convert. */
+/* Copies the name, which comes without the colon. Faults if a keyword cannot have it. */
+istle_status istle_keyword(istle_context *context, const char *name, istle_value *result);
+
+/* The pairs are each key followed by its value. When a key repeats, the last value stays. */
+istle_value istle_table(istle_context *context, size_t pair_count, const istle_value *pairs);
+
+/* The getters fault when the value has another type; integers and floats do not convert. */
 istle_status istle_get_boolean(istle_context *context, istle_value value, bool *result);
 istle_status istle_get_integer(istle_context *context, istle_value value, int64_t *result);
 istle_status istle_get_float(istle_context *context, istle_value value, double *result);
@@ -138,11 +151,30 @@ istle_status istle_get_float(istle_context *context, istle_value value, double *
 istle_status istle_get_string(istle_context *context, istle_value value, const char **bytes,
                               size_t *length);
 
+/* The name has no colon and lives as long as the context. */
+istle_status istle_get_keyword(istle_context *context, istle_value value, const char **name);
+
+/* *result is nil when the table does not have the key. */
+istle_status istle_table_get(istle_context *context, istle_value table, istle_value key,
+                             istle_value *result);
+
 /* A string with the value written as in source code; a string gets quotes and escapes. */
 istle_value istle_to_text(istle_context *context, istle_value value);
 
-/* Records a failure message, which is copied, and returns ISTLE_ERROR. */
-istle_status istle_fail(istle_context *context, const char *message);
+/* --- Errors and faults --- */
+
+/*
+ * Creates an error. The kind names a keyword, such as "not-found", the message is UTF-8, and the
+ * details are a table, or NULL for none. Faults if any of them is not valid.
+ */
+istle_status istle_error(istle_context *context, const char *kind, const char *message,
+                         istle_value details, istle_value *result);
+
+/* A table with the keys :kind, :message and, if the error has details, :context. */
+istle_status istle_error_data(istle_context *context, istle_value error, istle_value *result);
+
+/* Records the message of a fault, which is copied, and returns ISTLE_FAULT. */
+istle_status istle_fault(istle_context *context, const char *message);
 
 #ifdef __cplusplus
 }

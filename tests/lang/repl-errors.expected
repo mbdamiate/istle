@@ -1,0 +1,5 @@
+(error :a "b")
+(error :a "b")
+true
+repl:1:1: uncaught error: (error :a "b")
+repl:1:1: uncaught error: (error :a "b")

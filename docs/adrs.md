@@ -118,13 +118,13 @@ A plugin may depend on another only through an interface, never directly. The co
 
 **Context.** Exceptions with try and catch create an invisible control path and fit poorly with fibers and immutability. The alternative is to treat an error as ordinary data.
 
-**Decision.** Functions that can fail return a result: success with a value, or an error with descriptive data (a table with kind, message and context). A propagation operator, like Rust's question mark, passes the error upward automatically and avoids repeated checks.
+**Decision.** Functions that can fail return either their value or an error with descriptive data (kind, message and context). A propagation operator, like Rust's question mark, passes the error upward automatically and avoids repeated checks. ADR-014 settles the syntax.
 
 **Consequences.**
 
 - Every possible error is visible in the code and can be inspected like any other data.
 - C plugins report failures in the same format, with no longjmp crossing the API.
-- Unrecoverable failures (memory exhausted, runtime bug) still terminate the fiber or the process, separate from ordinary errors.
+- Unrecoverable failures (memory exhausted, a defect in the program) still terminate the fiber or the process, separate from ordinary errors.
 
 ## ADR-007 — Streams as the single I/O interface
 
@@ -219,13 +219,13 @@ A function does not count a reference to the global environment, which would cre
 
 **Context.** The language has no loops, so recursion is the only way to repeat. If every call consumed stack, the length of a repetition would be limited by the C stack.
 
-**Decision.** A call in tail position uses no stack. Tail positions are the last expression of a function, of `do` and of `let`, and the branches of `if` that are themselves in tail position. Other calls nest up to a fixed limit, and going past it is an ordinary error, never a crash.
+**Decision.** A call in tail position uses no stack. Tail positions are the last expression of a function, of `do` and of `let`, and the branches of `if` that are themselves in tail position. Other calls nest up to a fixed limit, and going past it is a fault (ADR-014), never a crash.
 
 **Consequences.**
 
 - A repetition written as a tail call can run forever.
 - Any future execution model, bytecode included, must keep this guarantee.
-- Error messages cannot list the callers that a tail call replaced.
+- Messages of faults cannot list the callers that a tail call replaced.
 
 ## ADR-013 — Persistent vectors and tables
 
@@ -247,13 +247,37 @@ A node with a single reference is changed in place (ADR-005). In practice that r
 - The pairs of a table have no guaranteed order.
 - A value held by a name is copied along the path even when that was the last use of the name. Reusing it too needs an analysis of last uses, which waits for the execution model.
 
+## ADR-014 — Errors, faults and `try`
+
+**Status:** Accepted
+
+**Context.** ADR-006 makes errors values, but leaves open what a success looks like, which failures become errors, how an error is passed upward and what happens to one that nobody looks at. Nothing checks programs before they run, so a forgotten check must not go unnoticed.
+
+**Decision.** There are two kinds of failure:
+
+- An **error** is what can go wrong in a correct program, such as a file that does not exist. It is a value of a type of its own, with a kind (a keyword), a message (a string) and, optionally, a context (a table).
+- A **fault** is a defect in the program, such as an argument of the wrong type or an arithmetic overflow. It ends the program, or the current input of the REPL, and the program cannot intercept it.
+
+A function that can fail returns its plain value or an error, with no wrapper around the success. The functions of the core fail only with faults.
+
+The special form `(try expression)` gives the value of the expression. If that is an error, the function being run returns it right away. Outside any function, it is a fault.
+
+Discarding an error is a fault. That covers every expression whose value goes nowhere: those before the last in a body, and those at the top level of a file. Giving the error a name is enough to keep it.
+
+**Consequences.**
+
+- Success costs nothing, in syntax or in memory, and any function can start returning errors without changing its other results.
+- An error passed by mistake to a function that expects something else is a fault there, far from its origin at worst, but never silent.
+- An error counts as true, because only `nil` and `false` are false, so `if` does not detect it.
+- A program cannot recover from an overflow or from a missing index; it has to check first.
+- The expression inside `try` is not in tail position (ADR-012), because its value is still to be examined.
+
 ## Open questions
 
 - [ ] Details of the C plugin API: function names, opaque types and how plugin resources are released.
 - [ ] The language's name. Decided: Istle, after a plant fibre (a nod to cooperative fibers); source files use the .ist extension and C symbols the istle_ prefix.
 - [ ] Direct interpreter or bytecode compilation from the start.
 - [ ] How to represent unavoidable mutable state: explicit cell, opaque resources or both.
-- [ ] Syntax of the error result and the propagation operator.
 - [ ] Module system and plugin loading (static, dynamic or both).
 - [ ] Optional typing as a future plugin.
 - [ ] Parallelism across CPU cores.

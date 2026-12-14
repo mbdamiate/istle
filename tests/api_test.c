@@ -10,10 +10,10 @@ static istle_status evaluate(istle_context *context, const char *source, istle_v
     return istle_evaluate(context, "t", source, strlen(source), result);
 }
 
-static bool failed_with(istle_context *context, istle_status status, const char *message) {
-    bool same = status == ISTLE_ERROR && strcmp(istle_error_message(context), message) == 0;
+static bool faulted_with(istle_context *context, istle_status status, const char *message) {
+    bool same = status == ISTLE_FAULT && strcmp(istle_fault_message(context), message) == 0;
     if (!same) {
-        fprintf(stderr, "got: %s\n", istle_error_message(context));
+        fprintf(stderr, "got: %s\n", istle_fault_message(context));
     }
     return same;
 }
@@ -27,11 +27,11 @@ static istle_status repeat(istle_context *context, size_t count, const istle_val
     int64_t times;
     char buffer[64];
     if (count != 2) {
-        return istle_fail(context, "repeat: expected a string and a number");
+        return istle_fault(context, "repeat: expected a string and a number");
     }
     if (istle_get_string(context, arguments[0], &bytes, &length) != ISTLE_OK ||
         istle_get_integer(context, arguments[1], &times) != ISTLE_OK) {
-        return ISTLE_ERROR;
+        return ISTLE_FAULT;
     }
     size_t used = 0;
     for (int64_t i = 0; i < times && used + length <= sizeof buffer; i++) {
@@ -47,10 +47,10 @@ static istle_status nothing(istle_context *context, size_t count, const istle_va
     return ISTLE_OK;
 }
 
-static istle_status silent_failure(istle_context *context, size_t count,
-                                   const istle_value *arguments, istle_value *result) {
+static istle_status silent_fault(istle_context *context, size_t count, const istle_value *arguments,
+                                 istle_value *result) {
     (void)context, (void)count, (void)arguments, (void)result;
-    return ISTLE_ERROR;
+    return ISTLE_FAULT;
 }
 
 static istle_status many_values(istle_context *context, size_t count, const istle_value *arguments,
@@ -69,18 +69,32 @@ static istle_status run(istle_context *context, size_t count, const istle_value 
     const char *bytes;
     size_t length;
     if (count != 1 || istle_get_string(context, arguments[0], &bytes, &length) != ISTLE_OK) {
-        return ISTLE_ERROR;
+        return ISTLE_FAULT;
     }
     return istle_evaluate(context, "inner", bytes, length, result);
+}
+
+static istle_status find(istle_context *context, size_t count, const istle_value *arguments,
+                         istle_value *result) {
+    if (count != 1) {
+        return istle_fault(context, "find: expected a name");
+    }
+    istle_value pair[2] = {NULL, arguments[0]};
+    if (istle_keyword(context, "name", &pair[0]) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    return istle_error(context, "not-found", "no such thing", istle_table(context, 1, pair),
+                       result);
 }
 
 static istle_status init(istle_context *context) {
     if (istle_plugin_declare(context, "test", ISTLE_ABI_VERSION) != ISTLE_OK ||
         istle_function_register(context, "repeat", repeat) != ISTLE_OK ||
         istle_function_register(context, "nothing", nothing) != ISTLE_OK ||
-        istle_function_register(context, "silent-failure", silent_failure) != ISTLE_OK ||
+        istle_function_register(context, "silent-fault", silent_fault) != ISTLE_OK ||
+        istle_function_register(context, "find", find) != ISTLE_OK ||
         istle_function_register(context, "many-values", many_values) != ISTLE_OK) {
-        return ISTLE_ERROR;
+        return ISTLE_FAULT;
     }
     return istle_function_register(context, "run", run);
 }
@@ -100,12 +114,12 @@ static void test_plugin(void) {
     CHECK(evaluate(context, "(many-values)", &result) == ISTLE_OK);
     CHECK(istle_type_of(result) == ISTLE_INTEGER);
 
-    CHECK(failed_with(context, evaluate(context, "(repeat)", NULL),
-                      "t:1:1: repeat: expected a string and a number"));
-    CHECK(failed_with(context, evaluate(context, "(repeat 1 2)", NULL),
-                      "t:1:1: expected a string, got an integer"));
-    CHECK(failed_with(context, evaluate(context, "(silent-failure)", NULL),
-                      "t:1:1: function failed without a message"));
+    CHECK(faulted_with(context, evaluate(context, "(repeat)", NULL),
+                       "t:1:1: repeat: expected a string and a number"));
+    CHECK(faulted_with(context, evaluate(context, "(repeat 1 2)", NULL),
+                       "t:1:1: expected a string, got an integer"));
+    CHECK(faulted_with(context, evaluate(context, "(silent-fault)", NULL),
+                       "t:1:1: function faulted without a message"));
     istle_context_destroy(context);
 }
 
@@ -116,8 +130,8 @@ static void test_nested_evaluation(void) {
     int64_t number = 0;
     CHECK(evaluate(context, "(+ 1 (run \"(+ 1 1)\"))", &result) == ISTLE_OK);
     CHECK(istle_get_integer(context, result, &number) == ISTLE_OK && number == 3);
-    CHECK(failed_with(context, evaluate(context, "(run \"missing\")", NULL),
-                      "inner:1:1: undefined name: missing"));
+    CHECK(faulted_with(context, evaluate(context, "(run \"missing\")", NULL),
+                       "inner:1:1: undefined name: missing"));
 
     /* A function keeps running after it is redefined, even once its source is gone. */
     CHECK(evaluate(context, "(define f (fn () (run \"(define f 1)\") (+ 2 3)))", NULL) == ISTLE_OK);
@@ -143,25 +157,25 @@ static istle_status init_early_register(istle_context *context) {
 
 static istle_status init_bad_name(istle_context *context) {
     if (istle_plugin_declare(context, "bad", ISTLE_ABI_VERSION) != ISTLE_OK) {
-        return ISTLE_ERROR;
+        return ISTLE_FAULT;
     }
     static const char *const names[] = {"", "two words", "1st", "nil", "a:b", "\xFF", "let"};
     for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
-        CHECK(istle_function_register(context, names[i], nothing) == ISTLE_ERROR);
+        CHECK(istle_function_register(context, names[i], nothing) == ISTLE_FAULT);
     }
-    return ISTLE_ERROR;
+    return ISTLE_FAULT;
 }
 
 static void test_rejected_plugins(void) {
     istle_context *context = istle_context_create();
-    CHECK(failed_with(context, istle_plugin_load(context, init_wrong_abi),
-                      "plugin future was built for ABI 1, but this is ABI 0"));
-    CHECK(failed_with(context, istle_plugin_load(context, init_undeclared),
-                      "plugin did not declare its name and ABI version"));
-    CHECK(failed_with(context, istle_plugin_load(context, init_early_register),
-                      "cannot register nothing before istle_plugin_declare"));
-    CHECK(failed_with(context, istle_plugin_load(context, init_bad_name),
-                      "cannot register a function with the name: let"));
+    CHECK(faulted_with(context, istle_plugin_load(context, init_wrong_abi),
+                       "plugin future was built for ABI 1, but this is ABI 0"));
+    CHECK(faulted_with(context, istle_plugin_load(context, init_undeclared),
+                       "plugin did not declare its name and ABI version"));
+    CHECK(faulted_with(context, istle_plugin_load(context, init_early_register),
+                       "cannot register nothing before istle_plugin_declare"));
+    CHECK(faulted_with(context, istle_plugin_load(context, init_bad_name),
+                       "cannot register a function with the name: let"));
     istle_context_destroy(context);
 }
 
@@ -183,13 +197,13 @@ static void test_values(void) {
     CHECK(length == 3 && memcmp(bytes, "a\0b", 4) == 0);
     CHECK(istle_string(context, NULL, 0, &string) == ISTLE_OK);
 
-    CHECK(failed_with(context, istle_string(context, "\xFF", 1, &string),
-                      "string is not valid UTF-8"));
-    CHECK(failed_with(context, istle_get_boolean(context, istle_nil(context), &boolean),
-                      "expected a boolean, got nil"));
-    CHECK(failed_with(context,
-                      istle_get_string(context, istle_integer(context, 1), &bytes, &length),
-                      "expected a string, got an integer"));
+    CHECK(faulted_with(context, istle_string(context, "\xFF", 1, &string),
+                       "string is not valid UTF-8"));
+    CHECK(faulted_with(context, istle_get_boolean(context, istle_nil(context), &boolean),
+                       "expected a boolean, got nil"));
+    CHECK(faulted_with(context,
+                       istle_get_string(context, istle_integer(context, 1), &bytes, &length),
+                       "expected a string, got an integer"));
     istle_context_destroy(context);
 }
 
@@ -200,10 +214,96 @@ static void test_floats(void) {
     CHECK(istle_float(context, 1.5, &value) == ISTLE_OK);
     CHECK(istle_type_of(value) == ISTLE_FLOAT);
     CHECK(istle_get_float(context, value, &number) == ISTLE_OK && number == 1.5);
-    CHECK(failed_with(context, istle_float(context, HUGE_VAL, &value),
-                      "float is not a finite number"));
-    CHECK(failed_with(context, istle_get_float(context, istle_integer(context, 1), &number),
-                      "expected a float, got an integer"));
+    CHECK(faulted_with(context, istle_float(context, HUGE_VAL, &value),
+                       "float is not a finite number"));
+    CHECK(faulted_with(context, istle_get_float(context, istle_integer(context, 1), &number),
+                       "expected a float, got an integer"));
+    istle_context_destroy(context);
+}
+
+static void test_keywords_and_tables(void) {
+    istle_context *context = istle_context_create();
+    istle_value pairs[6];
+    istle_value value;
+    const char *name;
+    int64_t number = 0;
+    CHECK(istle_keyword(context, "a", &pairs[0]) == ISTLE_OK);
+    pairs[1] = istle_integer(context, 1);
+    CHECK(istle_keyword(context, "nil", &pairs[2]) == ISTLE_OK);
+    pairs[3] = istle_nil(context);
+    pairs[4] = pairs[0];
+    pairs[5] = istle_integer(context, 2);
+    CHECK(istle_type_of(pairs[0]) == ISTLE_KEYWORD);
+    CHECK(istle_get_keyword(context, pairs[0], &name) == ISTLE_OK && strcmp(name, "a") == 0);
+
+    istle_value table = istle_table(context, 3, pairs);
+    CHECK(istle_type_of(table) == ISTLE_TABLE);
+    CHECK(istle_table_get(context, table, pairs[0], &value) == ISTLE_OK);
+    CHECK(istle_get_integer(context, value, &number) == ISTLE_OK && number == 2);
+    CHECK(istle_table_get(context, table, pairs[1], &value) == ISTLE_OK);
+    CHECK(istle_type_of(value) == ISTLE_NIL);
+    CHECK(istle_type_of(istle_table(context, 0, NULL)) == ISTLE_TABLE);
+
+    static const char *const names[] = {"", "two words", "1st", ":a", "\xFF"};
+    for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
+        CHECK(istle_keyword(context, names[i], &value) == ISTLE_FAULT);
+    }
+    CHECK(faulted_with(context, istle_get_keyword(context, table, &name),
+                       "expected a keyword, got a table"));
+    CHECK(faulted_with(context, istle_table_get(context, pairs[0], pairs[0], &value),
+                       "expected a table, got a keyword"));
+    istle_context_destroy(context);
+}
+
+static void test_errors(void) {
+    istle_context *context = istle_context_create();
+    CHECK(istle_plugin_load(context, init) == ISTLE_OK);
+    istle_value error;
+    istle_value data;
+    istle_value key;
+    istle_value value;
+    const char *text;
+    size_t length;
+
+    /* The embedder reads what the plugin reported. */
+    CHECK(evaluate(context, "(find 1)", &error) == ISTLE_OK);
+    CHECK(istle_type_of(error) == ISTLE_ERROR);
+    CHECK(istle_error_data(context, error, &data) == ISTLE_OK);
+    CHECK(istle_keyword(context, "kind", &key) == ISTLE_OK);
+    CHECK(istle_table_get(context, data, key, &value) == ISTLE_OK);
+    CHECK(istle_get_keyword(context, value, &text) == ISTLE_OK && strcmp(text, "not-found") == 0);
+    CHECK(istle_keyword(context, "message", &key) == ISTLE_OK);
+    CHECK(istle_table_get(context, data, key, &value) == ISTLE_OK);
+    CHECK(istle_get_string(context, value, &text, &length) == ISTLE_OK);
+    CHECK(strcmp(text, "no such thing") == 0);
+
+    /* The program sees the same format as that of its own errors. */
+    CHECK(evaluate(context, "(= (find 1) (error :not-found \"no such thing\" (table :name 1)))",
+                   &value) == ISTLE_OK);
+    bool same = false;
+    CHECK(istle_get_boolean(context, value, &same) == ISTLE_OK && same);
+    CHECK(evaluate(context, "((fn () (try (find 1)) missing))", &value) == ISTLE_OK);
+    CHECK(istle_type_of(value) == ISTLE_ERROR);
+    /* A program evaluated by a plugin is not part of the function that called it. */
+    CHECK(faulted_with(context, evaluate(context, "((fn () (run \"(try (find 1))\")))", &value),
+                       "inner:1:1: uncaught error: "
+                       "(error :not-found \"no such thing\" (table :name 1))"));
+
+    /* Without a result, the last value is discarded too. */
+    CHECK(faulted_with(context, evaluate(context, "(find 1)", NULL),
+                       "t:1:1: uncaught error: "
+                       "(error :not-found \"no such thing\" (table :name 1))"));
+    CHECK(evaluate(context, "(define x (find 1))", NULL) == ISTLE_OK);
+
+    CHECK(istle_error(context, "a", "b", NULL, &value) == ISTLE_OK);
+    CHECK(faulted_with(context, istle_error(context, "a b", "c", NULL, &value),
+                       "invalid name for a keyword: a b"));
+    CHECK(faulted_with(context, istle_error(context, "a", "\xFF", NULL, &value),
+                       "string is not valid UTF-8"));
+    CHECK(faulted_with(context, istle_error(context, "a", "b", key, &value),
+                       "expected a table, got a keyword"));
+    CHECK(faulted_with(context, istle_error_data(context, key, &value),
+                       "expected an error, got a keyword"));
     istle_context_destroy(context);
 }
 
@@ -211,11 +311,11 @@ static void test_incomplete(void) {
     istle_context *context = istle_context_create();
     CHECK(istle_plugin_load(context, init) == ISTLE_OK);
     CHECK(evaluate(context, "(define x 1) (+ x", NULL) == ISTLE_INCOMPLETE);
-    CHECK(strcmp(istle_error_message(context), "t:1:14: list is never closed") == 0);
-    CHECK(evaluate(context, "x", NULL) == ISTLE_ERROR); /* nothing was evaluated */
+    CHECK(strcmp(istle_fault_message(context), "t:1:14: list is never closed") == 0);
+    CHECK(evaluate(context, "x", NULL) == ISTLE_FAULT); /* nothing was evaluated */
     /* Inside a plugin call, the outer source is complete. */
-    CHECK(failed_with(context, evaluate(context, "(run \"(\")", NULL),
-                      "inner:1:1: list is never closed"));
+    CHECK(faulted_with(context, evaluate(context, "(run \"(\")", NULL),
+                       "inner:1:1: list is never closed"));
     istle_context_destroy(context);
 }
 
@@ -249,14 +349,14 @@ static void test_memory(void) {
     istle_free(NULL);
 }
 
-static void test_context_survives_errors(void) {
+static void test_context_survives_faults(void) {
     istle_context *context = istle_context_create();
     istle_value result;
     int64_t number = 0;
-    CHECK(strcmp(istle_error_message(context), "") == 0);
-    CHECK(evaluate(context, "(define x 1) (missing)", &result) == ISTLE_ERROR);
+    CHECK(strcmp(istle_fault_message(context), "") == 0);
+    CHECK(evaluate(context, "(define x 1) (missing)", &result) == ISTLE_FAULT);
     CHECK(evaluate(context, "(+ x 1)", &result) == ISTLE_OK);
-    CHECK(strcmp(istle_error_message(context), "") == 0);
+    CHECK(strcmp(istle_fault_message(context), "") == 0);
     CHECK(istle_get_integer(context, result, &number) == ISTLE_OK && number == 2);
     istle_context_destroy(context);
     istle_context_destroy(NULL);
@@ -266,7 +366,7 @@ static void test_contexts_are_independent(void) {
     istle_context *a = istle_context_create();
     istle_context *b = istle_context_create();
     CHECK(evaluate(a, "(define x 1)", NULL) == ISTLE_OK);
-    CHECK(evaluate(b, "x", NULL) == ISTLE_ERROR);
+    CHECK(evaluate(b, "x", NULL) == ISTLE_FAULT);
     istle_context_destroy(a);
     istle_context_destroy(b);
 }
@@ -277,10 +377,12 @@ int main(void) {
     RUN(test_rejected_plugins);
     RUN(test_values);
     RUN(test_floats);
+    RUN(test_keywords_and_tables);
+    RUN(test_errors);
     RUN(test_incomplete);
     RUN(test_scopes);
     RUN(test_memory);
-    RUN(test_context_survives_errors);
+    RUN(test_context_survives_faults);
     RUN(test_contexts_are_independent);
     return test_report("api");
 }

@@ -10,8 +10,8 @@
 | P01 Hello world | P00 | **Done (2026-12-14)** |
 | P02 REPL and basic data | P01 | **Done (2026-12-14)** |
 | P03 Tables | P02 | **Done (2026-12-14)** |
-| P04 Errors as values | P03, an ADR on error syntax | Next |
-| P05 Streams | P04, an ADR on the plugin API and ABI | Planned |
+| P04 Errors as values | P03, an ADR on error syntax | **Done (2026-12-14)** |
+| P05 Streams | P04, an ADR on the plugin API and ABI | Next |
 | P06 Macros | P02, ADR-009 accepted | Planned |
 | P07 Fibers and event loop | P05, an ADR on the execution model | Planned |
 
@@ -45,7 +45,7 @@
 **Temporary limits:**
 
 - `print` is a plain function of the stdout plugin that writes synchronously. This departs from ADR-007 until P05.
-- A runtime error ends the program, with the message written to stderr by `cli/`, until P04. The C API already reports it as a returned status.
+- Every runtime error ends the program, with the message written to stderr by `cli/`, until P04 tells errors from faults. The C API already reports it as a returned status.
 - ABI 0 leaves out the parts of ADR-010 that nothing uses yet: pinning, plugin types, the stream table and access to lists. Each one arrives with the phase that first needs it, at the latest with ABI 1 in P05.
 
 ## P02 REPL and basic data
@@ -80,9 +80,14 @@
 
 ## P04 Errors as values
 
-**Goal:** results and the propagation operator.
+**Goal:** errors as values, and `try` to propagate them.
 
-**Needs first:** an ADR on the syntax of the error result and the propagation operator (an open question in *Istle ADRs*).
+**Scope:**
+
+- The type, the special form and the functions marked P04 in *Istle Naming Guide*, as ADR-014 describes.
+- What ends a program is called a fault, in the public API too. Core functions fail only with faults.
+- The public API gains keywords, errors, and creating and reading tables. Updating tables and going through their keys wait for a plugin that needs them.
+- `print` returns an error when it cannot write.
 
 **Done when:** a program can inspect and propagate an error, and plugins report failures in the same format.
 

@@ -10,7 +10,7 @@ Scope rule: keep it as small as possible and ship something runnable early. The 
 |----------|-------|
 | `STATUS.md` | Work in progress: current phase, next step, blockers. **Read it first in every session.** |
 | `docs/roadmap.md` (*Istle Roadmap*) | Phases, dependencies, done criteria, milestones, and phase status (**Done (date)**). |
-| `docs/adrs.md` (*Istle ADRs*) | Architecture decisions (ADR-001 to ADR-013) and open questions. |
+| `docs/adrs.md` (*Istle ADRs*) | Architecture decisions (ADR-001 to ADR-014) and open questions. |
 | `docs/tech-stack.md` (*Istle Tech Stack*) | Compilers, build tool, sanitizers, test and fuzz tools, with versions, and *Open items* still to decide. |
 | `docs/naming.md` (*Istle Naming Guide*) | Names of built-in functions and special forms, per ADR-002. |
 | `GLOSSARY.md` | Language and runtime terms (fiber, stream, pin, opaque value). No implementation details. |
@@ -53,11 +53,11 @@ The build tool and flags are recorded in *Istle Tech Stack*; change them there f
 
 - **Minimal core (ADR-001).** The core holds the reader, the evaluator, value types, collections, memory management, fibers and the plugin interface. It performs no I/O: no `stdio.h` output, `fopen`, sockets, clocks or randomness in `core/`. Those come from plugins.
 - **Descriptive names (ADR-002).** No historical names at the language level: `first`, `rest`, `prepend`, `fn`, never `car`, `cdr`, `cons`, `lambda`, `gensym`. Short abbreviations only when universal (`let`). New built-ins are added to *Istle Naming Guide*.
-- **Words over punctuation.** Avoid symbolic notation in Istle code, including in macros and templates (P06) and in error propagation (P04). Never introduce one on your own: when the phase that needs the syntax comes, grill the user about it first.
+- **Words over punctuation.** Avoid symbolic notation in Istle code, including in macros and templates (P06). Never introduce one on your own: when the phase that needs the syntax comes, grill the user about it first.
 - **Data structures (ADR-003).** Linked lists represent code; vectors, tables, UTF-8 strings, buffers, symbols, keywords, 64-bit integers, floats, booleans and nil are the everyday types. Sequence functions accept lists and vectors alike.
 - **Immutable by default (ADR-004).** No built-in mutates a value. "Updates" return new values.
 - **Reference counting (ADR-005).** In-place reuse when a value has a single reference is an optimization of the runtime, never visible to programs.
-- **Errors as values (ADR-006).** Fallible functions return a success or an error value. No exceptions, and no `longjmp` across the plugin API.
+- **Errors as values (ADR-006, ADR-014).** Functions that can fail return their plain value or an error, and `try` propagates it. A defect in the program is a *fault*, which ends it: never call one an error, in code or documents. No exceptions, and no `longjmp` across the plugin API.
 - **Streams (ADR-007).** All I/O goes through the stream interface (read, write, close on buffers). Stream operations never block: they return "not ready" and what to wait on.
 - **Fibers (ADR-008).** Cooperative fibers on a single thread; the event loop is a plugin.
 - **Macros (ADR-009, proposed).** Unhygienic macros with automatic unique names in templates.

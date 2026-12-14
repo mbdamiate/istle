@@ -1,13 +1,14 @@
 # Status
 
-**Current phase:** P04 Errors as values (not started)
+**Current phase:** P05 Streams (not started)
 
-**Next step:** on branch `p04-errors`, grill the user about the syntax of errors, then write the ADR and refine the scope of P04 in *Istle Roadmap*.
+**Next step:** on branch `p05-streams`, grill the user about the C plugin API, then write the ADR that fixes ABI 1 and refine the scope of P05 in *Istle Roadmap*.
 
-**Pending decisions (P04):**
+**Pending decisions (P05):**
 
-- The syntax of the error result and of its propagation, preferring words to punctuation (*Istle Naming Guide*). ADR-006 compares it to Rust's question mark.
-- Which failures of core functions become error values.
-- How plugins create and read tables through the public API, so that they can report errors.
+- What ABI 1 contains and promises: the parts of ADR-010 still missing (plugin types, the stream table, pinning), and how the resources of a plugin are released.
+- The functions and names that programs use for buffers and streams (*Istle Naming Guide*).
+- How "not ready" reaches the caller before fibers exist (P07).
+- How `print` finds the stream it writes to.
 
 **Blockers:** none

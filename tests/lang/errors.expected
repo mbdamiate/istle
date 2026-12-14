@@ -1,0 +1,7 @@
+the average is exact
+6
+(error :not-divisible "there is a remainder" (table :a 11))
+the average is exact
+success: 2
+:not-divisible there is a remainder 5
+true

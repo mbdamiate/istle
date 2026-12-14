@@ -21,6 +21,7 @@ Names of special forms and built-in functions, per ADR-002. Every new built-in i
 | `if` | `(if condition then else)` | Chooses between two expressions; `else` is optional and defaults to `nil` | P01 |
 | `do` | `(do expression...)` | Evaluates in order and returns the last value | P01 |
 | `quote` | `(quote form)` or `'form` | Returns code as data | P01 |
+| `try` | `(try expression)` | Gives the value of the expression; if it is an error, returns it from the current function | P04 |
 
 Parameters and bindings are lists, because code is represented as lists (ADR-003).
 
@@ -52,17 +53,41 @@ Parameters and bindings are lists, because code is represented as lists (ADR-003
 | `-` | Subtracts from the first number; with a single one, negates it | P01 |
 | `=` | Whether two values are equal | P01 |
 | `<` | Whether the first of two numbers is smaller | P01 |
+| `error` | `(error kind message context)`: creates an error from a keyword, a string and, optionally, a table | P04 |
+| `error?` | Whether a value is an error | P04 |
+| `error-data` | A table with the `:kind` and the `:message` of an error and, if it has one, its `:context` | P04 |
 
 - A sequence is a list or a vector. `rest`, `prepend` and `append` give a sequence of the same type they receive.
 - Any value can be a key, and keys are compared as `=` does: `1` and `1.0` are different keys. When `table` receives a key twice, the last value stays.
 - A table can hold `nil`, which `get` does not tell from a missing key, but `has?` does.
 - The pairs of a table have no guaranteed order. Two tables are equal when they have the same keys with equal values.
-- `put` on an index that a vector does not have is an error. `remove` on a missing key gives the same table.
+- `put` on an index that a vector does not have is a fault. `remove` on a missing key gives the same table.
 - Adding to the end of a vector is cheap. `prepend` on a vector and `append` on a list copy the whole sequence.
 - Arithmetic goes from left to right: integers give an integer, and from the first float on the result is a float.
-- An arithmetic result that does not fit in 64 bits, or in a float, is an error. There is no infinity and no "not a number".
+- An arithmetic result that does not fit in 64 bits, or in a float, is a fault. There is no infinity and no "not a number".
 - `<` compares an integer with a float by their exact values, without rounding.
 - `=` compares contents, except for functions, which are equal only to themselves. Values of different types are never equal: `(= 1 1.0)` and `(= [1] '(1))` are false.
+
+## Errors and faults
+
+An error is a value that a function returns when something goes wrong in a correct program. A fault is a defect in the program and ends it. ADR-014 in *Istle ADRs* explains the difference.
+
+```lisp
+(define load-port
+  (fn (path)
+    (let (settings (try (load path)))
+      (if (has? settings :port)
+        (get settings :port)
+        (error :missing-setting "no port" (table :path path))))))
+```
+
+- Core functions only fail with faults. Errors come from plugins and from functions written in Istle.
+- An error that nobody receives is a fault: one that is not the last value of a body, or that is at the top level of a file. A `define` keeps its value, so it does not count. To ignore an error on purpose, name it with `let`.
+- `try` outside any function turns an error into a fault.
+- An error is not a collection: `get` on one is a fault, and `error-data` gives the table to read.
+- An error counts as true, and two errors are equal when their kinds, messages and contexts are.
+- An error is written the way it is created: `(error :not-found "no such file")`.
+- The kind says what went wrong, not where: `:not-found`, never `:load-failed-in-settings`.
 
 ## Plugin functions
 
@@ -71,11 +96,13 @@ Parameters and bindings are lists, because code is represented as lists (ADR-003
 | `print` | `stdout` | Writes its arguments, separated by spaces, and a line break | P01 |
 | `repl` | `repl` | Reads expressions from standard input and prints their values until the input ends | P02 |
 
+`print` gives `nil`, or an error of the kind `:write-failed`.
+
 `print` writes strings as they are, and everything else as in source code, including strings inside lists.
 
 `print` writes synchronously until streams arrive in P05; see *Istle Roadmap*.
 
-`repl` prints the value of the last expression of each input, written as in source code. An error goes to standard error and does not end the session.
+`repl` prints the value of the last expression of each input, written as in source code. The message of a fault goes to standard error and does not end the session. An error is printed like any other value.
 
 ## Reading and truth
 
@@ -88,4 +115,4 @@ Parameters and bindings are lists, because code is represented as lists (ADR-003
 - A float has a fraction, an exponent or both, with digits on both sides of the point: `1.5`, `-0.5`, `1e3`, `1.5e-3`. It is written with the fewest digits that read back as the same float, and never as an integer: `2.0`.
 - Strings are between double quotes, may span lines and accept the escapes `\n`, `\t`, `\r`, `\"` and `\\`.
 - Names use letters, digits, any character outside ASCII and `+ - * / = < > ! ? _ % &`. They do not start like a number.
-- All other characters are reserved for later phases and are errors until then.
+- All other characters are reserved for later phases and are faults until then.

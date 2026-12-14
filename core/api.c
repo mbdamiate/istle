@@ -11,22 +11,22 @@ istle_status istle_plugin_load(istle_context *context, istle_init *init) {
     bool outer = context->plugin_declared;
     context->plugin_declared = false;
     istle_scope scope = istle_scope_open(context);
-    core_clear_error(context);
+    core_clear_fault(context);
     istle_status status = init(context);
-    if (status != ISTLE_OK && context->error == NULL) {
-        core_fail(context, "plugin failed to load without a message");
+    if (status != ISTLE_OK && context->fault == NULL) {
+        core_fault(context, "plugin faulted without a message");
     } else if (status == ISTLE_OK && !context->plugin_declared) {
-        status = core_fail(context, "plugin did not declare its name and ABI version");
+        status = core_fault(context, "plugin did not declare its name and ABI version");
     }
     istle_scope_close(context, scope);
     context->plugin_declared = outer;
-    return status == ISTLE_OK ? ISTLE_OK : ISTLE_ERROR;
+    return status == ISTLE_OK ? ISTLE_OK : ISTLE_FAULT;
 }
 
 istle_status istle_plugin_declare(istle_context *context, const char *name, uint32_t abi_version) {
     if (abi_version != ISTLE_ABI_VERSION) {
-        return core_fail(context, "plugin %s was built for ABI %lu, but this is ABI %lu", name,
-                         (unsigned long)abi_version, (unsigned long)ISTLE_ABI_VERSION);
+        return core_fault(context, "plugin %s was built for ABI %lu, but this is ABI %lu", name,
+                          (unsigned long)abi_version, (unsigned long)ISTLE_ABI_VERSION);
     }
     context->plugin_declared = true;
     return ISTLE_OK;
@@ -35,11 +35,11 @@ istle_status istle_plugin_declare(istle_context *context, const char *name, uint
 istle_status istle_function_register(istle_context *context, const char *name,
                                      istle_function *function) {
     if (!context->plugin_declared) {
-        return core_fail(context, "cannot register %s before istle_plugin_declare", name);
+        return core_fault(context, "cannot register %s before istle_plugin_declare", name);
     }
     if (!core_is_symbol_name(name) ||
         core_intern(context, name, strlen(name))->special != NOT_SPECIAL) {
-        return core_fail(context, "cannot register a function with the name: %s", name);
+        return core_fault(context, "cannot register a function with the name: %s", name);
     }
     core_define_native(context, name, function);
     return ISTLE_OK;
@@ -49,7 +49,7 @@ istle_status istle_function_register(istle_context *context, const char *name,
 
 istle_status istle_evaluate(istle_context *context, const char *name, const char *source,
                             size_t length, istle_value *result) {
-    core_clear_error(context);
+    core_clear_fault(context);
     struct node *program;
     istle_status status =
         core_read(context, core_intern(context, name, strlen(name)), source, length, &program);
@@ -58,30 +58,28 @@ istle_status istle_evaluate(istle_context *context, const char *name, const char
     }
     struct value last = core_nil();
     for (const struct node *node = program; node != NULL; node = node->rest) {
-        core_release(last);
         status = core_evaluate(context, node, &last);
+        if (status == ISTLE_OK && (node->rest != NULL || result == NULL)) {
+            status = core_discard(context, node, last);
+            last = core_nil();
+        }
         if (status != ISTLE_OK) {
             break;
         }
     }
     core_release_object(program);
-    if (status != ISTLE_OK) {
-        return status;
-    }
-    if (result != NULL) {
+    if (status == ISTLE_OK && result != NULL) {
         *result = core_handle(context, last);
-    } else {
-        core_release(last);
     }
-    return ISTLE_OK;
+    return status;
 }
 
-const char *istle_error_message(const istle_context *context) {
-    return context->error == NULL ? "" : context->error;
+const char *istle_fault_message(const istle_context *context) {
+    return context->fault == NULL ? "" : context->fault;
 }
 
-istle_status istle_fail(istle_context *context, const char *message) {
-    return core_fail(context, "%s", message);
+istle_status istle_fault(istle_context *context, const char *message) {
+    return core_fault(context, "%s", message);
 }
 
 /* --- Values --- */
@@ -100,7 +98,7 @@ istle_value istle_integer(istle_context *context, int64_t value) {
 
 istle_status istle_float(istle_context *context, double value, istle_value *result) {
     if (!isfinite(value)) {
-        return core_fail(context, "float is not a finite number");
+        return core_fault(context, "float is not a finite number");
     }
     *result = core_handle(context, core_float(value));
     return ISTLE_OK;
@@ -109,7 +107,7 @@ istle_status istle_float(istle_context *context, double value, istle_value *resu
 istle_status istle_string(istle_context *context, const char *bytes, size_t length,
                           istle_value *result) {
     if (core_utf8_prefix(bytes, length) != length) {
-        return core_fail(context, "string is not valid UTF-8");
+        return core_fault(context, "string is not valid UTF-8");
     }
     struct string *string = core_string_new(length);
     if (length > 0) { /* bytes may be NULL when there are none */
@@ -119,17 +117,34 @@ istle_status istle_string(istle_context *context, const char *bytes, size_t leng
     return ISTLE_OK;
 }
 
+istle_status istle_keyword(istle_context *context, const char *name, istle_value *result) {
+    if (!core_is_name(name)) {
+        return core_fault(context, "invalid name for a keyword: %s", name);
+    }
+    *result = core_handle(context, core_keyword(core_intern(context, name, strlen(name))));
+    return ISTLE_OK;
+}
+
+istle_value istle_table(istle_context *context, size_t pair_count, const istle_value *pairs) {
+    struct table *table = core_table_new();
+    for (size_t i = 0; i < pair_count; i++) {
+        table = core_table_put(table, core_retain(pairs[2 * i]->value),
+                               core_retain(pairs[2 * i + 1]->value));
+    }
+    return core_handle(context, core_table(table));
+}
+
 static istle_status expect_type(istle_context *context, istle_value value, istle_type type) {
     if (value->value.type == type) {
         return ISTLE_OK;
     }
-    return core_fail(context, "expected %s, got %s", core_type_name(type),
-                     core_type_name(value->value.type));
+    return core_fault(context, "expected %s, got %s", core_type_name(type),
+                      core_type_name(value->value.type));
 }
 
 istle_status istle_get_boolean(istle_context *context, istle_value value, bool *result) {
     if (expect_type(context, value, ISTLE_BOOLEAN) != ISTLE_OK) {
-        return ISTLE_ERROR;
+        return ISTLE_FAULT;
     }
     *result = value->value.as.boolean;
     return ISTLE_OK;
@@ -137,7 +152,7 @@ istle_status istle_get_boolean(istle_context *context, istle_value value, bool *
 
 istle_status istle_get_integer(istle_context *context, istle_value value, int64_t *result) {
     if (expect_type(context, value, ISTLE_INTEGER) != ISTLE_OK) {
-        return ISTLE_ERROR;
+        return ISTLE_FAULT;
     }
     *result = value->value.as.integer;
     return ISTLE_OK;
@@ -145,7 +160,7 @@ istle_status istle_get_integer(istle_context *context, istle_value value, int64_
 
 istle_status istle_get_float(istle_context *context, istle_value value, double *result) {
     if (expect_type(context, value, ISTLE_FLOAT) != ISTLE_OK) {
-        return ISTLE_ERROR;
+        return ISTLE_FAULT;
     }
     *result = value->value.as.floating;
     return ISTLE_OK;
@@ -154,10 +169,52 @@ istle_status istle_get_float(istle_context *context, istle_value value, double *
 istle_status istle_get_string(istle_context *context, istle_value value, const char **bytes,
                               size_t *length) {
     if (expect_type(context, value, ISTLE_STRING) != ISTLE_OK) {
-        return ISTLE_ERROR;
+        return ISTLE_FAULT;
     }
     *bytes = value->value.as.string->bytes;
     *length = value->value.as.string->length;
+    return ISTLE_OK;
+}
+
+istle_status istle_get_keyword(istle_context *context, istle_value value, const char **name) {
+    if (expect_type(context, value, ISTLE_KEYWORD) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    *name = value->value.as.symbol->name;
+    return ISTLE_OK;
+}
+
+istle_status istle_table_get(istle_context *context, istle_value table, istle_value key,
+                             istle_value *result) {
+    if (expect_type(context, table, ISTLE_TABLE) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    const struct value *value = core_table_get(table->value.as.table, key->value);
+    *result = core_handle(context, value == NULL ? core_nil() : core_retain(*value));
+    return ISTLE_OK;
+}
+
+/* --- Errors --- */
+
+istle_status istle_error(istle_context *context, const char *kind, const char *message,
+                         istle_value details, istle_value *result) {
+    istle_value keyword;
+    istle_value string;
+    if (istle_keyword(context, kind, &keyword) != ISTLE_OK ||
+        istle_string(context, message, strlen(message), &string) != ISTLE_OK ||
+        (details != NULL && expect_type(context, details, ISTLE_TABLE) != ISTLE_OK)) {
+        return ISTLE_FAULT;
+    }
+    const struct value *table = details == NULL ? NULL : &details->value;
+    *result = core_handle(context, core_error(keyword->value, string->value, table));
+    return ISTLE_OK;
+}
+
+istle_status istle_error_data(istle_context *context, istle_value error, istle_value *result) {
+    if (expect_type(context, error, ISTLE_ERROR) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    *result = core_handle(context, core_error_data(context, error->value));
     return ISTLE_OK;
 }
 

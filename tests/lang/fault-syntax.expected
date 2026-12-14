@@ -1,0 +1,2 @@
+fault-syntax.ist:2:1: list is never closed
+exit status 1

@@ -34,6 +34,7 @@ static bool equal_outside(struct value a, struct value b) {
     case ISTLE_KEYWORD:
         return a.as.symbol == b.as.symbol;
     case ISTLE_LIST:
+    case ISTLE_ERROR:
         return true;
     case ISTLE_VECTOR:
         return a.as.vector->length == b.as.vector->length;
@@ -50,7 +51,7 @@ static bool compare(struct comparisons *later, struct value a, struct value b) {
     if (!equal_outside(a, b)) {
         return false;
     }
-    if (!core_is_collection(a)) {
+    if (!core_has_elements(a)) {
         return true;
     }
     later->pairs =
@@ -112,12 +113,12 @@ bool core_equal(struct value a, struct value b) {
         later.count--;
         a = later.pairs[later.count][0];
         b = later.pairs[later.count][1];
-        if (a.type == ISTLE_LIST) {
-            equal = compare_lists(&later, a.as.list, b.as.list);
+        if (a.type == ISTLE_TABLE) {
+            equal = compare_tables(&later, a.as.table, b.as.table);
         } else if (a.type == ISTLE_VECTOR) {
             equal = compare_vectors(&later, a.as.vector, b.as.vector);
         } else {
-            equal = compare_tables(&later, a.as.table, b.as.table);
+            equal = compare_lists(&later, a.as.list, b.as.list);
         }
     }
     istle_free(later.pairs);
@@ -219,7 +220,7 @@ uint32_t core_hash(struct value value) {
     for (;;) {
         if (value.type == ISTLE_TABLE && value.as.table->hashed) {
             hash = value.as.table->hash;
-        } else if (core_is_collection(value)) {
+        } else if (core_has_elements(value)) {
             nested = core_make_room(nested, count, &capacity, sizeof nested[0]);
             nested[count++] = (struct hashing){
                 .collection = value, .cursor = core_cursor(value), .hash = start_hash(value.type)};

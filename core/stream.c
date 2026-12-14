@@ -5,16 +5,16 @@
  * istle.h says about when they are called, and callers on the answers making sense.
  */
 
-/* Finds the stream in the value and prepares the answer. */
-static istle_status begin(istle_context *context, istle_value value, struct resource **stream,
-                          istle_stream_answer *answer) {
+/* Finds the stream in the value and prepares the answer. Faults, giving NULL, if there is none. */
+static struct resource *begin(istle_context *context, istle_value value,
+                              istle_stream_answer *answer) {
     if (!core_is_stream(value->value)) {
-        return core_fault(context, "expected a stream, got %s", core_type_name(value->value.type));
+        core_fault(context, "expected a stream, got %s", core_type_name(value->value.type));
+        return NULL;
     }
     core_clear_fault(context);
-    *stream = value->value.as.resource;
     *answer = (istle_stream_answer){.state = ISTLE_STREAM_READY, .wait.descriptor = -1};
-    return ISTLE_OK;
+    return value->value.as.resource;
 }
 
 static bool is_valid(const istle_stream_answer *answer, size_t requested, bool can_end) {
@@ -49,8 +49,8 @@ static istle_status finish(istle_context *context, const struct resource *stream
 
 istle_status istle_stream_read(istle_context *context, istle_value value, char *bytes,
                                size_t capacity, istle_stream_answer *answer) {
-    struct resource *stream;
-    if (begin(context, value, &stream, answer) != ISTLE_OK) {
+    struct resource *stream = begin(context, value, answer);
+    if (stream == NULL) {
         return ISTLE_FAULT;
     }
     if (stream->type->stream->read == NULL) {
@@ -69,8 +69,8 @@ istle_status istle_stream_read(istle_context *context, istle_value value, char *
 
 istle_status istle_stream_write(istle_context *context, istle_value value, const char *bytes,
                                 size_t length, istle_stream_answer *answer) {
-    struct resource *stream;
-    if (begin(context, value, &stream, answer) != ISTLE_OK) {
+    struct resource *stream = begin(context, value, answer);
+    if (stream == NULL) {
         return ISTLE_FAULT;
     }
     if (stream->type->stream->write == NULL) {
@@ -88,8 +88,8 @@ istle_status istle_stream_write(istle_context *context, istle_value value, const
 
 istle_status istle_stream_close(istle_context *context, istle_value value,
                                 istle_stream_answer *answer) {
-    struct resource *stream;
-    if (begin(context, value, &stream, answer) != ISTLE_OK) {
+    struct resource *stream = begin(context, value, answer);
+    if (stream == NULL) {
         return ISTLE_FAULT;
     }
     if (stream->closed) {

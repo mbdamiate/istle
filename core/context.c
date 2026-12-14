@@ -78,9 +78,8 @@ void core_define_macro(struct symbol *symbol, struct value function) {
 }
 
 void core_define_native(istle_context *context, const char *name, istle_function *function) {
-    struct value value = {.type = ISTLE_FUNCTION,
-                          .as.function = core_function_new(function, NULL, NULL, NULL)};
-    core_define(core_intern(context, name, strlen(name)), value);
+    core_define(core_intern(context, name, strlen(name)),
+                core_function(core_function_new(function, NULL, NULL, NULL)));
 }
 
 /* --- Scopes --- */
@@ -213,7 +212,7 @@ void core_clear_fault(istle_context *context) {
 }
 
 istle_status core_enter(istle_context *context, const char *activity) {
-    if (context->depth == CORE_MAX_EVALUATION_DEPTH) {
+    if (context->depth == CORE_MAX_NESTING) {
         return core_fault(context, "%s is nested too deeply", activity);
     }
     context->depth++;
@@ -221,7 +220,7 @@ istle_status core_enter(istle_context *context, const char *activity) {
 }
 
 void core_locate_fault(istle_context *context, struct position position) {
-    if (context->fault_located || position.source == NULL) {
+    if (context->fault == NULL || context->fault_located || position.source == NULL) {
         return;
     }
     core_fault(context, "%s:%lu:%lu: %s%s%s%s", position.source->name, (unsigned long)position.line,
@@ -273,6 +272,7 @@ void istle_context_destroy(istle_context *context) {
     struct pin *emptied = NULL;
     istle_scope_close(context, 0);
     empty_pins(context, &emptied);
+    core_fibers_destroy(context);
     while (chunk != NULL) {
         struct slot_chunk *next = chunk->next;
         istle_free(chunk);
@@ -292,6 +292,7 @@ void istle_context_destroy(istle_context *context) {
     while (emptied != NULL) {
         istle_unpin(&emptied->slot);
     }
+    core_release_object(context->lost_errors); /* after everything that may end a fiber */
     istle_free(context->buckets);
     istle_free(context->fault);
     istle_free(context);

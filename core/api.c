@@ -89,7 +89,7 @@ istle_status istle_evaluate(istle_context *context, const char *name, const char
         if (status != ISTLE_OK) {
             break;
         }
-        status = core_evaluate(context, expanded, NULL, TOP_LEVEL, &last);
+        status = core_evaluate(context, expanded, &last);
         if (status == ISTLE_OK && (node->rest != NULL || result == NULL)) {
             status = core_discard(context, expanded, last);
             last = core_nil();
@@ -100,6 +100,12 @@ istle_status istle_evaluate(istle_context *context, const char *name, const char
         }
     }
     core_release_object(program);
+    if (status == ISTLE_OK) {
+        status = core_check_lost_errors(context);
+        if (status != ISTLE_OK) {
+            core_release(last);
+        }
+    }
     if (status == ISTLE_OK && result != NULL) {
         *result = core_handle(context, last);
     }

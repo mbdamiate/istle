@@ -12,8 +12,8 @@
  * program is an error instead: a value like any other, made with istle_error. Running out of memory
  * is not reported: it aborts the process.
  *
- * A context must be used by one thread at a time. Evaluation uses the C stack and expects the 8 MiB
- * that main threads usually get.
+ * A context must be used by one thread at a time. Reading code and expanding macros use the C stack
+ * and expect the 8 MiB that main threads usually get.
  */
 
 #include <stdbool.h>
@@ -53,7 +53,8 @@ typedef enum {
     ISTLE_TABLE,
     ISTLE_ERROR,
     ISTLE_FUNCTION,
-    ISTLE_RESOURCE
+    ISTLE_RESOURCE,
+    ISTLE_FIBER
 } istle_type;
 
 /*
@@ -85,11 +86,22 @@ istle_status istle_plugin_load(istle_context *context, istle_init *init);
  * A discarded error is a fault. The values discarded are those of all expressions but the last, and
  * that one too if result is NULL.
  *
+ * Returns when the source has been evaluated, even if fibers that it started have not ended. Fibers
+ * only run inside this function, istle_run and istle_wait_for. A fault in any of them ends this
+ * evaluation too; the others can still go on later.
+ *
  * Returns ISTLE_INCOMPLETE, having evaluated nothing, when the source ends in the middle of an
  * expression, so that more text could complete it.
  */
 istle_status istle_evaluate(istle_context *context, const char *name, const char *source,
                             size_t length, istle_value *result);
+
+/*
+ * Runs the fibers until all of them have ended. Call it again after a fault to go on with the ones
+ * left. It faults too if those left wait for each other, or if one ended with an error that no
+ * program received.
+ */
+istle_status istle_run(istle_context *context);
 
 /* The message of the latest fault, valid until the next call that takes the context. */
 const char *istle_fault_message(const istle_context *context);
@@ -239,6 +251,54 @@ istle_status istle_stream_write(istle_context *context, istle_value stream, cons
                                 size_t length, istle_stream_answer *answer);
 istle_status istle_stream_close(istle_context *context, istle_value stream,
                                 istle_stream_answer *answer);
+
+/* --- Waiting --- */
+
+/*
+ * Runs the other fibers until a stream that was not ready may be. Without a descriptor or an event
+ * loop, each of them only gets a turn. Faults if one of them does, and can then be called again.
+ *
+ * The function that calls this does not pause. If another one calls it meanwhile, this only returns
+ * after that one does. A stream should answer that it is not ready instead.
+ */
+istle_status istle_wait_for(istle_context *context, const istle_wait *wait);
+
+/* What can be done with a descriptor. */
+typedef struct {
+    int descriptor;
+    bool reading;
+    bool writing;
+} istle_event;
+
+/*
+ * How a plugin implements an event loop. It knows nothing about fibers: the core tells it which
+ * descriptors to watch, and it tells the core which ones are ready.
+ *
+ * watch replaces what is watched about a descriptor, which is nothing when the event has neither
+ * reading nor writing. The descriptor may already be closed. It sets *always_ready, which starts as
+ * false, if the descriptor cannot be watched because it never has to wait, as that of a file.
+ *
+ * wait fills in up to capacity events, which are at least one, and their count, which starts as 0.
+ * A descriptor that failed is ready for everything. If block is set, it sleeps until there is some
+ * event, though it may also return without any.
+ *
+ * release, which may be NULL, is called when the context is destroyed. Of this API, it can only use
+ * istle_unpin and istle_free.
+ */
+typedef struct {
+    istle_status (*watch)(istle_context *context, void *data, const istle_event *event,
+                          bool *always_ready);
+    istle_status (*wait)(istle_context *context, void *data, bool block, istle_event *events,
+                         size_t capacity, size_t *count);
+    void (*release)(void *data);
+} istle_event_loop;
+
+/*
+ * Gives the context its event loop, which must outlive it and takes over the data. Faults if there
+ * is one already. Without any, a fiber whose stream is not ready tries again after the others.
+ */
+istle_status istle_event_loop_set(istle_context *context, const istle_event_loop *event_loop,
+                                  void *data);
 
 /* --- Resources --- */
 

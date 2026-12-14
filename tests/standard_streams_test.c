@@ -8,11 +8,13 @@
 #include <string.h>
 #include <unistd.h>
 
+istle_init istle_event_loop_init;
 istle_init istle_standard_streams_init;
 
 /* Evaluates the source with another descriptor in place of a standard one. */
 static bool gives(int standard, int replacement, const char *source, const char *expected) {
     istle_context *context = istle_context_create();
+    CHECK(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK);
     CHECK(istle_plugin_load(context, istle_standard_streams_init) == ISTLE_OK);
     fflush(stdout);
     int original = dup(standard);
@@ -38,8 +40,6 @@ static bool gives(int standard, int replacement, const char *source, const char 
 static void test_input(void) {
     int ends[2];
     CHECK(pipe(ends) == 0);
-    CHECK(gives(STDIN_FILENO, ends[0], "(read standard-input)",
-                "(error :not-ready \"the stream is not ready\")"));
     CHECK(write(ends[1], "hi\n", 3) == 3);
     CHECK(gives(STDIN_FILENO, ends[0], "(read standard-input)", "(buffer \"hi\\n\")"));
     close(ends[1]);

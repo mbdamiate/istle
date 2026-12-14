@@ -48,6 +48,14 @@ struct value core_buffer(struct string *bytes) {
     return (struct value){.type = ISTLE_BUFFER, .as.string = bytes};
 }
 
+struct value core_function(struct function *function) {
+    return (struct value){.type = ISTLE_FUNCTION, .as.function = function};
+}
+
+struct value core_fiber(struct fiber *fiber) {
+    return (struct value){.type = ISTLE_FIBER, .as.fiber = fiber};
+}
+
 struct object core_object(enum object_kind kind) {
     return (struct object){.references = 1, .kind = (uint8_t)kind};
 }
@@ -96,6 +104,7 @@ struct object *core_counted_object(struct value value) {
     case ISTLE_ERROR:
     case ISTLE_FUNCTION:
     case ISTLE_RESOURCE:
+    case ISTLE_FIBER:
         return value.as.object;
     default:
         return NULL;
@@ -181,6 +190,9 @@ void core_release_object(void *pointer) {
             }
             break;
         }
+        case OBJECT_FIBER:
+            drop(core_counted_object(core_fiber_free((struct fiber *)object)), &dead);
+            break;
         }
         istle_free(object);
     }
@@ -218,6 +230,8 @@ const char *core_type_name(istle_type type) {
         return "a function";
     case ISTLE_RESOURCE:
         return "a resource";
+    case ISTLE_FIBER:
+        return "a fiber";
     }
     return "an unknown value";
 }
@@ -422,6 +436,9 @@ static void append_atom(struct text *text, struct value value) {
         append_words(text, "<");
         append_words(text, value.as.resource->type->name);
         append_words(text, ">");
+        break;
+    case ISTLE_FIBER:
+        append_words(text, "<fiber>");
         break;
     }
 }

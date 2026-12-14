@@ -1,0 +1,13 @@
+<function>
+<fiber>
+fiber 1
+fiber 2
+:still-here
+<fiber>
+fiber 3
+<fiber>
+fiber 4
+2
+repl:1:16: first: expected a list or a vector, got an integer
+repl:1:1: wait: the fiber ended with a fault
+repl:1:1: uncaught error: (error :lost "by its fiber")

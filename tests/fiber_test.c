@@ -1,0 +1,455 @@
+#define _DEFAULT_SOURCE  /* glibc hides parts of POSIX from -std=c11 */
+#define _DARWIN_C_SOURCE /* and so does macOS */
+
+#include "istle.h"
+#include "test.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+/* Fibers that wait for real descriptors, for simulated event loops and for functions in C. */
+
+istle_init istle_event_loop_init;
+
+/* --- Streams over descriptors --- */
+
+static istle_status answer_count(istle_context *context, ssize_t count, int descriptor,
+                                 bool writing, istle_stream_answer *answer) {
+    if (count > 0) {
+        answer->count = (size_t)count;
+    } else if (count == 0) {
+        answer->state = ISTLE_STREAM_END;
+    } else if (errno == EAGAIN) {
+        answer->state = ISTLE_STREAM_NOT_READY;
+        answer->wait = (istle_wait){.descriptor = descriptor, .writing = writing};
+    } else {
+        answer->state = ISTLE_STREAM_ERROR;
+        return istle_error(context, "failed", strerror(errno), NULL, &answer->error);
+    }
+    return ISTLE_OK;
+}
+
+static istle_status read_descriptor(istle_context *context, void *data, char *bytes,
+                                    size_t capacity, istle_stream_answer *answer) {
+    int descriptor = *(int *)data;
+    return answer_count(context, read(descriptor, bytes, capacity), descriptor, false, answer);
+}
+
+static istle_status write_descriptor(istle_context *context, void *data, const char *bytes,
+                                     size_t length, istle_stream_answer *answer) {
+    int descriptor = *(int *)data;
+    return answer_count(context, write(descriptor, bytes, length), descriptor, true, answer);
+}
+
+static istle_status close_descriptor(istle_context *context, void *data,
+                                     istle_stream_answer *answer) {
+    (void)context;
+    (void)answer;
+    int *descriptor = data;
+    close(*descriptor);
+    *descriptor = -1;
+    return ISTLE_OK;
+}
+
+static void release_descriptor(void *data) {
+    if (*(int *)data >= 0) {
+        close(*(int *)data);
+    }
+    istle_free(data);
+}
+
+static const istle_stream_operations operations = {
+    .read = read_descriptor, .write = write_descriptor, .close = close_descriptor};
+static const istle_resource_type descriptor_type = {
+    .name = "descriptor", .release = release_descriptor, .stream = &operations};
+
+/* Gives a name to a stream that takes over the descriptor. */
+static void define_descriptor(istle_context *context, const char *name, int descriptor) {
+    int *data = istle_allocate(sizeof *data);
+    *data = descriptor;
+    CHECK(fcntl(descriptor, F_SETFL, O_NONBLOCK) == 0);
+    istle_scope scope = istle_scope_open(context);
+    istle_value stream = istle_resource(context, &descriptor_type, data);
+    CHECK(istle_global_define(context, name, stream) == ISTLE_OK);
+    istle_scope_close(context, scope);
+}
+
+static void define_pipe(istle_context *context, const char *reader, const char *writer) {
+    int ends[2];
+    CHECK(pipe(ends) == 0);
+    define_descriptor(context, reader, ends[0]);
+    define_descriptor(context, writer, ends[1]);
+}
+
+/* --- Simulated streams and event loops --- */
+
+/* A stream that is not ready for a while. Reading gives one byte. */
+struct slow {
+    int descriptor;
+    int not_ready; /* how many of the next operations */
+};
+
+static istle_status read_slow(istle_context *context, void *data, char *bytes, size_t capacity,
+                              istle_stream_answer *answer) {
+    (void)context;
+    (void)capacity;
+    struct slow *slow = data;
+    if (slow->not_ready > 0) {
+        slow->not_ready--;
+        answer->state = ISTLE_STREAM_NOT_READY;
+        answer->wait.descriptor = slow->descriptor;
+        return ISTLE_OK;
+    }
+    bytes[0] = 'x';
+    answer->count = 1;
+    return ISTLE_OK;
+}
+
+static const istle_stream_operations slow_operations = {.read = read_slow};
+static const istle_resource_type slow_type = {.name = "slow", .stream = &slow_operations};
+
+static void define_slow(istle_context *context, struct slow *slow) {
+    istle_scope scope = istle_scope_open(context);
+    CHECK(istle_global_define(context, "slow", istle_resource(context, &slow_type, slow)) ==
+          ISTLE_OK);
+    istle_scope_close(context, scope);
+}
+
+/* An event loop where everything watched is ready at once. */
+struct simulated {
+    istle_event watched;
+    int watches;
+    int released;
+    bool always_ready;
+    bool failing_to_watch;
+    bool failing_to_wait;
+};
+
+static istle_status watch_simulated(istle_context *context, void *data, const istle_event *event,
+                                    bool *always_ready) {
+    (void)context;
+    struct simulated *simulated = data;
+    simulated->watched = *event;
+    simulated->watches++;
+    *always_ready = simulated->always_ready;
+    return simulated->failing_to_watch ? ISTLE_FAULT : ISTLE_OK;
+}
+
+static istle_status wait_simulated(istle_context *context, void *data, bool block,
+                                   istle_event *events, size_t capacity, size_t *count) {
+    (void)block;
+    const struct simulated *simulated = data;
+    if (simulated->failing_to_wait) {
+        return istle_fault(context, "no more waiting");
+    }
+    if (capacity > 1 && (simulated->watched.reading || simulated->watched.writing)) {
+        events[0] = simulated->watched;
+        events[1] = (istle_event){.descriptor = 1000000, .reading = true}; /* unheard of */
+        *count = 2;
+    }
+    return ISTLE_OK;
+}
+
+static void release_simulated(void *data) { ((struct simulated *)data)->released++; }
+
+static const istle_event_loop simulated_loop = {
+    .watch = watch_simulated, .wait = wait_simulated, .release = release_simulated};
+
+/* --- Checks --- */
+
+static istle_context *start(void) {
+    istle_context *context = istle_context_create();
+    CHECK(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK);
+    return context;
+}
+
+static bool is_same(const char *actual, const char *expected) {
+    bool same = strcmp(actual, expected) == 0;
+    if (!same) {
+        fprintf(stderr, "got: %s\n", actual);
+    }
+    return same;
+}
+
+/* Evaluates the source and compares the last value, as text, or the message of the fault. */
+static bool gives(istle_context *context, const char *source, const char *expected) {
+    istle_value result;
+    const char *actual = NULL;
+    size_t length;
+    istle_scope scope = istle_scope_open(context);
+    if (istle_evaluate(context, "t", source, strlen(source), &result) == ISTLE_OK) {
+        istle_get_string(context, istle_to_text(context, result), &actual, &length);
+    } else {
+        actual = istle_fault_message(context);
+    }
+    bool same = is_same(actual, expected);
+    istle_scope_close(context, scope);
+    return same;
+}
+
+static bool faults(istle_context *context, istle_status status, const char *expected) {
+    return status == ISTLE_FAULT && is_same(istle_fault_message(context), expected);
+}
+
+/* --- Tests --- */
+
+/* Each fiber can only go on after the other one has written. */
+static void test_alternating(void) {
+    istle_context *context = start();
+    define_pipe(context, "in-a", "out-a");
+    define_pipe(context, "in-b", "out-b");
+    CHECK(gives(context,
+                "(define play (fn (in out heard n)"
+                "  (if (= n 0)"
+                "    heard"
+                "    (let (bytes (read in) ignored (write out (buffer (+ 1 (get bytes 0)))))"
+                "      (play in out (append heard (get bytes 0)) (- n 1))))))"
+                "(define a (start play in-a out-b [] 4))"
+                "(define b (start play in-b out-a [] 4))"
+                "(write out-a (buffer 1))"
+                "[(wait a) (wait b)]",
+                "[[1 3 5 7] [2 4 6 8]]"));
+    CHECK(istle_run(context) == ISTLE_OK);
+    istle_context_destroy(context);
+}
+
+/* More than a pipe holds, so both have to wait for each other many times. */
+static void test_full_pipe(void) {
+    istle_context *context = start();
+    define_pipe(context, "in", "out");
+    CHECK(
+        gives(context,
+              "(define grow (fn (bytes n) (if (= n 0) bytes (grow (buffer bytes bytes) (- n 1)))))"
+              "(define write-all (fn (bytes)"
+              "  (if (empty? bytes) (close out) (write-all (try (write out bytes))))))"
+              "(define count (fn (total)"
+              "  (let (bytes (read in)) (if bytes (count (+ total (length bytes))) total))))"
+              "(define writer (start write-all (grow (buffer \"0123456789abcdef\") 16)))"
+              "[(count 0) (wait writer)]",
+              "[1048576 nil]"));
+    istle_context_destroy(context);
+}
+
+/* One fiber reads from a descriptor while another one writes to it. */
+static void test_both_directions(void) {
+    istle_context *context = start();
+    int ends[2];
+    CHECK(socketpair(AF_UNIX, SOCK_STREAM, 0, ends) == 0);
+    define_descriptor(context, "near", ends[0]);
+    define_descriptor(context, "far", ends[1]);
+    CHECK(gives(context,
+                "(define reader (start read near))"
+                "(define fill-up (fn (bytes n) (if (= n 0) n (do (write near bytes) "
+                "  (fill-up bytes (- n 1))))))"
+                "(define chunk (buffer \"0123456789abcdef0123456789abcdef0123456789abcdef\"))"
+                "(define writer (start fill-up chunk 50000))"
+                "(define drain (fn (total) (if (< total 2400000)"
+                "  (drain (+ total (length (read far)))) total)))"
+                "(pause)"
+                "(write far (buffer \"hi\"))"
+                "[(wait reader) (drain 0) (wait writer)]",
+                "[(buffer \"hi\") 2400000 0]"));
+    istle_context_destroy(context);
+}
+
+static void test_close_while_waiting(void) {
+    istle_context *context = start();
+    define_pipe(context, "in", "out");
+    CHECK(gives(context, "(define reader (start read in)) (pause) (close in) 1", "1"));
+    CHECK(faults(context, istle_run(context), "t:1:16: cannot read from a closed stream"));
+    CHECK(istle_run(context) == ISTLE_OK);
+    CHECK(gives(context, "(wait reader)", "t:1:1: wait: the fiber ended with a fault"));
+    istle_context_destroy(context);
+}
+
+/* A fault ends only its own fiber and the evaluation that was waiting. */
+static void test_fault_elsewhere(void) {
+    istle_context *context = start();
+    define_pipe(context, "in", "out");
+    CHECK(gives(context,
+                "(define survivor (start (fn () (do (pause) (pause) (pause) :alive))))"
+                "(start (fn () (do (pause) (first 1))))"
+                "(read in)",
+                "t:1:96: first: expected a list or a vector, got an integer"));
+    CHECK(istle_run(context) == ISTLE_OK);
+    CHECK(gives(context, "(wait survivor)", ":alive"));
+    /* The pipe can be watched again. */
+    CHECK(gives(context, "(start write out (buffer 65)) (read in)", "(buffer \"A\")"));
+    istle_context_destroy(context);
+}
+
+static void test_errors(void) {
+    istle_context *context = start();
+    /* Nobody can wait for the first, and nobody does for the second. */
+    CHECK(gives(context, "(start error :a \"first\") 1", "1"));
+    CHECK(gives(context, "(define f (start error :b \"second\")) 1", "1"));
+    CHECK(faults(context, istle_run(context), "t:1:1: uncaught error: (error :a \"first\")"));
+    CHECK(faults(context, istle_run(context), "t:1:11: uncaught error: (error :b \"second\")"));
+    CHECK(istle_run(context) == ISTLE_OK);
+    CHECK(gives(context, "(wait f)", "(error :b \"second\")"));
+    /* The last reference to this one goes away after it ended. */
+    CHECK(gives(context, "(define g (start error :c \"third\")) (pause) (define g 1)",
+                "t:1:11: uncaught error: (error :c \"third\")"));
+    /* Two at once become two faults. */
+    CHECK(gives(context, "(do (start error :d \"d\") (start error :e \"e\") (pause) 1)",
+                "t:1:5: uncaught error: (error :d \"d\")"));
+    CHECK(faults(context, istle_run(context), "t:1:26: uncaught error: (error :e \"e\")"));
+    CHECK(istle_run(context) == ISTLE_OK);
+    istle_context_destroy(context);
+}
+
+static void test_stuck(void) {
+    istle_context *context = start();
+    CHECK(gives(context,
+                "(define f (start (fn () (wait g)))) (define g (start (fn () (wait f)))) 1", "1"));
+    CHECK(faults(context, istle_run(context),
+                 "t:1:25: cannot go on: every fiber waits for another one"));
+    CHECK(faults(context, istle_run(context), "t:1:61: wait: the fiber ended with a fault"));
+    CHECK(istle_run(context) == ISTLE_OK);
+    CHECK(gives(context, "(define h (start (fn () (wait h)))) (wait h)",
+                "t:1:37: cannot go on: every fiber waits for another one"));
+    istle_context_destroy(context);
+}
+
+static void test_wait_for(void) {
+    istle_context *context = start();
+    define_pipe(context, "in", "out");
+    int ends[2];
+    CHECK(pipe(ends) == 0);
+    define_descriptor(context, "other-out", ends[1]);
+    CHECK(gives(context, "(define f (start (fn () (do (pause) (write other-out (buffer 1)) 2)))) 1",
+                "1"));
+    /* The descriptor becomes ready because the fiber runs. */
+    istle_wait wait = {.descriptor = ends[0]};
+    CHECK(istle_wait_for(context, &wait) == ISTLE_OK);
+    char byte = 0;
+    CHECK(read(ends[0], &byte, 1) == 1 && byte == 1);
+
+    /* Without a descriptor, the others get one turn. */
+    CHECK(gives(context, "(define n (start (fn () (do (pause) 3)))) 1", "1"));
+    wait.descriptor = -1;
+    CHECK(istle_wait_for(context, &wait) == ISTLE_OK);
+    CHECK(istle_wait_for(context, &wait) == ISTLE_OK);
+
+    CHECK(gives(context, "(start first 1) 1", "1"));
+    wait.descriptor = ends[0];
+    CHECK(faults(context, istle_wait_for(context, &wait),
+                 "t:1:1: first: expected a list or a vector, got an integer"));
+    close(ends[0]);
+    istle_context_destroy(context);
+}
+
+static istle_status evaluate_inside(istle_context *context, size_t count,
+                                    const istle_value *arguments, istle_value *result) {
+    const char *source;
+    size_t length;
+    if (count != 1 || istle_get_string(context, arguments[0], &source, &length) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    return istle_evaluate(context, "inside", source, length, result);
+}
+
+static istle_status inside_init(istle_context *context) {
+    if (istle_plugin_declare(context, "inside", ISTLE_ABI_VERSION) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    return istle_function_register(context, "evaluate", evaluate_inside);
+}
+
+/* Code that functions in C and macros run can wait too, while the other fibers go on. */
+static void test_nested(void) {
+    istle_context *context = start();
+    define_pipe(context, "in", "out");
+    CHECK(istle_plugin_load(context, inside_init) == ISTLE_OK);
+    CHECK(
+        gives(context, "(start write out (buffer 65)) (evaluate \"(read in)\")", "(buffer \"A\")"));
+    CHECK(gives(context,
+                "(define later (macro () (read in)))"
+                "(define writer (start (fn () (do (pause) (write out (buffer 66))))))"
+                "(later)",
+                "(buffer \"B\")"));
+    CHECK(gives(context, "(define f (start evaluate \"(wait f)\")) (wait f)",
+                "inside:1:1: cannot go on: every fiber waits for another one"));
+    istle_context_destroy(context);
+}
+
+static void test_simulated_loops(void) {
+    struct simulated simulated = {0};
+    struct slow slow = {.descriptor = 7, .not_ready = 2};
+    istle_context *context = istle_context_create();
+    CHECK(istle_event_loop_set(context, &simulated_loop, &simulated) == ISTLE_OK);
+    CHECK(faults(context, istle_event_loop_set(context, &simulated_loop, NULL),
+                 "there is an event loop already"));
+    define_slow(context, &slow);
+    CHECK(gives(context, "(read slow)", "(buffer \"x\")"));
+    CHECK(simulated.watches == 4 && !simulated.watched.reading); /* on and off, twice */
+
+    /* Fibers that wait for the same thing share a watch. */
+    slow.not_ready = 2;
+    CHECK(gives(context,
+                "(define a (start read slow)) (define b (start read slow)) [(wait a) (wait b)]",
+                "[(buffer \"x\") (buffer \"x\")]"));
+    CHECK(simulated.watches == 6);
+
+    slow.not_ready = 1;
+    simulated.always_ready = true;
+    CHECK(gives(context, "(read slow)", "(buffer \"x\")"));
+    simulated.always_ready = false;
+
+    slow.not_ready = 1;
+    simulated.failing_to_watch = true;
+    CHECK(gives(context, "(read slow)", "t:1:1: the event loop faulted without a message"));
+    simulated.failing_to_watch = false;
+
+    slow.not_ready = 1;
+    simulated.failing_to_wait = true;
+    CHECK(gives(context, "(read slow)", "t:1:1: no more waiting"));
+    simulated.failing_to_wait = false;
+
+    /* Some still wait when the context goes away. */
+    slow.not_ready = 1;
+    CHECK(gives(context, "(define a (start read slow)) (pause) (define b (start wait a)) 1", "1"));
+    CHECK(simulated.released == 0);
+    istle_context_destroy(context);
+    CHECK(simulated.released == 1);
+}
+
+/* Trying again is all that a fiber can do, after the others had their turn. */
+static void test_without_loop(void) {
+    struct slow slow = {.descriptor = 7, .not_ready = 3};
+    istle_context *context = istle_context_create();
+    define_slow(context, &slow);
+    CHECK(gives(context, "(define other (start (fn () (pause)))) (read slow) (wait other)", "nil"));
+    CHECK(slow.not_ready == 0);
+    istle_context_destroy(context);
+}
+
+/* A file never has to wait, whatever the stream says. */
+static void test_file(void) {
+    struct slow slow = {.descriptor = open(__FILE__, O_RDONLY), .not_ready = 2};
+    CHECK(slow.descriptor >= 0);
+    istle_context *context = start();
+    define_slow(context, &slow);
+    CHECK(gives(context, "(read slow)", "(buffer \"x\")"));
+    istle_context_destroy(context);
+    close(slow.descriptor);
+}
+
+int main(void) {
+    RUN(test_alternating);
+    RUN(test_full_pipe);
+    RUN(test_both_directions);
+    RUN(test_close_while_waiting);
+    RUN(test_fault_elsewhere);
+    RUN(test_errors);
+    RUN(test_stuck);
+    RUN(test_wait_for);
+    RUN(test_nested);
+    RUN(test_simulated_loops);
+    RUN(test_without_loop);
+    RUN(test_file);
+    return test_report("fiber");
+}

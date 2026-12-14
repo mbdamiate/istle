@@ -1,0 +1,42 @@
+; Fibers take turns, in the order in which they are ready.
+(define say
+  (fn (name n)
+    (if (= n 0)
+      name
+      (do
+        (print name n)
+        (pause)
+        (say name (- n 1))))))
+(define a (start say "a" 3))
+(define b (start say "b" 2))
+(print "started" a (= a a) (= a b))
+(print (wait a) (wait b) (wait a))
+
+; start never runs the fiber at once, and its arguments are already values.
+(let (f (start print "second"))
+  (print "first")
+  (wait f))
+
+; An error is the value of a fiber like any other.
+(define divide
+  (fn (a b)
+    (if (= b 0) (error :division-by-zero "no") (- a b))))
+(print (error-data (wait (start divide 1 0))))
+(define total (fn () (+ (try (wait (start divide 5 1))) (try (wait (start divide 5 0))))))
+(print (error? (total)))
+
+; Fibers can pause anywhere: in arguments, vectors, bindings, conditions and templates.
+(define later (fn (x) (do (pause) x)))
+(print (+ (later 1) (later 2)) [(later 3) (later [4])])
+(print (let (x (later 5) y (+ x 1)) (if (later nil) x (later y))))
+(print (template (a (fill (later 7)) [(fill-all (later [8 9]))])))
+
+; Many at once, each with its own stack.
+(define deep (fn (n) (if (= n 0) (later 0) (+ 1 (deep (- n 1))))))
+(define start-all (fn (n) (if (= n 0) () (prepend (start deep n) (start-all (- n 1))))))
+(define sum (fn (fibers) (if (empty? fibers) 0 (+ (wait (first fibers)) (sum (rest fibers))))))
+(print (sum (start-all 200)))
+
+; The program ends when all of them have ended.
+(start (fn () (do (pause) (pause) (print "last"))))
+(print "end of the file")

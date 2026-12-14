@@ -1,0 +1,2 @@
+fault-fiber-arguments.ist:2:1: start: the function expected 2 arguments, got 1
+exit status 1

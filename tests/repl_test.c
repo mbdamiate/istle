@@ -17,6 +17,7 @@
 
 /* Runs the REPL in a simulated terminal. Without a terminal it is tested by tests/lang.sh. */
 
+istle_init istle_event_loop_init;
 istle_init istle_standard_streams_init;
 istle_init istle_repl_init;
 
@@ -31,7 +32,8 @@ static const char *program;
 
 static int run_repl(void) {
     istle_context *context = istle_context_create();
-    bool passed = istle_plugin_load(context, istle_standard_streams_init) == ISTLE_OK &&
+    bool passed = istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK &&
+                  istle_plugin_load(context, istle_standard_streams_init) == ISTLE_OK &&
                   istle_plugin_load(context, istle_repl_init) == ISTLE_OK &&
                   istle_evaluate(context, "t", "(repl)", 6, NULL) == ISTLE_OK;
     istle_context_destroy(context);
@@ -157,6 +159,21 @@ static void test_paste(void) {
     CHECK(ends(&session));
 }
 
+/* Other fibers run and fault while a line is being edited, and the line survives. */
+static void test_fibers(void) {
+    CHECK(start(&session));
+    CHECK(
+        type(&session, "> ", "(define say (fn (n) (do (pause) (print \"fiber\" n) (first n))))\r"));
+    CHECK(type(&session, "> ", "(start say 7)\r") && expect(&session, "<fiber>\r\n"));
+    CHECK(expect(&session, "fiber 7\r\n"));
+    CHECK(expect(&session, "first: expected a list or a vector, got an integer\r\n"));
+    CHECK(expect(&session, "> ") && write(session.terminal, "(+ 1", 4) == 4);
+    CHECK(expect(&session, "(+ 1") && write(session.terminal, " 2)\r", 4) == 4);
+    CHECK(expect(&session, "\r\n3\r\n"));
+    CHECK(type(&session, "> ", CTRL_D));
+    CHECK(ends(&session));
+}
+
 int main(int argc, char **argv) {
     if (argc > 1) {
         return run_repl();
@@ -165,5 +182,6 @@ int main(int argc, char **argv) {
     RUN(test_lines);
     RUN(test_cancel);
     RUN(test_paste);
+    RUN(test_fibers);
     return test_report("repl");
 }

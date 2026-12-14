@@ -1,33 +1,25 @@
 #include "internal.h"
 
 /*
- * Every nested evaluation takes the stack of the functions in its path. Merging functions that
- * evaluate into one would add up the variables of all of them.
+ * The evaluator (ADR-016). It walks the code without recursion: what is in progress is in the
+ * stacks of the fiber, so stopping between two steps is all that a pause takes.
+ *
+ * Each step works on the innermost activation and says what comes next.
  */
-#if defined(__GNUC__)
-#define SEPARATE_FRAME __attribute__((noinline))
-#else
-#define SEPARATE_FRAME
-#endif
-
-/*
- * An expression is always the first element of some node: an element of a list, of a function body
- * or of the program. Passing that node around gives every expression a position. The items of a
- * vector have no node, so they get a temporary one.
- */
-
-/* What an evaluation is working on. A tail call replaces it instead of recursing. */
-struct activation {
-    const struct node *at;
-    struct frame *scope;      /* owned */
-    struct function *running; /* owned; keeps the code under evaluation alive */
-    enum place place;
-};
 
 enum step {
-    STEP_FAULT, /* or an error is propagating */
-    STEP_DONE,  /* the result is set */
-    STEP_AGAIN  /* the activation moved on to another expression */
+    STEP_START,  /* the innermost expression has not started */
+    STEP_VALUE,  /* there is a value for the innermost expression, which asked for it */
+    STEP_RETURN, /* there is a value for the expression around the innermost one, which is done */
+    STEP_CALL,   /* the innermost expression has a function and its arguments */
+    STEP_PAUSE,
+    STEP_FAULT
+};
+
+struct evaluator {
+    istle_context *context;
+    struct fiber *fiber;
+    struct value value; /* after STEP_VALUE and STEP_RETURN */
 };
 
 static size_t list_length(const struct node *list) {
@@ -86,25 +78,6 @@ static struct value parameter_name(const istle_context *context, struct value pa
     return core_is_rest_parameter(context, parameter) ? parameter.as.list->rest->first : parameter;
 }
 
-/* Evaluates all but the last expression, which is left to the activation. */
-static enum step step_body(istle_context *context, struct activation *activation,
-                           const struct node *body, struct value *result) {
-    if (body == NULL) {
-        *result = core_nil();
-        return STEP_DONE;
-    }
-    /* Moves on before anything can fault: after a call, the previous expression may be gone. */
-    for (activation->at = body; body->rest != NULL; body = body->rest, activation->at = body) {
-        struct value ignored;
-        if (core_evaluate(context, body, activation->scope, activation->place, &ignored) !=
-                ISTLE_OK ||
-            core_discard(context, body, ignored) != ISTLE_OK) {
-            return STEP_FAULT;
-        }
-    }
-    return STEP_AGAIN;
-}
-
 /* Checks a list of parameters, which only the last one may follow with (rest name). */
 static istle_status check_parameters(istle_context *context, const char *form,
                                      const struct node *parameters) {
@@ -127,10 +100,110 @@ static istle_status check_parameters(istle_context *context, const char *form,
     return ISTLE_OK;
 }
 
+/* --- Stacks --- */
+
+static struct activation *innermost(const struct evaluator *evaluator) {
+    return &evaluator->fiber->activations[evaluator->fiber->activation_count - 1];
+}
+
+static void keep_value(struct fiber *fiber, struct value value) {
+    fiber->values = core_make_room(fiber->values, fiber->value_count, &fiber->value_capacity,
+                                   sizeof fiber->values[0]);
+    fiber->values[fiber->value_count++] = value;
+}
+
+static void drop_values(struct fiber *fiber, size_t base) {
+    while (fiber->value_count > base) {
+        core_release(fiber->values[--fiber->value_count]);
+    }
+}
+
+/* Takes over the scope. Moves the activations, so pointers to them are lost. */
+static void push(struct fiber *fiber, enum work work, enum place place, const struct node *at,
+                 struct frame *scope) {
+    fiber->activations = core_make_room(fiber->activations, fiber->activation_count,
+                                        &fiber->activation_capacity, sizeof fiber->activations[0]);
+    fiber->activations[fiber->activation_count++] = (struct activation){
+        .work = work, .place = place, .at = at, .scope = scope, .base = fiber->value_count};
+}
+
+static void pop(struct fiber *fiber) {
+    struct activation activation = fiber->activations[--fiber->activation_count];
+    core_release_object(activation.scope);
+    core_release_object(activation.running);
+}
+
+void core_prepare_expression(struct fiber *fiber, const struct node *at) {
+    push(fiber, WORK_START, TOP_LEVEL, at, NULL);
+}
+
+void core_prepare_call(struct fiber *fiber, struct value function) {
+    if (fiber->activation_count == 0) {
+        push(fiber, WORK_CALL, TOP_LEVEL, &fiber->origin, NULL);
+    }
+    keep_value(fiber, function);
+}
+
+void core_prepare_argument(struct fiber *fiber, struct value argument) {
+    keep_value(fiber, argument);
+}
+
+void core_unwind(istle_context *context, struct fiber *fiber) {
+    while (fiber->activation_count > 0) {
+        core_locate_fault(context, fiber->activations[fiber->activation_count - 1].at->position);
+        pop(fiber);
+    }
+    drop_values(fiber, 0); /* last, as they keep some of the code alive */
+}
+
+/* --- Steps --- */
+
+static enum step give(struct evaluator *evaluator, struct value value) {
+    evaluator->value = value;
+    return STEP_RETURN;
+}
+
+/* Starts an inner expression. Those without any of their own are done right away. */
+static enum step ask(struct evaluator *evaluator, const struct node *at) {
+    struct value form = at->first;
+    istle_status status = ISTLE_OK;
+    const struct activation *activation = innermost(evaluator);
+    if (form.type == ISTLE_SYMBOL) {
+        status = look_up(evaluator->context, form.as.symbol, activation->scope, &evaluator->value);
+    } else if (form.type != ISTLE_VECTOR && (form.type != ISTLE_LIST || form.as.list == NULL)) {
+        evaluator->value = core_retain(form);
+    } else if (evaluator->fiber->activation_count == CORE_MAX_EVALUATION_DEPTH) {
+        status = core_fault(evaluator->context, "evaluation is nested too deeply");
+    } else {
+        core_retain_object(activation->scope);
+        push(evaluator->fiber, WORK_START, activation->place, at, activation->scope);
+        return STEP_START;
+    }
+    if (status != ISTLE_OK) {
+        core_locate_fault(evaluator->context, at->position);
+        return STEP_FAULT;
+    }
+    return STEP_VALUE;
+}
+
+/* The last expression of a body takes the place of the current one. */
+static enum step start_body(struct evaluator *evaluator, const struct node *body) {
+    if (body == NULL) {
+        return give(evaluator, core_nil());
+    }
+    struct activation *activation = innermost(evaluator);
+    activation->at = body;
+    if (body->rest == NULL) {
+        return STEP_START;
+    }
+    activation->work = WORK_BODY;
+    return ask(evaluator, body);
+}
+
 /* Makes the function of a fn or of a macro. */
-SEPARATE_FRAME static istle_status make_function(istle_context *context, const char *form,
-                                                 const struct node *operands, struct frame *scope,
-                                                 struct value *result) {
+static istle_status make_function(istle_context *context, const char *form,
+                                  const struct node *operands, struct frame *scope,
+                                  struct value *result) {
     if (operands == NULL || operands->first.type != ISTLE_LIST) {
         return core_fault(context, "%s: expected a list of parameters", form);
     }
@@ -141,14 +214,13 @@ SEPARATE_FRAME static istle_status make_function(istle_context *context, const c
     core_retain_object(parameters);
     core_retain_object(operands->rest);
     core_retain_object(scope);
-    *result =
-        (struct value){.type = ISTLE_FUNCTION,
-                       .as.function = core_function_new(NULL, parameters, operands->rest, scope)};
+    *result = core_function(core_function_new(NULL, parameters, operands->rest, scope));
     return ISTLE_OK;
 }
 
-SEPARATE_FRAME static enum step step_define(istle_context *context, struct activation *activation,
-                                            const struct node *operands, struct value *result) {
+static enum step start_define(struct evaluator *evaluator, const struct node *operands) {
+    istle_context *context = evaluator->context;
+    struct activation *activation = innermost(evaluator);
     if (list_length(operands) != 2) {
         core_fault(context, "define: expected a name and a value");
         return STEP_FAULT;
@@ -160,7 +232,6 @@ SEPARATE_FRAME static enum step step_define(istle_context *context, struct activ
     if (check_name(context, operands->first) != ISTLE_OK) {
         return STEP_FAULT;
     }
-    struct symbol *name = operands->first.as.symbol;
     struct value value = operands->rest->first;
     if (core_special(value) == SPECIAL_MACRO) {
         struct value function;
@@ -168,380 +239,453 @@ SEPARATE_FRAME static enum step step_define(istle_context *context, struct activ
             ISTLE_OK) {
             return STEP_FAULT;
         }
-        core_define_macro(name, function);
-        *result = core_nil();
-        return STEP_DONE;
+        core_define_macro(operands->first.as.symbol, function);
+        return give(evaluator, core_nil());
     }
-    if (core_evaluate(context, operands->rest, activation->scope, activation->place, result) !=
-        ISTLE_OK) {
-        return STEP_FAULT;
-    }
-    core_define(name, core_retain(*result));
-    return STEP_DONE;
+    activation->work = WORK_DEFINE;
+    return ask(evaluator, operands->rest);
 }
 
-SEPARATE_FRAME static enum step step_let(istle_context *context, struct activation *activation,
-                                         const struct node *operands, struct value *result) {
-    if (operands == NULL || operands->first.type != ISTLE_LIST ||
-        list_length(operands->first.as.list) % 2 != 0) {
-        core_fault(context, "let: expected a list of names and values");
+/* Goes on from the binding that comes next. */
+static enum step bind_names(struct evaluator *evaluator) {
+    const struct activation *activation = innermost(evaluator);
+    if (activation->next == NULL) {
+        return start_body(evaluator, activation->at->first.as.list->rest->rest);
+    }
+    if (check_name(evaluator->context, activation->next->first) != ISTLE_OK) {
         return STEP_FAULT;
     }
+    return ask(evaluator, activation->next->rest);
+}
+
+static enum step start_let(struct evaluator *evaluator, const struct node *operands) {
+    if (operands == NULL || operands->first.type != ISTLE_LIST ||
+        list_length(operands->first.as.list) % 2 != 0) {
+        core_fault(evaluator->context, "let: expected a list of names and values");
+        return STEP_FAULT;
+    }
+    struct activation *activation = innermost(evaluator);
     if (activation->place == TOP_LEVEL) {
         activation->place = INSIDE_LET;
     }
-    for (const struct node *name = operands->first.as.list; name != NULL; name = name->rest->rest) {
-        struct value value;
-        if (check_name(context, name->first) != ISTLE_OK ||
-            core_evaluate(context, name->rest, activation->scope, activation->place, &value) !=
-                ISTLE_OK) {
-            return STEP_FAULT;
-        }
-        activation->scope = core_frame_new(activation->scope, name->first.as.symbol, value);
-    }
-    return step_body(context, activation, operands->rest, result);
+    activation->work = WORK_LET;
+    activation->next = operands->first.as.list;
+    return bind_names(evaluator);
 }
 
-static enum step step_if(istle_context *context, struct activation *activation,
-                         const struct node *operands, struct value *result) {
+static enum step start_if(struct evaluator *evaluator, const struct node *operands) {
     size_t count = list_length(operands);
     if (count != 2 && count != 3) {
-        core_fault(context, "if: expected a condition and one or two expressions");
+        core_fault(evaluator->context, "if: expected a condition and one or two expressions");
         return STEP_FAULT;
     }
-    struct value condition;
-    if (core_evaluate(context, operands, activation->scope, activation->place, &condition) !=
-        ISTLE_OK) {
-        return STEP_FAULT;
-    }
-    const struct node *branch = is_true(condition) ? operands->rest : operands->rest->rest;
-    core_release(condition);
-    if (branch == NULL) {
-        *result = core_nil();
-        return STEP_DONE;
-    }
-    activation->at = branch;
-    return STEP_AGAIN;
+    innermost(evaluator)->work = WORK_IF;
+    return ask(evaluator, operands);
 }
 
-static enum step step_quote(istle_context *context, const struct node *operands,
-                            struct value *result) {
+static enum step start_quote(struct evaluator *evaluator, const struct node *operands) {
     if (list_length(operands) != 1) {
-        core_fault(context, "quote: expected one form");
+        core_fault(evaluator->context, "quote: expected one form");
         return STEP_FAULT;
     }
-    *result = core_retain(operands->first);
-    return STEP_DONE;
+    return give(evaluator, core_retain(operands->first));
 }
 
-SEPARATE_FRAME static enum step step_template(istle_context *context,
-                                              const struct activation *activation,
-                                              const struct node *operands, struct value *result) {
+static enum step start_try(struct evaluator *evaluator, const struct node *operands) {
     if (list_length(operands) != 1) {
-        core_fault(context, "template: expected one form");
+        core_fault(evaluator->context, "try: expected one expression");
         return STEP_FAULT;
     }
-    istle_status status =
-        core_fill_template(context, operands->first, activation->scope, activation->place, result);
-    return status == ISTLE_OK ? STEP_DONE : STEP_FAULT;
+    innermost(evaluator)->work = WORK_TRY;
+    return ask(evaluator, operands);
 }
 
-static enum step step_try(istle_context *context, const struct activation *activation,
-                          const struct node *operands, struct value *result) {
+/* --- Expressions that keep several values --- */
+
+static enum step finish_vector(struct evaluator *evaluator) {
+    struct fiber *fiber = evaluator->fiber;
+    size_t first = innermost(evaluator)->base + 1;
+    struct vector *vector = core_vector_new();
+    for (size_t i = first; i < fiber->value_count; i++) {
+        vector = core_vector_append(vector, fiber->values[i]);
+    }
+    fiber->value_count = first;
+    drop_values(fiber, first - 1);
+    return give(evaluator, core_vector(vector));
+}
+
+static enum step finish_template(struct evaluator *evaluator) {
+    const struct activation *activation = innermost(evaluator);
+    struct value form = activation->at->first.as.list->rest->first;
+    struct value result;
+    istle_status status = core_fill_template(
+        evaluator->context, form, evaluator->fiber->values + activation->base + 1, &result);
+    drop_values(evaluator->fiber, activation->base);
+    return status == ISTLE_OK ? give(evaluator, result) : STEP_FAULT;
+}
+
+static enum step finish(struct evaluator *evaluator) {
+    switch (innermost(evaluator)->work) {
+    case WORK_VECTOR:
+        return finish_vector(evaluator);
+    case WORK_TEMPLATE:
+        return finish_template(evaluator);
+    default:
+        return STEP_CALL;
+    }
+}
+
+/* Evaluates the expressions one by one, then finishes. */
+static enum step start_all(struct evaluator *evaluator, enum work work,
+                           const struct node *expressions) {
+    struct activation *activation = innermost(evaluator);
+    activation->work = work;
+    activation->next = expressions;
+    return expressions == NULL ? finish(evaluator) : ask(evaluator, expressions);
+}
+
+/* The items of a vector become a list, which gives them positions and is the first value. */
+static enum step start_vector(struct evaluator *evaluator, const struct vector *form) {
+    struct node *items = core_vector_to_list(form);
+    keep_value(evaluator->fiber, core_list(items));
+    return start_all(evaluator, WORK_VECTOR, items);
+}
+
+/* Here the first value is the list of expressions in the gaps. */
+static enum step start_template(struct evaluator *evaluator, const struct node *operands) {
     if (list_length(operands) != 1) {
-        core_fault(context, "try: expected one expression");
+        core_fault(evaluator->context, "template: expected one form");
         return STEP_FAULT;
     }
-    if (core_evaluate(context, operands, activation->scope, activation->place, result) !=
-        ISTLE_OK) {
+    struct node *gaps;
+    if (core_template_gaps(evaluator->context, operands->first, &gaps) != ISTLE_OK) {
         return STEP_FAULT;
     }
-    if (result->type != ISTLE_ERROR) {
-        return STEP_DONE;
-    }
-    if (activation->place == INSIDE_FUNCTION) {
-        context->propagating = true;
-        context->propagated = *result;
-    } else {
-        core_fault_uncaught(context, *result);
-        core_release(*result);
-    }
-    return STEP_FAULT;
+    keep_value(evaluator->fiber, core_list(gaps));
+    return start_all(evaluator, WORK_TEMPLATE, gaps);
 }
 
-/* Calls a function of the core or of a plugin, in a scope of its own (ADR-010). */
-SEPARATE_FRAME static istle_status call_native(istle_context *context,
-                                               const struct activation *activation,
-                                               istle_function *native, const struct node *operands,
-                                               struct value *result) {
-    istle_value few[4];
-    size_t count = list_length(operands);
-    istle_value *arguments =
-        count <= sizeof few / sizeof few[0] ? few : istle_allocate(count * sizeof *arguments);
-    istle_scope scope = istle_scope_open(context);
-    istle_status status = ISTLE_OK;
-    for (size_t i = 0; i < count && status == ISTLE_OK; i++, operands = operands->rest) {
-        struct value argument;
-        status = core_evaluate(context, operands, activation->scope, activation->place, &argument);
-        if (status == ISTLE_OK) {
-            arguments[i] = core_handle(context, argument);
-        }
+/* Here the first value is the function. */
+static enum step start_call(struct evaluator *evaluator, const struct node *call) {
+    if (call->first.type == ISTLE_SYMBOL && call->first.as.symbol->macro &&
+        find_local(call->first.as.symbol, innermost(evaluator)->scope) == NULL) {
+        core_fault(evaluator->context,
+                   "%s is a macro, and was not defined before the whole expression",
+                   call->first.as.symbol->name);
+        return STEP_FAULT;
     }
-    if (status == ISTLE_OK) {
-        istle_value handle = istle_nil(context);
-        core_clear_fault(context);
-        status = native(context, count, arguments, &handle);
-        if (status == ISTLE_OK) {
-            *result = core_retain(handle->value);
-        } else if (context->fault == NULL) {
-            core_fault(context, "function faulted without a message");
-        }
-    }
-    istle_scope_close(context, scope);
-    if (arguments != few) {
-        istle_free(arguments);
-    }
-    return status == ISTLE_OK ? ISTLE_OK : ISTLE_FAULT;
+    return start_all(evaluator, WORK_CALL, call);
 }
 
-static istle_status check_argument_count(istle_context *context, const struct function *function,
-                                         const struct node *call) {
+/* --- Calls --- */
+
+istle_status core_check_argument_count(istle_context *context, const char *subject,
+                                       const char *separator, const struct function *function,
+                                       size_t count) {
     size_t expected = 0;
     bool more = false; /* whether a rest parameter takes any others */
     for (const struct node *node = function->parameters; node != NULL; node = node->rest) {
         more = core_is_rest_parameter(context, node->first);
         expected += more ? 0 : 1;
     }
-    size_t count = list_length(call->rest);
-    if (count == expected || (more && count > expected)) {
+    if (function->native != NULL || count == expected || (more && count > expected)) {
         return ISTLE_OK;
     }
-    bool named = call->first.type == ISTLE_SYMBOL;
-    return core_fault(context, "%s%sexpected %s%zu argument%s, got %zu",
-                      named ? call->first.as.symbol->name : "", named ? ": " : "",
+    return core_fault(context, "%s%sexpected %s%zu argument%s, got %zu", subject, separator,
                       more ? "at least " : "", expected, expected == 1 ? "" : "s", count);
 }
 
-static istle_status evaluate_list(istle_context *context, const struct activation *activation,
-                                  const struct node *expressions, struct node **result) {
-    struct node *first = NULL;
-    struct node **tail = &first;
-    for (; expressions != NULL; expressions = expressions->rest) {
-        struct value value;
-        if (core_evaluate(context, expressions, activation->scope, activation->place, &value) !=
-            ISTLE_OK) {
-            core_release_object(first);
-            return ISTLE_FAULT;
-        }
-        *tail = core_node_new(value, NULL);
-        tail = &(*tail)->rest;
+/* Checks the function before its arguments are evaluated. */
+static istle_status check_call(istle_context *context, struct value function,
+                               const struct node *call) {
+    if (function.type != ISTLE_FUNCTION) {
+        return core_fault(context, "cannot call %s", core_type_name(function.type));
     }
-    *result = first;
-    return ISTLE_OK;
+    bool named = call->first.type == ISTLE_SYMBOL;
+    return core_check_argument_count(context, named ? call->first.as.symbol->name : "",
+                                     named ? ": " : "", function.as.function,
+                                     list_length(call->rest));
 }
 
 /*
- * Gives a scope with the arguments of a call, evaluated in an activation. Without one, the
- * arguments are the code itself, as a macro receives them.
+ * Gives names to the arguments, which are the last values, and takes them over. Those of a macro
+ * also come as the list of them in the code, which has their positions.
  */
-static istle_status bind_arguments(istle_context *context, const struct activation *activation,
-                                   const struct function *function, const struct node *call,
-                                   struct frame **result) {
-    if (check_argument_count(context, function, call) != ISTLE_OK) {
-        return ISTLE_FAULT;
-    }
+static struct frame *bind_arguments(istle_context *context, struct fiber *fiber,
+                                    const struct function *function, size_t base,
+                                    const struct node *code) {
     struct frame *scope = function->scope;
     core_retain_object(scope);
-    const struct node *operand = call->rest;
+    size_t next = base;
     for (const struct node *node = function->parameters; node != NULL; node = node->rest) {
-        bool more = core_is_rest_parameter(context, node->first);
         struct value argument;
-        istle_status status = ISTLE_OK;
-        if (activation == NULL) {
-            argument = core_retain(more ? core_list((struct node *)operand) : operand->first);
-        } else if (more) {
-            struct node *arguments;
-            status = evaluate_list(context, activation, operand, &arguments);
-            argument = core_list(status == ISTLE_OK ? arguments : NULL);
+        if (!core_is_rest_parameter(context, node->first)) {
+            argument = fiber->values[next++];
+            code = code == NULL ? NULL : code->rest;
+        } else if (code != NULL) {
+            argument = core_retain(core_list((struct node *)code));
+            drop_values(fiber, next);
         } else {
-            status =
-                core_evaluate(context, operand, activation->scope, activation->place, &argument);
-        }
-        if (status != ISTLE_OK) {
-            core_release_object(scope);
-            return ISTLE_FAULT;
+            struct node *others = NULL;
+            while (fiber->value_count > next) {
+                others = core_node_new(fiber->values[--fiber->value_count], others);
+            }
+            argument = core_list(others);
         }
         scope = core_frame_new(scope, parameter_name(context, node->first).as.symbol, argument);
-        operand = more ? NULL : operand->rest;
     }
-    *result = scope;
-    return ISTLE_OK;
+    fiber->value_count = base;
+    return scope;
 }
 
-/* Binds the arguments and moves the activation into the function, which it takes over. */
-static enum step enter_function(istle_context *context, struct activation *activation,
-                                struct function *function, const struct node *call,
-                                struct value *result) {
-    struct frame *scope;
-    if (bind_arguments(context, activation, function, call, &scope) != ISTLE_OK) {
-        core_release_object(function);
-        return STEP_FAULT;
+/*
+ * Calls a function of the core or of a plugin, in a scope of its own (ADR-010). If it pauses the
+ * fiber, it leaves other values for the next call.
+ */
+static enum step call_native(struct evaluator *evaluator, istle_function *native, size_t base) {
+    istle_context *context = evaluator->context;
+    struct fiber *fiber = evaluator->fiber;
+    istle_value few[4];
+    size_t count = fiber->value_count - base - 1;
+    istle_value *arguments =
+        count <= sizeof few / sizeof few[0] ? few : istle_allocate(count * sizeof *arguments);
+    istle_scope scope = istle_scope_open(context);
+    for (size_t i = 0; i < count; i++) {
+        arguments[i] = core_handle(context, fiber->values[base + 1 + i]);
     }
-    core_release_object(activation->scope);
-    core_release_object(activation->running);
+    core_release(fiber->values[base]);
+    fiber->value_count = base;
+    istle_value handle = istle_nil(context);
+    core_clear_fault(context);
+    enum step step = STEP_PAUSE;
+    if (native(context, count, arguments, &handle) != ISTLE_OK) {
+        step = STEP_FAULT;
+        if (context->fault == NULL) {
+            core_fault(context, "function faulted without a message");
+        }
+    } else if (fiber->state == FIBER_RUNNING) {
+        step = give(evaluator, core_retain(handle->value));
+    }
+    istle_scope_close(context, scope);
+    if (arguments != few) {
+        istle_free(arguments);
+    }
+    return step;
+}
+
+/* The values are the function and its arguments. One written in Istle replaces the expression. */
+static enum step call(struct evaluator *evaluator) {
+    struct fiber *fiber = evaluator->fiber;
+    struct activation *activation = innermost(evaluator);
+    size_t base = activation->base;
+    struct function *function = fiber->values[base].as.function;
+    if (function->native != NULL) {
+        return call_native(evaluator, function->native, base);
+    }
+    struct frame *scope =
+        bind_arguments(evaluator->context, fiber, function, base + 1, activation->next);
+    fiber->value_count = base;
+    struct activation previous = *activation;
     activation->scope = scope;
     activation->running = function;
     activation->place = INSIDE_FUNCTION;
-    return step_body(context, activation, function->body, result);
+    enum step step = start_body(evaluator, function->body);
+    core_release_object(previous.scope);
+    core_release_object(previous.running);
+    return step;
 }
 
-static enum step step_call(istle_context *context, struct activation *activation,
-                           const struct node *call, struct value *result) {
-    struct value callee;
-    if (call->first.type == ISTLE_SYMBOL && call->first.as.symbol->macro &&
-        find_local(call->first.as.symbol, activation->scope) == NULL) {
-        core_fault(context, "%s is a macro, and was not defined before the whole expression",
-                   call->first.as.symbol->name);
-        return STEP_FAULT;
+/* --- Values --- */
+
+/* Leaves the function being run with an error. */
+static enum step leave_function(struct evaluator *evaluator, struct value error) {
+    struct fiber *fiber = evaluator->fiber;
+    while (innermost(evaluator)->running == NULL) {
+        pop(fiber);
     }
-    if (core_evaluate(context, call, activation->scope, activation->place, &callee) != ISTLE_OK) {
-        return STEP_FAULT;
-    }
-    if (callee.type != ISTLE_FUNCTION) {
-        core_fault(context, "cannot call %s", core_type_name(callee.type));
-        core_release(callee);
-        return STEP_FAULT;
-    }
-    struct function *function = callee.as.function;
-    if (function->native == NULL) {
-        return enter_function(context, activation, function, call, result);
-    }
-    istle_status status = call_native(context, activation, function->native, call->rest, result);
-    core_release(callee);
-    return status == ISTLE_OK ? STEP_DONE : STEP_FAULT;
+    drop_values(fiber, innermost(evaluator)->base);
+    return give(evaluator, error);
 }
 
-SEPARATE_FRAME static enum step step_vector(istle_context *context,
-                                            const struct activation *activation,
-                                            const struct vector *form, struct value *result) {
-    struct vector *vector = core_vector_new();
-    struct vector_cursor cursor = core_vector_cursor(form);
-    const struct value *next;
-    while ((next = core_vector_next(&cursor)) != NULL) {
-        /* A temporary node, which nothing keeps, gives the item its position. */
-        struct node item = {.first = *next};
-        if (form->positions != NULL) {
-            item.position = form->positions[vector->length];
-        }
-        struct value value;
-        if (core_evaluate(context, &item, activation->scope, activation->place, &value) !=
-            ISTLE_OK) {
-            core_release_object(vector);
+static enum step finish_try(struct evaluator *evaluator, struct value value) {
+    if (value.type != ISTLE_ERROR) {
+        return give(evaluator, value);
+    }
+    if (innermost(evaluator)->place == INSIDE_FUNCTION) {
+        return leave_function(evaluator, value);
+    }
+    core_fault_uncaught(evaluator->context, value);
+    core_release(value);
+    return STEP_FAULT;
+}
+
+static enum step choose(struct evaluator *evaluator, struct value condition) {
+    struct activation *activation = innermost(evaluator);
+    const struct node *branches = activation->at->first.as.list->rest->rest;
+    const struct node *branch = is_true(condition) ? branches : branches->rest;
+    core_release(condition);
+    if (branch == NULL) {
+        return give(evaluator, core_nil());
+    }
+    activation->at = branch;
+    return STEP_START;
+}
+
+/* Keeps the value and goes on to the next expression. */
+static enum step keep(struct evaluator *evaluator, struct value value) {
+    struct activation *activation = innermost(evaluator);
+    keep_value(evaluator->fiber, value);
+    if (activation->work == WORK_CALL && evaluator->fiber->value_count == activation->base + 1 &&
+        check_call(evaluator->context, value, activation->next) != ISTLE_OK) {
+        return STEP_FAULT;
+    }
+    activation->next = activation->next->rest;
+    return activation->next == NULL ? finish(evaluator) : ask(evaluator, activation->next);
+}
+
+/* Hands the value to the innermost expression. */
+static enum step receive(struct evaluator *evaluator) {
+    struct activation *activation = innermost(evaluator);
+    struct value value = evaluator->value;
+    switch (activation->work) {
+    case WORK_START: /* it asks for no value */
+        break;
+    case WORK_BODY:
+        if (core_discard(evaluator->context, activation->at, value) != ISTLE_OK) {
             return STEP_FAULT;
         }
-        vector = core_vector_append(vector, value);
+        return start_body(evaluator, activation->at->rest);
+    case WORK_DEFINE:
+        core_define(activation->at->first.as.list->rest->first.as.symbol, core_retain(value));
+        return give(evaluator, value);
+    case WORK_LET:
+        activation->scope =
+            core_frame_new(activation->scope, activation->next->first.as.symbol, value);
+        activation->next = activation->next->rest->rest;
+        return bind_names(evaluator);
+    case WORK_IF:
+        return choose(evaluator, value);
+    case WORK_TRY:
+        return finish_try(evaluator, value);
+    case WORK_CALL:
+    case WORK_VECTOR:
+    case WORK_TEMPLATE:
+        return keep(evaluator, value);
     }
-    *result = core_vector(vector);
-    return STEP_DONE;
+    return STEP_FAULT;
 }
 
-static enum step step(istle_context *context, struct activation *activation, struct value *result) {
-    struct value form = activation->at->first;
-    if (form.type == ISTLE_SYMBOL) {
-        return look_up(context, form.as.symbol, activation->scope, result) == ISTLE_OK ? STEP_DONE
-                                                                                       : STEP_FAULT;
-    }
-    if (form.type == ISTLE_VECTOR) {
-        return step_vector(context, activation, form.as.vector, result);
-    }
-    if (form.type != ISTLE_LIST || form.as.list == NULL) {
-        *result = core_retain(form);
-        return STEP_DONE;
-    }
-    const struct node *call = form.as.list;
-    switch (core_special(form)) {
+static enum step start_list(struct evaluator *evaluator, const struct node *list) {
+    istle_context *context = evaluator->context;
+    switch (list->first.type == ISTLE_SYMBOL ? list->first.as.symbol->special : NOT_SPECIAL) {
     case SPECIAL_DEFINE:
-        return step_define(context, activation, call->rest, result);
-    case SPECIAL_FN:
-        return make_function(context, "fn", call->rest, activation->scope, result) == ISTLE_OK
-                   ? STEP_DONE
-                   : STEP_FAULT;
+        return start_define(evaluator, list->rest);
+    case SPECIAL_FN: {
+        struct value function;
+        if (make_function(context, "fn", list->rest, innermost(evaluator)->scope, &function) !=
+            ISTLE_OK) {
+            return STEP_FAULT;
+        }
+        return give(evaluator, function);
+    }
     case SPECIAL_LET:
-        return step_let(context, activation, call->rest, result);
+        return start_let(evaluator, list->rest);
     case SPECIAL_IF:
-        return step_if(context, activation, call->rest, result);
+        return start_if(evaluator, list->rest);
     case SPECIAL_DO:
-        return step_body(context, activation, call->rest, result);
+        return start_body(evaluator, list->rest);
     case SPECIAL_QUOTE:
-        return step_quote(context, call->rest, result);
+        return start_quote(evaluator, list->rest);
     case SPECIAL_TRY:
-        return step_try(context, activation, call->rest, result);
+        return start_try(evaluator, list->rest);
     case SPECIAL_MACRO:
         core_fault(context, "macro: only allowed as the value of define");
         return STEP_FAULT;
     case SPECIAL_TEMPLATE:
-        return step_template(context, activation, call->rest, result);
+        return start_template(evaluator, list->rest);
     case SPECIAL_FILL:
     case SPECIAL_FILL_ALL:
-        core_fault(context, "%s: only allowed inside template", call->first.as.symbol->name);
+        core_fault(context, "%s: only allowed inside template", list->first.as.symbol->name);
         return STEP_FAULT;
     case NOT_SPECIAL:
         break;
     }
-    return step_call(context, activation, call, result);
+    return start_call(evaluator, list);
 }
 
-/*
- * Runs a function whose arguments are in the scope, or evaluates an expression if there is none.
- * Takes over the scope and the function.
- */
-static istle_status run(istle_context *context, const struct node *at, struct frame *scope,
-                        struct function *function, enum place place, struct value *result) {
-    struct activation activation = {.at = at, .scope = scope, .running = function, .place = place};
-    enum step outcome = STEP_AGAIN;
-    if (function != NULL) {
-        outcome = step_body(context, &activation, function->body, result);
+static enum step start(struct evaluator *evaluator) {
+    const struct activation *activation = innermost(evaluator);
+    struct value form = activation->at->first;
+    if (form.type == ISTLE_SYMBOL) {
+        struct value value;
+        if (look_up(evaluator->context, form.as.symbol, activation->scope, &value) != ISTLE_OK) {
+            return STEP_FAULT;
+        }
+        return give(evaluator, value);
     }
-    while (outcome == STEP_AGAIN) {
-        outcome = step(context, &activation, result);
+    if (form.type == ISTLE_VECTOR) {
+        return start_vector(evaluator, form.as.vector);
     }
-    if (outcome == STEP_FAULT && !context->propagating) {
-        core_locate_fault(context, activation.at->position);
+    if (form.type != ISTLE_LIST || form.as.list == NULL) {
+        return give(evaluator, core_retain(form));
     }
-    if (context->propagating && activation.running != NULL) { /* the function that try leaves */
-        *result = context->propagated;
-        context->propagating = false;
-        outcome = STEP_DONE;
-    }
-    core_release_object(activation.scope);
-    core_release_object(activation.running);
-    context->depth--;
-    return outcome == STEP_DONE ? ISTLE_OK : ISTLE_FAULT;
+    return start_list(evaluator, form.as.list);
 }
 
-istle_status core_evaluate(istle_context *context, const struct node *at, struct frame *scope,
-                           enum place place, struct value *result) {
-    if (core_enter(context, "evaluation") != ISTLE_OK) {
-        core_locate_fault(context, at->position);
-        return ISTLE_FAULT;
+void core_step(istle_context *context, struct fiber *fiber) {
+    struct evaluator evaluator = {.context = context, .fiber = fiber, .value = core_nil()};
+    enum step step = STEP_RETURN; /* a fiber with nothing to do gives nil */
+    if (fiber->activation_count > 0) {
+        /* It is either new or paused in a call. */
+        step = innermost(&evaluator)->work == WORK_START ? STEP_START : STEP_CALL;
     }
-    core_retain_object(scope);
-    return run(context, at, scope, NULL, place, result);
+    for (;;) {
+        switch (step) {
+        case STEP_START:
+            step = start(&evaluator);
+            break;
+        case STEP_VALUE:
+            step = receive(&evaluator);
+            break;
+        case STEP_CALL:
+            step = call(&evaluator);
+            break;
+        case STEP_RETURN:
+            if (fiber->activation_count > 0) {
+                pop(fiber);
+            }
+            if (fiber->activation_count == 0) {
+                fiber->result = evaluator.value;
+                fiber->state = FIBER_ENDED;
+                return;
+            }
+            step = STEP_VALUE;
+            break;
+        case STEP_PAUSE:
+            return;
+        case STEP_FAULT:
+            core_unwind(context, fiber);
+            fiber->state = FIBER_FAULTED;
+            return;
+        }
+    }
 }
 
 istle_status core_apply_macro(istle_context *context, const struct node *call,
                               struct value *result) {
-    struct function *function = call->first.as.symbol->global.as.function;
-    struct frame *scope;
-    if (bind_arguments(context, NULL, function, call, &scope) != ISTLE_OK) {
+    const struct symbol *name = call->first.as.symbol;
+    if (core_check_argument_count(context, name->name, ": ", name->global.as.function,
+                                  list_length(call->rest)) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    if (core_enter(context, "macro expansion") != ISTLE_OK) {
-        core_release_object(scope);
-        return ISTLE_FAULT;
+    struct fiber *fiber = core_fiber_new(context);
+    fiber->origin.position = call->position;
+    core_prepare_call(fiber, core_retain(name->global));
+    fiber->activations[0].next = call->rest;
+    for (const struct node *node = call->rest; node != NULL; node = node->rest) {
+        core_prepare_argument(fiber, core_retain(node->first));
     }
-    core_retain_object(function);
-    return run(context, call, scope, function, INSIDE_FUNCTION, result);
+    return core_fiber_run(context, fiber, "macro expansion", result);
 }
 
 istle_status core_discard(istle_context *context, const struct node *at, struct value value) {

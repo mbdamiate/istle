@@ -31,7 +31,7 @@ _Avoid_: Virtual machine, executor
 ## Values
 
 **Value**:
-Any piece of data in the language, code included. A value never changes, except for the state inside a **resource**.
+Any piece of data in the language, code included. A value never changes, except for the state inside a **resource** and the progress of a **fiber**.
 _Avoid_: Object
 
 **List**:
@@ -91,7 +91,7 @@ A **value** that says what went wrong in a correct program. It has a kind, a mes
 _Avoid_: Exception, failure, result
 
 **Fault**:
-A defect in the program, such as a **value** of the wrong type. It ends the program, or the current input of the **REPL**.
+A defect in the program, such as a **value** of the wrong type. It ends the program or, in the **REPL**, the current input and the **fiber** where it happened.
 _Avoid_: Error, panic, crash
 
 **Propagate**:
@@ -113,11 +113,11 @@ The answer of a **stream** that cannot proceed yet, saying what to wait on.
 _Avoid_: Would block, pending
 
 **Fiber**:
-A function in progress that can pause and later resume where it stopped. Fibers cooperate: one runs until it pauses.
+A function in progress that can pause and later resume where it stopped. Fibers cooperate: one runs until it pauses. It is a **value** too, which others use to wait for its result.
 _Avoid_: Thread, coroutine, task
 
 **Event loop**:
-The **plugin** that waits for whatever paused **fibers** depend on and says when they can resume.
+The **plugin** that waits for the descriptors that paused **fibers** depend on and says which are ready. The **core** then resumes the fibers.
 _Avoid_: Scheduler, reactor
 
 ## Macros

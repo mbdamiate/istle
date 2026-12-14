@@ -67,6 +67,9 @@ Parameters and bindings are lists, because code is represented as lists (ADR-003
 | `close` | `(close stream)`: closes a stream and gives `nil` | P05 |
 | `unique-symbol` | `(unique-symbol 'name)`: a new symbol, different from any other | P06 |
 | `expand` | `(expand form)`: the form with all its macros expanded | P06 |
+| `start` | `(start function argument ...)`: creates a fiber that calls the function with the arguments, and gives the fiber | P07 |
+| `wait` | `(wait fiber)`: pauses until the fiber ends, and gives its value | P07 |
+| `pause` | `(pause)`: lets the other fibers run, and gives `nil` | P07 |
 | `print` | Writes its arguments to `standard-output`, separated by spaces, and a line break; gives `nil` | P01 |
 | `print-to` | `(print-to stream value ...)`: does the same in another stream | P05 |
 
@@ -79,7 +82,7 @@ Parameters and bindings are lists, because code is represented as lists (ADR-003
 - Arithmetic goes from left to right: integers give an integer, and from the first float on the result is a float.
 - An arithmetic result that does not fit in 64 bits, or in a float, is a fault. There is no infinity and no "not a number".
 - `<` compares an integer with a float by their exact values, without rounding.
-- `=` compares contents, except for functions, which are equal only to themselves. Values of different types are never equal: `(= 1 1.0)` and `(= [1] '(1))` are false.
+- `=` compares contents, except for functions, fibers and resources, which are equal only to themselves. Values of different types are never equal: `(= 1 1.0)` and `(= [1] '(1))` are false.
 
 ## Errors and faults
 
@@ -146,12 +149,42 @@ A program writes a whole buffer by writing what is left until there is nothing:
 - A buffer is not a sequence: `first` and `rest` do not accept one. `get` gives a byte as an integer.
 - A buffer is written the way it is created: `(buffer "text")`, or `(buffer 255 0)` when its bytes are not valid UTF-8. It is never equal to a string.
 - `string` gives an error of the kind `:invalid-text` when the bytes are not valid UTF-8. A character can be split between two buffers, so join them first.
-- `read`, `write`, `close`, `print` and `print-to` can give an error. Its kind is `:not-ready` when the stream cannot proceed yet, and any other comes from the stream.
+- `read`, `write`, `close`, `print` and `print-to` can give an error. Its kind comes from the stream.
+- When a stream is not ready, these functions pause the fiber until it is. With no other fiber, the program just waits.
 - Closing a closed stream does nothing. Reading from one or writing to one is a fault, and so is using a stream in a direction it does not have.
 - `print` writes strings as they are, and everything else as in source code, including strings inside lists.
 - `print` looks `standard-output` up every time, so giving the name another stream redirects it. It is a fault if the name is not defined or is not a stream.
 - When `print` gives an error, part of the line may already be written.
+- When a stream takes only a part of a line, another fiber may print in the middle of it.
+- Closing a stream that another fiber is waiting for is a fault in that fiber.
 - A stream, like any other resource, is written as its type, `<standard-input>`, and is equal only to itself.
+
+## Fibers
+
+This program copies in both directions at once, with `write-all` as defined above:
+
+```lisp
+(define copy
+  (fn (from to)
+    (let (bytes (try (read from)))
+      (if bytes
+        (do (try (write-all to bytes)) (copy from to))
+        nil))))
+
+(let (upload (start copy standard-input connection)
+      download (start copy connection standard-output))
+  (list (wait upload) (wait download)))
+```
+
+- `start` does not run the fiber at once: the caller goes on until it pauses. Then fibers run in the order in which they became ready.
+- A fiber pauses when it waits for another one or for a stream, and when it calls `pause`. A long computation without any of these holds back all the others.
+- Several fibers can wait for the same one, even after it ended.
+- `start` takes functions, not macros. A wrong number of arguments is a fault at the `start`.
+- The program ends when all its fibers have ended. A REPL session ends them.
+- An error that ends a fiber is its value, and `wait` gives it. If nobody can receive it anymore, or if nobody did when the program ends, it is a fault, which points to the `start`.
+- A fault in any fiber ends the program. In the REPL, it ends that fiber and the current input. Waiting for that fiber later is a fault too.
+- Fibers that wait for each other, with nothing else to run, are a fault.
+- A fiber is written `<fiber>`.
 
 ## Plugin functions and values
 
@@ -160,9 +193,9 @@ A program writes a whole buffer by writing what is left until there is nothing:
 | `standard-input` `standard-output` `standard-error` | `standard-streams` | The standard streams of the process | P05 |
 | `repl` | `repl` | Reads expressions from standard input and prints their values until the input ends | P02 |
 
-The errors of the standard streams have the kinds `:read-failed` and `:write-failed`. Closing one of these streams leaves the descriptor of the process open. Writing to them blocks until P07; see *Istle Roadmap*.
+The errors of the standard streams have the kinds `:read-failed` and `:write-failed`. Closing one of these streams leaves the descriptor of the process open. The `event-loop` plugin adds no names: it lets fibers wait for streams without keeping the processor busy.
 
-`repl` writes the value of the last expression of each input to `standard-output`, as in source code. The message of a fault goes to `standard-error` and does not end the session. An error is written like any other value. The session ends when the REPL cannot write.
+`repl` writes the value of the last expression of each input to `standard-output`, as in source code. The message of a fault goes to `standard-error` and does not end the session. An error is written like any other value. The session ends when the REPL cannot write. Other fibers run while it waits for input, and the messages of their faults go to `standard-error` too.
 
 ## Reading and truth
 

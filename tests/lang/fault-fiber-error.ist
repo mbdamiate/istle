@@ -1,0 +1,4 @@
+; Nobody can receive the error of this fiber.
+(define load (fn () (error :not-found "no such file")))
+(start load)
+(print "goes on")

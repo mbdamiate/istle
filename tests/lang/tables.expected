@@ -1,0 +1,11 @@
+Ana 30 nil
+2 false true (table :a 1)
+31 30
+3 1 2
+true
+nil nil true false
+vector list table integer float
+(table :a 2)
+true false false
+140
+5000 4900 25000000 nil

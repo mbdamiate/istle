@@ -272,12 +272,14 @@ static enum step step_call(istle_context *context, struct activation *activation
 
 static enum step step_vector(istle_context *context, const struct activation *activation,
                              const struct vector *form, struct value *result) {
-    struct vector *vector = core_vector_new(form->length);
-    for (size_t i = 0; i < form->length; i++) {
+    struct vector *vector = core_vector_new();
+    struct vector_cursor cursor = core_vector_cursor(form);
+    const struct value *next;
+    while ((next = core_vector_next(&cursor)) != NULL) {
         /* A temporary node, which nothing keeps, gives the item its position. */
-        struct node item = {.first = form->items[i]};
+        struct node item = {.first = *next};
         if (form->positions != NULL) {
-            item.position = form->positions[i];
+            item.position = form->positions[vector->length];
         }
         struct value value;
         if (evaluate(context, &item, activation->scope, activation->top_level, &value) !=
@@ -285,7 +287,7 @@ static enum step step_vector(istle_context *context, const struct activation *ac
             core_release_object(vector);
             return STEP_FAILED;
         }
-        core_vector_append(vector, value);
+        vector = core_vector_append(vector, value);
     }
     *result = core_vector(vector);
     return STEP_DONE;

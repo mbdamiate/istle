@@ -33,6 +33,8 @@ Each ADR has a status, context, decision and consequences. Every ADR in this ver
 
 The core talks only to the plugin interface; I/O, networking and the event loop all live outside it.
 
+A plugin may depend on another only through an interface, never directly. The core never depends on a plugin: where something from outside can help it, the core offers an optional entry point and works without it.
+
 ## ADR-002 — Names without historical baggage
 
 **Status:** Accepted
@@ -225,6 +227,26 @@ A function does not count a reference to the global environment, which would cre
 - Any future execution model, bytecode included, must keep this guarantee.
 - Error messages cannot list the callers that a tail call replaced.
 
+## ADR-013 — Persistent vectors and tables
+
+**Status:** Accepted
+
+**Context.** Values never change (ADR-004), so an update gives a new vector or table. Copying everything each time is too slow for large ones, and the language needs tables before errors can be values (ADR-006).
+
+**Decision.** Vectors and tables are trees whose nodes have up to 32 branches. An update copies only the nodes from the root to the element and shares the rest.
+
+- **Vectors** follow the position of the element. They grow at the end, and leaving out the first element copies nothing.
+- **Tables** follow a 32-bit hash of the key, five bits at a time. Keys with the same hash share a list at the last level.
+
+A node with a single reference is changed in place (ADR-005). In practice that reaches temporary values, which no name refers to.
+
+**Consequences.**
+
+- Reading, replacing, and adding at the end of a vector take a handful of steps even with millions of elements.
+- Adding at the front of a vector copies all of it. Avoiding that takes a much more complex tree.
+- The pairs of a table have no guaranteed order.
+- A value held by a name is copied along the path even when that was the last use of the name. Reusing it too needs an analysis of last uses, which waits for the execution model.
+
 ## Open questions
 
 - [ ] Details of the C plugin API: function names, opaque types and how plugin resources are released.
@@ -235,3 +257,5 @@ A function does not count a reference to the global environment, which would cre
 - [ ] Module system and plugin loading (static, dynamic or both).
 - [ ] Optional typing as a future plugin.
 - [ ] Parallelism across CPU cores.
+- [ ] Interfaces between plugins: who defines and versions each one, what happens when a dependency is missing, and the order of loading, including cycles.
+- [ ] A random seed for the hash of tables, given by the embedder. Without one, whoever controls the keys can choose some that collide and make a table slow, so this must be settled before tables hold data from the network.

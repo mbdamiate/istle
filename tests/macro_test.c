@@ -11,7 +11,7 @@
 
 /* Evaluates the source and compares the last value, as text, or the message of the fault. */
 static bool gives(const char *source, const char *expected) {
-    istle_context *context = istle_context_create();
+    istle_context *context = istle_context_create(NULL);
     istle_value result;
     const char *actual;
     size_t length;
@@ -159,7 +159,7 @@ static void test_rest_parameters(void) {
 }
 
 static void test_public_api(void) {
-    istle_context *context = istle_context_create();
+    istle_context *context = istle_context_create(NULL);
     const char *source = "(define m (macro () 1))";
     istle_value result;
     CHECK(istle_evaluate(context, "t", source, strlen(source), NULL) == ISTLE_OK);

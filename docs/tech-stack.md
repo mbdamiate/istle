@@ -9,6 +9,7 @@
 | Line editing | linenoise, only in the `repl` plugin |
 | Formatting | clang-format 22 (CI pins 22.1.8) |
 | Event loop | kqueue on macOS, epoll on Linux, only in the `event-loop` plugin |
+| Random bytes | `getentropy`, only in the `randomness` plugin and in `cli/` |
 | CI | GitHub Actions |
 
 ## Compiler flags
@@ -42,6 +43,9 @@ The Makefile turns the source of `prelude` and `sequences`, such as `plugins/pre
 - **Language tests:** `tests/lang.sh` runs each `tests/lang/*.ist` with a sanitized `istle` and compares the output with the `.expected` file next to it: stdout, then stderr, then the exit status when it is not zero. Each `tests/lang/*.input` goes to the standard input of the REPL in the same way. The files in `tests/lang/command-line/` run with the arguments that `tests/lang.sh` gives them.
 - **Event loop:** `tests/fiber_test.c` runs fibers over pipes and sockets, with the real event loop, and also over simulated ones, which have a simulated clock.
 - **Clock:** `tests/clock_test.c` sleeps for real. Its upper limits are generous, because CI machines can be slow.
+- **Randomness:** `tests/randomness_test.c` checks limits and rough frequencies of real random values, with margins so wide that chance alone practically never breaks them.
+- **Hash:** `tests/table_test.c` compares SipHash-1-3 with values from CPython, which uses the same function.
+- **Order of tables:** C tests create contexts with the fixed seed, but the language tests run with a random one, so their output must not depend on the order of the pairs of a table.
 - **Files:** `tests/files_test.c` works in a temporary directory of its own, which it removes.
 - **REPL in a terminal:** `tests/repl_test.c` types into a pseudo-terminal.
 

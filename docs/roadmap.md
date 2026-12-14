@@ -18,7 +18,7 @@
 | P09 Sequence library | P08, an ADR on modules | **Done (2026-12-14)** |
 | P10 Files | P08, P09 | **Done (2026-12-14)** |
 | P11 Clock | P07, an ADR on time | **Done (2026-12-14)** |
-| P12 Randomness | P03 | |
+| P12 Randomness | P03 | **Done (2026-12-14)** |
 | P13 Networking | P11, P12 | |
 
 **First milestone:** P01, a program that prints `hello, world`.
@@ -225,9 +225,13 @@
 
 **Goal:** random numbers for programs, and tables that hold data from outside safely.
 
-**Scope:** a randomness plugin, and a random seed for the hash of tables, given by the embedder.
+**Scope:**
 
-**Done when:** refined when the phase starts.
+- The `randomness` plugin, with the functions marked P12 in *Istle Naming Guide*. Shuffling, other distributions and repeating a sequence from a seed are left out.
+- A hash with a seed for tables and symbols, as ADR-021 describes. The `istle` executable uses a random one each time it runs.
+- In the public API, `istle_context_create` receives the seed. The ABI becomes 3.
+
+**Done when:** random integers stay within their limits, even in the largest range of 64 bits, keys that collide with one seed do not with another, tables with different seeds are equal when their contents are, and the language tests pass with the random seed of the executable.
 
 ## P13 Networking
 

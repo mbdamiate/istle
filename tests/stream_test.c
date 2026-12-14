@@ -94,7 +94,7 @@ static const istle_resource_type useless_type = {.name = "useless", .stream = &n
 
 /* A context where the name s refers to the stream. */
 static istle_context *start(struct simulated *stream) {
-    istle_context *context = istle_context_create();
+    istle_context *context = istle_context_create(NULL);
     stream->step = stream->step == 0 ? 1000 : stream->step;
     stream->input = stream->input == NULL ? "" : stream->input;
     istle_scope scope = istle_scope_open(context);
@@ -200,7 +200,7 @@ static void test_print(void) {
 }
 
 static void test_unsupported_operations(void) {
-    istle_context *context = istle_context_create();
+    istle_context *context = istle_context_create(NULL);
     CHECK(istle_global_define(context, "u", istle_resource(context, &useless_type, NULL)) ==
           ISTLE_OK);
     CHECK(gives(context, "(read u)", "t:1:1: cannot read from the stream useless"));

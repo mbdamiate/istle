@@ -28,7 +28,7 @@ static void grow_buckets(istle_context *context) {
 }
 
 struct symbol *core_intern(istle_context *context, const char *name, size_t length) {
-    uint32_t hash = core_hash_bytes(name, length);
+    uint32_t hash = (uint32_t)core_hash_bytes(&context->seed, name, length);
     if (context->bucket_count > 0) {
         struct symbol *symbol = context->buckets[hash % context->bucket_count];
         for (; symbol != NULL; symbol = symbol->next) {
@@ -232,7 +232,8 @@ void core_locate_fault(istle_context *context, struct position position) {
 
 /* --- Lifetime --- */
 
-istle_context *istle_context_create(void) {
+istle_context *istle_context_create(const unsigned char seed[ISTLE_SEED_SIZE]) {
+    static const unsigned char fixed_seed[ISTLE_SEED_SIZE] = {0};
     static const struct {
         const char *name;
         enum special_form form;
@@ -250,7 +251,8 @@ istle_context *istle_context_create(void) {
         {"fill-all", SPECIAL_FILL_ALL},
     };
     istle_context *context = istle_allocate(sizeof *context);
-    *context = (istle_context){.slots = new_chunk(NULL)};
+    *context = (istle_context){.seed = core_hash_seed(seed == NULL ? fixed_seed : seed),
+                               .slots = new_chunk(NULL)};
     for (size_t i = 0; i < sizeof specials / sizeof specials[0]; i++) {
         core_intern(context, specials[i].name, strlen(specials[i].name))->special =
             specials[i].form;

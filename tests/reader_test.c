@@ -6,7 +6,7 @@
 /* Reads the source and compares the program, written back as a list, or the message of the fault.
  */
 static bool reads_bytes(const char *source, size_t length, const char *expected) {
-    istle_context *context = istle_context_create();
+    istle_context *context = istle_context_create(NULL);
     struct node *program;
     bool same;
     if (core_read(context, core_intern(context, "t", 1), source, length, &program) == ISTLE_OK) {
@@ -81,7 +81,7 @@ static void test_vectors(void) {
 }
 
 static istle_status status_of(const char *source) {
-    istle_context *context = istle_context_create();
+    istle_context *context = istle_context_create(NULL);
     struct node *program = NULL;
     istle_status status = core_read(context, NULL, source, strlen(source), &program);
     if (status == ISTLE_OK) {
@@ -160,7 +160,7 @@ static void test_depth(void) {
     char source[2 * CORE_MAX_READ_DEPTH + 3] = {0};
     memset(source, '(', CORE_MAX_READ_DEPTH);
     memset(source + CORE_MAX_READ_DEPTH, ')', CORE_MAX_READ_DEPTH);
-    istle_context *context = istle_context_create();
+    istle_context *context = istle_context_create(NULL);
     struct node *program;
     CHECK(core_read(context, NULL, source, strlen(source), &program) == ISTLE_OK);
     core_release_object(program);

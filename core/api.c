@@ -205,7 +205,7 @@ istle_value istle_vector(istle_context *context, size_t count, const istle_value
 }
 
 istle_value istle_table(istle_context *context, size_t pair_count, const istle_value *pairs) {
-    struct table *table = core_table_new();
+    struct table *table = core_table_new(&context->seed);
     for (size_t i = 0; i < pair_count; i++) {
         table = core_table_put(table, core_retain(pairs[2 * i]->value),
                                core_retain(pairs[2 * i + 1]->value));

@@ -5,7 +5,7 @@
 
 /* Evaluates the source and compares the last value, as text, or the message of the fault. */
 static bool gives(const char *source, const char *expected) {
-    istle_context *context = istle_context_create();
+    istle_context *context = istle_context_create(NULL);
     istle_value result;
     const char *actual;
     size_t length;
@@ -161,7 +161,7 @@ static istle_status see(istle_context *context, size_t count, const istle_value 
 }
 
 static bool reuses(const char *source) {
-    istle_context *context = istle_context_create();
+    istle_context *context = istle_context_create(NULL);
     core_define_native(context, "see", see);
     seen_count = 0;
     CHECK(istle_evaluate(context, "t", source, strlen(source), NULL) == ISTLE_OK);

@@ -1,0 +1,14 @@
+; An element of a sequence, chosen at random.
+(define choose (fn (sequence) (get sequence (random-integer 0 (length sequence)))))
+(define names ["Ana" "Bia" "Caio"])
+(define known? (fn (name) (reduce (fn (found other) (or found (= name other))) false names)))
+(print (reduce (fn (all n) (and all (known? (choose names)))) true (range 0 100)))
+
+; Rolls of a die stay between its faces, and all of them come up.
+(define rolls (map (fn (n) (random-integer 1 7)) (range 0 1000)))
+(print (sort < (keys (reduce (fn (seen roll) (put seen roll true)) (table) rolls))))
+
+(define chance (random-float))
+(print (type-of chance) (>= chance 0) (< chance 1))
+
+(print (length (random-buffer 16)) (random-buffer 0))

@@ -191,7 +191,7 @@ static istle_status table(istle_context *context, size_t count, const istle_valu
         return core_fault(context, "table: expected each key with its value, got %zu argument%s",
                           count, count == 1 ? "" : "s");
     }
-    struct table *table = core_table_new();
+    struct table *table = core_table_new(&context->seed);
     for (size_t i = 0; i < count; i += 2) {
         table = core_table_put(table, core_retain(arguments[i]->value),
                                core_retain(arguments[i + 1]->value));

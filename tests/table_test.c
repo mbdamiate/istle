@@ -4,6 +4,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+static const struct hash_seed seed = {0};
+static const struct hash_seed other_seed = {.first = 1};
+
 static struct value string(const char *bytes) {
     struct string *string = core_string_new(strlen(bytes));
     memcpy(string->bytes, bytes, strlen(bytes));
@@ -54,7 +57,7 @@ static void test_random_updates(void) {
     static struct snapshot current;
     static struct snapshot snapshots[SNAPSHOTS];
     uint32_t random = 1;
-    current.table = core_table_new();
+    current.table = core_table_new(&seed);
     for (size_t i = 0; i < KEYS; i++) {
         current.model[i] = -1;
     }
@@ -101,22 +104,25 @@ static int order_by_hash(const void *a, const void *b) {
     return (left > right) - (left < right);
 }
 
-/* Finds two integers with the same hash, which are likely to exist among this many. */
+/*
+ * Finds two integers with the same hash, which are likely to exist among this many. Checks that
+ * another seed tells all those found apart.
+ */
 static bool find_collision(int64_t *first, int64_t *second) {
     enum { COUNT = 400000 };
     struct hashed_key *keys = istle_allocate(COUNT * sizeof *keys);
     for (int64_t i = 0; i < COUNT; i++) {
-        /* Integers of up to 32 bits never collide, so these are larger. */
-        int64_t key = i * ((INT64_C(1) << 32) + 1);
-        keys[i] = (struct hashed_key){.hash = core_hash(core_integer(key)), .key = key};
+        keys[i] = (struct hashed_key){.hash = core_hash(&seed, core_integer(i)), .key = i};
     }
     qsort(keys, COUNT, sizeof *keys, order_by_hash);
     bool found = false;
-    for (size_t i = 1; i < COUNT && !found; i++) {
+    for (size_t i = 1; i < COUNT; i++) {
         if (keys[i - 1].hash == keys[i].hash) {
             *first = keys[i - 1].key;
             *second = keys[i].key;
             found = true;
+            CHECK(core_hash(&other_seed, core_integer(*first)) !=
+                  core_hash(&other_seed, core_integer(*second)));
         }
     }
     istle_free(keys);
@@ -127,11 +133,11 @@ static void test_collisions(void) {
     int64_t a = 0;
     int64_t b = 0;
     CHECK(find_collision(&a, &b));
-    struct table *one = put(put(put(core_table_new(), a, 1), b, 2), -7, 3);
-    struct table *other = put(put(put(core_table_new(), -7, 3), b, 2), a, 1);
+    struct table *one = put(put(put(core_table_new(&seed), a, 1), b, 2), -7, 3);
+    struct table *other = put(put(put(core_table_new(&seed), -7, 3), b, 2), a, 1);
     CHECK(one->length == 3 && get(one, a) == 1 && get(one, b) == 2 && get(one, -7) == 3);
     CHECK(core_equal(core_table(one), core_table(other)));
-    CHECK(core_hash(core_table(one)) == core_hash(core_table(other)));
+    CHECK(core_hash(&seed, core_table(one)) == core_hash(&seed, core_table(other)));
 
     one = put(one, b, 4);
     CHECK(one->length == 3 && get(one, a) == 1 && get(one, b) == 4);
@@ -149,7 +155,7 @@ static void test_collisions(void) {
 /* --- Reuse and references --- */
 
 static void test_reuse(void) {
-    struct table *table = put(put(core_table_new(), 1, 1), 2, 2);
+    struct table *table = put(put(core_table_new(&seed), 1, 1), 2, 2);
     const struct table_node *root = table->root;
     struct table *updated = put(table, 1, 10);
     CHECK(updated == table && updated->root == root && get(table, 1) == 10);
@@ -173,7 +179,7 @@ static void test_reuse(void) {
 static void test_references(void) {
     struct value key = string("key");
     struct value value = string("value");
-    struct table *table = core_table_new();
+    struct table *table = core_table_new(&seed);
     for (int i = 0; i < 3; i++) { /* replacing lets go of the previous key and value */
         table = core_table_put(table, core_retain(key), core_retain(value));
     }
@@ -193,7 +199,7 @@ static void test_references(void) {
 /* --- Equality and hashes --- */
 
 static void test_kinds_of_keys(void) {
-    struct table *table = core_table_new();
+    struct table *table = core_table_new(&seed);
     table = core_table_put(table, core_float(0.0), core_integer(1));
     table = core_table_put(table, core_float(-0.0), core_integer(2));
     table = core_table_put(table, core_integer(0), core_integer(3));
@@ -201,20 +207,87 @@ static void test_kinds_of_keys(void) {
     table = core_table_put(table, core_boolean(false), core_integer(5));
     table = core_table_put(table, core_list(NULL), core_integer(6));
     table = core_table_put(table, core_vector(core_vector_new()), core_integer(7));
-    table = core_table_put(table, core_table(core_table_new()), core_integer(8));
+    table = core_table_put(table, core_table(core_table_new(&seed)), core_integer(8));
     table = core_table_put(table, string(""), core_integer(9));
     CHECK(table->length == 8); /* 0.0 and -0.0 are equal, and nothing else is */
     CHECK(core_table_get(table, core_float(0.0))->as.integer == 2);
     core_release_object(table);
 }
 
+/* The expected values are those of CPython 3.15, which uses the same function for bytes. */
+static void test_reference_hashes(void) {
+    static const unsigned char bytes[ISTLE_SEED_SIZE] = {
+        0x29, 0x23, 0xBE, 0x84, 0xE1, 0x6C, 0xD6, 0xAE, /* PYTHONHASHSEED=1 */
+        0x52, 0x90, 0x49, 0xF1, 0xF1, 0xBB, 0xE9, 0xEB};
+    static const struct {
+        const char *text;
+        uint64_t with_zeros; /* PYTHONHASHSEED=0 */
+        uint64_t with_bytes;
+    } expected[] = {
+        {"a", 0x407448D2B89B1813, 0xD6300BC9F7CC0E73},
+        {"istle", 0x7188F37FB12B731C, 0x9760A6066539553C},
+        {"sequence", 0x49BB65C2EA163039, 0x94D74C14294EE79C},
+        {"a longer key, of 30 bytes here", 0x32CC780E3F72C2C6, 0x3DBE0FAA6E8E99C9},
+    };
+    struct hash_seed from_bytes = core_hash_seed(bytes);
+    for (size_t i = 0; i < sizeof expected / sizeof expected[0]; i++) {
+        const char *text = expected[i].text;
+        CHECK(core_hash_bytes(&seed, text, strlen(text)) == expected[i].with_zeros);
+        CHECK(core_hash_bytes(&from_bytes, text, strlen(text)) == expected[i].with_bytes);
+    }
+}
+
+static struct table *counted(const struct hash_seed *table_seed, int64_t count) {
+    struct table *table = core_table_new(table_seed);
+    for (int64_t i = 0; i < count; i++) {
+        table = put(table, i, i);
+    }
+    return table;
+}
+
+static void test_seeds(void) {
+    struct value values[] = {
+        core_integer(1),
+        core_float(1.5),
+        string("text"),
+        core_list(core_node_new(core_integer(1), NULL)),
+        core_vector(core_vector_append(core_vector_new(), core_integer(1))),
+        core_table(put(core_table_new(&seed), 1, 1)),
+    };
+    for (size_t i = 0; i < sizeof values / sizeof values[0]; i++) {
+        uint32_t hash = core_hash(&seed, values[i]);
+        if (values[i].type == ISTLE_TABLE) { /* it would keep the first hash */
+            core_release(values[i]);
+            values[i] = core_table(put(core_table_new(&other_seed), 1, 1));
+        }
+        CHECK(core_hash(&other_seed, values[i]) != hash);
+        core_release(values[i]);
+    }
+
+    /* The same contents in another order. */
+    struct table *one = counted(&seed, 100);
+    struct table *other = counted(&other_seed, 100);
+    CHECK(core_equal(core_table(one), core_table(other)));
+    struct table_cursor left = core_table_cursor(one);
+    struct table_cursor right = core_table_cursor(other);
+    struct pair a;
+    struct pair b;
+    bool same_order = true;
+    while (core_table_next(&left, &a) && core_table_next(&right, &b)) {
+        same_order = same_order && a.key->as.integer == b.key->as.integer;
+    }
+    CHECK(!same_order);
+    core_release_object(one);
+    core_release_object(other);
+}
+
 static void test_changed_hash(void) {
-    struct table *table = put(core_table_new(), 1, 1);
-    uint32_t before = core_hash(core_table(table));
+    struct table *table = put(core_table_new(&seed), 1, 1);
+    uint32_t before = core_hash(&seed, core_table(table));
     table = put(table, 1, 2);
-    CHECK(core_hash(core_table(table)) != before);
+    CHECK(core_hash(&seed, core_table(table)) != before);
     table = put(table, 1, 1);
-    CHECK(core_hash(core_table(table)) == before);
+    CHECK(core_hash(&seed, core_table(table)) == before);
     core_release_object(table);
 }
 
@@ -222,7 +295,7 @@ static void test_changed_hash(void) {
 static struct value deep_table(void) {
     struct value value = core_integer(1);
     for (int i = 0; i < 100000; i++) {
-        struct table *table = core_table_new();
+        struct table *table = core_table_new(&seed);
         table = i % 2 == 0 ? core_table_put(table, value, core_nil())
                            : core_table_put(table, core_nil(), value);
         value = core_table(table);
@@ -234,7 +307,7 @@ static void test_deep_tables(void) {
     struct value a = deep_table();
     struct value b = deep_table();
     CHECK(core_equal(a, b));
-    CHECK(core_hash(a) == core_hash(b));
+    CHECK(core_hash(&seed, a) == core_hash(&seed, b));
     core_release(core_to_text(a));
     core_release(a);
     core_release(b);
@@ -246,6 +319,8 @@ int main(void) {
     RUN(test_reuse);
     RUN(test_references);
     RUN(test_kinds_of_keys);
+    RUN(test_reference_hashes);
+    RUN(test_seeds);
     RUN(test_changed_hash);
     RUN(test_deep_tables);
     return test_report("table");

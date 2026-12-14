@@ -77,7 +77,7 @@ Parameters and bindings are lists, because code is represented as lists (ADR-003
 - A sequence is a list or a vector. `rest`, `prepend` and `append` give a sequence of the same type they receive.
 - Any value can be a key, and keys are compared as `=` does: `1` and `1.0` are different keys. When `table` receives a key twice, the last value stays.
 - A table can hold `nil`, which `get` does not tell from a missing key, but `has?` does.
-- The pairs of a table have no guaranteed order. Two tables are equal when they have the same keys with equal values.
+- The pairs of a table have no guaranteed order, and it changes from one run to the next. Two tables are equal when they have the same keys with equal values.
 - `put` on an index that a vector does not have is a fault. `remove` on a missing key gives the same table.
 - Adding to the end of a vector is cheap. `prepend` on a vector and `append` on a list copy the whole sequence.
 - Arithmetic goes from left to right: integers give an integer, and from the first float on the result is a float.
@@ -299,6 +299,26 @@ The `clock` plugin adds these functions. They count time in milliseconds, as int
 - Zero or less does not wait, nor lets others run. `(sleep (- deadline (running-time)))` is right even when the deadline has passed.
 - Use `running-time` to measure how long something takes. `current-time` can jump, forwards or backwards, when the clock of the system is adjusted.
 - The program ends only after the fibers that sleep have ended.
+
+## Randomness
+
+The `randomness` plugin adds these functions. Nobody can predict what they give, so they are good enough for passwords and keys.
+
+| Name | Meaning | Phase |
+| --- | --- | --- |
+| `random-integer` | `(random-integer start end)`: an integer from the start up to the end, without the end | P12 |
+| `random-float` | `(random-float)`: a float from 0 up to 1, without 1 | P12 |
+| `random-buffer` | `(random-buffer count)`: a buffer with as many bytes as the count | P12 |
+
+```lisp
+(define choose
+  (fn (sequence)
+    (get sequence (random-integer 0 (length sequence)))))
+```
+
+- All integers in the range are equally likely. An end that is not after the start is a fault, since there is nothing to choose from, and so is `choose` with an empty sequence.
+- A negative count is a fault.
+- A program cannot repeat a sequence of random values. To test code that uses them, give `random-integer` another value.
 
 ## Plugin functions and values
 

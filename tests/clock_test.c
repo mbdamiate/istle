@@ -13,7 +13,7 @@ istle_init istle_event_loop_init;
 istle_init istle_clock_init;
 
 static istle_context *start(bool with_event_loop) {
-    istle_context *context = istle_context_create();
+    istle_context *context = istle_context_create(NULL);
     if (with_event_loop) {
         CHECK(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK);
     }

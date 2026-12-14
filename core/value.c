@@ -84,6 +84,7 @@ struct object *core_counted_object(struct value value) {
     case ISTLE_LIST:
     case ISTLE_VECTOR:
     case ISTLE_TABLE:
+    case ISTLE_ERROR:
     case ISTLE_FUNCTION:
         return value.as.object;
     default:
@@ -192,6 +193,8 @@ const char *core_type_name(istle_type type) {
         return "a vector";
     case ISTLE_TABLE:
         return "a table";
+    case ISTLE_ERROR:
+        return "an error";
     case ISTLE_FUNCTION:
         return "a function";
     }
@@ -206,9 +209,13 @@ bool core_is_collection(struct value value) {
     return core_is_sequence(value) || value.type == ISTLE_TABLE;
 }
 
+bool core_has_elements(struct value value) {
+    return core_is_collection(value) || value.type == ISTLE_ERROR;
+}
+
 struct cursor core_cursor(struct value collection) {
     struct cursor cursor = {.type = collection.type};
-    if (collection.type == ISTLE_LIST) {
+    if (collection.type == ISTLE_LIST || collection.type == ISTLE_ERROR) {
         cursor.as.list = collection.as.list;
     } else if (collection.type == ISTLE_VECTOR) {
         cursor.as.vector = core_vector_cursor(collection.as.vector);
@@ -334,10 +341,24 @@ static void append_atom(struct text *text, struct value value) {
     case ISTLE_LIST:
     case ISTLE_VECTOR:
     case ISTLE_TABLE:
+    case ISTLE_ERROR:
         break; /* the caller writes the elements */
     case ISTLE_FUNCTION:
         append_words(text, "<function>");
         break;
+    }
+}
+
+static const char *opening(istle_type type) {
+    switch (type) {
+    case ISTLE_VECTOR:
+        return "[";
+    case ISTLE_TABLE:
+        return "(table";
+    case ISTLE_ERROR:
+        return "(error";
+    default:
+        return "(";
     }
 }
 
@@ -353,13 +374,11 @@ static void append_collection(struct text *text, struct value collection) {
             append_words(text, " ");
         }
         separated = false;
-        if (core_is_collection(value)) {
+        if (core_has_elements(value)) {
             nested = core_make_room(nested, count, &capacity, sizeof nested[0]);
             nested[count++] = core_cursor(value);
-            append_words(text, value.type == ISTLE_VECTOR ? "["
-                               : value.type == ISTLE_LIST ? "("
-                                                          : "(table");
-            separated = value.type != ISTLE_TABLE;
+            append_words(text, opening(value.type));
+            separated = core_is_sequence(value);
         } else {
             append_atom(text, value);
         }
@@ -373,7 +392,7 @@ static void append_collection(struct text *text, struct value collection) {
 
 struct value core_to_text(struct value value) {
     struct text text = {0};
-    if (core_is_collection(value)) {
+    if (core_has_elements(value)) {
         append_collection(&text, value);
     } else {
         append_atom(&text, value);

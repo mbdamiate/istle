@@ -3,7 +3,8 @@
 
 #include <string.h>
 
-/* Reads the source and compares the program, written back as a list, or the error message. */
+/* Reads the source and compares the program, written back as a list, or the message of the fault.
+ */
 static bool reads_bytes(const char *source, size_t length, const char *expected) {
     istle_context *context = istle_context_create();
     struct node *program;
@@ -17,9 +18,9 @@ static bool reads_bytes(const char *source, size_t length, const char *expected)
         core_release(text);
         core_release_object(program);
     } else {
-        same = strcmp(istle_error_message(context), expected) == 0;
+        same = strcmp(istle_fault_message(context), expected) == 0;
         if (!same) {
-            fprintf(stderr, "error: %s\n", istle_error_message(context));
+            fprintf(stderr, "fault: %s\n", istle_fault_message(context));
         }
     }
     istle_context_destroy(context);
@@ -99,7 +100,7 @@ static void test_incomplete(void) {
     /* More text cannot help these. */
     static const char *const wrong[] = {")", "(]", "(')", "(1x", "(#", ":", "(\xFF"};
     for (size_t i = 0; i < sizeof wrong / sizeof wrong[0]; i++) {
-        CHECK(status_of(wrong[i]) == ISTLE_ERROR);
+        CHECK(status_of(wrong[i]) == ISTLE_FAULT);
     }
 }
 

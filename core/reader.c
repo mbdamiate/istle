@@ -63,32 +63,32 @@ static void skip_blanks(struct reader *reader) {
     }
 }
 
-/* --- Errors --- */
+/* --- Faults --- */
 
-static istle_status fail_at(struct reader *reader, struct position position, const char *message) {
-    core_fail(reader->context, "%s", message);
-    core_locate_error(reader->context, position);
-    return ISTLE_ERROR;
+static istle_status fault_at(struct reader *reader, struct position position, const char *message) {
+    core_fault(reader->context, "%s", message);
+    core_locate_fault(reader->context, position);
+    return ISTLE_FAULT;
 }
 
-/* For errors that more text could solve. */
-static istle_status fail_incomplete(struct reader *reader, struct position position,
-                                    const char *message) {
-    fail_at(reader, position, message);
+/* For faults that more text could solve. */
+static istle_status fault_incomplete(struct reader *reader, struct position position,
+                                     const char *message) {
+    fault_at(reader, position, message);
     return ISTLE_INCOMPLETE;
 }
 
-static istle_status fail_on_character(struct reader *reader) {
+static istle_status fault_on_character(struct reader *reader) {
     char byte = peek(reader);
     if (byte == ')' || byte == ']') {
-        core_fail(reader->context, "unexpected %c", byte);
+        core_fault(reader->context, "unexpected %c", byte);
     } else if (byte < ' ' || byte > '~') {
-        core_fail(reader->context, "unexpected character with code %d", (unsigned char)byte);
+        core_fault(reader->context, "unexpected character with code %d", (unsigned char)byte);
     } else {
-        core_fail(reader->context, "unexpected character: %c", byte);
+        core_fault(reader->context, "unexpected character: %c", byte);
     }
-    core_locate_error(reader->context, reader->position);
-    return ISTLE_ERROR;
+    core_locate_fault(reader->context, reader->position);
+    return ISTLE_FAULT;
 }
 
 /* Atoms end at a blank, a comment, a parenthesis or a bracket, so that a"b" or x'y are not two
@@ -99,7 +99,7 @@ static istle_status expect_delimiter(struct reader *reader) {
     }
     char byte = peek(reader);
     bool delimiter = is_space(byte) || (byte != '\0' && strchr("()[];", byte) != NULL);
-    return delimiter ? ISTLE_OK : fail_on_character(reader);
+    return delimiter ? ISTLE_OK : fault_on_character(reader);
 }
 
 /* --- Forms --- */
@@ -153,29 +153,29 @@ static bool parse_integer(const char *bytes, size_t length, int64_t *result) {
     return true;
 }
 
-static istle_status fail_on_token(struct reader *reader, struct position start, const char *problem,
-                                  const char *bytes, size_t length) {
-    core_fail(reader->context, "%s: %.*s", problem, (int)(length > 100 ? 100 : length), bytes);
-    core_locate_error(reader->context, start);
-    return ISTLE_ERROR;
+static istle_status fault_on_token(struct reader *reader, struct position start,
+                                   const char *problem, const char *bytes, size_t length) {
+    core_fault(reader->context, "%s: %.*s", problem, (int)(length > 100 ? 100 : length), bytes);
+    core_locate_fault(reader->context, start);
+    return ISTLE_FAULT;
 }
 
 static istle_status read_number(struct reader *reader, const char *bytes, size_t length,
                                 struct position start, struct value *result) {
     bool is_float;
     if (!check_number(bytes, length, &is_float)) {
-        return fail_on_token(reader, start, "invalid number", bytes, length);
+        return fault_on_token(reader, start, "invalid number", bytes, length);
     }
     if (is_float) {
         double number;
         if (!core_parse_float(bytes, length, &number)) {
-            return fail_at(reader, start, "number does not fit in a float");
+            return fault_at(reader, start, "number does not fit in a float");
         }
         *result = core_float(number);
     } else {
         int64_t number;
         if (!parse_integer(bytes, length, &number)) {
-            return fail_at(reader, start, "number does not fit in 64 bits");
+            return fault_at(reader, start, "number does not fit in 64 bits");
         }
         *result = core_integer(number);
     }
@@ -199,7 +199,7 @@ static istle_status read_atom(struct reader *reader, struct value *result) {
         advance(reader);
     }
     if (length == 0) {
-        return fail_on_character(reader);
+        return fault_on_character(reader);
     }
     if (number) {
         return read_number(reader, bytes, length, start, result);
@@ -216,7 +216,7 @@ static istle_status read_atom(struct reader *reader, struct value *result) {
     return expect_delimiter(reader);
 }
 
-bool core_is_symbol_name(const char *name) {
+bool core_is_name(const char *name) {
     size_t length = strlen(name);
     if (length == 0 || starts_number(name, length) || core_utf8_prefix(name, length) != length) {
         return false;
@@ -226,7 +226,12 @@ bool core_is_symbol_name(const char *name) {
             return false;
         }
     }
-    return !is_word(name, length, "nil") && !is_word(name, length, "true") &&
+    return true;
+}
+
+bool core_is_symbol_name(const char *name) {
+    size_t length = strlen(name);
+    return core_is_name(name) && !is_word(name, length, "nil") && !is_word(name, length, "true") &&
            !is_word(name, length, "false");
 }
 
@@ -255,7 +260,7 @@ static istle_status read_string(struct reader *reader, struct value *result) {
         end += reader->bytes[end] == '\\' ? 2 : 1;
     }
     if (end >= reader->length) {
-        return fail_incomplete(reader, start, "string is never closed");
+        return fault_incomplete(reader, start, "string is never closed");
     }
     /* Escapes only shrink the text, so this is enough room. */
     struct string *string = core_string_new(end - reader->offset);
@@ -268,7 +273,7 @@ static istle_status read_string(struct reader *reader, struct value *result) {
             byte = unescape(peek(reader));
             if (byte == 0) {
                 core_release_object(string);
-                return fail_at(reader, escape, "unknown escape in string");
+                return fault_at(reader, escape, "unknown escape in string");
             }
         }
         string->bytes[length++] = byte;
@@ -279,7 +284,7 @@ static istle_status read_string(struct reader *reader, struct value *result) {
     advance(reader);
     if (expect_delimiter(reader) != ISTLE_OK) {
         core_release_object(string);
-        return ISTLE_ERROR;
+        return ISTLE_FAULT;
     }
     *result = (struct value){.type = ISTLE_STRING, .as.string = string};
     return ISTLE_OK;
@@ -296,10 +301,10 @@ static istle_status read_keyword(struct reader *reader, struct value *result) {
         advance(reader);
     }
     if (length == 0) {
-        return fail_at(reader, start, "keyword has no name");
+        return fault_at(reader, start, "keyword has no name");
     }
     if (starts_number(bytes, length)) {
-        return fail_on_token(reader, start, "invalid keyword", bytes - 1, length + 1);
+        return fault_on_token(reader, start, "invalid keyword", bytes - 1, length + 1);
     }
     *result = core_keyword(core_intern(reader->context, bytes, length));
     return expect_delimiter(reader);
@@ -342,9 +347,9 @@ static istle_status read_enclosed(struct reader *reader, char closing, const cha
         return status;
     }
     if (at_end(reader)) {
-        status = fail_incomplete(reader, start, unclosed);
+        status = fault_incomplete(reader, start, unclosed);
     } else if (peek(reader) != closing) {
-        status = fail_on_character(reader);
+        status = fault_on_character(reader);
     }
     if (status != ISTLE_OK) {
         core_release_object(*result);
@@ -390,10 +395,10 @@ static istle_status read_quoted(struct reader *reader, struct value *result) {
     skip_blanks(reader);
     struct position position = reader->position;
     if (at_end(reader)) {
-        return fail_incomplete(reader, start, "nothing to quote");
+        return fault_incomplete(reader, start, "nothing to quote");
     }
     if (at_closing(reader)) {
-        return fail_at(reader, start, "nothing to quote");
+        return fault_at(reader, start, "nothing to quote");
     }
     struct value form;
     istle_status status = read_form(reader, &form);
@@ -410,7 +415,7 @@ static istle_status read_quoted(struct reader *reader, struct value *result) {
 
 static istle_status read_form(struct reader *reader, struct value *result) {
     if (reader->depth == CORE_MAX_READ_DEPTH) {
-        return fail_at(reader, reader->position, "code is nested too deeply");
+        return fault_at(reader, reader->position, "code is nested too deeply");
     }
     reader->depth++;
     istle_status status;
@@ -448,7 +453,7 @@ istle_status core_read(istle_context *context, const struct symbol *source, cons
         while (reader.offset < valid) {
             advance(&reader);
         }
-        return fail_at(&reader, reader.position, "source is not valid UTF-8");
+        return fault_at(&reader, reader.position, "source is not valid UTF-8");
     }
     istle_status status = read_sequence(&reader, program);
     if (status != ISTLE_OK) {
@@ -456,7 +461,7 @@ istle_status core_read(istle_context *context, const struct symbol *source, cons
     }
     if (!at_end(&reader)) {
         core_release_object(*program);
-        return fail_on_character(&reader);
+        return fault_on_character(&reader);
     }
     return ISTLE_OK;
 }

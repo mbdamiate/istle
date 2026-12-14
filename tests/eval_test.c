@@ -3,7 +3,7 @@
 
 #include <string.h>
 
-/* Evaluates the source and compares the last value, as text, or the error message. */
+/* Evaluates the source and compares the last value, as text, or the message of the fault. */
 static bool gives(const char *source, const char *expected) {
     istle_context *context = istle_context_create();
     istle_value result;
@@ -12,7 +12,7 @@ static bool gives(const char *source, const char *expected) {
     if (istle_evaluate(context, "t", source, strlen(source), &result) == ISTLE_OK) {
         istle_get_string(context, istle_to_text(context, result), &actual, &length);
     } else {
-        actual = istle_error_message(context);
+        actual = istle_fault_message(context);
     }
     bool same = strcmp(actual, expected) == 0;
     if (!same) {
@@ -72,7 +72,7 @@ static void test_if_and_quote(void) {
     CHECK(gives("(quote a b)", "t:1:1: quote: expected one form"));
 }
 
-static void test_core_function_errors(void) {
+static void test_core_function_faults(void) {
     CHECK(gives("(first)", "t:1:1: first: expected 1 argument, got 0"));
     CHECK(gives("(first nil)", "t:1:1: first: expected a list or a vector, got nil"));
     CHECK(gives("(rest 1)", "t:1:1: rest: expected a list or a vector, got an integer"));
@@ -195,13 +195,78 @@ static void test_depth(void) {
     CHECK(gives("(define f (fn (n) [(f n)])) (f 1)", "t:1:21: evaluation is nested too deeply"));
 }
 
+static void test_errors(void) {
+    CHECK(gives("(error :a \"b\")", "(error :a \"b\")"));
+    CHECK(gives("(error :a \"b\" (table :c 1))", "(error :a \"b\" (table :c 1))"));
+    CHECK(gives("[(error :a \"b\") '(1)]", "[(error :a \"b\") (1)]"));
+    CHECK(gives("(error? (error :a \"b\"))", "true"));
+    CHECK(gives("(error? (error-data (error :a \"b\")))", "false"));
+    CHECK(gives("(= (error-data (error :a \"b\")) (table :kind :a :message \"b\"))", "true"));
+    CHECK(gives("(get (error-data (error :a \"b\" (table :c 1))) :context)", "(table :c 1)"));
+    CHECK(gives("(if (error :a \"b\") 1 2)", "1"));
+
+    CHECK(gives("(= (error :a \"b\") (error :a \"b\"))", "true"));
+    CHECK(gives("(= (error :a \"b\") (error :a \"c\"))", "false"));
+    CHECK(gives("(= (error :a \"b\") (error :a \"b\" (table)))", "false"));
+    CHECK(gives("(= (error :a \"b\") (list :a \"b\"))", "false"));
+    CHECK(gives("(get (table (error :a \"b\") 1) (error :a \"b\"))", "1"));
+
+    CHECK(gives("(error :a)", "t:1:1: error: expected 2 or 3 arguments, got 1"));
+    CHECK(gives("(error \"a\" \"b\")", "t:1:1: error: expected a keyword, got a string"));
+    CHECK(gives("(error :a :b)", "t:1:1: error: expected a string, got a keyword"));
+    CHECK(gives("(error :a \"b\" nil)", "t:1:1: error: expected a table, got nil"));
+    CHECK(gives("(error?)", "t:1:1: error?: expected 1 argument, got 0"));
+    CHECK(gives("(error-data 1)", "t:1:1: error-data: expected an error, got an integer"));
+    CHECK(gives("(first (error :a \"b\"))",
+                "t:1:1: first: expected a list or a vector, got an error"));
+    CHECK(gives("(length (error :a \"b\"))",
+                "t:1:1: length: expected a list, a vector or a table, got an error"));
+}
+
+#define FAIL "(define fail (fn () (error :a \"b\"))) "
+
+static void test_try(void) {
+    CHECK(gives("(try 1)", "1"));
+    CHECK(gives(FAIL "((fn () (try (fail)) missing))", "(error :a \"b\")"));
+    CHECK(gives(FAIL "((fn () (+ 1 (try (fail)) missing)))", "(error :a \"b\")"));
+    CHECK(gives(FAIL "((fn () [1 (try (fail)) missing]))", "(error :a \"b\")"));
+    CHECK(gives(FAIL "((fn () (let (x (try (fail))) missing)))", "(error :a \"b\")"));
+    CHECK(gives(FAIL "((fn () (if (try (fail)) missing)))", "(error :a \"b\")"));
+    CHECK(gives(FAIL "((fn () ((try (fail)) missing)))", "(error :a \"b\")"));
+    CHECK(gives(FAIL "((fn () ((fn (x y) missing) 1 (try (fail)))))", "(error :a \"b\")"));
+    CHECK(gives(FAIL "((fn () (try (try (fail)))))", "(error :a \"b\")"));
+    /* Only the innermost function returns. */
+    CHECK(gives(FAIL "((fn () (error? ((fn () (try (fail)) missing)))))", "true"));
+    CHECK(gives(FAIL "(define f (fn () (try (fail)) missing)) ((fn () (f)))", "(error :a \"b\")"));
+    /* An argument belongs to the caller, even when the call is a tail call. */
+    CHECK(gives(FAIL "(define f (fn (x) missing)) ((fn () (f (try (fail)))))", "(error :a \"b\")"));
+
+    CHECK(gives(FAIL "(try (fail))", "t:1:38: uncaught error: (error :a \"b\")"));
+    CHECK(gives(FAIL "(let (x (try (fail))) 1)", "t:1:46: uncaught error: (error :a \"b\")"));
+    CHECK(gives("(try)", "t:1:1: try: expected one expression"));
+    CHECK(gives("(try 1 2)", "t:1:1: try: expected one expression"));
+    CHECK(gives("(define try 1)", "t:1:1: try is a special form and cannot be redefined"));
+    CHECK(gives("((fn () (try (missing))))", "t:1:15: undefined name: missing"));
+}
+
+static void test_discarded_errors(void) {
+    CHECK(gives(FAIL "(fail) 1", "t:1:38: uncaught error: (error :a \"b\")"));
+    CHECK(gives(FAIL "(do (fail) 1)", "t:1:42: uncaught error: (error :a \"b\")"));
+    CHECK(gives(FAIL "(let () (fail) 1)", "t:1:46: uncaught error: (error :a \"b\")"));
+    CHECK(gives(FAIL "((fn () (fail) 1))", "t:1:46: uncaught error: (error :a \"b\")"));
+    CHECK(gives(FAIL "(define x (fail)) (error? x)", "true"));
+    CHECK(gives(FAIL "(do (define x (fail)) (error? x))", "true"));
+    CHECK(gives(FAIL "(let (ignored (fail)) 1)", "1"));
+    CHECK(gives(FAIL "(fail)", "(error :a \"b\")"));
+}
+
 int main(void) {
     RUN(test_values);
     RUN(test_define);
     RUN(test_functions);
     RUN(test_let);
     RUN(test_if_and_quote);
-    RUN(test_core_function_errors);
+    RUN(test_core_function_faults);
     RUN(test_vectors);
     RUN(test_get_and_length);
     RUN(test_updates);
@@ -209,5 +274,8 @@ int main(void) {
     RUN(test_reuse);
     RUN(test_overflow);
     RUN(test_depth);
+    RUN(test_errors);
+    RUN(test_try);
+    RUN(test_discarded_errors);
     return test_report("eval");
 }

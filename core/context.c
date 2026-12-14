@@ -106,7 +106,7 @@ void istle_scope_close(istle_context *context, istle_scope scope) {
     }
 }
 
-/* --- Errors --- */
+/* --- Faults --- */
 
 static char *format_message(const char *format, va_list arguments) {
     va_list copy;
@@ -121,33 +121,33 @@ static char *format_message(const char *format, va_list arguments) {
 }
 
 /* The arguments may include the current message, so that one is freed last. */
-static void set_error(istle_context *context, const char *format, va_list arguments) {
+static void set_fault(istle_context *context, const char *format, va_list arguments) {
     char *message = format_message(format, arguments);
-    istle_free(context->error);
-    context->error = message;
+    istle_free(context->fault);
+    context->fault = message;
 }
 
-istle_status core_fail(istle_context *context, const char *format, ...) {
+istle_status core_fault(istle_context *context, const char *format, ...) {
     va_list arguments;
     va_start(arguments, format);
-    set_error(context, format, arguments);
+    set_fault(context, format, arguments);
     va_end(arguments);
-    context->error_located = false;
-    return ISTLE_ERROR;
+    context->fault_located = false;
+    return ISTLE_FAULT;
 }
 
-void core_clear_error(istle_context *context) {
-    istle_free(context->error);
-    context->error = NULL;
+void core_clear_fault(istle_context *context) {
+    istle_free(context->fault);
+    context->fault = NULL;
 }
 
-void core_locate_error(istle_context *context, struct position position) {
-    if (context->error_located || position.source == NULL) {
+void core_locate_fault(istle_context *context, struct position position) {
+    if (context->fault_located || position.source == NULL) {
         return;
     }
-    core_fail(context, "%s:%lu:%lu: %s", position.source->name, (unsigned long)position.line,
-              (unsigned long)position.column, context->error);
-    context->error_located = true;
+    core_fault(context, "%s:%lu:%lu: %s", position.source->name, (unsigned long)position.line,
+               (unsigned long)position.column, context->fault);
+    context->fault_located = true;
 }
 
 /* --- Lifetime --- */
@@ -159,6 +159,7 @@ istle_context *istle_context_create(void) {
     } specials[] = {
         {"define", SPECIAL_DEFINE}, {"fn", SPECIAL_FN}, {"let", SPECIAL_LET},
         {"if", SPECIAL_IF},         {"do", SPECIAL_DO}, {"quote", SPECIAL_QUOTE},
+        {"try", SPECIAL_TRY},
     };
     istle_context *context = istle_allocate(sizeof *context);
     *context = (istle_context){.slots = new_chunk(NULL)};
@@ -197,6 +198,6 @@ void istle_context_destroy(istle_context *context) {
         }
     }
     istle_free(context->buckets);
-    istle_free(context->error);
+    istle_free(context->fault);
     istle_free(context);
 }

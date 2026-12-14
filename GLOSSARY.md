@@ -82,13 +82,21 @@ _Avoid_: Tail recursion
 
 ## Errors
 
-**Result**:
-The outcome of a function that can fail: a success holding a **value**, or an error holding descriptive data.
-_Avoid_: Exception, status
+**Error**:
+A **value** that says what went wrong in a correct program. It has a kind, a message and perhaps a context.
+_Avoid_: Exception, failure, result
 
-**Propagation operator**:
-The notation that hands an error **result** to the caller, or yields the **value** of a success.
-_Avoid_: Throw, rethrow
+**Fault**:
+A defect in the program, such as a **value** of the wrong type. It ends the program, or the current input of the **REPL**.
+_Avoid_: Error, panic, crash
+
+**Propagate**:
+To return an **error** received from a call to one's own caller, as `try` does.
+_Avoid_: Throw, raise
+
+**Discard**:
+To leave the **value** of an expression without a name or a receiver. Discarding an **error** is a **fault**.
+_Avoid_: Ignore, swallow
 
 ## I/O and concurrency
 

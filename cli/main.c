@@ -54,7 +54,7 @@ static int run(const char *name, const char *source, size_t length) {
     if (istle_plugin_load(context, istle_stdout_init) != ISTLE_OK ||
         istle_plugin_load(context, istle_repl_init) != ISTLE_OK ||
         istle_evaluate(context, name, source, length, NULL) != ISTLE_OK) {
-        report(istle_error_message(context));
+        report(istle_fault_message(context));
         exit_status = EXIT_FAILURE;
     }
     istle_context_destroy(context);

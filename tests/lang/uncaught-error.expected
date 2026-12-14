@@ -1,0 +1,3 @@
+before
+uncaught-error.ist:3:1: uncaught error: (error :bad "not good" (table :x 1))
+exit status 1

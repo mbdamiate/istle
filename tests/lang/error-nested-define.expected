@@ -1,2 +1,0 @@
-error-nested-define.ist:1:16: define: only allowed outside fn and let
-exit status 1

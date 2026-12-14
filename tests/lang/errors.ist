@@ -1,0 +1,34 @@
+; A function reports an error by returning it.
+(define divide-exactly
+  (fn (a b quotient)
+    (if (< a (* b quotient))
+      (error :not-divisible "there is a remainder" (table :a a))
+      (if (= a (* b quotient))
+        quotient
+        (divide-exactly a b (+ quotient 1))))))
+
+; try hands the error to whoever called average.
+(define average
+  (fn (numbers)
+    (let (total (+ (first numbers) (first (rest numbers)))
+          half (try (divide-exactly total 2 0)))
+      (print "the average is exact")
+      half)))
+
+(print (average [4 8]))
+(print (average [4 7]))
+
+(define describe
+  (fn (value)
+    (if (error? value)
+      (let (data (error-data value))
+        (print (get data :kind) (get data :message) (get (get data :context) :a)))
+      (print "success:" value))))
+
+(describe (average [1 3]))
+(describe (average [1 4]))
+
+; Naming an error is enough for it not to be lost.
+(define kept (average [0 1]))
+(let (ignored (average [0 1]))
+  (print (= kept ignored)))

@@ -1,0 +1,5 @@
+(define x (error :a "b"))
+x
+x 1
+(try x)
+(error? x)

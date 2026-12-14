@@ -43,7 +43,7 @@ struct value {
         struct object *object;
         struct string *string;
         struct symbol *symbol; /* of a keyword too */
-        struct node *list;
+        struct node *list;     /* of an error too */
         struct vector *vector;
         struct table *table;
         struct function *function;
@@ -63,6 +63,7 @@ enum special_form {
     SPECIAL_LET,
     SPECIAL_IF,
     SPECIAL_DO,
+    SPECIAL_TRY,
     SPECIAL_QUOTE
 };
 
@@ -145,8 +146,8 @@ struct table_cursor {
 };
 
 /*
- * Walks through the elements of a collection. Those of a table are each key followed by its value.
- * Holds no references.
+ * Walks through the elements of a collection or an error. Those of a table are each key followed by
+ * its value. Holds no references.
  */
 struct cursor {
     istle_type type;
@@ -199,8 +200,15 @@ struct istle_context {
     struct slot_chunk *slots;
     size_t depth; /* of nested evaluations */
     bool plugin_declared;
-    char *error; /* NULL when there is none */
-    bool error_located;
+    char *fault; /* the message; NULL when there is none */
+    bool fault_located;
+
+    /*
+     * While an error leaves a function because of try, evaluations end as they do in a fault,
+     * except that this is set.
+     */
+    bool propagating;
+    struct value propagated; /* meaningful when propagating, which owns it */
 };
 
 /* value.c */
@@ -234,6 +242,7 @@ struct value core_to_text(struct value value);
 
 bool core_is_sequence(struct value value);   /* a list or a vector */
 bool core_is_collection(struct value value); /* a sequence or a table */
+bool core_has_elements(struct value value);  /* a collection or an error */
 struct cursor core_cursor(struct value collection);
 
 /* Takes the next element, without a reference to it. Returns whether there was one. */
@@ -283,6 +292,17 @@ bool core_table_next(struct table_cursor *cursor, struct pair *pair); /* false a
 void core_table_node_visit(struct object *node, void (*visit)(void *object, void *data),
                            void *data);
 
+/* error.c */
+
+/* Takes a keyword, a string and a table, which may be NULL, without taking over the references. */
+struct value core_error(struct value kind, struct value message, const struct value *details);
+
+/* A new table that describes an error. */
+struct value core_error_data(istle_context *context, struct value error);
+
+/* Faults because nothing handles the error. */
+istle_status core_fault_uncaught(istle_context *context, struct value error);
+
 /* compare.c */
 bool core_equal(struct value a, struct value b);
 uint32_t core_hash(struct value value);
@@ -312,19 +332,23 @@ istle_value core_handle(istle_context *context, struct value value);
 #if defined(__GNUC__)
 __attribute__((format(printf, 2, 3)))
 #endif
-istle_status core_fail(istle_context *context, const char *format, ...);
-void core_clear_error(istle_context *context);
+istle_status core_fault(istle_context *context, const char *format, ...);
+void core_clear_fault(istle_context *context);
 
 /* Puts a position before the message, unless it already has one. */
-void core_locate_error(istle_context *context, struct position position);
+void core_locate_fault(istle_context *context, struct position position);
 
 /* reader.c: gives ISTLE_INCOMPLETE when the source ends in the middle of a form. */
 istle_status core_read(istle_context *context, const struct symbol *source, const char *bytes,
                        size_t length, struct node **program);
-bool core_is_symbol_name(const char *name);
+bool core_is_name(const char *name);        /* of a symbol or a keyword */
+bool core_is_symbol_name(const char *name); /* leaves out nil, true and false */
 
-/* eval.c: evaluates the first element of a node, whose position locates errors. */
+/* eval.c: evaluates the first element of a node, whose position locates faults. */
 istle_status core_evaluate(istle_context *context, const struct node *at, struct value *result);
+
+/* Releases the value of an expression, which nobody will see. Faults if it is an error. */
+istle_status core_discard(istle_context *context, const struct node *at, struct value value);
 
 /* builtins.c */
 void core_register_builtins(istle_context *context);

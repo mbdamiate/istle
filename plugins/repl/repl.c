@@ -8,7 +8,7 @@
 
 /*
  * The repl plugin: reads expressions from standard input, evaluates them and prints the results.
- * Reading blocks until streams and fibers arrive. Errors go to standard error, and the session goes
+ * Reading blocks until streams and fibers arrive. Faults go to standard error, and the session goes
  * on.
  */
 
@@ -36,9 +36,9 @@ static bool is_blank(const char *line) {
     return *line == '\0' || *line == ';';
 }
 
-static void report_error(const istle_context *context) {
+static void report_fault(const istle_context *context) {
     fflush(stdout); /* keeps the output ahead of the message */
-    fprintf(stderr, "%s\n", istle_error_message(context));
+    fprintf(stderr, "%s\n", istle_fault_message(context));
 }
 
 /* Evaluates the input and forgets it, unless more lines could complete it. */
@@ -52,8 +52,8 @@ static void evaluate(istle_context *context, struct input *input) {
         istle_get_string(context, istle_to_text(context, value), &bytes, &length);
         fwrite(bytes, 1, length, stdout); /* the embedder checks stdout at the end */
         putchar('\n');
-    } else if (status == ISTLE_ERROR) {
-        report_error(context);
+    } else if (status == ISTLE_FAULT) {
+        report_fault(context);
     }
     if (status != ISTLE_INCOMPLETE) {
         input->length = 0;
@@ -65,7 +65,7 @@ static istle_status repl(istle_context *context, size_t count, const istle_value
                          istle_value *result) {
     (void)arguments, (void)result;
     if (count != 0) {
-        return istle_fail(context, "repl: expected no arguments");
+        return istle_fault(context, "repl: expected no arguments");
     }
     linenoiseSetMultiLine(1); /* wraps long lines instead of scrolling them */
     struct input input = {0};
@@ -89,7 +89,7 @@ static istle_status repl(istle_context *context, size_t count, const istle_value
         linenoiseFree(line);
     }
     if (input.length > 0) {
-        report_error(context); /* says what was left incomplete */
+        report_fault(context); /* says what was left incomplete */
     }
     istle_free(input.bytes);
     return ISTLE_OK;
@@ -99,7 +99,7 @@ istle_init istle_repl_init;
 
 istle_status istle_repl_init(istle_context *context) {
     if (istle_plugin_declare(context, "repl", ISTLE_ABI_VERSION) != ISTLE_OK) {
-        return ISTLE_ERROR;
+        return ISTLE_FAULT;
     }
     return istle_function_register(context, "repl", repl);
 }

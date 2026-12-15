@@ -67,7 +67,7 @@ It was preferred over libFuzzer, which Apple clang does not ship.
 
 ## Stress tests
 
-`make stress` runs `tests/stress.c`, with the sanitizers: thousands of fibers with timers and pipes, copies of many megabytes, a server with a hundred clients at once, contexts created and destroyed with fibers in the middle of a wait, and large tables and vectors compared with simple arrays. It checks results and never times, which it only shows.
+`make stress` runs `tests/stress.c`, with the sanitizers: thousands of fibers with timers and pipes, copies of many megabytes, a server with a hundred clients at once, contexts created and destroyed with fibers in the middle of a wait, a text of many lines split and read as numbers, and large tables and vectors compared with simple arrays. It checks results and never times, which it only shows.
 
 ## Coverage
 

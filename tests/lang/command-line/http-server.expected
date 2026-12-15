@@ -1,0 +1,9 @@
+HTTP/1.0 200 OK
+GET /one
+Host, Accept
+
+HTTP/1.0 200 OK
+GET /two?x=1
+Host, Accept
+
+done

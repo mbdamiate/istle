@@ -44,7 +44,7 @@ Parameters and bindings are lists, because code is represented as lists (ADR-003
 | `prepend` | A new sequence with one element added at the front | P01 |
 | `list` | Creates a list from its arguments | P01 |
 | `vector` | Creates a vector from its arguments | P02 |
-| `length` | How many elements a sequence has, keys a table has or bytes a buffer has | P02 |
+| `length` | How many elements a sequence has, keys a table has or bytes a buffer or a string has (strings since P15) | P02 |
 | `append` | `(append sequence element)`: a new sequence with one element added at the end | P03 |
 | `get` | `(get collection key)`: the value of a key in a table, or the element or byte at an index of a sequence or buffer, counted from zero; `nil` if there is none | P02 |
 | `table` | `(table key value ...)`: creates a table from keys and their values | P03 |
@@ -52,7 +52,7 @@ Parameters and bindings are lists, because code is represented as lists (ADR-003
 | `remove` | `(remove table key)`: a new table without the key | P03 |
 | `has?` | `(has? table key)`: whether a table has a key | P03 |
 | `keys` `values` | Vectors with the keys and with the values of a table, in the same order | P03 |
-| `empty?` | Whether a sequence or a table has no elements, or a buffer no bytes | P01 |
+| `empty?` | Whether a sequence or a table has no elements, or a buffer or a string no bytes (strings since P15) | P01 |
 | `+` `*` | Sum and product of any number of numbers | P01 |
 | `-` | Subtracts from the first number; with a single one, negates it | P01 |
 | `=` | Whether two values are equal | P01 |
@@ -374,6 +374,46 @@ The `randomness` plugin adds these functions. Nobody can predict what they give,
 - All integers in the range are equally likely. An end that is not after the start is a fault, since there is nothing to choose from, and so is `choose` with an empty sequence.
 - A negative count is a fault.
 - A program cannot repeat a sequence of random values. To test code that uses them, give `random-integer` another value.
+
+## Text
+
+The `text` plugin adds these functions, written in C. ADR-023 in *Istle ADRs* explains their choices.
+
+| Name | Meaning | Phase |
+| --- | --- | --- |
+| `number` | `(number text)`: the integer or the float that a string writes | P15 |
+| `slice` | `(slice text start end)`: the part of a string or a buffer from the start up to the end, without the end. The end is optional and defaults to the length | P15 |
+| `position-of` | `(position-of text piece start)`: the position of the first piece in a string or a buffer, from the start on; `nil` if there is none. The start is optional and defaults to 0 | P15 |
+| `split` | `(split text separator)`: a vector with the parts of a string or a buffer between the separators | P15 |
+| `join` | `(join pieces separator)`: the strings or the buffers of a list or a vector, one after the other, with the separator between them | P15 |
+| `text-of` | `(text-of value)`: a string with the value written as `print` writes it: a string as it is, anything else as in source code | P15 |
+
+This function reads the request line of HTTP from what a connection sends, which can arrive in pieces:
+
+```lisp
+(define read-head
+  (fn (connection received)
+    (let (end (position-of received (buffer "\r\n\r\n")))
+      (if end
+        (string (slice received 0 end))
+        (let (bytes (try (read connection)))
+          (if bytes
+            (read-head connection (buffer received bytes))
+            (error :incomplete-request "the connection ended before the headers")))))))
+
+(define request-line
+  (fn (connection)
+    (split (first (split (try (read-head connection (buffer))) "\r\n")) " ")))
+```
+
+- Positions and lengths count bytes, in strings too: `(length "é")` is 2. They start at 0.
+- `slice`, `position-of`, `split` and `join` accept strings and buffers, and give the type that they receive. The text, the piece and the separator of one call must be of the same type, and so must the pieces of `join`.
+- `number` accepts the numbers of source code, such as `"42"`, `"-7"` and `"1.5e3"`, and nothing else, not even spaces around them. Otherwise, or when the number does not fit in 64 bits or in a float, it gives an error of the kind `:invalid-number`, with the `:text` in its context.
+- A position outside the text, from 0 up to its length, is a fault, and so is an end before the start. In a string, a part that starts or ends in the middle of a character is a fault too. A position that `position-of` gives never is.
+- `position-of` with an empty piece gives the start.
+- `split` gives the parts in order, with the empty ones: `(split "a,,b" ",")` gives `["a" "" "b"]`, and `(split "" ",")` gives `[""]`. An empty separator is a fault.
+- `join` of no pieces gives an empty string or buffer, of the type of the separator.
+- `(text-of 42)` gives `"42"`, and `(text-of [1 "a"])` gives `"[1 \"a\"]"`. `number` reads back what `text-of` gives for a number.
 
 ## Plugin functions and values
 

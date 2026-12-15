@@ -309,7 +309,7 @@ Discarding an error is a fault. That covers every expression whose value goes no
 - The core knows the name `standard-output`, but works without it: `print` is then a fault.
 - Giving `standard-output` another value redirects `print` in the whole program, not in a part of it.
 - Changing the struct of a type or of the operations takes a new ABI version.
-- Reading lists and vectors and calling Istle functions from C wait for a plugin that needs them, as additions to ABI 1. Creating vectors, with `istle_vector`, was added for the arguments of the command line.
+- Reading lists and vectors and calling Istle functions from C wait for a plugin that needs them, as additions to ABI 1. Creating vectors, with `istle_vector`, was added for the arguments of the command line, and reading lists and vectors, with `istle_get_elements`, for `join` (ADR-023).
 
 ## ADR-016 — Execution model: the code tree, with a stack on the heap
 
@@ -472,6 +472,30 @@ A timer could have been a stream that ends at a certain time, with no new functi
 - The build and whoever embeds the plugin need POSIX threads. The core still runs on a single thread and knows nothing about them.
 - Fibers that read from the same connection at the same time share the limit of the wait, so it can be shorter for the last to arrive. The same goes for writing, and for the first wait after a fault ended a fiber in the middle of one.
 - A program cannot say that it has finished writing and still read the answer, because `close` ends both directions.
+
+## ADR-023 — Text: positions in bytes, and what fails how
+
+**Status:** Accepted
+
+**Context.** Programs receive text from the command line, from files and from the network, and need to turn it into numbers, take parts of it and search in it. Text arrives in buffers, which may end in the middle of a character, and strings are UTF-8 (ADR-003), where a character takes from one to four bytes. A position can count characters or bytes, and each way of failing must be either an error or a fault (ADR-014).
+
+**Decision.** The `text` plugin, written in C, offers `number`, `slice`, `position-of`, `split`, `join` and `text-of`.
+
+- **Strings and buffers.** `slice`, `position-of`, `split` and `join` accept both, and give the type that they receive. Mixing them in one call is a fault. `number` accepts only strings: `string` turns a buffer into one, with an error when its bytes are not text.
+- **Positions count bytes**, from zero, in strings too, and `length` counts the bytes of a string. Taking a part or reaching a position needs no walk through the text. A position that `position-of` gives, or that adds the length of a string to one, never falls in the middle of a character.
+- **Errors.** Text that is not a number, or does not fit in a 64-bit integer or a float, gives an error of the kind `:invalid-number`, because text usually comes from outside the program. `number` accepts the numbers of source code and nothing else, not even spaces around them.
+- **Faults.** A position outside the text, a part of a string that starts or ends in the middle of a character and an empty separator for `split` are faults, because the program computed them.
+- **Numbers as text.** `text-of` writes any value as `print` does, so that a program can put a number in a message. Letting `string` take numbers would clash with `buffer`, where an integer stands for a byte.
+- **Reading sequences in C.** `join` receives its pieces in a list or a vector, so `istle_get_elements` gives a plugin all the elements of one at once. It is an addition to ABI 3. Reading one element at a time by its index would make walking through a list take quadratic time.
+
+Counting characters would match what a person sees a little better, but every position would cost a walk from the start, and parts of buffers, which are not text, would count differently from parts of strings.
+
+**Consequences.**
+
+- `(length "é")` is 2. A program that shows a count of characters to people has to compute it.
+- A program can search for the end of the headers in a buffer before knowing whether it is valid text.
+- A position written by hand, such as `(slice text 0 3)`, can fall in the middle of a character, which is a fault where the text is not ASCII.
+- Upper and lower case, trimming spaces, replacing and regular expressions wait for a need.
 
 ## Open questions
 

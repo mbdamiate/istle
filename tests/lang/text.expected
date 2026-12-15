@@ -1,0 +1,20 @@
+42 -7 0.5 1500.0 -0.2
+-9223372036854775808 9223372036854775807
+[:invalid-number :invalid-number :invalid-number :invalid-number :invalid-number :invalid-number :invalid-number :invalid-number :invalid-number :invalid-number :invalid-number :invalid-number]
+the text is not a number port
+4 0 true false
+(" mundo" "olá" "" "")
+(buffer 1 2 255)
+0 5 nil
+0 3 nil
+1 1
+["a" "" "b"] [""] ["a"] ["" "a" ""]
+["um" "dois" "três"] ["" "" ""]
+[(buffer "GET / HTTP/1.1") (buffer "Host: a") (buffer)]
+8080
+:invalid-number
+("a, b, c" "" "só")
+(buffer "ab--cd") (buffer)
+("42" "-1.5" "a" "[1 \"b\" :c]" "nil")
+true 0.1
+a-b-c

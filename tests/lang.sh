@@ -61,6 +61,11 @@ done >"$output/large-source.ist"
 echo "(print (+ name-0 name-1999))" >>"$output/large-source.ist"
 check large-source command-line/large-source.expected "$output/large-source.ist"
 
+# A server that reads its port from the command line, and one that cannot.
+check http-server command-line/http-server.expected command-line/http-server.ist 0
+check http-server-invalid-port command-line/http-server-invalid-port.expected \
+    command-line/http-server.ist port
+
 check copy command-line/copy.expected command-line/copy.ist command-line/copy.ist "$output/copy.txt"
 
 echo "lang: $count tests, $failures failures"

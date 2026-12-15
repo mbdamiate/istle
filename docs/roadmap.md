@@ -22,6 +22,14 @@
 | P13 Robustness | P12 | **Done (2026-12-14)** |
 | P14 Networking | P11, P12, P13 | **Done (2026-12-14)** |
 | P15 Text | P14, an ADR on text | **Done (2026-12-14)** |
+| P16 Arithmetic and repetition | P15, an ADR on repetition | Draft, to be grilled |
+| P17 State and channels | P16, an ADR on mutable state | Draft, to be grilled |
+| P18 JSON | P16, P17 | Draft, to be grilled |
+| P19 Modules | P18, an ADR replacing ADR-019 | Draft, to be grilled |
+| P20 HTTP | P19 | Draft, to be grilled |
+| P21 TLS | P20, an ADR on the dependency | Draft, to be grilled |
+| P22 System | P19 | Draft, to be grilled |
+| P23 Tooling and documentation | P22 | Draft, to be grilled |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -274,3 +282,71 @@
 - The public API gains `istle_get_elements`, which reads lists and vectors. The ABI is still 3.
 
 **Done when:** a minimal HTTP server written in Istle reads its port from `program-arguments`, reads a request that arrives in pieces and answers it, and an invalid port gives an error that the program handles.
+
+## Draft phases
+
+P16 to P23 are a sketch, not yet grilled with the user. Their goals, scopes, order and open questions change once each one is discussed, before it starts. The milestone they aim at is an HTTP service that speaks JSON, at P20. The license, an open item of *Istle Tech Stack*, can be chosen at any time, and Windows waits until after P21.
+
+### P16 Arithmetic and repetition
+
+**Goal:** calculations and repetitions without workarounds.
+
+**Scope:** integer division and remainder, division of floats, rounding and conversion between integers and floats, and local functions that can call themselves, through a recursive `let` or a `loop`.
+
+**Open questions:** whether dividing by zero is a fault, as overflow is; and whether repetition is a recursive `let` or a `loop`, which changes the evaluator and takes an ADR.
+
+### P17 State and channels
+
+**Goal:** state that changes, and fibers that talk to each other.
+
+**Scope:** an explicit mutable cell, which settles the open question of ADR-004; channels between fibers, to send, receive and close; perhaps a limit of time for `wait`.
+
+**Open questions:** whether the cell is a resource or a type of the core; whether channels hold values while nobody receives; what receiving from a closed channel gives.
+
+### P18 JSON
+
+**Goal:** reading and writing JSON.
+
+**Scope:** a `json` plugin, written in C.
+
+**Open questions:** what JSON `null` and `false` become; whether keys become keywords or strings; whether the order of keys matters, since tables have none.
+
+### P19 Modules
+
+**Goal:** programs in several files, and libraries by other people.
+
+**Scope:** loading a `.ist` file from another, with names kept apart or prefixed. It reopens ADR-019.
+
+**Open questions:** the syntax, under the rule of words over punctuation; where files are searched for; how modules and macros interact.
+
+### P20 HTTP
+
+**Goal:** HTTP/1.1 clients and servers that programs can rely on.
+
+**Scope:** a plugin written in Istle over `networking`, with connections that stay open, chunked bodies and headers as tables; ending only the writing side of a connection, and the address of who connected.
+
+**Open questions:** how much of HTTP/1.1 to cover, and how a server hands requests to the program.
+
+### P21 TLS
+
+**Goal:** talking to the internet as it is.
+
+**Scope:** a TLS stream over a connection.
+
+**Open questions:** the dependency, OpenSSL or mbedTLS, the first beyond linenoise, with its license and its effect on CI.
+
+### P22 System
+
+**Goal:** programs that work with the system around them.
+
+**Scope:** environment variables, directories, metadata and renaming of files, child processes as streams, dates, and text in upper and lower case, trimmed and replaced.
+
+**Open questions:** which of these belong together, and how a child process is stopped.
+
+### P23 Tooling and documentation
+
+**Goal:** a language that others can learn and trust.
+
+**Scope:** the callers in messages of faults, a tutorial and a reference for users, benchmarks that inform the decision on bytecode of ADR-016, and clang-tidy.
+
+**Open questions:** where the documentation for users lives, and which benchmarks count.

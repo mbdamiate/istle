@@ -22,7 +22,9 @@ enum object_kind {
     OBJECT_FRAME,
     OBJECT_FUNCTION,
     OBJECT_RESOURCE,
-    OBJECT_FIBER
+    OBJECT_FIBER,
+    OBJECT_CELL,
+    OBJECT_CHANNEL
 };
 
 /* Starts every reference-counted heap object. */
@@ -52,6 +54,8 @@ struct value {
         struct function *function;
         struct resource *resource;
         struct fiber *fiber;
+        struct cell *cell;
+        struct channel *channel;
     } as;
 };
 
@@ -204,6 +208,23 @@ struct resource {
     size_t waiting; /* fibers that wait for it to be ready */
 };
 
+/*
+ * Links every cell and channel of a context, so that destroying it can empty them and break the
+ * cycles that reference counting cannot.
+ */
+struct state_link {
+    struct object *owner;
+    struct state_link *next;
+    struct state_link **link; /* the pointer to this one, in the context or in the previous one */
+};
+
+/* A value that can be replaced (ADR-025). */
+struct cell {
+    struct object object;
+    struct state_link in_context;
+    struct value value;
+};
+
 /* --- Fibers --- */
 
 /* Where an expression is. It decides what define and try can do. */
@@ -279,10 +300,29 @@ struct fiber {
     struct fiber_queue waiters;      /* fibers that wait for this one */
     istle_wait wait;                 /* for a descriptor; -1 when it waits for none */
     struct resource *awaited_stream; /* NULL when there is none; kept alive by the values */
+    struct channel *sending_to;      /* while a value it sent has not been accepted */
 
     size_t timer;         /* its place in the timers of the context, from 1; 0 when in none */
     int64_t deadline;     /* by the clock of the event loop */
     uint64_t timer_order; /* tells which of two timers with the same deadline came first */
+};
+
+/*
+ * Values sent through a channel (ADR-025), in a ring that grows. The first ones, up to the
+ * capacity, have been accepted; each one after them belongs to a sender that waits, in the same
+ * order as the senders.
+ */
+struct channel {
+    struct object object;
+    struct state_link in_context;
+    size_t capacity;
+    struct value *items;
+    size_t room; /* of the ring */
+    size_t start;
+    size_t count;
+    bool closed;
+    struct fiber_queue senders;
+    struct fiber_queue receivers;
 };
 
 /* The fibers that wait for a descriptor, and what the event loop was told to watch. */
@@ -359,6 +399,8 @@ struct istle_context {
      * fibers started. Each one becomes a fault.
      */
     struct node *lost_errors;
+
+    struct state_link *states; /* every cell and channel that still exists */
 };
 
 /* value.c */
@@ -375,6 +417,8 @@ struct value core_string(struct string *string);
 struct value core_buffer(struct string *bytes);
 struct value core_function(struct function *function);
 struct value core_fiber(struct fiber *fiber);
+struct value core_cell(struct cell *cell);
+struct value core_channel(struct channel *channel);
 
 /* The constructors below take over the references they are given. */
 struct string *core_string_new(size_t length); /* the caller fills in the bytes */
@@ -561,6 +605,10 @@ istle_status core_discard(istle_context *context, const struct node *at, struct 
 
 /* fiber.c */
 
+/* Puts a fiber at the end of a queue, or takes it out of its queue and puts it in the ready one. */
+void core_fiber_enqueue(struct fiber_queue *queue, struct fiber *fiber);
+void core_fiber_wake(struct fiber *fiber);
+
 /* The caller prepares it, and then runs it or puts it in the queue. */
 struct fiber *core_fiber_new(istle_context *context);
 void core_fiber_start(struct fiber *fiber); /* puts it in the queue, which takes it over */
@@ -614,7 +662,27 @@ istle_status core_template_gaps(istle_context *context, struct value form, struc
 istle_status core_fill_template(istle_context *context, struct value form,
                                 const struct value *values, struct value *result);
 
+/* state.c: cells and channels */
+void core_register_state(istle_context *context);
+istle_status core_channel_close(istle_context *context, struct channel *channel);
+
+/* Takes back the value that a fiber left behind waits to send, if any, so nobody receives it. */
+void core_channel_withdraw(struct fiber *fiber);
+
+/* Frees what a cell or a channel holds, which is about to be freed itself. */
+void core_cell_free(struct cell *cell, void (*drop)(void *object, void *data), void *data);
+void core_channel_free(struct channel *channel, void (*drop)(void *object, void *data), void *data);
+
+/* Empties every cell and channel, after the fibers are gone. */
+void core_states_destroy(istle_context *context);
+
 /* builtins.c */
 void core_register_builtins(istle_context *context);
+
+/* Fault unless a function received this many arguments, or a value of this type. */
+istle_status core_check_count(istle_context *context, const char *name, size_t count,
+                              size_t expected);
+istle_status core_check_type(istle_context *context, const char *name, istle_value value,
+                             istle_type type);
 
 #endif

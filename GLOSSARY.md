@@ -114,7 +114,7 @@ _Avoid_: Ignore, swallow
 
 **Stream**:
 Anything that can be read, written or closed in terms of **buffers**. Every form of I/O is one.
-_Avoid_: Port, channel, file handle
+_Avoid_: Port, file handle
 
 **Connection**:
 A **stream** to another program, over the network, that both reads and writes.
@@ -131,6 +131,14 @@ _Avoid_: Would block, pending
 **Fiber**:
 A function in progress that can pause and later resume where it stopped. Fibers cooperate: one runs until it pauses. It is a **value** too, which others use to wait for its result.
 _Avoid_: Thread, coroutine, task
+
+**Cell**:
+A **value** that holds another one and can be given a new one, the place for state that changes.
+_Avoid_: Ref, atom, box, variable
+
+**Channel**:
+A **value** through which **fibers** send each other **values**, in order. It may hold a few while nobody receives them, and once closed it gives what it held and then an **error**.
+_Avoid_: Queue, pipe, mailbox
 
 **Event loop**:
 The **plugin** that waits for the descriptors and the **deadlines** that paused **fibers** depend on. It says which descriptors are ready and what time it is, and the **core** then resumes the fibers.

@@ -12,7 +12,7 @@
 
 /* --- Queues --- */
 
-static void enqueue(struct fiber_queue *queue, struct fiber *fiber) {
+void core_fiber_enqueue(struct fiber_queue *queue, struct fiber *fiber) {
     fiber->queue = queue;
     fiber->previous = queue->last;
     fiber->next = NULL;
@@ -194,7 +194,7 @@ istle_status core_check_lost_errors(istle_context *context) {
 
 /* --- Waiting --- */
 
-static void wake(struct fiber *fiber) {
+void core_fiber_wake(struct fiber *fiber) {
     dequeue(fiber);
     core_fiber_start(fiber);
 }
@@ -228,7 +228,7 @@ static istle_status update_watch(istle_context *context, int descriptor) {
         watch->reading = false;
         watch->writing = false;
         while (watch->fibers.first != NULL) {
-            wake(watch->fibers.first);
+            core_fiber_wake(watch->fibers.first);
         }
     }
     return check_event_loop(context, status);
@@ -284,7 +284,7 @@ static istle_status pause_for(istle_context *context, struct fiber *fiber, struc
         fiber->wait.descriptor = -1;
         return ISTLE_OK;
     }
-    enqueue(&find_watch(context, wait->descriptor)->fibers, fiber);
+    core_fiber_enqueue(&find_watch(context, wait->descriptor)->fibers, fiber);
     context->watched++;
     if (update_watch(context, wait->descriptor) != ISTLE_OK) {
         dequeue(fiber);
@@ -328,7 +328,7 @@ istle_status core_wake_waiters(istle_context *context, struct resource *stream) 
     while (stream->waiting > 0 && fiber != NULL) {
         if (fiber->awaited_stream == stream) {
             int descriptor = fiber->wait.descriptor;
-            wake(fiber);
+            core_fiber_wake(fiber);
             if (stop_watching(context, descriptor) != ISTLE_OK) {
                 return ISTLE_FAULT;
             }
@@ -350,7 +350,7 @@ istle_status istle_wake(istle_context *context, int descriptor) {
         return ISTLE_OK;
     }
     while (watch->fibers.first != NULL) {
-        wake(watch->fibers.first);
+        core_fiber_wake(watch->fibers.first);
     }
     return update_watch(context, descriptor);
 }
@@ -364,7 +364,7 @@ static istle_status handle_event(istle_context *context, const istle_event *even
     while (fiber != NULL) {
         struct fiber *next = fiber->next;
         if (fiber->wait.writing ? event->writing : event->reading) {
-            wake(fiber);
+            core_fiber_wake(fiber);
         }
         fiber = next;
     }
@@ -390,7 +390,7 @@ static istle_status wake_timers(istle_context *context) {
     while (context->timer_count > 0 && context->timers[0]->deadline <= now) {
         struct fiber *fiber = context->timers[0];
         int descriptor = fiber->wait.descriptor;
-        wake(fiber);
+        core_fiber_wake(fiber);
         if (stop_watching(context, descriptor) != ISTLE_OK) {
             return ISTLE_FAULT;
         }
@@ -425,13 +425,13 @@ static bool has_ended(const struct fiber *fiber) {
 
 void core_fiber_start(struct fiber *fiber) {
     fiber->state = FIBER_READY;
-    enqueue(&fiber->context->ready, fiber);
+    core_fiber_enqueue(&fiber->context->ready, fiber);
 }
 
 /* Lets go of a fiber that has just ended. */
 static void finish(struct fiber *fiber) {
     while (fiber->waiters.first != NULL) {
-        wake(fiber->waiters.first);
+        core_fiber_wake(fiber->waiters.first);
     }
     core_release_object(fiber);
 }
@@ -452,6 +452,7 @@ void core_cancel_pause(istle_context *context, struct fiber *fiber) {
 
 /* Ends a paused fiber with the current fault. */
 static void abandon(istle_context *context, struct fiber *fiber) {
+    core_channel_withdraw(fiber);
     core_cancel_pause(context, fiber);
     core_unwind(context, fiber);
     fiber->state = FIBER_FAULTED;
@@ -659,7 +660,7 @@ istle_status core_wait(istle_context *context, size_t count, const istle_value *
     core_prepare_call(current, core_function(core_function_new(core_wait, NULL, NULL, NULL)));
     core_prepare_argument(current, core_retain(awaited));
     current->state = FIBER_WAITING;
-    enqueue(&fiber->waiters, current);
+    core_fiber_enqueue(&fiber->waiters, current);
     return ISTLE_OK;
 }
 

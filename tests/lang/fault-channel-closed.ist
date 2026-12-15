@@ -1,0 +1,3 @@
+(define c (channel))
+(close c)
+(send c 1)

@@ -95,7 +95,7 @@ A plugin may depend on another only through an interface, never directly. The co
 
 - Values can be passed between fibers without copies or locks.
 - Reference cycles are almost impossible, which simplifies memory management.
-- State that must change (a counter, a connection) lives in opaque plugin resources or in an explicit cell, to be decided.
+- State that must change (a counter, a connection) lives in opaque plugin resources or in an explicit cell (ADR-025).
 
 ## ADR-005 — Memory: reference counting
 
@@ -294,7 +294,7 @@ Discarding an error is a fault. That covers every expression whose value goes no
 **Decision.** `include/istle.h` becomes ABI 1.
 
 - **Version.** The number grows only when something that exists changes in an incompatible way, and the core accepts only its own version. Additions do not change it. ADR-020 moves it to 2, and ADR-021 to 3.
-- **Resources.** There is a single mechanism for the types of plugins. A **resource** is an opaque value made of a pointer that belongs to the plugin and a type, which is a struct with a name, a release function and, optionally, the stream operations. A stream is a resource that has them. A resource is the only value whose state can change, and it is equal only to itself.
+- **Resources.** There is a single mechanism for the types of plugins. A **resource** is an opaque value made of a pointer that belongs to the plugin and a type, which is a struct with a name, a release function and, optionally, the stream operations. A stream is a resource that has them. A resource is the only value whose state can change, and it is equal only to itself. ADR-025 adds cells and channels to the values that change.
 - **Release.** The core calls the release function exactly once, when the last reference goes away or the context is destroyed, whether or not a stream was closed. The function receives no context, so it cannot run programs or create values.
 - **Streams.** The operations are read, write and close. Each one answers that it is ready, that the stream ended, that it is not ready or that there was an error. "Not ready" comes with the descriptor to watch, if there is one, whether to wait for reading or writing and, since ADR-020, the longest time to wait. The core keeps track of closed streams: closing again does nothing, using one is a fault, and the plugin is never called for it.
 - **"Not ready" in programs.** They never see it: the core pauses the fiber until the stream may be ready (ADR-017).
@@ -355,7 +355,7 @@ Discarding an error is a fault. That covers every expression whose value goes no
 - A function in C that waits holds back the ones that started waiting before it: they only return after it does. Streams do not have this problem.
 - If a stream takes only a part of a line, what another fiber prints can end up in the middle of it.
 - An error in a fiber that nobody waits for is noticed, but possibly long after it happened.
-- Generators, cancelling a fiber, communication between fibers and starting fibers from C wait for a need.
+- Generators, cancelling a fiber and starting fibers from C wait for a need. Communication between fibers comes with channels (ADR-025).
 
 ## ADR-018 — A prelude written in Istle, as a plugin
 
@@ -517,10 +517,31 @@ Counting characters would match what a person sees a little better, but every po
 - Repeating in a way that is not a tail call, as walking a tree, still needs a global function.
 - `loop` and `again` are special forms, so no program can give those names to anything else.
 
+## ADR-025 — Mutable state: cells and channels
+
+**Status:** Accepted
+
+**Context.** ADR-004 leaves open where state that changes lives, besides the resources of plugins, and ADR-017 leaves communication between fibers for a need. A program that counts requests, or a fiber that hands work to another, has no way to do it short of a plugin. A resource could hold a value, but it belongs to a plugin, `type-of` would give `:resource`, and it would have to pin what it holds. A channel has to pause and wake fibers, which only the core does.
+
+**Decision.** Two new types of the core, each equal only to itself:
+
+- **Cell.** `(cell value)` creates one, `cell-value` gives what it holds and `set-cell` replaces it, giving the new value. The value that a cell holds is immutable as any other; only the cell changes. There is no update with a function in the core: a pause between reading and writing could lose a change, and a fiber that never pauses does not need one.
+- **Channel.** `(channel)` creates one without room, so `send` pauses until a receiver takes the value. `(channel capacity)` holds up to that many values, and `send` pauses only when it is full. There are no channels without a limit, so a fast sender cannot grow memory without end. Values are received in the order in which they were sent, and fibers that wait are served in the order in which they started waiting.
+- **Closing.** `close` closes a channel, and closing again does nothing. The values that it already holds can still be received; after them, `receive` gives an error of the kind `:closed`. Sending to a closed channel is a fault, and so is being paused in `send` when the channel closes, with the value not yet taken.
+- **Waiting.** A fiber paused in `send` or `receive` waits for no descriptor or time. If every fiber waits and none can go on, that is the fault of ADR-017.
+- **Public API.** `istle_type` gains `ISTLE_CELL` and `ISTLE_CHANNEL`, an addition that leaves the ABI at 3. Plugins cannot create, read or change cells and channels until one needs it.
+
+**Consequences.**
+
+- ADR-015 no longer holds that a resource is the only value whose state can change: cells and channels do too, as fibers already did.
+- A cell or a channel that holds itself, directly or through other values, is a cycle, which reference counting never frees. The context keeps a list of its cells and channels and empties them when it is destroyed, so a cycle lives until then, as ADR-005 accepts for rare cycles.
+- `wait`, `send` and `receive` have no limit of time, and a fiber cannot wait for several channels at once. Both wait for a phase that needs them.
+- `set-cell` reuses nothing in place: the old value is released and the new one kept, as with any name.
+
 ## Open questions
 
 - [ ] The language's name. Decided: Istle, after a plant fibre (a nod to cooperative fibers); source files use the .ist extension and C symbols the istle_ prefix.
-- [ ] Whether mutable state needs an explicit cell, besides the resources of plugins (ADR-015).
+- [x] Whether mutable state needs an explicit cell, besides the resources of plugins (ADR-015). Decided in ADR-025.
 - [ ] Optional typing as a future plugin.
 - [ ] Parallelism across CPU cores.
 - [ ] Versions of the interfaces between plugins, and who defines each one. ADR-019 covers only whether a plugin is there.

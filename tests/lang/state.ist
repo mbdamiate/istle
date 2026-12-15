@@ -1,0 +1,61 @@
+; A cell holds a value that can be replaced; the value itself never changes.
+(define counter (cell 0))
+(define before (cell-value counter))
+(print (set-cell counter (+ before 1)) before (cell-value counter))
+(print counter (type-of counter) (= counter counter) (= (cell 1) (cell 1)))
+
+; Fibers share a cell.
+(define add-up
+  (fn (n)
+    (each (fn (i) (do (set-cell counter (+ (cell-value counter) 1)) (pause))) (range 0 n))))
+(let (a (start add-up 10) b (start add-up 5))
+  (wait a)
+  (wait b)
+  (print (cell-value counter)))
+
+; A worker receives jobs until the channel closes.
+(define count-all
+  (fn (jobs total)
+    (loop ()
+      (if (error? (receive jobs))
+        (cell-value total)
+        (do (set-cell total (+ (cell-value total) 1)) (again))))))
+
+(let (jobs (channel 10)
+      total (cell 0)
+      worker (start count-all jobs total))
+  (each (fn (job) (send jobs job)) (range 0 100))
+  (close jobs)
+  (print (wait worker)))
+
+; Values come out in the order sent, with room in the channel or without.
+(define receive-all
+  (fn (from)
+    (loop (got [])
+      (let (value (receive from))
+        (if (error? value) got (again (append got value)))))))
+(define produce
+  (fn (to n)
+    (do (each (fn (i) (send to (* i i))) (range 0 n)) (close to))))
+(each
+  (fn (capacity)
+    (let (pipe (channel capacity))
+      (start produce pipe 6)
+      (print capacity (receive-all pipe))))
+  [0 1 3 100])
+
+; Without room, a send waits for a receive.
+(define meeting (channel))
+(define sender (start (fn () (do (print "sending") (send meeting :hello) (print "sent")))))
+(pause)
+(print "receiving")
+(print (receive meeting))
+(wait sender)
+
+; A closed channel gives what it holds, and then an error.
+(define box (channel 2))
+(send box 1)
+(close box)
+(close box)
+(print (receive box) (receive box) (receive box))
+(print (get (error-data (receive box)) :kind))

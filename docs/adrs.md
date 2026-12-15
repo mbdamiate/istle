@@ -538,6 +538,29 @@ Counting characters would match what a person sees a little better, but every po
 - `wait`, `send` and `receive` have no limit of time, and a fiber cannot wait for several channels at once. Both wait for a phase that needs them.
 - `set-cell` reuses nothing in place: the old value is released and the new one kept, as with any name.
 
+## ADR-026 — JSON: how values and JSON correspond
+
+**Status:** Accepted
+
+**Context.** Services on the network speak JSON, and the milestone of P20 is an HTTP service that does. JSON has `null`, booleans, numbers, strings, arrays and objects; Istle has more types, two kinds of numbers and tables without order. JSON usually comes from outside the program, so a document can be invalid, huge or nested without end. To write a table, a plugin must read all its pairs, which the public API does not offer.
+
+**Decision.** The `json` plugin, written in C and always loaded by the `istle` executable, offers `parse-json` and `json-of`.
+
+- **Values.** `null` is `nil`, `true` and `false` are themselves, an array is a vector and an object is a table. Writing also accepts lists, which become arrays, and keywords as values, which become strings with their name.
+- **Keys.** The keys of an object become strings, never keywords: a key can be any text, some texts cannot be keywords, and keywords live as long as the context, so a document from outside could grow memory without end. Writing accepts keys that are strings or keywords, a keyword as its name; any other key, or a table where a keyword and a string give the same name, is a fault.
+- **Order.** Writing sorts the keys of each object by their bytes, so the same value always gives the same text. Reading keeps the last value of a key that repeats, as `table` does.
+- **Numbers.** A number without `.` or `e` becomes an integer, one with either becomes a float. One that does not fit in 64 bits or in a float is invalid JSON, instead of losing precision without notice. Writing gives a float in its shortest form that reads back the same, always with `.` or `e`, so that it stays a float.
+- **Strings.** Writing keeps UTF-8 as it is and escapes only `"`, `\` and control characters.
+- **Errors and faults.** Invalid JSON gives an error of the kind `:invalid-json`, with the `:position` in bytes in its context: wrong syntax, invalid UTF-8 in a buffer, an escape of half a surrogate pair, text after the value and nesting deeper than 512 levels. Writing a value that JSON cannot represent, such as a symbol, a function, a buffer, a cell, a channel or a resource, or nesting deeper than 512 levels, is a fault, because the program built it.
+- **Public API.** `istle_get_pairs` gives a plugin all the pairs of a table at once, each key followed by its value, as `istle_table` receives them. It is an addition to ABI 3.
+
+**Consequences.**
+
+- `(json-of (parse-json text))` gives the same document up to spaces, the order of keys and the form of numbers, and `(parse-json (json-of value))` gives the same value when the value has only types that JSON has, keys that are strings and vectors instead of lists.
+- `{"a": null}` gives a table where `get` does not tell the key from a missing one, but `has?` does.
+- A program that needs a key as a keyword converts it; a program that needs an integer beyond 64 bits cannot read it from JSON.
+- Indented output, reading a document from a stream in pieces, comments and commas at the end wait for a need.
+
 ## Open questions
 
 - [ ] The language's name. Decided: Istle, after a plant fibre (a nod to cooperative fibers); source files use the .ist extension and C symbols the istle_ prefix.

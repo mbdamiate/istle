@@ -1,0 +1,35 @@
+Ana 41 1.68 ["a" "b"]
+Recife true
+{"active":true,"address":{"city":"Recife","zip":null},"admin":false,"age":41,"height":1.68,"name":"Ana","tags":["a","b"]}
+true
+{"empty":[],"items":[1,2.0,-0.5,1e20],"none":{},"status":"ok"}
+[null,true,false,"",0]
+"quote \" backslash \\ line\nand tab\t and é"
+é 😀 / "
+true
+[1 "dois"]
+[0 0 10 -7 1.5 1000.0 0.02 9223372036854775807]
+:integer :float :float
+(table "a" 2)
+:invalid-json expected a value 0
+:invalid-json expected , or ] in an array 5
+:invalid-json expected a value 3
+:invalid-json expected : after the key 5
+:invalid-json expected a string as the key 1
+:invalid-json a number cannot start with 0 1
+:invalid-json expected a digit 2
+:invalid-json expected a digit 1
+:invalid-json expected a value 0
+:invalid-json expected a value 0
+:invalid-json expected nothing after the value 4
+:invalid-json a control character must be escaped in a string 4
+:invalid-json expected an escape of JSON 1
+:invalid-json the first half of a surrogate pair comes alone 1
+:invalid-json the second half of a surrogate pair comes alone 1
+:invalid-json the string has no end 0
+:invalid-json the number does not fit in 64 bits 0
+:invalid-json the number does not fit in a float 0
+:invalid-json the text is not valid UTF-8 1
+:invalid-json expected a value 0
+{"greeting":"hello, Ana"}
+{"at":9,"problem":"invalid JSON"}

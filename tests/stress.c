@@ -27,6 +27,7 @@ istle_init istle_networking_init;
 istle_init istle_prelude_init;
 istle_init istle_sequences_init;
 istle_init istle_text_init;
+istle_init istle_json_init;
 
 /* --- Helpers --- */
 
@@ -39,7 +40,8 @@ static istle_context *start(void) {
           istle_plugin_load(context, istle_networking_init) == ISTLE_OK &&
           istle_plugin_load(context, istle_prelude_init) == ISTLE_OK &&
           istle_plugin_load(context, istle_sequences_init) == ISTLE_OK &&
-          istle_plugin_load(context, istle_text_init) == ISTLE_OK);
+          istle_plugin_load(context, istle_text_init) == ISTLE_OK &&
+          istle_plugin_load(context, istle_json_init) == ISTLE_OK);
     return context;
 }
 
@@ -243,6 +245,23 @@ static void test_large_text(void) {
                 "(300000 44999550000 true nil 2125918)"));
     istle_context_destroy(context);
     CHECK(unlink("numbers") == 0);
+}
+
+/* A document of several megabytes, written as JSON and read back. */
+static void test_large_json(void) {
+    istle_context *context = start();
+    CHECK(
+        gives(context,
+              "(define record (fn (n) (table :id n :name (string \"user \" (text-of n))"
+              "  :scores [n 1.5 -0.25] :tags [\"a\" \"b\\n\"] :active (= 0 (remainder n 2))"
+              "  :note nil :address (table :city \"Recife\" :number n))))"
+              "(define records (map record (range 0 60000)))"
+              "(define text (json-of records))"
+              "(define back (parse-json text))"
+              "(list (> (length text) 8000000) (length back) (= (json-of back) text)"
+              "  (get (get (get back 59999) \"address\") \"number\") (has? (get back 0) \"note\"))",
+              "(true 60000 true 59999 true)"));
+    istle_context_destroy(context);
 }
 
 /* Closing a stream that many fibers wait for is a fault in each one of them. */
@@ -646,6 +665,7 @@ int main(void) {
     RUN_SHOWING_TIME(test_large_copy);
     RUN_SHOWING_TIME(test_close);
     RUN_SHOWING_TIME(test_large_text);
+    RUN_SHOWING_TIME(test_large_json);
     RUN_SHOWING_TIME(test_connections);
     RUN_SHOWING_TIME(test_large_connections);
     RUN_SHOWING_TIME(test_channel_chain);

@@ -56,11 +56,12 @@ The Makefile turns the source of `prelude` and `sequences`, such as `plugins/pre
 
 ## Fuzzing
 
-`tests/fuzz_test.c` runs code that nobody wrote, with the sanitizers: the programs of `tests/lang/` with random changes, random calls that share their values, and random values that are written and read back. Besides crashes and leaks, it checks that:
+`tests/fuzz_test.c` runs code that nobody wrote, with the sanitizers: the programs of `tests/lang/` with random changes, random calls that share their values, random values that are written and read back, and random documents read as JSON. Besides crashes and leaks, it checks that:
 
 - a value never changes, whatever is made from it
 - a value read back is equal to the one written, with the same hash
 - a context goes on working after any fault
+- a document read as JSON gives a value or an error, never a fault, and a value written as JSON reads back as itself
 
 Each case runs in a process of its own and depends only on its seed and on the files in `tests/lang/`. A failure shows the seed and the command that repeats it. `make test` runs 400 cases, always the same ones, and `make fuzz` runs for a minute; `make fuzz FUZZ_SECONDS=600 FUZZ_SEED=1000000` goes further. A changed program may repeat forever, so it stops after two seconds without failing.
 
@@ -68,7 +69,7 @@ It was preferred over libFuzzer, which Apple clang does not ship.
 
 ## Stress tests
 
-`make stress` runs `tests/stress.c`, with the sanitizers: thousands of fibers with timers and pipes, copies of many megabytes, a server with a hundred clients at once, contexts created and destroyed with fibers in the middle of a wait, a text of many lines split and read as numbers, and large tables and vectors compared with simple arrays. It checks results and never times, which it only shows.
+`make stress` runs `tests/stress.c`, with the sanitizers: thousands of fibers with timers and pipes, copies of many megabytes, a server with a hundred clients at once, contexts created and destroyed with fibers in the middle of a wait, a text of many lines split and read as numbers, a JSON document of several megabytes written and read back, and large tables and vectors compared with simple arrays. It checks results and never times, which it only shows.
 
 ## Coverage
 

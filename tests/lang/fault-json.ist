@@ -1,0 +1,4 @@
+; Writing a value that JSON cannot represent is a fault, because the program built it.
+(print (json-of (table :ok 1)))
+(print (json-of (table :handler (fn (x) x))))
+(print "not reached")

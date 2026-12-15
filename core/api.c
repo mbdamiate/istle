@@ -291,6 +291,27 @@ istle_status istle_get_elements(istle_context *context, istle_value sequence, si
     return ISTLE_OK;
 }
 
+istle_status istle_get_pairs(istle_context *context, istle_value table, size_t *pair_count,
+                             istle_value **pairs) {
+    if (expect_type(context, table, ISTLE_TABLE) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    size_t capacity = 0;
+    size_t count = 0;
+    *pair_count = 0;
+    *pairs = NULL;
+    struct table_cursor cursor = core_table_cursor(table->value.as.table);
+    struct pair pair;
+    while (core_table_next(&cursor, &pair)) {
+        *pairs = core_make_room(*pairs, count, &capacity, sizeof **pairs);
+        (*pairs)[count++] = core_handle(context, core_retain(*pair.key));
+        *pairs = core_make_room(*pairs, count, &capacity, sizeof **pairs);
+        (*pairs)[count++] = core_handle(context, core_retain(*pair.value));
+    }
+    *pair_count = count / 2;
+    return ISTLE_OK;
+}
+
 istle_status istle_table_get(istle_context *context, istle_value table, istle_value key,
                              istle_value *result) {
     if (expect_type(context, table, ISTLE_TABLE) != ISTLE_OK) {

@@ -32,6 +32,7 @@ istle_init istle_clock_init;
 istle_init istle_prelude_init;
 istle_init istle_sequences_init;
 istle_init istle_text_init;
+istle_init istle_json_init;
 
 /* --- Random numbers --- */
 
@@ -321,6 +322,7 @@ static istle_context *create_context(void) {
                 istle_plugin_load(context, istle_prelude_init) == ISTLE_OK &&
                 istle_plugin_load(context, istle_sequences_init) == ISTLE_OK &&
                 istle_plugin_load(context, istle_text_init) == ISTLE_OK &&
+                istle_plugin_load(context, istle_json_init) == ISTLE_OK &&
                 istle_global_define(context, "standard-output",
                                     istle_resource(context, &type, NULL)) == ISTLE_OK,
             "cannot prepare the context");
@@ -372,6 +374,7 @@ static const char *const functions[] = {
     "split",         "join",     "text-of", "/",          "quotient", "remainder",
     "round",         "floor",    "ceiling", "truncate",   "float",    "cell",
     "cell-value",    "set-cell", "channel", "send",       "receive",  "close",
+    "parse-json",    "json-of",
 };
 
 static const char *const arguments[] = {
@@ -409,6 +412,8 @@ static const char *const arguments[] = {
     "\",\"",
     "(buffer \",\")",
     "[\"a\" \"b\"]",
+    "\"[1, {\\\"a\\\": null}]\"",
+    "(buffer \"{\\\"k\\\": [1.5]}\")",
     "3",
 };
 
@@ -618,6 +623,87 @@ static struct string *run_value(void) {
     return source;
 }
 
+/* --- JSON --- */
+
+/* Pieces of JSON, valid and not, that random documents are made of. */
+static const char *const json_pieces[] = {
+    "[",
+    "]",
+    "{",
+    "}",
+    ",",
+    ":",
+    "\"",
+    "\"key\"",
+    "\"text\"",
+    "\\",
+    "\\u",
+    "d83d",
+    "de00",
+    "00e9",
+    "\\n",
+    "0",
+    "-",
+    "1",
+    "12",
+    "-0.5",
+    "1e5",
+    "E-3",
+    ".",
+    "true",
+    "false",
+    "null",
+    " ",
+    "\n",
+    "\xC3\xA9",
+    "\xFF",
+    "\xED\xA0\x80",
+    "9223372036854775808",
+    "1e400",
+    "\t",
+    "x",
+};
+
+/*
+ * A document of random pieces, read as JSON in a string or a buffer: it gives a value or an error
+ * of the kind :invalid-json, never a fault. A value written back as JSON reads back as itself.
+ */
+static void run_json(void) {
+    istle_context *context = istle_context_create(NULL);
+    require(istle_plugin_load(context, istle_json_init) == ISTLE_OK, "cannot load json");
+    char bytes[512];
+    size_t length = 0;
+    for (size_t pieces = below(40); pieces > 0; pieces--) {
+        const char *piece = json_pieces[below(sizeof json_pieces / sizeof json_pieces[0])];
+        size_t size = strlen(piece);
+        if (length + size > sizeof bytes) {
+            break;
+        }
+        memcpy(bytes + length, piece, size);
+        length += size;
+    }
+    istle_value document = istle_buffer(context, bytes, length);
+    istle_value text;
+    if (below(2) == 0 && istle_string(context, bytes, length, &text) == ISTLE_OK) {
+        document = text;
+    }
+    require(istle_global_define(context, "document", document) == ISTLE_OK, "cannot define");
+    static const char source[] =
+        "(let (value (parse-json document))"
+        "  (if (error? value) (get (error-data value) :kind)"
+        "    (if (= (parse-json (json-of value)) value) :same :different)))";
+    istle_value result;
+    const char *kind = "";
+    if (istle_evaluate(context, "json", source, strlen(source), &result) != ISTLE_OK) {
+        fprintf(stderr, "%.*s\n%s\n", (int)length, bytes, istle_fault_message(context));
+        require(false, "parse-json faulted");
+    }
+    require(istle_get_keyword(context, result, &kind) == ISTLE_OK &&
+                (strcmp(kind, "invalid-json") == 0 || strcmp(kind, "same") == 0),
+            "a JSON value was not read back as itself");
+    istle_context_destroy(context);
+}
+
 /* --- The runs --- */
 
 static int compare_names(const void *a, const void *b) {
@@ -675,6 +761,7 @@ static void run_seed(uint64_t seed, bool verbose) {
     if (seed % 4 == 0) {
         for (int i = 0; i < 10; i++) {
             core_release_object(run_value());
+            run_json();
         }
         return;
     }

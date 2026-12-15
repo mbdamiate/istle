@@ -1,0 +1,3 @@
+{"ok":1}
+fault-json.ist:3:8: json-of: cannot write a function as JSON
+exit status 1

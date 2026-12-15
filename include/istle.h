@@ -220,6 +220,14 @@ istle_status istle_get_keyword(istle_context *context, istle_value value, const 
 istle_status istle_get_elements(istle_context *context, istle_value sequence, size_t *count,
                                 istle_value **elements);
 
+/*
+ * The pairs of a table, each key followed by its value, in no particular order. *pairs is a new
+ * array of 2 * *pair_count handles, or NULL when there are none, which the caller frees with
+ * istle_free. Faults if the value is not a table.
+ */
+istle_status istle_get_pairs(istle_context *context, istle_value table, size_t *pair_count,
+                             istle_value **pairs);
+
 /* *result is nil when the table does not have the key. */
 istle_status istle_table_get(istle_context *context, istle_value table, istle_value key,
                              istle_value *result);

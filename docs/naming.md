@@ -474,6 +474,32 @@ This function reads the request line of HTTP from what a connection sends, which
 - `join` of no pieces gives an empty string or buffer, of the type of the separator.
 - `(text-of 42)` gives `"42"`, and `(text-of [1 "a"])` gives `"[1 \"a\"]"`. `number` reads back what `text-of` gives for a number.
 
+## JSON
+
+The `json` plugin adds these functions, written in C. ADR-026 in *Istle ADRs* explains their choices.
+
+| Name | Meaning | Phase |
+| --- | --- | --- |
+| `parse-json` | `(parse-json text)`: the value that a string or a buffer of JSON writes | P18 |
+| `json-of` | `(json-of value)`: a string with the value written as JSON | P18 |
+
+This function answers a request whose body is JSON with a greeting, or explains what is wrong:
+
+```lisp
+(define greeting
+  (fn (body)
+    (let (request (parse-json body))
+      (if (error? request)
+        (json-of (table :problem "invalid JSON" :at (get (get (error-data request) :context) :position)))
+        (json-of (table :greeting (string "hello, " (get request "name"))))))))
+```
+
+- `null` is `nil`, `true` and `false` are themselves, an array becomes a vector and an object a table whose keys are strings. A number without `.` or `e` becomes an integer, and one with either becomes a float.
+- When a key repeats, the last value stays. `has?` tells a key whose value is `null` from a missing one.
+- Invalid JSON gives an error of the kind `:invalid-json`, with the `:position` in bytes in its context. That includes text after the value, a number that does not fit in 64 bits or in a float, invalid UTF-8 in a buffer, an escape of half a surrogate pair and nesting deeper than 512 levels.
+- `json-of` writes `nil`, booleans, integers, floats, strings, vectors, lists and tables, and keywords as strings with their name. Keys must be strings or keywords, and are written sorted by their bytes, with no spaces. A float is written with `.` or `e`, so that it reads back as a float.
+- Writing any other value, any other key, a table where a keyword and a string give the same key, or nesting deeper than 512 levels, is a fault.
+
 ## Plugin functions and values
 
 | Name | Plugin | Meaning | Phase |

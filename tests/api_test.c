@@ -646,6 +646,50 @@ static void test_elements(void) {
     istle_context_destroy(context);
 }
 
+/* Pairs of tables, which live after their table is gone. */
+static void test_pairs(void) {
+    istle_context *context = istle_context_create(NULL);
+    istle_value table;
+    size_t count = 1;
+    istle_value *pairs = NULL;
+    CHECK(evaluate(context, "(table)", &table) == ISTLE_OK);
+    CHECK(istle_get_pairs(context, table, &count, &pairs) == ISTLE_OK);
+    CHECK(count == 0 && pairs == NULL);
+    istle_scope scope = istle_scope_open(context);
+    CHECK(evaluate(context, "(table :a 1 \"b\" [2])", &table) == ISTLE_OK);
+    istle_scope inner = istle_scope_open(context);
+    CHECK(istle_get_pairs(context, table, &count, &pairs) == ISTLE_OK);
+    CHECK(count == 2);
+    for (size_t i = 0; i < count; i++) {
+        istle_value value;
+        CHECK(istle_table_get(context, table, pairs[2 * i], &value) == ISTLE_OK);
+        CHECK(istle_type_of(value) == istle_type_of(pairs[2 * i + 1]));
+    }
+    istle_free(pairs);
+    istle_scope_close(context, inner);
+    enum { COUNT = 1000 };
+    istle_value numbers[2 * COUNT];
+    for (int64_t i = 0; i < 2 * COUNT; i++) {
+        numbers[i] = istle_integer(context, i);
+    }
+    CHECK(istle_get_pairs(context, istle_table(context, COUNT, numbers), &count, &pairs) ==
+          ISTLE_OK);
+    int64_t sum = 0;
+    for (size_t i = 0; i < count; i++) {
+        int64_t key = 0;
+        int64_t value = 0;
+        CHECK(istle_get_integer(context, pairs[2 * i], &key) == ISTLE_OK &&
+              istle_get_integer(context, pairs[2 * i + 1], &value) == ISTLE_OK && value == key + 1);
+        sum += key;
+    }
+    CHECK(count == COUNT && sum == (int64_t)COUNT * (COUNT - 1));
+    istle_free(pairs);
+    istle_scope_close(context, scope);
+    CHECK(faulted_with(context, istle_get_pairs(context, istle_integer(context, 1), &count, &pairs),
+                       "expected a table, got an integer"));
+    istle_context_destroy(context);
+}
+
 int main(void) {
     RUN(test_plugin);
     RUN(test_nested_evaluation);
@@ -657,6 +701,7 @@ int main(void) {
     RUN(test_keywords_and_tables);
     RUN(test_vectors);
     RUN(test_elements);
+    RUN(test_pairs);
     RUN(test_errors);
     RUN(test_incomplete);
     RUN(test_globals);

@@ -974,9 +974,13 @@ static bool is_program(uint64_t seed) { return seed % 4 >= 2; }
 
 /* In a process of its own, since it may crash or never end. */
 static void run_seed(uint64_t seed, bool verbose) {
-    enum { LONGEST = 2 }; /* seconds; some changes make a program repeat forever */
+    /*
+     * In seconds. Some changes make a program repeat forever, so a program stops soon. The other
+     * cases always end, and only a slow machine, such as a runner of CI, makes them take long.
+     */
+    enum { LONGEST_PROGRAM = 2, LONGEST = 30 };
     state = seed;
-    alarm(LONGEST);
+    alarm(is_program(seed) ? LONGEST_PROGRAM : LONGEST);
     if (seed % 4 == 0) {
         for (int i = 0; i < 10; i++) {
             core_release_object(run_value());

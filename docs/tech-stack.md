@@ -80,7 +80,7 @@ The Makefile turns the source of `prelude`, `sequences` and `http`, such as `plu
 - a document read as JSON gives a value or an error, never a fault, and a value written as JSON reads back as itself
 - random bytes received by a TLS server give an error, never a fault
 
-Each case runs in a process of its own and depends only on its seed and on the files in `tests/lang/`. A failure shows the seed and the command that repeats it. `make test` runs 400 cases, always the same ones, and `make fuzz` runs for a minute; `make fuzz FUZZ_SECONDS=600 FUZZ_SEED=1000000` goes further. A changed program may repeat forever, so it stops after two seconds without failing.
+Each case runs in a process of its own and depends only on its seed and on the files in `tests/lang/`. A failure shows the seed and the command that repeats it. `make test` runs 400 cases, always the same ones, and `make fuzz` runs for a minute; `make fuzz FUZZ_SECONDS=600 FUZZ_SEED=1000000` goes further. A changed program may repeat forever, so it stops after two seconds without failing. The other cases always end, and fail if they take more than thirty seconds.
 
 It was preferred over libFuzzer, which Apple clang does not ship.
 

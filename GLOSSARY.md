@@ -12,6 +12,10 @@ _Avoid_: Kernel, engine
 A unit that adds functions and types to the language through the C API, chosen by the **embedder**.
 _Avoid_: Extension, module, native library
 
+**Module**:
+A source file that another one loads with `use`. Its names are private, except those it exports.
+_Avoid_: Package, namespace, library, import
+
 **Embedder**:
 A program that hosts Istle and decides which **plugins** it gets.
 _Avoid_: Host, client

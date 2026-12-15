@@ -80,7 +80,9 @@ enum special_form {
     SPECIAL_MACRO,
     SPECIAL_TEMPLATE,
     SPECIAL_FILL,
-    SPECIAL_FILL_ALL
+    SPECIAL_FILL_ALL,
+    SPECIAL_USE,
+    SPECIAL_EXPORT
 };
 
 /* Unique per name within a context, so symbols are compared by address. */
@@ -89,8 +91,10 @@ struct symbol {
     uint32_t hash;
     enum special_form special;
     bool defined;
-    bool macro;          /* defined as one, so the global is its function and not a value */
-    struct value global; /* meaningful when defined */
+    bool macro;                  /* defined as one, so the global is its function and not a value */
+    bool shared;                 /* defined by the core, a plugin or the embedder: modules see it */
+    struct value global;         /* meaningful when defined */
+    const struct module *module; /* the one whose private name it is, if any */
     size_t length;
     char name[]; /* followed by a null byte */
 };
@@ -332,6 +336,30 @@ struct watch {
     bool writing;
 };
 
+/* --- Modules (ADR-027) --- */
+
+/* A name that a module wrote, and the unique symbol that stands for it there. */
+struct module_name {
+    const struct symbol *name;
+    struct symbol *private_name;
+    bool exported;
+    bool brought_in; /* by use, from another module */
+};
+
+enum module_state { MODULE_LOADING, MODULE_LOADED, MODULE_FAILED };
+
+struct module {
+    struct module *next;
+    const struct symbol *path; /* relative to the current directory; the name of its source */
+    struct module *user;       /* while it loads, the module that uses it; NULL for a program */
+    enum module_state state;
+    struct module_name *names;
+    size_t name_count;
+    size_t name_capacity;
+    size_t *index; /* open addressing by the hash of the name: 0 is empty, i is names[i - 1] */
+    size_t index_capacity;
+};
+
 /* --- Context --- */
 
 struct istle_slot {
@@ -401,6 +429,11 @@ struct istle_context {
     struct node *lost_errors;
 
     struct state_link *states; /* every cell and channel that still exists */
+
+    istle_module_reader *module_reader; /* NULL when there is none */
+    void *module_reader_data;
+    struct module *modules; /* every one used so far, loaded or loading */
+    struct module *module;  /* whose code is being evaluated; NULL in a program */
 };
 
 /* value.c */
@@ -675,6 +708,21 @@ void core_channel_free(struct channel *channel, void (*drop)(void *object, void 
 
 /* Empties every cell and channel, after the fibers are gone. */
 void core_states_destroy(istle_context *context);
+
+/* api.c: reads and evaluates source text, as istle_evaluate does, in the current module. */
+istle_status core_evaluate_source(istle_context *context, const struct symbol *name,
+                                  const char *source, size_t length, struct value *last);
+
+/* module.c */
+
+/* Copies a node by itself, with the names in its first element made those of the current module. */
+struct node *core_rename(istle_context *context, const struct node *at);
+
+/* Carry out use and export, written at the top level of the source with this name, if any. */
+istle_status core_use(istle_context *context, const struct symbol *source, const struct node *at);
+istle_status core_export(istle_context *context, const struct node *at);
+
+void core_modules_destroy(istle_context *context);
 
 /* builtins.c */
 void core_register_builtins(istle_context *context);

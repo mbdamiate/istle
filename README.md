@@ -69,6 +69,21 @@ What comes after the file goes to the program, in the vector `program-arguments`
 ./build/istle show.ist README.md
 ```
 
+A program can be split into files. A module exports some of its names and keeps the others to itself, and `use` brings in those listed, with a path relative to the file that uses it:
+
+```lisp
+; greetings.ist
+(export greet)
+(define punctuation "!")
+(define greet (fn (name) (print (string "hello, " name punctuation))))
+```
+
+```lisp
+; main.ist
+(use "greetings" greet)
+(greet "world")
+```
+
 With no file, `istle` starts a REPL, where Ctrl-C discards the current input and Ctrl-D leaves:
 
 ```text

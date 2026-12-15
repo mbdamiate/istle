@@ -56,6 +56,26 @@ static char *read_file(const char *path, size_t *length) {
     return bytes;
 }
 
+/* Reads the file of a module that use asks for (ADR-027). */
+static istle_status read_module(istle_context *context, const char *path, void *data,
+                                istle_value *source) {
+    (void)data;
+    size_t length;
+    char *bytes = read_file(path, &length);
+    if (bytes == NULL) {
+        const char *reason = strerror(errno);
+        size_t size = strlen(path) + strlen(reason) + sizeof "cannot read : ";
+        char *message = istle_allocate(size);
+        snprintf(message, size, "cannot read %s: %s", path, reason);
+        istle_status status = istle_fault(context, message);
+        istle_free(message);
+        return status;
+    }
+    *source = istle_buffer(context, bytes, length);
+    free(bytes);
+    return ISTLE_OK;
+}
+
 /* Defines program-arguments, a vector of strings. */
 static istle_status define_arguments(istle_context *context, size_t count, char **arguments) {
     istle_value *values = istle_allocate((count + 1) * sizeof *values); /* never of size zero */
@@ -84,6 +104,7 @@ static int run(const char *name, const char *source, size_t length, bool is_prog
         return EXIT_FAILURE;
     }
     istle_context *context = istle_context_create(seed);
+    istle_set_module_reader(context, read_module, NULL);
     int exit_status = EXIT_SUCCESS;
     if (istle_plugin_load(context, istle_event_loop_init) != ISTLE_OK ||
         istle_plugin_load(context, istle_standard_streams_init) != ISTLE_OK ||

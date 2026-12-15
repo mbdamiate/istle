@@ -1,0 +1,19 @@
+; Used by modules.ist. Its paths are relative to this file.
+
+(export area describe unless-zero)
+(use "numbers" double)
+
+(define area (fn (side) (square side)))
+(define square (fn (x) (* x x)))
+(define describe
+  (fn (side)
+    (string "a square of " (text-of side) " has a perimeter of " (text-of (double (double side))))))
+
+; A map of its own, which does not change the one of other files.
+(define map (fn (function sequence) :private))
+(print (map first []))
+
+(define zero? (fn (x) (= x 0)))
+(define unless-zero
+  (macro (number (rest body))
+    (template (if (zero? (fill number)) nil (do (fill-all body))))))

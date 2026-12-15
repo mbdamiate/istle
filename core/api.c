@@ -79,7 +79,9 @@ istle_status istle_global_define(istle_context *context, const char *name, istle
     if (!can_define(context, name)) {
         return core_fault(context, "cannot define a value with the name: %s", name);
     }
-    core_define(core_intern(context, name, strlen(name)), core_retain(value->value));
+    struct symbol *symbol = core_intern(context, name, strlen(name));
+    core_define(symbol, core_retain(value->value));
+    symbol->shared = true;
     return ISTLE_OK;
 }
 
@@ -97,27 +99,35 @@ istle_status istle_global_get(istle_context *context, const char *name, istle_va
 
 /* --- Evaluation --- */
 
-istle_status istle_evaluate(istle_context *context, const char *name, const char *source,
-                            size_t length, istle_value *result) {
-    core_clear_fault(context);
+istle_status core_evaluate_source(istle_context *context, const struct symbol *name,
+                                  const char *source, size_t length, struct value *last) {
     struct node *program;
-    const struct symbol *source_name =
-        name == NULL ? NULL : core_intern(context, name, strlen(name));
-    istle_status status = core_read(context, source_name, source, length, &program);
+    istle_status status = core_read(context, name, source, length, &program);
     if (status != ISTLE_OK) {
         return status;
     }
-    struct value last = core_nil();
+    struct value value = core_nil();
     for (const struct node *node = program; node != NULL; node = node->rest) {
+        enum special_form special = core_special(node->first);
+        if (special == SPECIAL_USE || special == SPECIAL_EXPORT) {
+            status =
+                special == SPECIAL_USE ? core_use(context, name, node) : core_export(context, node);
+            if (status != ISTLE_OK) {
+                break;
+            }
+            continue; /* both give nil, which needs no discarding */
+        }
+        struct node *renamed = context->module == NULL ? NULL : core_rename(context, node);
         struct node *expanded;
-        status = core_expand(context, node, &expanded);
+        status = core_expand(context, renamed == NULL ? node : renamed, &expanded);
+        core_release_object(renamed);
         if (status != ISTLE_OK) {
             break;
         }
-        status = core_evaluate(context, expanded, &last);
-        if (status == ISTLE_OK && (node->rest != NULL || result == NULL)) {
-            status = core_discard(context, expanded, last);
-            last = core_nil();
+        status = core_evaluate(context, expanded, &value);
+        if (status == ISTLE_OK && (node->rest != NULL || last == NULL)) {
+            status = core_discard(context, expanded, value);
+            value = core_nil();
         }
         core_release_object(expanded);
         if (status != ISTLE_OK) {
@@ -127,14 +137,35 @@ istle_status istle_evaluate(istle_context *context, const char *name, const char
     core_release_object(program);
     if (status == ISTLE_OK) {
         status = core_check_lost_errors(context);
-        if (status != ISTLE_OK) {
-            core_release(last);
-        }
     }
+    if (status == ISTLE_OK && last != NULL) {
+        *last = value;
+    } else {
+        core_release(value);
+    }
+    return status;
+}
+
+istle_status istle_evaluate(istle_context *context, const char *name, const char *source,
+                            size_t length, istle_value *result) {
+    core_clear_fault(context);
+    const struct symbol *source_name =
+        name == NULL ? NULL : core_intern(context, name, strlen(name));
+    struct module *outer = context->module; /* a plugin may evaluate code while a module loads */
+    context->module = NULL;
+    struct value last;
+    istle_status status =
+        core_evaluate_source(context, source_name, source, length, result == NULL ? NULL : &last);
+    context->module = outer;
     if (status == ISTLE_OK && result != NULL) {
         *result = core_handle(context, last);
     }
     return status;
+}
+
+void istle_set_module_reader(istle_context *context, istle_module_reader *reader, void *data) {
+    context->module_reader = reader;
+    context->module_reader_data = data;
 }
 
 const char *istle_fault_message(const istle_context *context) {

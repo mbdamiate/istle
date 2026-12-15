@@ -1,5 +1,7 @@
 #include "internal.h"
 
+#include <string.h>
+
 /*
  * The evaluator (ADR-016). It walks the code without recursion: what is in progress is in the
  * stacks of the fiber, so stopping between two steps is all that a pause takes.
@@ -42,6 +44,9 @@ static const struct frame *find_local(const struct symbol *name, const struct fr
     return scope;
 }
 
+/* How much of a name to show in a message: a unique one without its number. */
+static int shown_length(const struct symbol *name) { return (int)strcspn(name->name, "."); }
+
 static istle_status look_up(istle_context *context, const struct symbol *name,
                             const struct frame *scope, struct value *result) {
     const struct frame *local = find_local(name, scope);
@@ -53,10 +58,10 @@ static istle_status look_up(istle_context *context, const struct symbol *name,
         return core_fault(context, "%s is a special form, not a value", name->name);
     }
     if (!name->defined) {
-        return core_fault(context, "undefined name: %s", name->name);
+        return core_fault(context, "undefined name: %.*s", shown_length(name), name->name);
     }
     if (name->macro) {
-        return core_fault(context, "%s is a macro, not a value", name->name);
+        return core_fault(context, "%.*s is a macro, not a value", shown_length(name), name->name);
     }
     *result = core_retain(name->global);
     return ISTLE_OK;
@@ -258,6 +263,15 @@ static enum step start_define(struct evaluator *evaluator, const struct node *op
     }
     if (check_name(context, operands->first) != ISTLE_OK) {
         return STEP_FAULT;
+    }
+    if (context->module != NULL && operands->first.as.symbol->module != context->module) {
+        const struct symbol *name = operands->first.as.symbol;
+        core_fault(context, "define: a module can only define its own names, not %.*s",
+                   shown_length(name), name->name);
+        return STEP_FAULT;
+    }
+    if (context->declared != NULL) { /* in the init function of a plugin */
+        operands->first.as.symbol->shared = true;
     }
     struct value value = operands->rest->first;
     if (core_special(value) == SPECIAL_MACRO) {
@@ -807,6 +821,10 @@ static enum step start_list(struct evaluator *evaluator, const struct node *list
     case SPECIAL_FILL:
     case SPECIAL_FILL_ALL:
         core_fault(context, "%s: only allowed inside template", list->first.as.symbol->name);
+        return STEP_FAULT;
+    case SPECIAL_USE:
+    case SPECIAL_EXPORT:
+        core_fault(context, "%s: only allowed at the top level", list->first.as.symbol->name);
         return STEP_FAULT;
     case NOT_SPECIAL:
         break;

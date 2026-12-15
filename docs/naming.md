@@ -28,6 +28,8 @@ Names of special forms and built-in functions, per ADR-002. Every new built-in i
 | `template` | `(template form)` | Gives a copy of the form with its gaps filled | P06 |
 | `fill` | `(fill expression)` | A gap of a template, for the value of the expression | P06 |
 | `fill-all` | `(fill-all expression)` | A gap of a template, for each element of a list or a vector | P06 |
+| `use` | `(use "path" name...)` | Loads a module and brings in the names listed; only at the top level | P19 |
+| `export` | `(export name...)` | Offers names of a module to those that use it; only at the top level of a module | P19 |
 
 Parameters and bindings are lists, because code is represented as lists (ADR-003).
 
@@ -154,6 +156,34 @@ A macro receives code and gives the code to run in its place. This is how the pr
 - A unique symbol is written with a number, `value.1`. No source text can have that name.
 - To refuse its arguments, a macro gives an error: `(error :invalid-form "expected pairs")`. It becomes a fault at the call.
 - A fault in code that a macro made points to the call: `main.ist:10:3: in macro unless: ...`. Code that the caller wrote keeps its own position.
+
+## Modules
+
+A program can be split into files. `geometry.ist` offers two names and keeps a third to itself:
+
+```lisp
+(export area perimeter)
+
+(define square (fn (x) (* x x)))
+(define area (fn (side) (square side)))
+(define perimeter (fn (side) (* 4 side)))
+```
+
+`main.ist`, in the same directory, brings in what it needs:
+
+```lisp
+(use "geometry" area)
+
+(print (area 3))
+```
+
+- The path is relative to the directory of the file that contains the `use`, without `.ist`: `(use "shapes/circle" radius)`. In the REPL it is relative to the current directory.
+- The names come in without a prefix. Bringing in a name that is already defined is a fault, and so is asking for one that the module does not export.
+- The names of a module are its own, unless they are globals of the core or of a plugin that it does not define. A module can define `map` without changing the one of other files.
+- A module runs once, the first time it is used. Modules that use each other in a cycle are a fault.
+- An exported macro can call the private functions of its module.
+- Names that a module brings in are private to it, and it cannot export them.
+- ADR-027 in *Istle ADRs* explains the rest.
 
 ## Prelude
 

@@ -1,0 +1,2 @@
+; A module that does not exist is a fault, with the reason that the file could not be read.
+(use "no-such-module" anything)

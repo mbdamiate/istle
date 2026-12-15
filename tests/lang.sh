@@ -47,6 +47,7 @@ done
 # The command line itself.
 check usage command-line/usage.expected --option
 check missing-file command-line/missing-file.expected does-not-exist.ist
+check missing-module command-line/missing-module.expected command-line/missing-module.ist
 check arguments command-line/arguments.expected command-line/arguments.ist one "two words" -x "" é
 check invalid-argument command-line/invalid-argument.expected command-line/arguments.ist one \
     "$(printf '\377')"

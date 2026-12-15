@@ -117,6 +117,17 @@ istle_status istle_run(istle_context *context);
 /* The message of the latest fault, valid until the next call that takes the context. */
 const char *istle_fault_message(const istle_context *context);
 
+/*
+ * Gives the text of the module at a path, which use has already made relative to the current
+ * directory, as a string or a buffer in *source. To refuse, it faults with a message that names the
+ * path and says why. The data is the one given to istle_set_module_reader.
+ */
+typedef istle_status istle_module_reader(istle_context *context, const char *path, void *data,
+                                         istle_value *source);
+
+/* Sets the function that use calls to read a module (ADR-027). Without one, use faults. */
+void istle_set_module_reader(istle_context *context, istle_module_reader *reader, void *data);
+
 /* --- Scopes --- */
 
 /*

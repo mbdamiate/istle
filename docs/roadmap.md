@@ -24,7 +24,7 @@
 | P15 Text | P14, an ADR on text | **Done (2026-12-14)** |
 | P16 Arithmetic and repetition | P15, an ADR on repetition | **Done (2026-12-14)** |
 | P17 State and channels | P16, an ADR on mutable state | **Done (2026-12-14)** |
-| P18 JSON | P16, P17 | Draft, to be grilled |
+| P18 JSON | P17, an ADR on JSON | **Done (2026-12-14)** |
 | P19 Modules | P18, an ADR replacing ADR-019 | Draft, to be grilled |
 | P20 HTTP | P19 | Draft, to be grilled |
 | P21 TLS | P20, an ADR on the dependency | Draft, to be grilled |
@@ -307,17 +307,21 @@
 
 **Done when:** fibers share a counter in a cell; a producer and a consumer talk through a channel without room and through one with room, in the order sent; receiving from a closed channel gives its remaining values and then an error of the kind `:closed`; sending to a closed channel is a fault; fibers that all wait for channels are a fault; a stress test passes thousands of values between fibers; `make stress` and `make fuzz` pass.
 
-## Draft phases
-
-P18 to P23 are a sketch, not yet grilled with the user. Their goals, scopes, order and open questions change once each one is discussed, before it starts. The milestone they aim at is an HTTP service that speaks JSON, at P20. The license, an open item of *Istle Tech Stack*, can be chosen at any time, and Windows waits until after P21.
-
-### P18 JSON
+## P18 JSON
 
 **Goal:** reading and writing JSON.
 
-**Scope:** a `json` plugin, written in C.
+**Scope:**
 
-**Open questions:** what JSON `null` and `false` become; whether keys become keywords or strings; whether the order of keys matters, since tables have none.
+- The `json` plugin, written in C, with the functions marked P18 in *Istle Naming Guide*, as ADR-026 describes. The `istle` executable always loads it.
+- The public API gains `istle_get_pairs`, which reads all the pairs of a table. The ABI stays at 3.
+- Left out: indented output, reading a document from a stream in pieces, comments and commas at the end, and keys as keywords.
+
+**Done when:** a nested document goes from text to values and back unchanged; cases of acceptance and refusal, written from RFC 8259 without a new dependency, pass; a program handles an error of the kind `:invalid-json` and reads its `:position`; writing a function is a fault with a clear message; 100,000 levels of nesting give an error, not a crash; `make stress` reads and writes a document of several megabytes; `make fuzz` covers `parse-json`; `make stress` and `make fuzz` pass.
+
+## Draft phases
+
+P19 to P23 are a sketch, not yet grilled with the user. Their goals, scopes, order and open questions change once each one is discussed, before it starts. The milestone they aim at is an HTTP service that speaks JSON, at P20. The license, an open item of *Istle Tech Stack*, can be chosen at any time, and Windows waits until after P21.
 
 ### P19 Modules
 

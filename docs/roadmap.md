@@ -28,8 +28,9 @@
 | P19 Modules | P18, an ADR replacing ADR-019 | **Done (2026-12-14)** |
 | P20 HTTP | P19, an ADR on HTTP | **Done (2026-12-15)** |
 | P21 TLS | P20, an ADR on the dependency | **Done (2026-12-15)** |
-| P22 System | P19 | Draft, to be grilled |
-| P23 Tooling and documentation | P22 | Draft, to be grilled |
+| P22 System | P19, an ADR on child processes | **Done (2026-12-15)** |
+| P23 Text and dates | P22 | Draft, to be grilled |
+| P24 Tooling and documentation | P23 | Draft, to be grilled |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -365,19 +366,39 @@
 
 **Done when:** a TLS client and a TLS server exchange data in the same program, with no access to the network; `request-http` talks to `serve-http` over `https://`; a certificate that no authority of `:trust` signed, or that was made for another host, gives `:untrusted-certificate`; an invalid PEM file and a peer that does not speak TLS give `:tls-failure`; closing a TLS stream closes its connection; `make stress` runs hundreds of TLS connections at once; `make fuzz` covers random bytes received by a TLS server; `make stress` and `make fuzz` pass.
 
+## P22 System
+
+**Goal:** programs that work with the system around them: its files and directories, its environment and other programs.
+
+**Scope:**
+
+- The `files` plugin gains the functions marked P22 in *Istle Naming Guide*: listing, creating and deleting directories, renaming, and the details of a file.
+- The new `system` plugin, written in C, with child processes as streams and the environment variables of the process, as ADR-030 describes. The `istle` executable always loads it.
+- `exit`, which the `istle` executable defines, ends the program with a status.
+- Linux and macOS only.
+- The public API does not change. The ABI stays at 3.
+- Left out: changing the environment of the process, creating parent directories and deleting whole trees, links, permissions, owners and times other than the last change, a shell, a terminal for the child, sending signals other than the two of `stop-process`, joining the output and the errors of a child into one stream, and Windows.
+
+**Done when:** a program lists a directory, creates and deletes one, renames a file and reads its size, kind and time of change; a child process receives input, gives output and errors on separate streams and its exit status; a program that does not exist gives `:not-found`; `stop-process` ends a child that runs forever, with and without `:force`; a child whose input is closed early does not end the parent; a child that nothing refers to anymore leaves no descriptor open; `environment-variable` reads a variable and gives `nil` for one that is not set; `:directory` and `:environment` reach the child; `exit` ends a program with its status, from any fiber; `make stress` runs hundreds of child processes at once; `make fuzz` covers the new functions with random arguments; `make stress` and `make fuzz` pass.
+
+**Temporary limits:**
+
+- A fiber that waits for a child finds out that it ended by asking the system again, after waits that grow up to 50 ms, so it can learn up to 50 ms late.
+- A child that nothing refers to anymore and that has not ended is reaped by the next call to a function of processes, or stays a zombie until the program ends.
+
 ## Draft phases
 
-P22 and P23 are a sketch, not yet grilled with the user. Their goals, scopes, order and open questions change once each one is discussed, before it starts. P20 reached the milestone of an HTTP service that speaks JSON, and P21 that of talking to the internet over HTTPS. The license and Windows, open items of *Istle Tech Stack*, can be taken up at any time.
+P23 and P24 are a sketch, not yet grilled with the user. Their goals, scopes, order and open questions change once each one is discussed, before it starts. P20 reached the milestone of an HTTP service that speaks JSON, and P21 that of talking to the internet over HTTPS. The license and Windows, open items of *Istle Tech Stack*, can be taken up at any time.
 
-### P22 System
+### P23 Text and dates
 
-**Goal:** programs that work with the system around them.
+**Goal:** text and time in the forms that people read and write.
 
-**Scope:** environment variables, directories, metadata and renaming of files, child processes as streams, dates, and text in upper and lower case, trimmed and replaced.
+**Scope:** text in upper and lower case, trimmed and replaced, and dates.
 
-**Open questions:** which of these belong together, and how a child process is stopped.
+**Open questions:** whether case covers only ASCII or all of Unicode, and which calendars and time zones dates know.
 
-### P23 Tooling and documentation
+### P24 Tooling and documentation
 
 **Goal:** a language that others can learn and trust.
 

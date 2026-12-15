@@ -1,0 +1,4 @@
+; exit ends the program from any fiber, without waiting for the others.
+(start (fn () (do (print "in a fiber") (exit 4))))
+(sleep 60000)
+(print "not reached")

@@ -642,6 +642,32 @@ A server that gives the program each connection, or a stream for each body, woul
 - A body read until the end of a connection may arrive cut short without an error, as over TCP.
 - Windows support needs OpenSSL there too.
 
+## ADR-030 — Child processes: streams, a status, and asking again
+
+**Status:** Accepted
+
+**Context.** Programs that work with the system need to start other programs, give them input, read what they write and learn how they ended. A child is not a stream: it has three, and an end of its own. The event loop only watches descriptors (ADR-017), and the core performs no I/O (ADR-001). The usual way to learn that a child ended is the signal `SIGCHLD`, which belongs to the whole process and therefore to whoever embeds Istle.
+
+**Decision.** The new `system` plugin, written in C, offers `start-process`, `wait-process`, `stop-process` and `environment-variable`. The `istle` executable always loads it.
+
+- **Starting.** `(start-process program arguments options)` starts the program with `posix_spawnp`, with no shell, so nothing in the arguments is interpreted. A program without `/` is searched in the `PATH` of the process. The arguments are a list or a vector of strings, and the options a table with `:directory`, where the child starts, and `:environment`, a table of strings that replaces the environment of the child; by default it inherits both.
+- **Streams.** It gives a table with `:input`, a stream that writes to the child, `:output` and `:error`, streams that read from it, each over a pipe of its own, and `:process`, a resource. Writing to a child that closed its input gives `:write-failed`, never `SIGPIPE`, without changing how the process handles signals.
+- **Ending.** `(wait-process process)` pauses the fiber until the child ends and gives its exit status, an integer, or 128 plus the number of the signal that ended it, as shells do. A status other than 0 is not an error. `(stop-process process)` sends `SIGTERM`, and `(stop-process process :force)` sends `SIGKILL`; neither waits. A child that has ended is left alone.
+- **Learning that it ended.** `wait-process` asks with `waitpid` and `WNOHANG`, and pauses between tries for times that grow from 1 ms to 50 ms. No handler of `SIGCHLD` is installed, and no descriptor of the child is watched for that, since a child may close its streams or hand them to others.
+- **Left behind.** A process that nothing refers to anymore is not stopped: its streams close as any other, and it is reaped when it ends, by the next call to one of these functions, from a list shared by the whole process.
+- **Environment.** `(environment-variable name)` gives the value of a variable, or `nil`. A program cannot change the environment of its process, which other threads may read; it gives one to a child instead.
+- **Errors.** As in `files`: a program or a directory that does not exist gives `:not-found`, one that cannot be run `:permission-denied`, and anything else that keeps it from starting `:start-failed`. A null byte in a path gives `:invalid-path`, and one in an argument or a variable `:invalid-argument`.
+- **Platforms.** POSIX only, on Linux and macOS. The ABI stays at 3.
+
+A handler of `SIGCHLD` that writes to a pipe would wake the fiber at once, but a library must not take a signal of the whole process. A descriptor for the process, `pidfd` on Linux or `kqueue` on macOS, would do the same without signals, at the cost of two ways of doing it and a change to the event loop.
+
+**Consequences.**
+
+- A fiber learns that its child ended up to 50 ms late.
+- A child left behind that has not ended stays a zombie until another call to a function of processes, or until the program ends.
+- A child receives no terminal of its own, and the output and the errors cannot be joined into one stream.
+- Windows needs a plugin of its own.
+
 ## Open questions
 
 - [ ] The language's name. Decided: Istle, after a plant fibre (a nod to cooperative fibers); source files use the .ist extension and C symbols the istle_ prefix.

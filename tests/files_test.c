@@ -308,6 +308,91 @@ static void test_whole_streams(void) {
     istle_context_destroy(context);
 }
 
+static void test_directories(void) {
+    istle_context *context = create_context();
+    CHECK(gives(context, "(list-directory \".\")", "[]"));
+    CHECK(gives(context,
+                "[(create-directory \"b\") (create-directory \"a\") (create-directory \"b/c\")]",
+                "[nil nil nil]"));
+    CHECK(gives(context, "(close (open-file \"é\" :write))", "nil"));
+    CHECK(gives(context, "(list-directory \".\")", "[\"a\" \"b\" \"é\"]"));
+    CHECK(gives(context, "(list-directory \"b\")", "[\"c\"]"));
+    CHECK(gives(context, "(get (error-data (create-directory \"a\")) :kind)", ":already-exists"));
+    CHECK(gives(context, "(get (error-data (create-directory \"none/d\")) :kind)", ":not-found"));
+    CHECK(gives(context, "(delete-directory \"b\")",
+                "(error :not-empty \"cannot delete b: Directory not empty\" (table :path \"b\"))"));
+    CHECK(gives(context, "(get (error-data (delete-directory \"é\")) :kind)", ":not-found"));
+    CHECK(gives(context, "(get (error-data (list-directory \"é\")) :kind)", ":not-found"));
+    CHECK(gives(context, "(get (error-data (list-directory \"none\")) :kind)", ":not-found"));
+    CHECK(gives(context,
+                "[(delete-directory \"b/c\") (delete-directory \"b\") (delete-directory \"a\")]",
+                "[nil nil nil]"));
+    CHECK(gives(context, "(get (error-data (delete-directory \"a\")) :kind)", ":not-found"));
+#ifdef __linux__ /* macOS refuses such names */
+    /* A name that is not text cannot be a string. */
+    CHECK(close(open("\xff", O_WRONLY | O_CREAT, 0666)) == 0);
+    CHECK(gives(context, "(get (error-data (list-directory \".\")) :kind)", ":invalid-text"));
+    CHECK(unlink("\xff") == 0);
+#endif
+    CHECK(gives(context, "(delete-file \"é\")", "nil"));
+    CHECK(gives(context, "(get (error-data (list-directory (string (buffer 97 0)))) :kind)",
+                ":invalid-path"));
+    istle_context_destroy(context);
+}
+
+static void test_rename(void) {
+    istle_context *context = create_context();
+    CHECK(gives(context, "(write-all (open-file \"a\" :write) (buffer \"one\"))", "nil"));
+    CHECK(gives(context, "(write-all (open-file \"b\" :write) (buffer \"two\"))", "nil"));
+    CHECK(gives(context, "(rename-file \"a\" \"b\")", "nil"));
+    CHECK(gives(context, "[(file-exists? \"a\") (read-all (open-file \"b\"))]",
+                "[false (buffer \"one\")]"));
+    CHECK(gives(context, "(rename-file \"a\" \"c\")",
+                "(error :not-found \"cannot rename a: No such file or directory\" "
+                "(table :path \"a\"))"));
+    CHECK(gives(context, "(create-directory \"d\")", "nil"));
+    CHECK(gives(context, "(rename-file \"d\" \"e\")", "nil"));
+    CHECK(gives(context, "(list-directory \".\")", "[\"b\" \"e\"]"));
+    CHECK(gives(context, "(get (error-data (rename-file \"b\" (string (buffer 0)))) :kind)",
+                ":invalid-path"));
+    CHECK(gives(context, "[(delete-file \"b\") (delete-directory \"e\")]", "[nil nil]"));
+    istle_context_destroy(context);
+}
+
+static void test_details(void) {
+    istle_context *context = create_context();
+    CHECK(gives(context, "(write-all (open-file \"a\" :write) (buffer \"12345\"))", "nil"));
+    CHECK(gives(context, "(create-directory \"d\")", "nil"));
+    CHECK(gives(context,
+                "(define details (file-details \"a\"))"
+                "[(get details :kind) (get details :size)]",
+                "[:file 5]"));
+    /* The time of the last change is that of the clock, in milliseconds. */
+    struct stat status;
+    CHECK(stat("a", &status) == 0);
+    char expected[64];
+    snprintf(expected, sizeof expected, "%lld", (long long)status.st_mtime);
+    CHECK(gives(context, "(quotient (get details :modified) 1000)", expected));
+    CHECK(gives(context, "(get (file-details \"d\") :kind)", ":directory"));
+    CHECK(gives(context, "(get (file-details \"/dev/null\") :kind)", ":other"));
+    CHECK(gives(context, "(get (error-data (file-details \"none\")) :kind)", ":not-found"));
+    CHECK(gives(context, "(get (error-data (file-details \"a/b\")) :kind)", ":not-found"));
+    CHECK(symlink("a", "link") == 0);
+    CHECK(gives(context, "(get (file-details \"link\") :size)", "5"));
+    CHECK(gives(context, "[(delete-file \"link\") (delete-file \"a\") (delete-directory \"d\")]",
+                "[nil nil nil]"));
+    istle_context_destroy(context);
+}
+
+static void test_new_faults(void) {
+    istle_context *context = create_context();
+    CHECK(gives(context, "(list-directory)", "t:1:1: list-directory: expected a path"));
+    CHECK(gives(context, "(file-details 1)",
+                "t:1:1: file-details: expected a string, got an integer"));
+    CHECK(gives(context, "(rename-file \"a\")", "t:1:1: rename-file: expected two paths"));
+    istle_context_destroy(context);
+}
+
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
     signal(SIGXFSZ, SIG_IGN);
@@ -332,6 +417,10 @@ int main(void) {
     RUN(test_failed_read);
 #endif
     RUN(test_whole_streams);
+    RUN(test_directories);
+    RUN(test_rename);
+    RUN(test_details);
+    RUN(test_new_faults);
     CHECK(rmdir(directory) == 0); /* each test leaves it empty */
     return test_report("files");
 }

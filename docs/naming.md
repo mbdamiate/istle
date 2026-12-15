@@ -279,6 +279,11 @@ The `files` plugin adds these functions.
 | `open-file` | `(open-file path mode)`: opens a file as a stream. The mode is `:read`, `:write` or `:append`, and `:read` when it is left out | P10 |
 | `delete-file` | `(delete-file path)`: deletes a file and gives `nil` | P10 |
 | `file-exists?` | `(file-exists? path)`: whether there is a file at the path | P10 |
+| `list-directory` | `(list-directory path)`: a vector with the names in a directory, sorted by their bytes, without `.` and `..` | P22 |
+| `create-directory` | `(create-directory path)`: creates a directory, whose parent must exist, and gives `nil` | P22 |
+| `delete-directory` | `(delete-directory path)`: deletes an empty directory and gives `nil` | P22 |
+| `rename-file` | `(rename-file from to)`: gives a file or a directory another path, in the same file system, replacing a file that is there, and gives `nil` | P22 |
+| `file-details` | `(file-details path)`: a table with the `:kind` of a file, `:file`, `:directory` or `:other`, its `:size` in bytes and when it last `:modified`, in milliseconds since the start of 1970 | P22 |
 
 ```lisp
 (define copy
@@ -288,6 +293,9 @@ The `files` plugin adds these functions.
 
 (try (copy (first program-arguments) (get program-arguments 1)))
 ```
+
+- The errors have the kinds `:not-found`, also for a path through something that is not a directory, `:permission-denied`, `:is-directory`, `:already-exists`, `:not-empty` and `:invalid-path`, for a path with a null byte. Anything else gives a kind named after what failed, such as `:open-failed` or `:rename-failed`. Their context has the `:path`.
+- `file-details` follows links, so it describes the file that a link points to. A name in a directory that is not valid UTF-8 gives `:invalid-text` in `list-directory` (P22).
 
 - `:write` creates the file, or removes what it had. `:append` creates it if needed and writes at the end. Any other mode is a fault.
 - A path is a string. When it is relative, it starts at the directory where the program was run, not at that of its source.
@@ -610,6 +618,33 @@ This client and this server talk in the same program, with a certificate that th
 - TLS 1.2 and 1.3. A stream that ends without the closing message of TLS ends as any other.
 - Limits of time and errors of the stream below pass through unchanged. The errors of TLS have the kinds `:untrusted-certificate`, with the `:host` and the `:reason` in their context, when the certificate fails the check, and `:tls-failure` for everything else, with the `:file` in their context when a certificate or a key cannot be read.
 
+## System
+
+The `system` plugin adds these functions, written in C. ADR-030 in *Istle ADRs* explains their choices.
+
+| Name | Meaning | Phase |
+| --- | --- | --- |
+| `start-process` | `(start-process program arguments options)`: starts a program with the arguments, a list or a vector of strings, and gives a table with the streams `:input`, `:output` and `:error` of the child and the `:process`. The arguments and the options are optional | P22 |
+| `wait-process` | `(wait-process process)`: pauses the fiber until the child ends, and gives its exit status | P22 |
+| `stop-process` | `(stop-process process)` or `(stop-process process :force)`: asks the child to end, or ends it, and gives `nil` without waiting | P22 |
+| `environment-variable` | `(environment-variable name)`: the value of a variable of the environment, or `nil` if it is not set | P22 |
+
+```lisp
+(let (child (try (start-process "sort" ["-r"])))
+  (write-all (get child :input) (buffer "a\nb\nc\n"))
+  (close (get child :input))
+  (print (string (try (read-all (get child :output)))))
+  (print (wait-process (get child :process))))
+```
+
+- There is no shell: the arguments reach the program as they are. A program without `/` is searched in the `PATH` of the process.
+- The options are `:directory`, where the child starts, and `:environment`, a table of strings that replaces the environment of the child. By default it has those of the process.
+- The exit status is the integer that the child gave, or 128 plus the number of the signal that ended it. A status other than 0 is not an error.
+- `stop-process` sends `SIGTERM`, or `SIGKILL` with `:force`, and does nothing to a child that has ended. A child that nothing refers to anymore is not stopped: its streams close and it is reaped once it ends.
+- Writing to a child that closed its input gives `:write-failed`. The streams of a child are written as `<process-input>`, `<process-output>` and `<process-error>`, and the process as `<process>`.
+- The errors of `start-process` have the kinds `:not-found`, for a program or a directory that does not exist, `:permission-denied`, `:start-failed`, `:invalid-path`, for a program or a directory with a null byte, and `:invalid-argument`, for an argument or a variable with one. A variable whose value is not valid UTF-8 gives `:invalid-text`.
+- A wait learns that the child ended up to 50 ms late.
+
 ## Plugin functions and values
 
 | Name | Plugin | Meaning | Phase |
@@ -617,7 +652,7 @@ This client and this server talk in the same program, with a certificate that th
 | `standard-input` `standard-output` `standard-error` | `standard-streams` | The standard streams of the process | P05 |
 | `repl` | `repl` | Reads expressions from standard input and prints their values until the input ends | P02 |
 
-The `istle` executable itself defines `program-arguments` (P10), a vector of strings with what comes after the file on the command line. It is empty in the REPL.
+The `istle` executable itself defines `program-arguments` (P10), a vector of strings with what comes after the file on the command line. It is empty in the REPL. It also defines `exit` (P22): `(exit status)` ends the program at once with the status, an integer from 0 to 255, from any fiber, without waiting for the others or closing streams. In the REPL it ends the session.
 
 The errors of the standard streams have the kinds `:read-failed` and `:write-failed`. Closing one of these streams leaves the descriptor of the process open. The `event-loop` plugin adds no names: it lets fibers wait for streams and for time without keeping the processor busy.
 

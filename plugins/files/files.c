@@ -3,15 +3,17 @@
 
 #include "istle.h"
 
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 /*
- * The files plugin: files as streams, deleting them and asking whether they exist.
+ * The files plugin: files as streams, deleting, renaming and describing them, and directories.
  *
  * Descriptors are opened as non-blocking, which matters for named pipes and devices. The operating
  * system ignores that for regular files, so a slow disk holds back the other fibers.
@@ -36,6 +38,10 @@ static const char *error_kind(int failure, const char *otherwise) {
         return "permission-denied";
     case EISDIR:
         return "is-directory";
+    case EEXIST:
+        return "already-exists";
+    case ENOTEMPTY:
+        return "not-empty";
     default:
         return otherwise;
     }
@@ -267,13 +273,191 @@ static istle_status file_exists(istle_context *context, size_t count, const istl
     return ISTLE_OK;
 }
 
+/* Gets the one path of a function. A path with a null byte is NULL, with its error as the result.
+ */
+static istle_status one_path(istle_context *context, const char *function, size_t count,
+                             const istle_value *arguments, const char **path, istle_value *result) {
+    if (count != 1) {
+        char message[64];
+        snprintf(message, sizeof message, "%s: expected a path", function);
+        return istle_fault(context, message);
+    }
+    if (get_path(context, function, arguments[0], path) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    return *path == NULL ? invalid_path(context, arguments[0], result) : ISTLE_OK;
+}
+
+/* Gives the error of a call to the system that failed with errno. */
+static istle_status system_error(istle_context *context, const char *otherwise, const char *action,
+                                 const char *path, istle_value *result) {
+    int failure = errno;
+    return file_error(context, error_kind(failure, otherwise), action, path, strerror(failure),
+                      result);
+}
+
+static int compare_names(const void *a, const void *b) {
+    return strcmp(*(char *const *)a, *(char *const *)b);
+}
+
+static istle_status list_directory(istle_context *context, size_t count,
+                                   const istle_value *arguments, istle_value *result) {
+    const char *path = NULL;
+    if (one_path(context, "list-directory", count, arguments, &path, result) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    if (path == NULL) {
+        return ISTLE_OK; /* the result is the error */
+    }
+    DIR *directory = opendir(path);
+    if (directory == NULL) {
+        return system_error(context, "list-failed", "list", path, result);
+    }
+    size_t name_count = 0;
+    size_t capacity = 16;
+    char **names = istle_allocate(capacity * sizeof *names);
+    struct dirent *entry;
+    while ((errno = 0, entry = readdir(directory)) != NULL) {
+        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
+            continue;
+        }
+        if (name_count == capacity) {
+            capacity *= 2;
+            names = istle_reallocate(names, capacity * sizeof *names);
+        }
+        size_t size = strlen(entry->d_name) + 1;
+        names[name_count] = istle_allocate(size);
+        memcpy(names[name_count++], entry->d_name, size);
+    }
+    istle_status status = ISTLE_OK;
+    if (errno != 0) {
+        status = system_error(context, "list-failed", "list", path, result);
+    }
+    closedir(directory);
+    qsort(names, name_count, sizeof *names, compare_names);
+    istle_value *values = istle_allocate((name_count + 1) * sizeof *values);
+    bool valid = true;
+    for (size_t i = 0; i < name_count && status == ISTLE_OK && valid; i++) {
+        valid = istle_string(context, names[i], strlen(names[i]), &values[i]) == ISTLE_OK;
+    }
+    if (status == ISTLE_OK && valid) {
+        *result = istle_vector(context, name_count, values);
+    } else if (status == ISTLE_OK) {
+        status =
+            file_error(context, "invalid-text", "list", path, "a name is not valid UTF-8", result);
+    }
+    for (size_t i = 0; i < name_count; i++) {
+        istle_free(names[i]);
+    }
+    istle_free(names);
+    istle_free(values);
+    return status;
+}
+
+static istle_status create_directory(istle_context *context, size_t count,
+                                     const istle_value *arguments, istle_value *result) {
+    const char *path = NULL;
+    if (one_path(context, "create-directory", count, arguments, &path, result) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    if (path == NULL) {
+        return ISTLE_OK; /* the result is the error */
+    }
+    if (mkdir(path, 0777) != 0) {
+        return system_error(context, "create-failed", "create", path, result);
+    }
+    return ISTLE_OK;
+}
+
+static istle_status delete_directory(istle_context *context, size_t count,
+                                     const istle_value *arguments, istle_value *result) {
+    const char *path = NULL;
+    if (one_path(context, "delete-directory", count, arguments, &path, result) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    if (path == NULL) {
+        return ISTLE_OK; /* the result is the error */
+    }
+    if (rmdir(path) != 0) {
+        if (errno == EEXIST) {
+            errno = ENOTEMPTY; /* POSIX allows either */
+        }
+        return system_error(context, "delete-failed", "delete", path, result);
+    }
+    return ISTLE_OK;
+}
+
+static istle_status rename_file(istle_context *context, size_t count, const istle_value *arguments,
+                                istle_value *result) {
+    const char *from;
+    const char *to;
+    if (count != 2) {
+        return istle_fault(context, "rename-file: expected two paths");
+    }
+    if (get_path(context, "rename-file", arguments[0], &from) != ISTLE_OK ||
+        get_path(context, "rename-file", arguments[1], &to) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    if (from == NULL || to == NULL) {
+        return invalid_path(context, arguments[from == NULL ? 0 : 1], result);
+    }
+    if (rename(from, to) != 0) {
+        return system_error(context, "rename-failed", "rename", from, result);
+    }
+    return ISTLE_OK;
+}
+
+/* In milliseconds since the start of 1970. */
+static int64_t modified_time(const struct stat *status) {
+#ifdef __APPLE__
+    struct timespec time = status->st_mtimespec;
+#else
+    struct timespec time = status->st_mtim;
+#endif
+    return (int64_t)time.tv_sec * 1000 + time.tv_nsec / 1000000;
+}
+
+static istle_status file_details(istle_context *context, size_t count, const istle_value *arguments,
+                                 istle_value *result) {
+    const char *path = NULL;
+    if (one_path(context, "file-details", count, arguments, &path, result) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    if (path == NULL) {
+        return ISTLE_OK; /* the result is the error */
+    }
+    struct stat status;
+    if (stat(path, &status) != 0) {
+        return system_error(context, "details-failed", "describe", path, result);
+    }
+    const char *kind = S_ISREG(status.st_mode)   ? "file"
+                       : S_ISDIR(status.st_mode) ? "directory"
+                                                 : "other";
+    istle_value pairs[6];
+    if (istle_keyword(context, "kind", &pairs[0]) != ISTLE_OK ||
+        istle_keyword(context, kind, &pairs[1]) != ISTLE_OK ||
+        istle_keyword(context, "size", &pairs[2]) != ISTLE_OK ||
+        istle_keyword(context, "modified", &pairs[4]) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    pairs[3] = istle_integer(context, (int64_t)status.st_size);
+    pairs[5] = istle_integer(context, modified_time(&status));
+    *result = istle_table(context, 3, pairs);
+    return ISTLE_OK;
+}
+
 istle_init istle_files_init;
 
 istle_status istle_files_init(istle_context *context) {
     if (istle_plugin_declare(context, "files", ISTLE_ABI_VERSION) != ISTLE_OK ||
         istle_function_register(context, "open-file", open_file) != ISTLE_OK ||
         istle_function_register(context, "delete-file", delete_file) != ISTLE_OK ||
-        istle_function_register(context, "file-exists?", file_exists) != ISTLE_OK) {
+        istle_function_register(context, "file-exists?", file_exists) != ISTLE_OK ||
+        istle_function_register(context, "list-directory", list_directory) != ISTLE_OK ||
+        istle_function_register(context, "create-directory", create_directory) != ISTLE_OK ||
+        istle_function_register(context, "delete-directory", delete_directory) != ISTLE_OK ||
+        istle_function_register(context, "rename-file", rename_file) != ISTLE_OK ||
+        istle_function_register(context, "file-details", file_details) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     return ISTLE_OK;

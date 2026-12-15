@@ -4,6 +4,7 @@
 #include "internal.h"
 
 #include <dirent.h>
+#include <ftw.h>
 #include <math.h>
 #include <signal.h>
 #include <stdio.h>
@@ -15,8 +16,8 @@
 
 /*
  * Runs code that nobody wrote, under the sanitizers: the programs of tests/lang/ with random
- * changes, random calls that share their values, random values that are written and read back, and
- * random requests to an HTTP server.
+ * changes, random calls that share their values, random values that are written and read back,
+ * random requests to an HTTP server and random calls to the functions of files and processes.
  * Runs from the root of the repository.
  *
  *     fuzz_test                     a short run, as part of make test
@@ -37,6 +38,8 @@ istle_init istle_json_init;
 istle_init istle_networking_init;
 istle_init istle_http_init;
 istle_init istle_tls_init;
+istle_init istle_files_init;
+istle_init istle_system_init;
 
 /* --- Random numbers --- */
 
@@ -911,6 +914,115 @@ static void run_tls(void) {
     istle_context_destroy(context);
 }
 
+/* --- Files and processes --- */
+
+static const char *const system_functions[] = {
+    "list-directory",
+    "create-directory",
+    "delete-directory",
+    "rename-file",
+    "file-details",
+    "file-exists?",
+    "start-process",
+    "start-process",
+    "wait-process",
+    "stop-process",
+    "environment-variable",
+    "get",
+    "read-all",
+    "close",
+};
+
+/* Programs that always end soon, whatever their arguments. */
+static const char *const system_arguments[] = {
+    "\"a\"",
+    "\"a/b\"",
+    "\"b\"",
+    "\"\"",
+    "\".\"",
+    "\"none\"",
+    "\"true\"",
+    "\"false\"",
+    "\"echo\"",
+    "\"no-such-program\"",
+    "\"HOME\"",
+    "(string (buffer 97 0))",
+    "[\"x\" \"y\"]",
+    "[(string (buffer 0))]",
+    "[1]",
+    "[]",
+    "(table)",
+    "(table :directory \"a\")",
+    "(table :directory \"none\")",
+    "(table :environment (table \"K\" \"V\"))",
+    "(table :environment (table \"=\" \"V\"))",
+    ":force",
+    ":process",
+    ":output",
+    ":error",
+    ":input",
+    "1",
+    "nil",
+};
+
+static int remove_entry(const char *path, const struct stat *status, int flag, struct FTW *where) {
+    (void)status;
+    (void)flag;
+    (void)where;
+    return remove(path);
+}
+
+/*
+ * Random calls to the functions of files and processes, in a directory of their own, whose
+ * results become the arguments of the next calls. They give errors or fault, and never crash.
+ */
+static void run_system(void) {
+    char directory[] = "/tmp/istle-fuzz-XXXXXX";
+    require(mkdtemp(directory) != NULL && chdir(directory) == 0, "cannot use a directory");
+    istle_context *context = istle_context_create(NULL);
+    require(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK &&
+                istle_plugin_load(context, istle_prelude_init) == ISTLE_OK &&
+                istle_plugin_load(context, istle_files_init) == ISTLE_OK &&
+                istle_plugin_load(context, istle_system_init) == ISTLE_OK,
+            "cannot load files and system");
+    for (size_t i = 0; i < VALUES; i++) {
+        char name[8];
+        snprintf(name, sizeof name, "v%zu", i);
+        require(istle_global_define(context, name, istle_nil(context)) == ISTLE_OK,
+                "cannot define a name");
+    }
+    for (int step = 0; step < 100; step++) {
+        istle_scope scope = istle_scope_open(context);
+        char source[512];
+        size_t size = sizeof source;
+        size_t length = (size_t)snprintf(
+            source, size, "(%s",
+            system_functions[below(sizeof system_functions / sizeof system_functions[0])]);
+        for (size_t count = below(4); count > 0; count--) {
+            if (below(3) == 0) {
+                length += (size_t)snprintf(source + length, size - length, " v%zu", below(VALUES));
+            } else {
+                length += (size_t)snprintf(
+                    source + length, size - length, " %s",
+                    system_arguments[below(sizeof system_arguments / sizeof system_arguments[0])]);
+            }
+        }
+        snprintf(source + length, size - length, ")");
+        istle_value result;
+        if (istle_evaluate(context, "system", source, strlen(source), &result) == ISTLE_OK) {
+            char name[8];
+            snprintf(name, sizeof name, "v%zu", below(VALUES));
+            require(istle_global_define(context, name, result) == ISTLE_OK, "cannot define");
+        } else {
+            require(istle_fault_message(context)[0] != '\0', "a fault has no message");
+        }
+        istle_scope_close(context, scope);
+    }
+    istle_context_destroy(context);
+    require(chdir("/") == 0 && nftw(directory, remove_entry, 16, FTW_DEPTH | FTW_PHYS) == 0,
+            "cannot remove the directory");
+}
+
 /* --- The runs --- */
 
 static int compare_names(const void *a, const void *b) {
@@ -988,6 +1100,7 @@ static void run_seed(uint64_t seed, bool verbose) {
         }
         run_http();
         run_tls();
+        run_system(); /* last, since it leaves the root of the repository */
         return;
     }
     if (seed % 4 == 1) {

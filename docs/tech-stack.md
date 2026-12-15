@@ -106,7 +106,7 @@ LLVM style with 4-space indentation and 100 columns. `make format-check` require
 
 On each pull request and each push to `main`, after installing OpenSSL, one Linux job with clang and one with gcc run `make`, `make test` and `make format-check`. The one with clang also runs `make stress` and `make fuzz`.
 
-On each push to `main`, a macOS job with clang runs `make` and `make test`. It does not run on pull requests, because macOS runners can stay in the queue for long and cost more. Development happens on macOS, where `make test` runs before each pull request.
+On each push to `main`, a macOS job with clang runs `make` and `make test` on `macos-15-intel`. It does not run on pull requests, because macOS runners can stay in the queue for long and cost more, but it can be started by hand on any branch with `gh workflow run CI --ref <branch>`. Development happens on macOS with Apple silicon, where `make test` runs before each pull request, so CI covers Intel. The job ran on `macos-latest`, Apple silicon, until December 2026, when GitHub found no runner for it four times in a row.
 
 ## Open items
 

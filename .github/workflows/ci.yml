@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -34,12 +35,12 @@ jobs:
       - run: make fuzz
         if: matrix.cc == 'clang'
 
-  # Only on main; see docs/tech-stack.md.
+  # Not on pull requests; see docs/tech-stack.md.
   test-macos:
-    name: test (macos-latest, clang)
-    if: github.event_name == 'push'
-    runs-on: macos-latest
-    timeout-minutes: 10
+    name: test (macos-15-intel, clang)
+    if: github.event_name != 'pull_request'
+    runs-on: macos-15-intel
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - name: Install OpenSSL

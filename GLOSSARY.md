@@ -128,6 +128,10 @@ _Avoid_: Socket, session, link
 A **resource** that receives **connections** at a port of this machine, for a program to accept.
 _Avoid_: Server, server socket, acceptor
 
+**Handler**:
+A function that an HTTP server calls with each request, as a **table**, and that gives the response, as another one.
+_Avoid_: Route, callback, controller
+
 **Not ready**:
 The answer of a **stream** that cannot proceed yet, saying what to wait on.
 _Avoid_: Would block, pending

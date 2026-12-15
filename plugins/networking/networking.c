@@ -38,10 +38,11 @@ struct endpoint {
 };
 
 struct connection {
-    int descriptor; /* -1 once closed */
-    struct endpoint peer;
-    int64_t timeout;       /* the limit of each wait, in milliseconds, or 0 for none */
-    int64_t read_deadline; /* of the current wait, which fibers share, or 0 when there is none */
+    int descriptor;         /* -1 once closed */
+    struct endpoint peer;   /* as the program named it, for the errors */
+    struct endpoint remote; /* the address of the other side, with the host as numbers */
+    int64_t timeout;        /* the limit of each wait, in milliseconds, or 0 for none */
+    int64_t read_deadline;  /* of the current wait, which fibers share, or 0 when there is none */
     int64_t write_deadline;
 };
 
@@ -328,6 +329,7 @@ static void release_connection(void *data) {
         close(connection->descriptor);
     }
     istle_free(connection->peer.host);
+    istle_free(connection->remote.host);
     istle_free(connection);
 }
 
@@ -336,12 +338,56 @@ static const istle_stream_operations connection_operations = {
 static const istle_resource_type connection_type = {
     .name = "connection", .release = release_connection, .stream = &connection_operations};
 
-/* Takes over the descriptor and the host of the peer. */
+/* Copies an endpoint, with a host of its own. */
+static struct endpoint copy_endpoint(const struct endpoint *endpoint) {
+    size_t length = strlen(endpoint->host) + 1;
+    struct endpoint copy = {.host = istle_allocate(length), .port = endpoint->port};
+    memcpy(copy.host, endpoint->host, length);
+    return copy;
+}
+
+/*
+ * Takes over the descriptor and the host of the peer. The remote address is kept from the start, so
+ * that it can be read after the other side went away, or after closing.
+ */
 static istle_value create_connection(istle_context *context, int descriptor, struct endpoint peer,
                                      int64_t timeout) {
+    struct sockaddr_storage address;
+    socklen_t size = sizeof address;
+    struct endpoint remote;
+    if (getpeername(descriptor, (struct sockaddr *)&address, &size) != 0 ||
+        !describe_address(&address, size, &remote)) {
+        remote = copy_endpoint(&peer);
+    }
     struct connection *connection = istle_allocate(sizeof *connection);
-    *connection = (struct connection){.descriptor = descriptor, .peer = peer, .timeout = timeout};
+    *connection = (struct connection){
+        .descriptor = descriptor, .peer = peer, .remote = remote, .timeout = timeout};
     return istle_resource(context, &connection_type, connection);
+}
+
+static istle_status remote_address(istle_context *context, size_t count,
+                                   const istle_value *arguments, istle_value *result) {
+    void *data;
+    if (count != 1) {
+        return istle_fault(context, "remote-address: expected a connection");
+    }
+    if (istle_get_resource(context, arguments[0], &connection_type, &data) != ISTLE_OK) {
+        return fault_in(context, "remote-address");
+    }
+    const struct endpoint *remote = &((const struct connection *)data)->remote;
+    istle_value pairs[4];
+    istle_status status = istle_keyword(context, "address", &pairs[0]);
+    if (status == ISTLE_OK) {
+        status = istle_string(context, remote->host, strlen(remote->host), &pairs[1]);
+    }
+    if (status == ISTLE_OK) {
+        status = istle_keyword(context, "port", &pairs[2]);
+    }
+    if (status == ISTLE_OK) {
+        pairs[3] = istle_integer(context, remote->port);
+        *result = istle_table(context, 2, pairs);
+    }
+    return status;
 }
 
 /* --- Listeners --- */
@@ -639,7 +685,8 @@ istle_status istle_networking_init(istle_context *context) {
         istle_function_register(context, "connect", connect_to) != ISTLE_OK ||
         istle_function_register(context, "listen", listen_on) != ISTLE_OK ||
         istle_function_register(context, "accept", accept_connection) != ISTLE_OK ||
-        istle_function_register(context, "listening-port", listening_port) != ISTLE_OK) {
+        istle_function_register(context, "listening-port", listening_port) != ISTLE_OK ||
+        istle_function_register(context, "remote-address", remote_address) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     return ISTLE_OK;

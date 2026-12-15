@@ -1,0 +1,148 @@
+; The http plugin: a server and its clients in the same program. The raw clients write bytes over
+; connect, as any other program could, and show the answer with its line breaks as " | ".
+
+(define handler
+  (fn (request)
+    (let (path (get request :path))
+      (if (= path "/fail")
+        (error :not-found "nothing here")
+        (if (= path "/empty")
+          (table :status 204 :body "ignored")
+          (if (= path "/greet")
+            (let (data (try (parse-json (get request :body))))
+              (table :status 200
+                     :headers (table "Content-Type" "application/json")
+                     :body (json-of (table "greeting" (string "hello, " (get data "name"))))))
+            (table :status 200
+                   :body (string (get request :method) " " path " " (text-of (get request :query))
+                                 " " (string (get request :body))))))))))
+
+(define listener (listen "127.0.0.1" 0 5000))
+(define port (listening-port listener))
+(define server (start serve-http listener handler (table :body-limit 100)))
+(define base (string "http://127.0.0.1:" (text-of port)))
+
+(define show-raw
+  (fn (bytes)
+    (print (join (split (string bytes) "\r\n") " | "))))
+
+; Writes the pieces one by one, with a pause between them, and shows all that comes back.
+(define exchange
+  (fn (pieces)
+    (let (connection (try (connect "127.0.0.1" port 5000)))
+      (each (fn (piece) (do (try (write-all connection (buffer piece))) (sleep 2))) pieces)
+      (show-raw (try (read-all connection)))
+      (close connection))))
+
+(define split-every
+  (fn (text size)
+    (loop (text text pieces [])
+      (if (<= (length text) size)
+        (append pieces text)
+        (again (slice text size) (append pieces (slice text 0 size)))))))
+
+(print "-- two requests on one connection")
+(exchange ["GET /a HTTP/1.1\r\nHost: x\r\n\r\n"
+           "GET /b?q=1 HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"])
+
+(print "-- pipelined")
+(exchange ["GET /a HTTP/1.1\r\nHost: x\r\n\r\nGET /b HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"])
+
+(print "-- chunked, in pieces")
+(exchange (split-every (string "POST /c HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n"
+                               "Connection: close\r\n\r\n4;name=value\r\nWiki\r\n5\r\npedia\r\n"
+                               "0\r\nTrailer: x\r\n\r\n")
+                       3))
+
+(print "-- expect 100-continue")
+(let (connection (try (connect "127.0.0.1" port 5000))
+      sent (write-all connection (buffer "POST /e HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n"
+                                         "Expect: 100-continue\r\nConnection: close\r\n\r\n")))
+  (show-raw (try (read connection)))
+  (try (write-all connection (buffer "hello")))
+  (show-raw (try (read-all connection)))
+  (close connection))
+
+(print "-- HEAD and 204")
+(exchange ["HEAD /h HTTP/1.1\r\nHost: x\r\n\r\nGET /empty HTTP/1.1\r\nConnection: close\r\n\r\n"])
+
+(print "-- HTTP/1.0 closes")
+(exchange ["GET /old HTTP/1.0\r\n\r\n"])
+
+(print "-- malformed")
+(exchange ["BAD\r\n\r\n"])
+(exchange ["GET /a HTTP/2.0\r\n\r\n"])
+(exchange ["GET /a HTTP/1.1\r\nno colon\r\n\r\n"])
+(exchange ["GET /a HTTP/1.1\r\nContent-Length: x\r\n\r\n"])
+(exchange ["POST /a HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nWikiXX"])
+(exchange ["POST /a HTTP/1.1\r\nTransfer-Encoding: gzip\r\n\r\n"])
+
+(print "-- too large")
+(exchange [(string "GET /a HTTP/1.1\r\nX: " (join (map (fn (i) "a") (range 0 65517)) ""))])
+(exchange ["POST /a HTTP/1.1\r\nContent-Length: 101\r\n\r\n"])
+(exchange ["POST /a HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n65\r\n"])
+
+(print "-- the handler gives an error")
+(exchange ["GET /fail HTTP/1.1\r\n\r\n"])
+
+(print "-- a JSON service, with the client of the plugin")
+(let (response (try (request-http (table :url (string base "/greet") :method "POST"
+                                         :headers (table "Content-Type" "application/json")
+                                         :body (json-of (table "name" "Ada"))))))
+  (print (get response :status) (get (get response :headers) "content-type")
+         (get (parse-json (get response :body)) "greeting")))
+
+(print "-- the client")
+(define show
+  (fn (response)
+    (if (error? response)
+      (print (get (error-data response) :kind) (get (error-data response) :message))
+      (print (get response :status) (get (get response :headers) "content-length")
+             (text-of (string (get response :body)))))))
+(show (request-http (table :url (string base "/x?y=2#part"))))
+(show (request-http (table :url (string base "?z") :method "PUT" :body (buffer 1 2))))
+(show (request-http (table :url (string base "/h") :method "HEAD")))
+(show (request-http (table :url (string base "/empty"))))
+(show (request-http (table :url (string base "/fail"))))
+(show (request-http (table :url (string "http://localhost:" (text-of port) "/local") :limit 5000)))
+
+(print "-- errors of the client")
+(each (fn (url) (show (request-http (table :url url))))
+      ["https://example.com/" "http://" "http://host:0/" "http://host:65536/" "http://host:x/"
+       "http://user@host/" "http://host/a b" "http://[::1/" "ftp://host/"])
+(show (request-http (table :url base :method "two words")))
+(show (request-http (table :url base :headers (table "Host" "other"))))
+(show (request-http (table :url base :headers (table "X-Line" "a\r\nb"))))
+(show (request-http (table :url base :body 42)))
+
+; A server that answers with what is not HTTP.
+(define answer-with
+  (fn (bytes)
+    (let (other (try (listen "127.0.0.1" 0))
+          serving (start (fn ()
+                           (let (connection (try (accept other))
+                                 request (read connection)
+                                 written (write-all connection (buffer bytes)))
+                             (close connection)))))
+      (show (request-http (table :url (string "http://127.0.0.1:"
+                                              (text-of (listening-port other)) "/"))))
+      (let (outcome (wait serving)) (close other)))))
+(answer-with "garbage\r\n\r\n")
+(answer-with "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nshort")
+(answer-with "HTTP/1.1 200 OK\r\nbad header\r\n\r\n")
+(answer-with "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\n\r\nuntil the end")
+(answer-with "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n")
+
+(print "-- the address of the client")
+(define other (listen "127.0.0.1" 0))
+(define seen (start serve-http other (fn (request)
+                                       (table :status 200
+                                              :body (string (get request :address) " "
+                                                            (text-of (> (get request :port) 0)))))))
+(show (request-http (table :url (string "http://127.0.0.1:" (text-of (listening-port other))))))
+(close other)
+(print (wait seen))
+
+(print "-- closing the listener stops the server")
+(close listener)
+(print (wait server))

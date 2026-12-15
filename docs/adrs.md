@@ -587,6 +587,35 @@ Counting characters would match what a person sees a little better, but every po
 - Values are copied when a module is used: redefining a name inside a module after another used it does not change the copy.
 - A search path, versions of modules, names with a prefix or another name, reloading a module in the REPL and `use` of plugins wait for a need.
 
+## ADR-028 — HTTP: a plugin in Istle, with handlers of tables
+
+**Status:** Accepted
+
+**Context.** Programs need to serve and call HTTP/1.1, the first protocol above TCP. Since ADR-027, a library written in Istle can be a module, but modules have no search path and `use` does not reach plugins, so a module that comes with Istle would be copied into every project. A server must also hand each request to the program, and HTTP/1.1 is large: much of it is rarely used by programs that speak JSON.
+
+**Decision.** The `http` plugin is written in Istle, over `networking` and `text`, as the prelude is (ADR-018). It offers `serve-http` and `request-http`, and nothing else.
+
+- **A plugin.** Its source goes into the binary, and the `istle` executable always loads it. It requires the prelude, `networking` and `text` with `istle_plugin_require`. Its source gives a vector of its two functions, which the C part of the plugin defines, so that the functions they use stay private.
+- **Handlers.** `(serve-http listener handler options)` accepts connections until the listener is closed, each one in a fiber of its own, and calls the handler with a table for each request. The handler gives a table for the response. Requests on a connection are answered in order, so a client may send the next one before the answer to the last.
+- **Requests and responses.** A request has `:method`, `:path`, `:query`, `:headers`, `:body`, `:address` and `:port`. A response has `:status`, `:headers` and `:body`. Header names are strings in lower case, and a header that repeats has its values joined with `", "`. The path and the query are as the request wrote them, without decoding. The body of a request is a buffer, since it may not be text, and the body of a response is a string or a buffer.
+- **Whole bodies.** A body is read whole before the handler is called, and written whole after it returns, so the plugin reads bodies with `Content-Length` or chunked, and always writes `Content-Length`.
+- **Limits.** The head of a request goes up to 64 KiB, or the answer is 431. Its body goes up to 1 MiB, or up to `:body-limit` in the options, or the answer is 413. The limit of time of the listener (ADR-022) covers each wait to read or write.
+- **Failures.** A request that is not valid HTTP gets 400 and never reaches the handler; any of these three answers closes the connection. A handler that gives an error gets 500 for the client. A handler that gives a response the plugin cannot write is a defect: the fiber of its connection ends with an error of the kind `:invalid-response`, which nobody receives, and so is a fault.
+- **The client.** `(request-http request)` takes a table with `:url`, `:method`, `:headers`, `:body` and `:limit`, opens a connection for each request, sends `Connection: close` and gives a table like that of a response. Status 4xx and 5xx are responses, not errors. A URL other than `http://host:port/path` gives an error of the kind `:invalid-url`, a method or headers that cannot be sent `:invalid-request`, and a response that is not valid HTTP `:invalid-http`.
+- **Coverage.** Connections that stay open, requests sent before the last answer, `Expect: 100-continue`, `HEAD` and the responses without a body, 204 and 304. Trailers are read and ignored. Compression, multipart bodies, ranges, `Upgrade`, proxies, following redirects, a pool of client connections and HTTP/2 are left out.
+- **The address of the client.** `remote-address` in `networking` gives the address and the port of the other side of a connection, kept from when it was made. Ending only the writing side of a connection waits for a need, since HTTP with `Content-Length` does not use it.
+
+A server that gives the program each connection, or a stream for each body, would serve large uploads and long responses, but every program would then deal with the details of the protocol.
+
+**Consequences.**
+
+- A JSON service is a handler of a few lines, and the plugin uses only what any plugin can.
+- A program holds every body whole in memory, up to its limit, and the client has no limit at all.
+- A client that sends a request in several pieces holds a fiber, not a thread, while the server waits for it.
+- The functions of the plugin are slower than in C, and they use global names such as `split` and `read-all`, so a program that gives those another value changes the plugin too.
+- A client opens a connection for each request.
+- TLS, a stream for each body and decoding paths and queries wait for a need.
+
 ## Open questions
 
 - [ ] The language's name. Decided: Istle, after a plant fibre (a nod to cooperative fibers); source files use the .ist extension and C symbols the istle_ prefix.

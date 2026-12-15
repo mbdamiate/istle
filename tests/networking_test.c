@@ -182,6 +182,24 @@ static void test_ipv6(void) {
     istle_context_destroy(context);
 }
 
+/* The address of the other side, of a connection accepted and of one made, even once closed. */
+static void test_remote_address(void) {
+    istle_context *context = start();
+    CHECK(gives(context,
+                "(define client (connect \"localhost\" port))"
+                "(define server (accept listener))"
+                "(define seen (remote-address server))"
+                "(close server)"
+                "[(get seen :address) (> (get seen :port) 0) (= seen (remote-address server))"
+                " (= (remote-address client) (table :address \"127.0.0.1\" :port port))]",
+                "[\"127.0.0.1\" true true true]"));
+    CHECK(gives(context, "(remote-address listener)",
+                "t:1:1: remote-address: expected a resource of the type connection, got one of the "
+                "type listener"));
+    CHECK(gives(context, "(remote-address)", "t:1:1: remote-address: expected a connection"));
+    istle_context_destroy(context);
+}
+
 static void test_errors(void) {
     istle_context *context = start();
     CHECK(gives(context,
@@ -401,6 +419,7 @@ int main(void) {
     RUN(test_both_directions);
     RUN(test_names);
     RUN(test_ipv6);
+    RUN(test_remote_address);
     RUN(test_errors);
     RUN(test_reset);
     RUN(test_reset_before_accept);

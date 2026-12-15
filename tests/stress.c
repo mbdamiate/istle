@@ -28,6 +28,7 @@ istle_init istle_prelude_init;
 istle_init istle_sequences_init;
 istle_init istle_text_init;
 istle_init istle_json_init;
+istle_init istle_http_init;
 
 /* --- Helpers --- */
 
@@ -41,7 +42,8 @@ static istle_context *start(void) {
           istle_plugin_load(context, istle_prelude_init) == ISTLE_OK &&
           istle_plugin_load(context, istle_sequences_init) == ISTLE_OK &&
           istle_plugin_load(context, istle_text_init) == ISTLE_OK &&
-          istle_plugin_load(context, istle_json_init) == ISTLE_OK);
+          istle_plugin_load(context, istle_json_init) == ISTLE_OK &&
+          istle_plugin_load(context, istle_http_init) == ISTLE_OK);
     return context;
 }
 
@@ -698,6 +700,59 @@ static void test_modules(void) {
     istle_context_destroy(context);
 }
 
+/*
+ * Thousands of requests to serve-http: clients that each send many on one connection, the last of
+ * which closes it, others through request-http, and a body of several megabytes. Those of
+ * request-http go a few at a time, since macOS refuses connections beyond a backlog of 128.
+ */
+static void test_http(void) {
+    istle_context *context = start();
+    CHECK(gives(context,
+                "(define listener (listen \"127.0.0.1\" 0 10000))"
+                "(define server"
+                "  (start serve-http listener"
+                "         (fn (request)"
+                "           (table :status 200"
+                "                  :body (buffer (get request :path) (get request :body))))"
+                "         (table :body-limit 4000000)))"
+                "(define port (listening-port listener))"
+                "(define request-of"
+                "  (fn (i last)"
+                "    (string \"POST /\" (text-of i) \" HTTP/1.1\\r\\nContent-Length: 1\\r\\n\""
+                "            (if last \"Connection: close\\r\\n\" \"\") \"\\r\\nx\")))"
+                "(define client"
+                "  (fn ()"
+                "    (let (connection (try (connect \"127.0.0.1\" port 10000)))"
+                "      (try (write-all connection"
+                "             (buffer (join (map (fn (i) (request-of i (= i 99))) (range 0 100))"
+                "                           \"\"))))"
+                "      (let (answer (string (try (read-all connection))))"
+                "        (close connection)"
+                "        (list (- (length (split answer \"HTTP/1.1 200 OK\")) 1)"
+                "              (> (length (split answer \"/99x\")) 1))))))"
+                "(define clients (map (fn (i) (start client)) (range 0 30)))"
+                "(define answers (map wait clients))"
+                "(define ask"
+                "  (fn (i)"
+                "    (get (request-http (table :url (string \"http://127.0.0.1:\" (text-of port)"
+                "                                         \"/\" (text-of i))))"
+                "         :status)))"
+                "(define asked"
+                "  (map (fn (i) (start (fn () (map ask (range 0 20))))) (range 0 10)))"
+                "(define statuses (reduce concatenate [] (map wait asked)))"
+                "(define large (buffer (join (map (fn (i) \"0123456789\") (range 0 300000)) \"\")))"
+                "(define echoed"
+                "  (request-http (table :url (string \"http://127.0.0.1:\" (text-of port) \"/big\")"
+                "                       :method \"PUT\" :body large)))"
+                "(close listener)"
+                "(list (= answers (map (fn (i) '(100 true)) (range 0 30)))"
+                "      (= statuses (map (fn (i) 200) (range 0 200)))"
+                "      (length (get echoed :body))"
+                "      (wait server))",
+                "(true true 3000004 nil)"));
+    istle_context_destroy(context);
+}
+
 #define RUN_SHOWING_TIME(test)                                                                     \
     do {                                                                                           \
         time_t before = time(NULL);                                                                \
@@ -737,6 +792,7 @@ int main(void) {
     RUN_SHOWING_TIME(test_table);
     RUN_SHOWING_TIME(test_vector);
     RUN_SHOWING_TIME(test_modules);
+    RUN_SHOWING_TIME(test_http);
     CHECK(rmdir(directory) == 0); /* each test leaves it empty */
     return test_report("stress");
 }

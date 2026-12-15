@@ -45,7 +45,7 @@ The `tls` plugin uses [OpenSSL](https://openssl-library.org) for TLS (ADR-029). 
 - **Version:** 3.0 or later. The plugin uses only the API that 3.0 does not deprecate, with `OPENSSL_API_COMPAT` at 30000 and `OPENSSL_NO_DEPRECATED`, so OpenSSL 4 builds it too. Development uses Homebrew's `openssl`, 4.1 in December 2026; CI uses the one of each runner.
 - **License:** Apache 2.0.
 - **Installing:** `apt install libssl-dev` on Debian and Ubuntu, and `brew install openssl` on macOS, whose own LibreSSL has no headers. Without OpenSSL, `make` stops with a message that says so.
-- **Finding it:** `make` asks `pkg-config openssl`, and without `pkg-config` uses `brew --prefix openssl`. `OPENSSL_CFLAGS` and `OPENSSL_LIBS` on the command line of `make` replace both.
+- **Finding it:** `make` asks `pkg-config openssl`, and without `pkg-config` uses Homebrew's `openssl`, or else its `openssl@3`. The macOS job of CI uses the `openssl@3` of its image, since Homebrew has no ready builds of newer ones for Intel and would compile them for ten minutes. `OPENSSL_CFLAGS` and `OPENSSL_LIBS` on the command line of `make` replace both.
 - **Memory:** the plugin gives OpenSSL the allocator of the core, unless OpenSSL has already allocated.
 - **Certificates of the tests:** `tests/tls/` holds an authority, a certificate that it signed for `localhost`, `127.0.0.1` and `::1`, its key, a certificate that signs itself with its own key, and a file that is not PEM. The certificates are valid for a hundred years, and `tests/tls/make-certificates.sh` makes them again. The key of the authority is not kept.
 

@@ -45,7 +45,7 @@ The `tls` plugin uses [OpenSSL](https://openssl-library.org) for TLS (ADR-029). 
 - **Version:** 3.0 or later. The plugin uses only the API that 3.0 does not deprecate, with `OPENSSL_API_COMPAT` at 30000 and `OPENSSL_NO_DEPRECATED`, so OpenSSL 4 builds it too. Development uses Homebrew's `openssl`, 4.1 in December 2026; CI uses the one of each runner.
 - **License:** Apache 2.0.
 - **Installing:** `apt install libssl-dev` on Debian and Ubuntu, and `brew install openssl` on macOS, whose own LibreSSL has no headers. Without OpenSSL, `make` stops with a message that says so.
-- **Finding it:** `make` asks `pkg-config openssl`, and without `pkg-config` uses `brew --prefix openssl`. `OPENSSL_CFLAGS` and `OPENSSL_LIBS` on the command line of `make` replace both.
+- **Finding it:** `make` asks `pkg-config openssl`, and without `pkg-config` uses Homebrew's `openssl`, or else its `openssl@3`. The macOS job of CI uses the `openssl@3` of its image, since Homebrew has no ready builds of newer ones for Intel and would compile them for ten minutes. `OPENSSL_CFLAGS` and `OPENSSL_LIBS` on the command line of `make` replace both.
 - **Memory:** the plugin gives OpenSSL the allocator of the core, unless OpenSSL has already allocated.
 - **Certificates of the tests:** `tests/tls/` holds an authority, a certificate that it signed for `localhost`, `127.0.0.1` and `::1`, its key, a certificate that signs itself with its own key, and a file that is not PEM. The certificates are valid for a hundred years, and `tests/tls/make-certificates.sh` makes them again. The key of the authority is not kept.
 
@@ -80,7 +80,7 @@ The Makefile turns the source of `prelude`, `sequences` and `http`, such as `plu
 - a document read as JSON gives a value or an error, never a fault, and a value written as JSON reads back as itself
 - random bytes received by a TLS server give an error, never a fault
 
-Each case runs in a process of its own and depends only on its seed and on the files in `tests/lang/`. A failure shows the seed and the command that repeats it. `make test` runs 400 cases, always the same ones, and `make fuzz` runs for a minute; `make fuzz FUZZ_SECONDS=600 FUZZ_SEED=1000000` goes further. A changed program may repeat forever, so it stops after two seconds without failing.
+Each case runs in a process of its own and depends only on its seed and on the files in `tests/lang/`. A failure shows the seed and the command that repeats it. `make test` runs 400 cases, always the same ones, and `make fuzz` runs for a minute; `make fuzz FUZZ_SECONDS=600 FUZZ_SEED=1000000` goes further. A changed program may repeat forever, so it stops after two seconds without failing. The other cases always end, and fail if they take more than thirty seconds.
 
 It was preferred over libFuzzer, which Apple clang does not ship.
 
@@ -106,7 +106,7 @@ LLVM style with 4-space indentation and 100 columns. `make format-check` require
 
 On each pull request and each push to `main`, after installing OpenSSL, one Linux job with clang and one with gcc run `make`, `make test` and `make format-check`. The one with clang also runs `make stress` and `make fuzz`.
 
-On each push to `main`, a macOS job with clang runs `make` and `make test`. It does not run on pull requests, because macOS runners can stay in the queue for long and cost more. Development happens on macOS, where `make test` runs before each pull request.
+On each push to `main`, a macOS job with clang runs `make` and `make test` on `macos-15-intel`. It does not run on pull requests, because macOS runners can stay in the queue for long and cost more, but it can be started by hand on any branch with `gh workflow run CI --ref <branch>`. Development happens on macOS with Apple silicon, where `make test` runs before each pull request, so CI covers Intel. The job ran on `macos-latest`, Apple silicon, until December 2026, when GitHub found no runner for it four times in a row.
 
 ## Open items
 

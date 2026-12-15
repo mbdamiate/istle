@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -34,15 +35,16 @@ jobs:
       - run: make fuzz
         if: matrix.cc == 'clang'
 
-  # Only on main; see docs/tech-stack.md.
+  # Not on pull requests; see docs/tech-stack.md.
   test-macos:
-    name: test (macos-latest, clang)
-    if: github.event_name == 'push'
-    runs-on: macos-latest
-    timeout-minutes: 10
+    name: test (macos-15-intel, clang)
+    if: github.event_name != 'pull_request'
+    runs-on: macos-15-intel
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+      # The image has openssl@3; Homebrew builds newer ones from source on Intel.
       - name: Install OpenSSL
-        run: brew list openssl >/dev/null 2>&1 || brew install openssl
+        run: brew list openssl@3 >/dev/null 2>&1 || brew install openssl@3
       - run: make
       - run: make test

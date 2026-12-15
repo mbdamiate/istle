@@ -35,7 +35,9 @@ ifneq ($(shell pkg-config --atleast-version=3.0 openssl 2>/dev/null && echo yes)
 OPENSSL_CFLAGS := $(shell pkg-config --cflags openssl)
 OPENSSL_LIBS := $(shell pkg-config --libs openssl)
 else
-OPENSSL_PREFIX := $(shell brew --prefix openssl 2>/dev/null)
+OPENSSL_PREFIX := $(shell for formula in openssl openssl@3; do \
+	prefix=$$(brew --prefix $$formula 2>/dev/null); \
+	if [ -f "$$prefix/include/openssl/ssl.h" ]; then echo "$$prefix"; break; fi; done)
 ifneq ($(wildcard $(OPENSSL_PREFIX)/include/openssl/ssl.h),)
 OPENSSL_CFLAGS := -I$(OPENSSL_PREFIX)/include
 OPENSSL_LIBS := -L$(OPENSSL_PREFIX)/lib -lssl -lcrypto

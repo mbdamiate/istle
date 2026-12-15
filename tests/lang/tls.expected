@@ -1,0 +1,32 @@
+-- an exchange
+echo: hello
+the server reads after the end: nil
+nil
+-- a host given as numbers
+nil
+nil
+-- a megabyte each way, at the same time
+true nil
+1048576
+-- certificates that are not trusted
+:untrusted-certificate cannot trust the certificate of localhost: unable to get local issuer certificate nil
+:tls-failure cannot speak TLS with a client: tlsv1 alert unknown ca nil
+:untrusted-certificate cannot trust the certificate of example.com: hostname mismatch nil
+:tls-failure cannot speak TLS with a client: tls alert bad certificate nil
+:untrusted-certificate cannot trust the certificate of localhost: self-signed certificate nil
+:tls-failure cannot speak TLS with a client: tlsv1 alert unknown ca nil
+-- files that cannot be used
+the client fails: true
+:tls-failure cannot use the certificate in ../tls/invalid.pem: no start line ../tls/invalid.pem
+the client fails: true
+:tls-failure cannot use the key in ../tls/missing.pem: No such file or directory ../tls/missing.pem
+the client fails: true
+:tls-failure cannot use the key in ../tls/self-signed-key.pem: key values mismatch ../tls/self-signed-key.pem
+:tls-failure cannot use the authorities in ../tls/invalid.pem: no certificate or crl found ../tls/invalid.pem
+nil
+-- a peer that does not speak TLS
+:tls-failure cannot speak TLS with localhost: wrong version number nil
+nil
+:tls-failure cannot speak TLS with a client: http request nil
+-- a peer that never answers
+:timed-out

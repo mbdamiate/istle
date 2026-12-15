@@ -1,6 +1,6 @@
 # Istle
 
-Istle is a small, embeddable Lisp written from scratch in C, in the spirit of Janet. Its core performs no I/O: standard input and output, files, the clock, randomness, networking, HTTP and the event loop all come in as plugins behind a C API, so whoever embeds the language decides what it can do.
+Istle is a small, embeddable Lisp written from scratch in C, in the spirit of Janet. Its core performs no I/O: standard input and output, files, the clock, randomness, networking, TLS, HTTP and the event loop all come in as plugins behind a C API, so whoever embeds the language decides what it can do.
 
 The name comes from istle, a plant fibre, a nod to the language's cooperative fibers. Source files use the `.ist` extension.
 
@@ -8,7 +8,7 @@ The name comes from istle, a plant fibre, a nod to the language's cooperative fi
 
 ## Build
 
-You need a C11 compiler, GNU Make and, for the format check, clang-format 22.
+You need a C11 compiler, GNU Make, OpenSSL 3.0 or later (`apt install libssl-dev` or `brew install openssl`) and, for the format check, clang-format 22.
 
 | Command | What it does |
 | --- | --- |
@@ -20,7 +20,7 @@ You need a C11 compiler, GNU Make and, for the format check, clang-format 22.
 | `make format-check` | Checks formatting with clang-format. |
 | `make format` | Applies the formatting. |
 
-If clang-format is not found, pass it explicitly: `make format-check CLANG_FORMAT=/path/to/clang-format`.
+If clang-format is not found, pass it explicitly: `make format-check CLANG_FORMAT=/path/to/clang-format`. `make` finds OpenSSL with `pkg-config` or Homebrew; elsewhere, give both `OPENSSL_CFLAGS` and `OPENSSL_LIBS`.
 
 ## Run
 
@@ -34,7 +34,7 @@ If clang-format is not found, pass it explicitly: `make format-check CLANG_FORMA
 ./build/istle hello.ist
 ```
 
-Macros and functions such as `or`, `when` and `map` come from the prelude, and `sort`, `range` and others on sequences from the `sequences` plugin. Both are written in Istle, and an embedder can leave them out. Turning text into numbers, taking parts of it and searching in it come from the `text` plugin, reading and writing JSON from the `json` plugin, and HTTP servers and clients from the `http` plugin, also written in Istle.
+Macros and functions such as `or`, `when` and `map` come from the prelude, and `sort`, `range` and others on sequences from the `sequences` plugin. Both are written in Istle, and an embedder can leave them out. Turning text into numbers, taking parts of it and searching in it come from the `text` plugin, reading and writing JSON from the `json` plugin, HTTP servers and clients from the `http` plugin, also written in Istle, and TLS, for `https://` too, from the `tls` plugin.
 
 Fibers wait without holding back the others:
 
@@ -97,7 +97,7 @@ More examples are in `tests/lang/`.
 
 ## Third-party code
 
-The REPL includes [linenoise](https://github.com/antirez/linenoise), under the license in `plugins/repl/linenoise/LICENSE`.
+The REPL includes [linenoise](https://github.com/antirez/linenoise), under the license in `plugins/repl/linenoise/LICENSE`. The `tls` plugin links [OpenSSL](https://openssl-library.org), under the Apache License 2.0, which is not part of this repository.
 
 ## Documents
 

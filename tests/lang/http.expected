@@ -34,8 +34,8 @@ HTTP/1.1 500 Internal Server Error | Content-Length: 0 | Connection: close |  |
 500 0 
 200 15 GET /local nil 
 -- errors of the client
-:invalid-url expected a URL such as http://host:port/path, got https://example.com/
 :invalid-url expected a URL such as http://host:port/path, got http://
+:invalid-url expected a URL such as http://host:port/path, got https://
 :invalid-url expected a URL such as http://host:port/path, got http://host:0/
 :invalid-url expected a URL such as http://host:port/path, got http://host:65536/
 :invalid-url expected a URL such as http://host:port/path, got http://host:x/

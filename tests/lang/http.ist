@@ -108,7 +108,7 @@
 
 (print "-- errors of the client")
 (each (fn (url) (show (request-http (table :url url))))
-      ["https://example.com/" "http://" "http://host:0/" "http://host:65536/" "http://host:x/"
+      ["http://" "https://" "http://host:0/" "http://host:65536/" "http://host:x/"
        "http://user@host/" "http://host/a b" "http://[::1/" "ftp://host/"])
 (show (request-http (table :url base :method "two words")))
 (show (request-http (table :url base :headers (table "Host" "other"))))

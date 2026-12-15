@@ -36,6 +36,7 @@ istle_init istle_text_init;
 istle_init istle_json_init;
 istle_init istle_networking_init;
 istle_init istle_http_init;
+istle_init istle_tls_init;
 
 /* --- Random numbers --- */
 
@@ -822,6 +823,94 @@ static void run_http(void) {
     istle_context_destroy(context);
 }
 
+/* --- TLS --- */
+
+/* Pieces of what a client of TLS could send: headers of records and of messages, and others. */
+struct piece {
+    const char *bytes;
+    size_t length; /* some have null bytes */
+};
+
+#define PIECE(bytes) {bytes, sizeof bytes - 1}
+
+static const struct piece tls_pieces[] = {
+    PIECE("\x16\x03\x01"),
+    PIECE("\x16\x03\x03"),
+    PIECE("\x15\x03\x03"),
+    PIECE("\x17\x03\x03"),
+    PIECE("\x14\x03\x03"),
+    PIECE("\x16\x03\x04"),
+    PIECE("\x16\x02\x00"),
+    PIECE("\x00\x05"),
+    PIECE("\x00\x30"),
+    PIECE("\x01\x00"),
+    PIECE("\x40\x00"),
+    PIECE("\xff\xff"),
+    PIECE("\x01\x00\x00\x2c"),
+    PIECE("\x03\x03"),
+    PIECE("\x00\x02\x13\x01"),
+    PIECE("\x00\x00"),
+    PIECE("\x01"),
+    PIECE("\x00"),
+    PIECE("\xff"),
+    PIECE("GET / HTTP/1.1\r\n\r\n"),
+    PIECE("\x80\x2e\x01\x03\x01"),
+};
+
+/*
+ * Random bytes, partly made of the pieces above, sent to a TLS server: the handshake gives an
+ * error, never a fault. Its listener waits only a little for each read, so that bytes that never
+ * end a record close the connection soon.
+ */
+static void run_tls(void) {
+    istle_context *context = istle_context_create(NULL);
+    require(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK &&
+                istle_plugin_load(context, istle_networking_init) == ISTLE_OK &&
+                istle_plugin_load(context, istle_prelude_init) == ISTLE_OK &&
+                istle_plugin_load(context, istle_tls_init) == ISTLE_OK,
+            "cannot load tls");
+    char bytes[512];
+    size_t length = 0;
+    for (size_t pieces = below(40); pieces > 0; pieces--) {
+        char random_byte = (char)below(256);
+        struct piece piece = below(3) == 0
+                                 ? (struct piece){&random_byte, 1}
+                                 : tls_pieces[below(sizeof tls_pieces / sizeof tls_pieces[0])];
+        if (length + piece.length > sizeof bytes) {
+            break;
+        }
+        memcpy(bytes + length, piece.bytes, piece.length);
+        length += piece.length;
+    }
+    require(istle_global_define(context, "request", istle_buffer(context, bytes, length)) ==
+                ISTLE_OK,
+            "cannot define");
+    static const char source[] =
+        "(let (listener (listen \"127.0.0.1\" 0 50)"
+        "      server (start (fn ()"
+        "               (let (connection (try (accept listener)))"
+        "                 (tls-server connection"
+        "                             (table :certificate \"tests/tls/server.pem\""
+        "                                    :key \"tests/tls/server-key.pem\")))))"
+        "      connection (connect \"127.0.0.1\" (listening-port listener) 2000)"
+        "      written (write-all connection request)"
+        "      closed (close connection)"
+        "      outcome (wait server)"
+        "      done (close listener))"
+        "  (if (error? outcome) (get (error-data outcome) :kind) :accepted))";
+    istle_value result;
+    const char *kind = "";
+    if (istle_evaluate(context, "tls", source, strlen(source), &result) != ISTLE_OK) {
+        fprintf(stderr, "%s\n", istle_fault_message(context));
+        require(false, "tls-server faulted");
+    }
+    require(istle_get_keyword(context, result, &kind) == ISTLE_OK &&
+                (strcmp(kind, "tls-failure") == 0 || strcmp(kind, "connection-closed") == 0 ||
+                 strcmp(kind, "timed-out") == 0),
+            "tls-server did not give an error of TLS");
+    istle_context_destroy(context);
+}
+
 /* --- The runs --- */
 
 static int compare_names(const void *a, const void *b) {
@@ -894,6 +983,7 @@ static void run_seed(uint64_t seed, bool verbose) {
             run_json();
         }
         run_http();
+        run_tls();
         return;
     }
     if (seed % 4 == 1) {

@@ -241,6 +241,8 @@ istle_context *istle_context_create(const unsigned char seed[ISTLE_SEED_SIZE]) {
         {"define", SPECIAL_DEFINE},
         {"fn", SPECIAL_FN},
         {"let", SPECIAL_LET},
+        {"loop", SPECIAL_LOOP},
+        {"again", SPECIAL_AGAIN},
         {"if", SPECIAL_IF},
         {"do", SPECIAL_DO},
         {"quote", SPECIAL_QUOTE},

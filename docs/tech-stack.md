@@ -17,6 +17,7 @@
 
 - Always: `-std=c11 -Wall -Wextra -Wpedantic -Werror`
 - Always, when linking too: `-pthread`, for the `networking` plugin
+- Always when linking: `-lm`, for the rounding functions of the core, which Linux keeps in a library of its own
 - `make`: `-O2 -g`
 - `make test`: `-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -g -O1`
 

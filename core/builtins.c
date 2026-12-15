@@ -743,6 +743,125 @@ static istle_status subtract(istle_context *context, size_t count, const istle_v
     return ISTLE_OK;
 }
 
+/* Divides the first number by the others, or 1 by a single one. The result is always a float. */
+static istle_status divide(istle_context *context, size_t count, const istle_value *arguments,
+                           istle_value *result) {
+    if (count == 0) {
+        return core_fault(context, "/: expected at least 1 argument, got 0");
+    }
+    for (size_t i = 0; i < count; i++) {
+        if (check_number(context, "/", arguments[i]) != ISTLE_OK) {
+            return ISTLE_FAULT;
+        }
+    }
+    double total = count == 1 ? 1.0 : core_to_float(arguments[0]->value);
+    for (size_t i = count == 1 ? 0 : 1; i < count; i++) {
+        double divisor = core_to_float(arguments[i]->value);
+        if (divisor == 0.0) {
+            return core_fault(context, "/: division by zero");
+        }
+        total /= divisor;
+        if (!isfinite(total)) {
+            return core_fault(context, "/: result does not fit in a float");
+        }
+    }
+    *result = core_handle(context, core_float(total));
+    return ISTLE_OK;
+}
+
+/* Checks the two integers of quotient and remainder. */
+static istle_status check_division(istle_context *context, const char *name, size_t count,
+                                   const istle_value *arguments) {
+    if (check_count(context, name, count, 2) != ISTLE_OK ||
+        check_type(context, name, arguments[0], ISTLE_INTEGER) != ISTLE_OK ||
+        check_type(context, name, arguments[1], ISTLE_INTEGER) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    if (arguments[1]->value.as.integer == 0) {
+        return core_fault(context, "%s: division by zero", name);
+    }
+    return ISTLE_OK;
+}
+
+/* Rounds toward zero, as C does. */
+static istle_status quotient(istle_context *context, size_t count, const istle_value *arguments,
+                             istle_value *result) {
+    if (check_division(context, "quotient", count, arguments) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    int64_t a = arguments[0]->value.as.integer;
+    int64_t b = arguments[1]->value.as.integer;
+    if (a == INT64_MIN && b == -1) {
+        return core_fault(context, "quotient: result does not fit in 64 bits");
+    }
+    *result = core_handle(context, core_integer(a / b));
+    return ISTLE_OK;
+}
+
+/* Has the sign of the first integer, as in C. */
+static istle_status remainder_of(istle_context *context, size_t count, const istle_value *arguments,
+                                 istle_value *result) {
+    if (check_division(context, "remainder", count, arguments) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    int64_t a = arguments[0]->value.as.integer;
+    int64_t b = arguments[1]->value.as.integer;
+    *result = core_handle(context, core_integer(b == -1 ? 0 : a % b)); /* INT64_MIN % -1 */
+    return ISTLE_OK;
+}
+
+/* Turns a number into an integer, rounded by the given function when it is a float. */
+static istle_status to_integer(istle_context *context, const char *name, double (*rounding)(double),
+                               size_t count, const istle_value *arguments, istle_value *result) {
+    if (check_count(context, name, count, 1) != ISTLE_OK ||
+        check_number(context, name, arguments[0]) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    struct value number = arguments[0]->value;
+    if (number.type == ISTLE_INTEGER) {
+        *result = arguments[0];
+        return ISTLE_OK;
+    }
+    double rounded = rounding(number.as.floating);
+    /* 2^63 is exact as a float, and the smallest integer is its negative. */
+    if (!(rounded >= -9223372036854775808.0 && rounded < 9223372036854775808.0)) {
+        return core_fault(context, "%s: result does not fit in 64 bits", name);
+    }
+    *result = core_handle(context, core_integer((int64_t)rounded));
+    return ISTLE_OK;
+}
+
+static istle_status round_number(istle_context *context, size_t count, const istle_value *arguments,
+                                 istle_value *result) {
+    return to_integer(context, "round", round, count, arguments, result);
+}
+
+static istle_status floor_number(istle_context *context, size_t count, const istle_value *arguments,
+                                 istle_value *result) {
+    return to_integer(context, "floor", floor, count, arguments, result);
+}
+
+static istle_status ceiling_number(istle_context *context, size_t count,
+                                   const istle_value *arguments, istle_value *result) {
+    return to_integer(context, "ceiling", ceil, count, arguments, result);
+}
+
+static istle_status truncate_number(istle_context *context, size_t count,
+                                    const istle_value *arguments, istle_value *result) {
+    return to_integer(context, "truncate", trunc, count, arguments, result);
+}
+
+/* Large integers are rounded to the nearest float. */
+static istle_status to_float(istle_context *context, size_t count, const istle_value *arguments,
+                             istle_value *result) {
+    if (check_count(context, "float", count, 1) != ISTLE_OK ||
+        check_number(context, "float", arguments[0]) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    *result = core_handle(context, core_float(core_to_float(arguments[0]->value)));
+    return ISTLE_OK;
+}
+
 /* --- Comparison --- */
 
 static istle_status equal(istle_context *context, size_t count, const istle_value *arguments,
@@ -840,6 +959,14 @@ void core_register_builtins(istle_context *context) {
         {"+", add},
         {"-", subtract},
         {"*", multiply},
+        {"/", divide},
+        {"quotient", quotient},
+        {"remainder", remainder_of},
+        {"round", round_number},
+        {"floor", floor_number},
+        {"ceiling", ceiling_number},
+        {"truncate", truncate_number},
+        {"float", to_float},
         {"=", equal},
         {"<", less},
         {"type-of", type_of},

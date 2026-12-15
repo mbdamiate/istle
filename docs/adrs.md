@@ -232,7 +232,7 @@ A function does not count a reference to the global environment, which would cre
 
 **Context.** The language has no loops, so recursion is the only way to repeat. If every call consumed stack, the length of a repetition would be limited by the C stack.
 
-**Decision.** A call in tail position uses no stack. Tail positions are the last expression of a function, of `do` and of `let`, and the branches of `if` that are themselves in tail position. Other calls nest up to a fixed limit, and going past it is a fault (ADR-014), never a crash.
+**Decision.** A call in tail position uses no stack. Tail positions are the last expression of a function, of `do` and of `let`, and the branches of `if` that are themselves in tail position. ADR-024 adds the last expression of `loop`. Other calls nest up to a fixed limit, and going past it is a fault (ADR-014), never a crash.
 
 **Consequences.**
 
@@ -496,6 +496,26 @@ Counting characters would match what a person sees a little better, but every po
 - A program can search for the end of the headers in a buffer before knowing whether it is valid text.
 - A position written by hand, such as `(slice text 0 3)`, can fall in the middle of a character, which is a fault where the text is not ASCII.
 - Upper and lower case, trimming spaces, replacing and regular expressions wait for a need.
+
+## ADR-024 — Repetition: `loop` and `again`
+
+**Status:** Accepted
+
+**Context.** Repeating takes a function that calls itself in tail position (ADR-012). In `let`, a value does not see its own name, so that function has to be global, defined far from where it is used, with every value it needs as a parameter. A recursive `let` would let a local function see itself, but then the function would hold the scope that holds the function: a cycle, which reference counting (ADR-005) never frees.
+
+**Decision.** Two special forms repeat without a function:
+
+- `(loop (name value ...) body...)` binds its names as `let` does, each value seeing the names before it, and evaluates the body.
+- `(again value ...)` gives the names of the innermost `loop` around it new values, one for each, and evaluates the body of that loop again. Its values are evaluated before any name changes.
+
+`again` is only allowed in tail position of its loop, as ADR-012 defines it, and never inside a `fn` within the loop, whose body runs in a call that `again` cannot leave. When a loop starts, before its body runs, the core checks every `again` in it, even in branches that may never run, and their number of values. Any other `again`, such as one in the body of a function called from a loop, is a fault where it is reached.
+
+**Consequences.**
+
+- A loop uses no stack and allocates only the bindings of each round, so it can repeat forever, and it creates no cycle.
+- The checks walk the body each time a loop starts, which costs about as much as evaluating it once.
+- Repeating in a way that is not a tail call, as walking a tree, still needs a global function.
+- `loop` and `again` are special forms, so no program can give those names to anything else.
 
 ## Open questions
 

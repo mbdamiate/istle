@@ -1,0 +1,55 @@
+; again gives the names of the loop new values and starts its body again, without using stack.
+(print (loop (i 1 total 0) (if (< i 1000001) (again (+ i 1) (+ total i)) total)))
+
+; Each value sees the names before it, as in let.
+(print (loop (a 1 b (+ a 1)) (if (< b 10) (again b (+ a b)) [a b])))
+
+; again is in tail position through if, do, let and the macros that expand to them.
+(define digits
+  (fn (n)
+    (loop (left n result ())
+      (let (digit (remainder left 10)
+            more (quotient left 10))
+        (if (= more 0)
+          (prepend digit result)
+          (do (again more (prepend digit result))))))))
+(print (digits 90210))
+(print (loop (i 0) (when (< i 3) (again (+ i 1)))))
+(print (loop (i 0) (unless (> i 2) (again (+ i 1)))))
+
+; again belongs to the innermost loop.
+(print (loop (i 0 pairs [])
+  (if (< i 2)
+    (again (+ i 1) (loop (j 0 inner pairs) (if (< j 2) (again (+ j 1) (append inner [i j])) inner)))
+    pairs)))
+
+; A loop without names, and one in the value of another name.
+(print (loop () "once"))
+(let (squares (loop (i 0 all []) (if (< i 4) (again (+ i 1) (append all (* i i))) all)))
+  (print squares))
+
+; A loop in a function that it calls in tail position, and errors in a loop.
+(define find-negative
+  (fn (numbers)
+    (loop (rest-of numbers)
+      (if (empty? rest-of)
+        (error :not-found "no negative number")
+        (if (< (first rest-of) 0) (first rest-of) (again (rest rest-of)))))))
+(print (find-negative [3 1 -4 1]))
+(print (get (error-data (find-negative [3 1])) :kind))
+(define first-negative (fn (numbers) (try (find-negative numbers))))
+(print (error? (first-negative [])))
+
+; A fiber can pause inside a loop.
+(define counter (start (fn () (loop (i 0) (if (< i 3) (do (pause) (again (+ i 1))) i)))))
+(print (wait counter))
+
+; Names of a loop in a template do not collide with those of the caller.
+(define times
+  (macro (count body)
+    (template (loop (i 0) (when (< i (fill count)) (do (fill body) (again (+ i 1))))))))
+(let (i "outer")
+  (times 2 (print i)))
+
+; A name of a loop hides a macro, as one of let does.
+(print (loop (when 2) when))

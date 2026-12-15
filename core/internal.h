@@ -67,6 +67,8 @@ enum special_form {
     SPECIAL_DEFINE,
     SPECIAL_FN,
     SPECIAL_LET,
+    SPECIAL_LOOP,
+    SPECIAL_AGAIN,
     SPECIAL_IF,
     SPECIAL_DO,
     SPECIAL_TRY,
@@ -212,10 +214,11 @@ enum work {
     WORK_START,  /* nothing yet: the expression has not started */
     WORK_BODY,   /* discards it and goes on */
     WORK_DEFINE, /* names it globally */
-    WORK_LET,    /* names it locally */
+    WORK_LET,    /* names it locally, for let and loop */
     WORK_IF,     /* chooses a branch */
     WORK_TRY,    /* gives it, or leaves the function */
-    WORK_CALL,   /* these three keep it with the others, until there are enough */
+    WORK_CALL,   /* these four keep it with the others, until there are enough */
+    WORK_AGAIN,
     WORK_VECTOR,
     WORK_TEMPLATE
 };
@@ -233,6 +236,8 @@ struct activation {
     const struct node *next;  /* the inner expression in progress, if it is one of many */
     struct frame *scope;      /* owned */
     struct function *running; /* owned; keeps the code under evaluation alive */
+    const struct node *loop;  /* the loop whose body this is in tail position of, if any */
+    struct frame *loop_scope; /* owned; the scope around that loop */
     size_t base;              /* where its values start, among those of the fiber */
 };
 

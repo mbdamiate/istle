@@ -319,8 +319,8 @@ static void test_close_listener(void) {
     CHECK(gives(context, "(= port (listening-port listener))", "true"));
     /* A connection is another matter. */
     CHECK(gives(context,
-                "(define again (listen \"127.0.0.1\" 0))"
-                "(define client (connect \"127.0.0.1\" (listening-port again)))"
+                "(define other (listen \"127.0.0.1\" 0))"
+                "(define client (connect \"127.0.0.1\" (listening-port other)))"
                 "(define reader (start read client)) (pause) (close client) (wait reader)",
                 "t:1:113: cannot read from a closed stream"));
     istle_context_destroy(context);

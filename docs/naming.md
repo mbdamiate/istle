@@ -18,6 +18,8 @@ Names of special forms and built-in functions, per ADR-002. Every new built-in i
 | `define` | `(define name value)` | Names a value globally and returns it | P01 |
 | `fn` | `(fn (x y) body...)` | Creates a function | P01 |
 | `let` | `(let (x 1 y 2) body...)` | Names values locally | P01 |
+| `loop` | `(loop (x 1 y 2) body...)` | Names values locally, as `let` does, and evaluates the body, which `again` can start again | P16 |
+| `again` | `(again value ...)` | Gives the names of the innermost loop new values and starts its body again | P16 |
 | `if` | `(if condition then else)` | Chooses between two expressions; `else` is optional and defaults to `nil` | P01 |
 | `do` | `(do expression...)` | Evaluates in order and returns the last value | P01 |
 | `quote` | `(quote form)` or `'form` | Returns code as data | P01 |
@@ -31,6 +33,16 @@ Parameters and bindings are lists, because code is represented as lists (ADR-003
 
 - `define` is only allowed outside `fn` and `let`. Repeating it gives the name a new value, which functions already defined also see.
 - In `let`, each value sees the names before it, but not its own, so a local function cannot call itself.
+- `again` is only allowed in tail position of its loop: the last expression of its body, or of a `do`, a `let` or a branch of `if` there. It cannot be inside a `fn` within the loop, and it takes one value for each name. A loop checks this when it starts, even in branches that never run.
+
+```lisp
+(define sum-to
+  (fn (n)
+    (loop (i 1 total 0)
+      (if (> i n)
+        total
+        (again (+ i 1) (+ total i))))))
+```
 - A function takes exactly as many arguments as it has parameters, unless the last one is `(rest name)`. That name receives a list with the remaining arguments, which may be empty: `(fn (a (rest others)) others)`.
 - A body with no expressions gives `nil`.
 - The names of special forms cannot be given to anything else. The names of core functions can.
@@ -55,6 +67,10 @@ Parameters and bindings are lists, because code is represented as lists (ADR-003
 | `empty?` | Whether a sequence or a table has no elements, or a buffer or a string no bytes (strings since P15) | P01 |
 | `+` `*` | Sum and product of any number of numbers | P01 |
 | `-` | Subtracts from the first number; with a single one, negates it | P01 |
+| `/` | Divides the first number by the others, always giving a float; with a single one, divides 1 by it | P16 |
+| `quotient` `remainder` | `(quotient a b)`: the quotient of two integers, rounded toward zero; `remainder` gives what is left, with the sign of the first | P16 |
+| `round` `floor` `ceiling` `truncate` | `(round number)`: the integer nearest to a number, with halves away from zero; `floor` rounds down, `ceiling` up and `truncate` toward zero | P16 |
+| `float` | `(float number)`: the float of an integer, or the float itself | P16 |
 | `=` | Whether two values are equal | P01 |
 | `<` | Whether the first of two numbers is smaller, or the first of two strings comes before the other | P01 |
 | `type-of` | `(type-of value)`: the type of a value, as a keyword | P08 |
@@ -82,6 +98,8 @@ Parameters and bindings are lists, because code is represented as lists (ADR-003
 - Adding to the end of a vector is cheap. `prepend` on a vector and `append` on a list copy the whole sequence.
 - Arithmetic goes from left to right: integers give an integer, and from the first float on the result is a float.
 - An arithmetic result that does not fit in 64 bits, or in a float, is a fault. There is no infinity and no "not a number".
+- Dividing by zero is a fault, with integers and floats alike. `/` gives a float even when the division is exact: `(/ 6 3)` is `2.0`.
+- `round`, `floor`, `ceiling` and `truncate` give an integer, and an integer as it is. A float whose rounding does not fit in 64 bits is a fault. `float` rounds integers beyond 2^53 to the nearest float.
 - `<` compares an integer with a float by their exact values, without rounding.
 - `<` orders strings by their code points, without the rules of any language: `"Z"` comes before `"a"`, and `"z"` before `"é"`. Comparing a string with a number is a fault.
 - The types are `:nil`, `:boolean`, `:integer`, `:float`, `:string`, `:buffer`, `:symbol`, `:keyword`, `:list`, `:vector`, `:table`, `:error`, `:function`, `:resource` and `:fiber`. Every resource gives `:resource`, streams included.

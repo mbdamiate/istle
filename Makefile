@@ -53,7 +53,7 @@ $(BUILD)/libistle.a: $(CORE_OBJS)
 	$(AR) rcs $@ $^
 
 $(BUILD)/istle: $(CLI_OBJS) $(PLUGIN_OBJS) $(BUILD)/libistle.a
-	$(CC) $(CFLAGS) $(LDFLAGS) -pthread $^ -o $@
+	$(CC) $(CFLAGS) $(LDFLAGS) -pthread $^ -lm -o $@
 
 $(BUILD)/obj/%.o: %.c
 	@mkdir -p $(@D)
@@ -82,17 +82,17 @@ endef
 $(foreach plugin,prelude sequences,$(eval $(call ISTLE_PLUGIN,$(plugin))))
 
 $(BUILD)/test/%_test: $(BUILD)/test/obj/tests/%_test.o $(TEST_LIB_OBJS)
-	$(CC) $(SANITIZE) $(LDFLAGS) -pthread $^ -o $@
+	$(CC) $(SANITIZE) $(LDFLAGS) -pthread $^ -lm -o $@
 
 $(BUILD)/test/istle: $(TEST_CLI_OBJS) $(TEST_LIB_OBJS)
-	$(CC) $(SANITIZE) $(LDFLAGS) -pthread $^ -o $@
+	$(CC) $(SANITIZE) $(LDFLAGS) -pthread $^ -lm -o $@
 
 test: $(TEST_BINS) $(BUILD)/test/istle
 	@status=0; for t in $(TEST_BINS); do ./$$t || status=1; done; \
 	sh tests/lang.sh $(BUILD)/test/istle $(BUILD)/test/lang || status=1; exit $$status
 
 $(BUILD)/test/stress: $(BUILD)/test/obj/tests/stress.o $(TEST_LIB_OBJS)
-	$(CC) $(SANITIZE) $(LDFLAGS) -pthread $^ -o $@
+	$(CC) $(SANITIZE) $(LDFLAGS) -pthread $^ -lm -o $@
 
 stress: $(BUILD)/test/stress
 	./$<

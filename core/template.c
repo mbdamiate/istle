@@ -75,7 +75,7 @@ static void add_parameters(struct filling *filling, const struct node *parameter
     }
 }
 
-/* Finds the names that let and fn bind anywhere in the form, outside gaps and quotes. */
+/* Finds the names that let, loop and fn bind anywhere in the form, outside gaps and quotes. */
 static istle_status find_names(struct filling *filling, struct value form) {
     if (!core_is_sequence(form)) {
         return ISTLE_OK;
@@ -87,7 +87,7 @@ static istle_status find_names(struct filling *filling, struct value form) {
     if (special != NOT_SPECIAL && form.as.list->rest != NULL &&
         form.as.list->rest->first.type == ISTLE_LIST) {
         struct value names = form.as.list->rest->first;
-        if (special == SPECIAL_LET && !is_gap(names)) {
+        if ((special == SPECIAL_LET || special == SPECIAL_LOOP) && !is_gap(names)) {
             add_bindings(filling, names.as.list);
         } else if ((special == SPECIAL_FN || special == SPECIAL_MACRO) && !is_gap(names)) {
             add_parameters(filling, names.as.list);

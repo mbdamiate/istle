@@ -88,6 +88,10 @@ _Avoid_: Shell, console, prompt
 A call that is the last thing a function does. It uses no stack, so it can repeat without limit.
 _Avoid_: Tail recursion
 
+**Loop**:
+A repetition written with `loop`, whose names `again` gives new values before its body runs once more. It uses no stack.
+_Avoid_: Recur, iteration
+
 ## Errors
 
 **Error**:

@@ -1,0 +1,3 @@
+before
+fault-division.ist:2:8: quotient: division by zero
+exit status 1

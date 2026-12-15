@@ -1,0 +1,3 @@
+before
+fault-again.ist:6:12: again: only allowed in tail position of loop
+exit status 1

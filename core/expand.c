@@ -199,6 +199,7 @@ static istle_status expand_code(struct expander *expander, const struct node *ca
         }
         break;
     case SPECIAL_LET:
+    case SPECIAL_LOOP:
         if (has_list) {
             return expand_let(expander, call, result);
         }

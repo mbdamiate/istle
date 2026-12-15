@@ -131,6 +131,14 @@ static void pop(struct fiber *fiber) {
     struct activation activation = fiber->activations[--fiber->activation_count];
     core_release_object(activation.scope);
     core_release_object(activation.running);
+    core_release_object(activation.loop_scope);
+}
+
+/* The activation no longer runs the body of a loop in tail position. */
+static void leave_loop(struct activation *activation) {
+    core_release_object(activation->loop_scope);
+    activation->loop = NULL;
+    activation->loop_scope = NULL;
 }
 
 void core_prepare_expression(struct fiber *fiber, const struct node *at) {
@@ -277,9 +285,13 @@ static enum step bind_names(struct evaluator *evaluator) {
     return ask(evaluator, activation->next->rest);
 }
 
+static bool has_bindings(const struct node *operands) {
+    return operands != NULL && operands->first.type == ISTLE_LIST &&
+           list_length(operands->first.as.list) % 2 == 0;
+}
+
 static enum step start_let(struct evaluator *evaluator, const struct node *operands) {
-    if (operands == NULL || operands->first.type != ISTLE_LIST ||
-        list_length(operands->first.as.list) % 2 != 0) {
+    if (!has_bindings(operands)) {
         core_fault(evaluator->context, "let: expected a list of names and values");
         return STEP_FAULT;
     }
@@ -290,6 +302,146 @@ static enum step start_let(struct evaluator *evaluator, const struct node *opera
     activation->work = WORK_LET;
     activation->next = operands->first.as.list;
     return bind_names(evaluator);
+}
+
+/* --- Loops --- */
+
+static istle_status check_again(istle_context *context, const struct node *at, bool tail,
+                                size_t count);
+
+/* Checks each expression of a body, of which only the last one may be in tail position. */
+static istle_status check_again_in_body(istle_context *context, const struct node *body, bool tail,
+                                        size_t count) {
+    for (; body != NULL; body = body->rest) {
+        if (check_again(context, body, tail && body->rest == NULL, count) != ISTLE_OK) {
+            return ISTLE_FAULT;
+        }
+    }
+    return ISTLE_OK;
+}
+
+/* Checks the values of bindings, which are never in tail position. */
+static istle_status check_again_in_bindings(istle_context *context, const struct node *bindings,
+                                            size_t count) {
+    for (; bindings != NULL && bindings->rest != NULL; bindings = bindings->rest->rest) {
+        if (check_again(context, bindings->rest, false, count) != ISTLE_OK) {
+            return ISTLE_FAULT;
+        }
+    }
+    return ISTLE_OK;
+}
+
+/* Checks the body of a loop with as many names as the count. */
+static istle_status check_loop(istle_context *context, const struct node *operands) {
+    if (!has_bindings(operands)) {
+        return core_fault(context, "loop: expected a list of names and values");
+    }
+    const struct node *bindings = operands->first.as.list;
+    return check_again_in_bindings(context, bindings, SIZE_MAX) == ISTLE_OK
+               ? check_again_in_body(context, operands->rest, true, list_length(bindings) / 2)
+               : ISTLE_FAULT;
+}
+
+/*
+ * Checks that again is only in tail position of the loop around it, outside any fn, and with a
+ * value for each name. The count is that of the names, or SIZE_MAX outside the body of a loop.
+ */
+static istle_status check_again(istle_context *context, const struct node *at, bool tail,
+                                size_t count) {
+    struct value form = at->first;
+    if (form.type == ISTLE_VECTOR) {
+        struct node *items = core_vector_to_list(form.as.vector);
+        istle_status status = check_again_in_body(context, items, false, count);
+        core_release_object(items);
+        return status;
+    }
+    if (form.type != ISTLE_LIST || form.as.list == NULL) {
+        return ISTLE_OK;
+    }
+    if (core_enter(context, "loop") != ISTLE_OK) {
+        core_locate_fault(context, at->position);
+        return ISTLE_FAULT;
+    }
+    const struct node *list = form.as.list;
+    const struct node *operands = list->rest;
+    istle_status status = ISTLE_OK;
+    switch (core_special(form)) {
+    case SPECIAL_QUOTE:
+    case SPECIAL_TEMPLATE:
+    case SPECIAL_FILL:
+    case SPECIAL_FILL_ALL:
+    case SPECIAL_MACRO:
+        break; /* not code that runs here */
+    case SPECIAL_AGAIN:
+        if (!tail || count == SIZE_MAX) {
+            status = core_fault(context, "again: only allowed in tail position of loop");
+        } else if (list_length(operands) != count) {
+            status = core_fault(context, "again: expected %zu value%s, got %zu", count,
+                                count == 1 ? "" : "s", list_length(operands));
+        } else {
+            status = check_again_in_body(context, operands, false, count);
+        }
+        break;
+    case SPECIAL_LOOP:
+        status = check_loop(context, operands);
+        break;
+    case SPECIAL_FN: /* its body runs in a call, which again cannot leave */
+        status = operands == NULL ? ISTLE_OK
+                                  : check_again_in_body(context, operands->rest, false, count);
+        break;
+    case SPECIAL_IF:
+        for (const struct node *node = operands; node != NULL && status == ISTLE_OK;
+             node = node->rest) {
+            status = check_again(context, node, tail && node != operands, count);
+        }
+        break;
+    case SPECIAL_DO:
+        status = check_again_in_body(context, operands, tail, count);
+        break;
+    case SPECIAL_LET:
+        if (has_bindings(operands)) {
+            status = check_again_in_bindings(context, operands->first.as.list, count);
+            if (status == ISTLE_OK) {
+                status = check_again_in_body(context, operands->rest, tail, count);
+            }
+        } else {
+            status = check_again_in_body(context, operands, false, count);
+        }
+        break;
+    default: /* calls, define and try */
+        status = check_again_in_body(context, list, false, count);
+        break;
+    }
+    context->depth--;
+    if (status != ISTLE_OK) {
+        core_locate_fault(context, at->position);
+    }
+    return status;
+}
+
+/* Binds the names as let does, and keeps the loop for again. */
+static enum step start_loop(struct evaluator *evaluator, const struct node *operands) {
+    if (check_loop(evaluator->context, operands) != ISTLE_OK) {
+        return STEP_FAULT;
+    }
+    struct activation *activation = innermost(evaluator);
+    leave_loop(activation);
+    activation->loop = activation->at;
+    activation->loop_scope = activation->scope;
+    core_retain_object(activation->scope);
+    return start_let(evaluator, operands);
+}
+
+static enum step start_all(struct evaluator *evaluator, enum work work,
+                           const struct node *expressions);
+
+/* Here the values are the new ones of the names of the loop. */
+static enum step start_again(struct evaluator *evaluator, const struct node *operands) {
+    if (innermost(evaluator)->loop == NULL) {
+        core_fault(evaluator->context, "again: only allowed in tail position of loop");
+        return STEP_FAULT;
+    }
+    return start_all(evaluator, WORK_AGAIN, operands);
 }
 
 static enum step start_if(struct evaluator *evaluator, const struct node *operands) {
@@ -343,8 +495,29 @@ static enum step finish_template(struct evaluator *evaluator) {
     return status == ISTLE_OK ? give(evaluator, result) : STEP_FAULT;
 }
 
+/* Gives the names of the loop their new values, and starts its body again. */
+static enum step finish_again(struct evaluator *evaluator) {
+    struct fiber *fiber = evaluator->fiber;
+    struct activation *activation = innermost(evaluator);
+    const struct node *loop = activation->loop->first.as.list;
+    struct frame *scope = activation->loop_scope;
+    core_retain_object(scope);
+    size_t next = activation->base;
+    for (const struct node *name = loop->rest->first.as.list; name != NULL;
+         name = name->rest->rest) {
+        scope = core_frame_new(scope, name->first.as.symbol, fiber->values[next++]);
+    }
+    fiber->value_count = activation->base;
+    core_release_object(activation->scope);
+    activation->scope = scope;
+    replace(activation, activation->loop);
+    return start_body(evaluator, loop->rest->rest);
+}
+
 static enum step finish(struct evaluator *evaluator) {
     switch (innermost(evaluator)->work) {
+    case WORK_AGAIN:
+        return finish_again(evaluator);
     case WORK_VECTOR:
         return finish_vector(evaluator);
     case WORK_TEMPLATE:
@@ -507,6 +680,7 @@ static enum step call(struct evaluator *evaluator) {
     struct frame *scope =
         bind_arguments(evaluator->context, fiber, function, base + 1, activation->next);
     fiber->value_count = base;
+    leave_loop(activation);
     struct activation previous = *activation;
     activation->scope = scope;
     activation->running = function;
@@ -590,6 +764,7 @@ static enum step receive(struct evaluator *evaluator) {
     case WORK_TRY:
         return finish_try(evaluator, value);
     case WORK_CALL:
+    case WORK_AGAIN:
     case WORK_VECTOR:
     case WORK_TEMPLATE:
         return keep(evaluator, value);
@@ -612,6 +787,10 @@ static enum step start_list(struct evaluator *evaluator, const struct node *list
     }
     case SPECIAL_LET:
         return start_let(evaluator, list->rest);
+    case SPECIAL_LOOP:
+        return start_loop(evaluator, list->rest);
+    case SPECIAL_AGAIN:
+        return start_again(evaluator, list->rest);
     case SPECIAL_IF:
         return start_if(evaluator, list->rest);
     case SPECIAL_DO:

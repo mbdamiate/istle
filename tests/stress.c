@@ -355,6 +355,69 @@ static void test_abandoned_connections(void) {
     CHECK(count_descriptors() <= before + KEPT);
 }
 
+/* --- Channels --- */
+
+/* Values pass through a long chain of fibers, each one adding 1, with and without room. */
+static void test_channel_chain(void) {
+    istle_context *context = start();
+    CHECK(gives(
+        context,
+        "(define stage (fn (from to) (loop () (let (value (receive from))"
+        "  (if (error? value) (close to) (do (send to (+ value 1)) (again)))))))"
+        "(define chain (fn (capacity) (let (head (channel capacity))"
+        "  (loop (from head n 500)"
+        "    (if (= n 0) [head from]"
+        "      (let (to (channel capacity)) (do (start stage from to) (again to (- n 1)))))))))"
+        "(define feed (fn (to n) (do (each (fn (i) (send to i)) (range 0 n)) (close to))))"
+        "(define total (fn (from) (loop (sum 0 count 0) (let (value (receive from))"
+        "  (if (error? value) [sum count] (again (+ sum value) (+ count 1)))))))"
+        "(map (fn (capacity) (let (ends (chain capacity))"
+        "  (do (start feed (first ends) 200) (total (get ends 1)))))"
+        "  [0 1 50])",
+        "[[119900 200] [119900 200] [119900 200]]"));
+    CHECK(istle_run(context) == ISTLE_OK);
+    istle_context_destroy(context);
+}
+
+/* Many senders share one channel and a cell, and every value arrives once. */
+static void test_channel_crowd(void) {
+    istle_context *context = start();
+    CHECK(gives(context,
+                "(define sent (cell 0))"
+                "(define shared (channel 3))"
+                "(define produce (fn (n) (each (fn (i) (do (send shared i)"
+                "  (set-cell sent (+ (cell-value sent) 1)))) (range 0 n))))"
+                "(define producers (map (fn (n) (start produce 50)) (range 0 2000)))"
+                "(define consumer (start (fn () (loop (sum 0 count 0)"
+                "  (if (= count 100000) sum (again (+ sum (receive shared)) (+ count 1)))))))"
+                "(each wait producers)"
+                "[(wait consumer) (cell-value sent)]",
+                "[2450000 100000]"));
+    CHECK(istle_run(context) == ISTLE_OK);
+    istle_context_destroy(context);
+}
+
+/* Fibers left waiting in channels that hold each other, when the context ends. */
+static void test_abandoned_channels(void) {
+    for (int turns = 0; turns < 5; turns++) {
+        istle_context *context = start();
+        CHECK(gives(context,
+                    "(define channels (map (fn (n) (channel (random-integer 0 3))) (range 0 100)))"
+                    "(define pick (fn () (get channels (random-integer 0 100))))"
+                    "(define cells (map (fn (n) (cell channels)) (range 0 100)))"
+                    "(define actions [(fn () (send (pick) (pick))) (fn () (receive (pick)))"
+                    "  (fn () (send (pick) cells)) (fn () (set-cell (get cells 0) (pick)))])"
+                    "(define all (map (fn (n) (start (get actions (random-integer 0 4))))"
+                    "  (range 0 3000)))"
+                    "1",
+                    "1"));
+        for (int i = 0; i < turns; i++) {
+            CHECK(gives(context, "(pause)", "nil"));
+        }
+        istle_context_destroy(context);
+    }
+}
+
 /* --- Contexts --- */
 
 /* Fibers in the middle of everything that can be waited for, deep in calls, when all ends. */
@@ -585,6 +648,9 @@ int main(void) {
     RUN_SHOWING_TIME(test_large_text);
     RUN_SHOWING_TIME(test_connections);
     RUN_SHOWING_TIME(test_large_connections);
+    RUN_SHOWING_TIME(test_channel_chain);
+    RUN_SHOWING_TIME(test_channel_crowd);
+    RUN_SHOWING_TIME(test_abandoned_channels);
     RUN_SHOWING_TIME(test_abandoned_fibers);
     RUN_SHOWING_TIME(test_many_contexts);
     RUN_SHOWING_TIME(test_abandoned_connections);

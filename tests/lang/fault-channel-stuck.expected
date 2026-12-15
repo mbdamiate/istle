@@ -1,0 +1,2 @@
+fault-channel-stuck.ist:4:1: cannot go on: every fiber waits for another one
+exit status 1

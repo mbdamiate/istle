@@ -56,6 +56,14 @@ struct value core_fiber(struct fiber *fiber) {
     return (struct value){.type = ISTLE_FIBER, .as.fiber = fiber};
 }
 
+struct value core_cell(struct cell *cell) {
+    return (struct value){.type = ISTLE_CELL, .as.cell = cell};
+}
+
+struct value core_channel(struct channel *channel) {
+    return (struct value){.type = ISTLE_CHANNEL, .as.channel = channel};
+}
+
 struct object core_object(enum object_kind kind) {
     return (struct object){.references = 1, .kind = (uint8_t)kind};
 }
@@ -105,6 +113,8 @@ struct object *core_counted_object(struct value value) {
     case ISTLE_FUNCTION:
     case ISTLE_RESOURCE:
     case ISTLE_FIBER:
+    case ISTLE_CELL:
+    case ISTLE_CHANNEL:
         return value.as.object;
     default:
         return NULL;
@@ -193,6 +203,12 @@ void core_release_object(void *pointer) {
         case OBJECT_FIBER:
             drop(core_counted_object(core_fiber_free((struct fiber *)object)), &dead);
             break;
+        case OBJECT_CELL:
+            core_cell_free((struct cell *)object, drop, &dead);
+            break;
+        case OBJECT_CHANNEL:
+            core_channel_free((struct channel *)object, drop, &dead);
+            break;
         }
         istle_free(object);
     }
@@ -232,6 +248,10 @@ const char *core_type_name(istle_type type) {
         return "a resource";
     case ISTLE_FIBER:
         return "a fiber";
+    case ISTLE_CELL:
+        return "a cell";
+    case ISTLE_CHANNEL:
+        return "a channel";
     }
     return "an unknown value";
 }
@@ -439,6 +459,12 @@ static void append_atom(struct text *text, struct value value) {
         break;
     case ISTLE_FIBER:
         append_words(text, "<fiber>");
+        break;
+    case ISTLE_CELL:
+        append_words(text, "<cell>");
+        break;
+    case ISTLE_CHANNEL:
+        append_words(text, "<channel>");
         break;
     }
 }

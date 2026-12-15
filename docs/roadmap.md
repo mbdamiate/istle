@@ -23,7 +23,7 @@
 | P14 Networking | P11, P12, P13 | **Done (2026-12-14)** |
 | P15 Text | P14, an ADR on text | **Done (2026-12-14)** |
 | P16 Arithmetic and repetition | P15, an ADR on repetition | **Done (2026-12-14)** |
-| P17 State and channels | P16, an ADR on mutable state | Draft, to be grilled |
+| P17 State and channels | P16, an ADR on mutable state | **Done (2026-12-14)** |
 | P18 JSON | P16, P17 | Draft, to be grilled |
 | P19 Modules | P18, an ADR replacing ADR-019 | Draft, to be grilled |
 | P20 HTTP | P19 | Draft, to be grilled |
@@ -295,17 +295,21 @@
 
 **Done when:** a program adds the integers up to a million with `loop` without growing the stack, `again` outside the tail position of its loop or inside a `fn` is a fault with a clear message, even in a branch that never runs, dividing by zero and `(quotient -9223372036854775808 -1)` are faults, and rounding a float beyond 64 bits is a fault.
 
-## Draft phases
-
-P17 to P23 are a sketch, not yet grilled with the user. Their goals, scopes, order and open questions change once each one is discussed, before it starts. The milestone they aim at is an HTTP service that speaks JSON, at P20. The license, an open item of *Istle Tech Stack*, can be chosen at any time, and Windows waits until after P21.
-
-### P17 State and channels
+## P17 State and channels
 
 **Goal:** state that changes, and fibers that talk to each other.
 
-**Scope:** an explicit mutable cell, which settles the open question of ADR-004; channels between fibers, to send, receive and close; perhaps a limit of time for `wait`.
+**Scope:**
 
-**Open questions:** whether the cell is a resource or a type of the core; whether channels hold values while nobody receives; what receiving from a closed channel gives.
+- Cells and channels as types of the core, as ADR-025 describes, with the functions marked P17 in *Istle Naming Guide*. `close` also closes channels.
+- `istle_type` gains `ISTLE_CELL` and `ISTLE_CHANNEL`. The ABI stays at 3.
+- Left out: a limit of time for `wait`, `send` and `receive`, waiting for several channels at once, and updating a cell with a function.
+
+**Done when:** fibers share a counter in a cell; a producer and a consumer talk through a channel without room and through one with room, in the order sent; receiving from a closed channel gives its remaining values and then an error of the kind `:closed`; sending to a closed channel is a fault; fibers that all wait for channels are a fault; a stress test passes thousands of values between fibers; `make stress` and `make fuzz` pass.
+
+## Draft phases
+
+P18 to P23 are a sketch, not yet grilled with the user. Their goals, scopes, order and open questions change once each one is discussed, before it starts. The milestone they aim at is an HTTP service that speaks JSON, at P20. The license, an open item of *Istle Tech Stack*, can be chosen at any time, and Windows waits until after P21.
 
 ### P18 JSON
 

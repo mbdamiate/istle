@@ -1,0 +1,2 @@
+fault-channel-closed.ist:3:1: send: the channel is closed
+exit status 1

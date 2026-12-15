@@ -1,0 +1,4 @@
+; The receiver waits for a sender that never comes.
+(define c (channel))
+(define r (start receive c))
+(wait r)

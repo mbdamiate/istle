@@ -46,7 +46,9 @@ static bool equal_outside(struct value a, struct value b) {
     case ISTLE_RESOURCE:
         return a.as.resource == b.as.resource;
     case ISTLE_FIBER:
-        return a.as.fiber == b.as.fiber;
+    case ISTLE_CELL:
+    case ISTLE_CHANNEL:
+        return a.as.object == b.as.object;
     }
     return false;
 }
@@ -261,6 +263,8 @@ static uint32_t hash_simple(const struct hash_seed *seed, struct value value) {
     case ISTLE_FUNCTION:
     case ISTLE_RESOURCE:
     case ISTLE_FIBER:
+    case ISTLE_CELL:
+    case ISTLE_CHANNEL:
         hash = hash_word(seed, (uint64_t)(uintptr_t)value.as.object);
         break;
     default:

@@ -54,7 +54,9 @@ typedef enum {
     ISTLE_ERROR,
     ISTLE_FUNCTION,
     ISTLE_RESOURCE,
-    ISTLE_FIBER
+    ISTLE_FIBER,
+    ISTLE_CELL,
+    ISTLE_CHANNEL
 } istle_type;
 
 /*

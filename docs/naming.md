@@ -102,8 +102,8 @@ Parameters and bindings are lists, because code is represented as lists (ADR-003
 - `round`, `floor`, `ceiling` and `truncate` give an integer, and an integer as it is. A float whose rounding does not fit in 64 bits is a fault. `float` rounds integers beyond 2^53 to the nearest float.
 - `<` compares an integer with a float by their exact values, without rounding.
 - `<` orders strings by their code points, without the rules of any language: `"Z"` comes before `"a"`, and `"z"` before `"é"`. Comparing a string with a number is a fault.
-- The types are `:nil`, `:boolean`, `:integer`, `:float`, `:string`, `:buffer`, `:symbol`, `:keyword`, `:list`, `:vector`, `:table`, `:error`, `:function`, `:resource` and `:fiber`. Every resource gives `:resource`, streams included.
-- `=` compares contents, except for functions, fibers and resources, which are equal only to themselves. Values of different types are never equal: `(= 1 1.0)` and `(= [1] '(1))` are false.
+- The types are `:nil`, `:boolean`, `:integer`, `:float`, `:string`, `:buffer`, `:symbol`, `:keyword`, `:list`, `:vector`, `:table`, `:error`, `:function`, `:resource`, `:fiber`, `:cell` and `:channel`. Every resource gives `:resource`, streams included.
+- `=` compares contents, except for functions, fibers, resources, cells and channels, which are equal only to themselves. Values of different types are never equal: `(= 1 1.0)` and `(= [1] '(1))` are false.
 
 ## Errors and faults
 
@@ -293,6 +293,47 @@ This program copies in both directions at once, with `write-all` from the prelud
 - A fault in any fiber ends the program. In the REPL, it ends that fiber and the current input. Waiting for that fiber later is a fault too.
 - Fibers that wait for each other, with nothing else to run, are a fault.
 - A fiber is written `<fiber>`.
+
+## State and channels
+
+These functions belong to the core (ADR-025).
+
+| Name | Meaning | Phase |
+| --- | --- | --- |
+| `cell` | `(cell value)`: a new cell that holds the value | P17 |
+| `cell-value` | `(cell-value cell)`: the value that the cell holds | P17 |
+| `set-cell` | `(set-cell cell value)`: makes the cell hold the value, and gives it | P17 |
+| `channel` | `(channel)` or `(channel capacity)`: a new channel, without room or with room for that many values | P17 |
+| `send` | `(send channel value)`: sends the value, pausing until a fiber receives it or the channel has room; gives `nil` | P17 |
+| `receive` | `(receive channel)`: pauses until there is a value, and gives it | P17 |
+
+This program counts what a worker receives, until the channel closes:
+
+```lisp
+(define count-all
+  (fn (jobs total)
+    (loop ()
+      (if (error? (receive jobs))
+        (cell-value total)
+        (do (set-cell total (+ (cell-value total) 1)) (again))))))
+
+(let (jobs (channel 10)
+      total (cell 0)
+      worker (start count-all jobs total))
+  (each (fn (job) (send jobs job)) (range 0 100))
+  (close jobs)
+  (print (wait worker)))
+```
+
+- A cell and a channel are equal only to themselves, and are written `<cell>` and `<channel>`.
+- The value in a cell never changes: `set-cell` replaces it with another.
+- A fiber can pause between `cell-value` and `set-cell`, and another one can change the cell meanwhile. Code that pauses there loses that change.
+- A cell or a channel that holds itself, even through other values, is never freed until the program ends.
+- The capacity is an integer from 0 on. `(channel)` is `(channel 0)`: each `send` waits for a `receive`.
+- Values come out in the order in which they were sent. Fibers that wait to send or to receive go on in the order in which they started waiting.
+- `close` closes a channel too, and closing it again does nothing. The values that it holds can still be received, and after them `receive` gives an error of the kind `:closed`.
+- Sending to a closed channel is a fault, and so is a `send` that still waits when the channel closes.
+- Fibers that all wait for channels, with nothing else to run, are a fault.
 
 ## Time
 

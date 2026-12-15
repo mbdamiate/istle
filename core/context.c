@@ -277,6 +277,7 @@ void istle_context_destroy(istle_context *context) {
     istle_scope_close(context, 0);
     empty_pins(context, &emptied);
     core_fibers_destroy(context);
+    core_states_destroy(context);
     while (chunk != NULL) {
         struct slot_chunk *next = chunk->next;
         istle_free(chunk);

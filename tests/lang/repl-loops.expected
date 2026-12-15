@@ -1,0 +1,21 @@
+<function>
+3
+1
+repl:1:1: again: only allowed in tail position of loop
+repl:1:18: again: only allowed in tail position of loop
+repl:1:37: again: only allowed in tail position of loop
+repl:1:10: again: only allowed in tail position of loop
+repl:1:17: again: expected 2 values, got 1
+repl:1:1: loop: expected a list of names and values
+repl:1:22: again: only allowed in tail position of loop
+repl:1:1: /: division by zero
+repl:1:1: /: division by zero
+repl:1:1: /: division by zero
+repl:1:1: quotient: division by zero
+repl:1:1: remainder: division by zero
+repl:1:1: quotient: result does not fit in 64 bits
+repl:1:1: quotient: expected an integer, got a float
+repl:1:1: round: result does not fit in 64 bits
+repl:1:1: ceiling: result does not fit in 64 bits
+repl:1:1: truncate: result does not fit in 64 bits
+repl:1:1: float: expected a number, got a string

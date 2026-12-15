@@ -194,6 +194,10 @@ static const char *const interesting[] = {
     "(split \"a,b\" \",\")",
     "(slice \"abc\" 1)",
     "(number \"12\")",
+    "(/ 7 2)",
+    "(round 2.5)",
+    "(loop (i 0) (if (< i 3) (again (+ i 1)) i))",
+    "(again 1)",
     "(",
     ")",
     "[",
@@ -354,15 +358,16 @@ static void run_program(const struct string *source) {
 enum { VALUES = 8, LARGEST_TEXT = 2000 };
 
 static const char *const functions[] = {
-    "first",         "rest",   "prepend", "append",     "put",    "put",
-    "put",           "remove", "remove",  "get",        "has?",   "keys",
-    "values",        "list",   "vector",  "table",      "table",  "length",
-    "empty?",        "+",      "-",       "*",          "=",      "<",
-    "type-of",       "error",  "error?",  "error-data", "buffer", "string",
-    "unique-symbol", "expand", "start",   "wait",       "or",     "when",
-    "map",           "filter", "reduce",  "each",       "sort",   "reverse",
-    "concatenate",   "take",   "drop",    "number",     "slice",  "position-of",
-    "split",         "join",   "text-of",
+    "first",         "rest",   "prepend", "append",     "put",      "put",
+    "put",           "remove", "remove",  "get",        "has?",     "keys",
+    "values",        "list",   "vector",  "table",      "table",    "length",
+    "empty?",        "+",      "-",       "*",          "=",        "<",
+    "type-of",       "error",  "error?",  "error-data", "buffer",   "string",
+    "unique-symbol", "expand", "start",   "wait",       "or",       "when",
+    "map",           "filter", "reduce",  "each",       "sort",     "reverse",
+    "concatenate",   "take",   "drop",    "number",     "slice",    "position-of",
+    "split",         "join",   "text-of", "/",          "quotient", "remainder",
+    "round",         "floor",  "ceiling", "truncate",   "float",
 };
 
 static const char *const arguments[] = {

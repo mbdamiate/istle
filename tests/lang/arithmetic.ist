@@ -1,0 +1,19 @@
+; Division always gives a float, from left to right, and a single number is divided into 1.
+(print (/ 7 2) (/ 6 3) (/ 1 4.0) (/ 2) (/ 100 2 5) (/ -1.5 0.5))
+
+; quotient and remainder take integers and round toward zero, as C does.
+(print (quotient 7 2) (quotient -7 2) (quotient 7 -2) (quotient 6 3))
+(print (remainder 7 2) (remainder -7 2) (remainder 7 -2) (remainder 6 3))
+(print (quotient -9223372036854775807 -1) (remainder -9223372036854775808 -1))
+
+; Rounding gives integers, and an integer stays as it is.
+(print (round 2.5) (round -2.5) (round 2.4) (round 7))
+(print (floor 1.5) (floor -1.5) (ceiling 1.2) (ceiling -1.2) (truncate 1.7) (truncate -1.7))
+(print (floor -9223372036854775808.0) (type-of (round 1.0)))
+
+; float turns an integer into a float, and rounds the largest ones.
+(print (float 3) (float -2) (float 1.5) (float 9007199254740993))
+
+; Milliseconds as seconds, with three decimals.
+(define seconds (fn (milliseconds) (/ (round (/ milliseconds 10)) 100)))
+(print (seconds 12345))

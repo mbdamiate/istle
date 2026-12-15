@@ -22,7 +22,7 @@
 | P13 Robustness | P12 | **Done (2026-12-14)** |
 | P14 Networking | P11, P12, P13 | **Done (2026-12-14)** |
 | P15 Text | P14, an ADR on text | **Done (2026-12-14)** |
-| P16 Arithmetic and repetition | P15, an ADR on repetition | Draft, to be grilled |
+| P16 Arithmetic and repetition | P15, an ADR on repetition | **Done (2026-12-14)** |
 | P17 State and channels | P16, an ADR on mutable state | Draft, to be grilled |
 | P18 JSON | P16, P17 | Draft, to be grilled |
 | P19 Modules | P18, an ADR replacing ADR-019 | Draft, to be grilled |
@@ -283,17 +283,21 @@
 
 **Done when:** a minimal HTTP server written in Istle reads its port from `program-arguments`, reads a request that arrives in pieces and answers it, and an invalid port gives an error that the program handles.
 
-## Draft phases
-
-P16 to P23 are a sketch, not yet grilled with the user. Their goals, scopes, order and open questions change once each one is discussed, before it starts. The milestone they aim at is an HTTP service that speaks JSON, at P20. The license, an open item of *Istle Tech Stack*, can be chosen at any time, and Windows waits until after P21.
-
-### P16 Arithmetic and repetition
+## P16 Arithmetic and repetition
 
 **Goal:** calculations and repetitions without workarounds.
 
-**Scope:** integer division and remainder, division of floats, rounding and conversion between integers and floats, and local functions that can call themselves, through a recursive `let` or a `loop`.
+**Scope:**
 
-**Open questions:** whether dividing by zero is a fault, as overflow is; and whether repetition is a recursive `let` or a `loop`, which changes the evaluator and takes an ADR.
+- Division, rounding and conversion between integers and floats in the core, with the functions marked P16 in *Istle Naming Guide*. Dividing by zero is a fault, as overflow is. Minimum, maximum, absolute value, powers, roots and other mathematical functions are left out.
+- The special forms `loop` and `again`, as ADR-024 describes, instead of a recursive `let`, which would create cycles of references.
+- The public API does not change. Linking needs `-lm` on Linux.
+
+**Done when:** a program adds the integers up to a million with `loop` without growing the stack, `again` outside the tail position of its loop or inside a `fn` is a fault with a clear message, even in a branch that never runs, dividing by zero and `(quotient -9223372036854775808 -1)` are faults, and rounding a float beyond 64 bits is a fault.
+
+## Draft phases
+
+P17 to P23 are a sketch, not yet grilled with the user. Their goals, scopes, order and open questions change once each one is discussed, before it starts. The milestone they aim at is an HTTP service that speaks JSON, at P20. The license, an open item of *Istle Tech Stack*, can be chosen at any time, and Windows waits until after P21.
 
 ### P17 State and channels
 

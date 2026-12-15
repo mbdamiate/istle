@@ -638,6 +638,66 @@ static void test_vector(void) {
 
 /* --- The run --- */
 
+/* --- Modules --- */
+
+enum { CHAIN_LENGTH = 1000, MODULE_NAMES = 20000 };
+
+/*
+ * Module m<i> uses m<i + 1>, up to the end of the chain, and the module many defines many names.
+ * Each source is made when it is read.
+ */
+static istle_status read_generated(istle_context *context, const char *path, void *data,
+                                   istle_value *source) {
+    int *reads = data;
+    char *text = NULL;
+    size_t length = 0;
+    int index;
+    char rest;
+    if (strcmp(path, "many.ist") == 0) {
+        size_t capacity = (size_t)MODULE_NAMES * 64 + 64;
+        text = istle_allocate(capacity);
+        length = (size_t)snprintf(text, capacity, "(export total)\n");
+        for (int i = 0; i < MODULE_NAMES; i++) {
+            length += (size_t)snprintf(text + length, capacity - length,
+                                       "(define name-%d (fn () %d))\n", i, i % 3);
+        }
+        length += (size_t)snprintf(text + length, capacity - length, "(define total (+");
+        for (int i = 0; i < MODULE_NAMES; i++) {
+            length += (size_t)snprintf(text + length, capacity - length, " (name-%d)", i);
+        }
+        length += (size_t)snprintf(text + length, capacity - length, "))\n");
+    } else if (sscanf(path, "chain/m%d.is%c", &index, &rest) == 2 && rest == 't') {
+        text = istle_allocate(128);
+        if (index + 1 < CHAIN_LENGTH) {
+            length = (size_t)snprintf(text, 128,
+                                      "(export depth-%d) (use \"m%d\" depth-%d)"
+                                      " (define depth-%d (+ 1 depth-%d))",
+                                      index, index + 1, index + 1, index, index + 1);
+        } else {
+            length =
+                (size_t)snprintf(text, 128, "(export depth-%d) (define depth-%d 1)", index, index);
+        }
+    } else {
+        return istle_fault(context, "no such module");
+    }
+    (*reads)++;
+    *source = istle_buffer(context, text, length);
+    istle_free(text);
+    return ISTLE_OK;
+}
+
+/* A long chain of modules, and a module with many names, each loaded once. */
+static void test_modules(void) {
+    istle_context *context = start();
+    int reads = 0;
+    istle_set_module_reader(context, read_generated, &reads);
+    CHECK(gives(context, "(use \"chain/m0\" depth-0) depth-0", "1000"));
+    CHECK(gives(context, "(use \"chain/m500\" depth-500) depth-500", "500"));
+    CHECK(gives(context, "(use \"many\" total) total", "19999"));
+    CHECK(reads == CHAIN_LENGTH + 1);
+    istle_context_destroy(context);
+}
+
 #define RUN_SHOWING_TIME(test)                                                                     \
     do {                                                                                           \
         time_t before = time(NULL);                                                                \
@@ -676,6 +736,7 @@ int main(void) {
     RUN_SHOWING_TIME(test_abandoned_connections);
     RUN_SHOWING_TIME(test_table);
     RUN_SHOWING_TIME(test_vector);
+    RUN_SHOWING_TIME(test_modules);
     CHECK(rmdir(directory) == 0); /* each test leaves it empty */
     return test_report("stress");
 }

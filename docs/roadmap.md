@@ -25,7 +25,7 @@
 | P16 Arithmetic and repetition | P15, an ADR on repetition | **Done (2026-12-14)** |
 | P17 State and channels | P16, an ADR on mutable state | **Done (2026-12-14)** |
 | P18 JSON | P17, an ADR on JSON | **Done (2026-12-14)** |
-| P19 Modules | P18, an ADR replacing ADR-019 | Draft, to be grilled |
+| P19 Modules | P18, an ADR replacing ADR-019 | **Done (2026-12-14)** |
 | P20 HTTP | P19 | Draft, to be grilled |
 | P21 TLS | P20, an ADR on the dependency | Draft, to be grilled |
 | P22 System | P19 | Draft, to be grilled |
@@ -319,17 +319,21 @@
 
 **Done when:** a nested document goes from text to values and back unchanged; cases of acceptance and refusal, written from RFC 8259 without a new dependency, pass; a program handles an error of the kind `:invalid-json` and reads its `:position`; writing a function is a fault with a clear message; 100,000 levels of nesting give an error, not a crash; `make stress` reads and writes a document of several megabytes; `make fuzz` covers `parse-json`; `make stress` and `make fuzz` pass.
 
-## Draft phases
-
-P19 to P23 are a sketch, not yet grilled with the user. Their goals, scopes, order and open questions change once each one is discussed, before it starts. The milestone they aim at is an HTTP service that speaks JSON, at P20. The license, an open item of *Istle Tech Stack*, can be chosen at any time, and Windows waits until after P21.
-
-### P19 Modules
+## P19 Modules
 
 **Goal:** programs in several files, and libraries by other people.
 
-**Scope:** loading a `.ist` file from another, with names kept apart or prefixed. It reopens ADR-019.
+**Scope:**
 
-**Open questions:** the syntax, under the rule of words over punctuation; where files are searched for; how modules and macros interact.
+- Modules, as ADR-027 describes: the special forms `use` and `export`, marked P19 in *Istle Naming Guide*, private names in each module, paths relative to the file that uses one, and each module evaluated once per context.
+- The public API gains `istle_set_module_reader`, which the `istle` executable gives with a reader of files. The ABI stays at 3.
+- Left out: a search path and environment variables, versions of modules, names with a prefix or another name, bringing in every name, exporting again a name brought in, reloading a module in the REPL, and `use` of plugins.
+
+**Done when:** a program in three files, the program, `a` and `b`, which `a` uses, runs with paths relative to each file; a private name is not visible to whoever uses its module; an exported macro that calls a private function works in the file that uses it; a cycle, a name that is already defined, a module that does not exist and an invalid export are faults with clear messages; a module used by two files is evaluated once; `make stress` loads a chain of a thousand modules; `make fuzz` covers `use`; `make stress` and `make fuzz` pass.
+
+## Draft phases
+
+P20 to P23 are a sketch, not yet grilled with the user. Their goals, scopes, order and open questions change once each one is discussed, before it starts. The milestone they aim at is an HTTP service that speaks JSON, at P20. The license, an open item of *Istle Tech Stack*, can be chosen at any time, and Windows waits until after P21.
 
 ### P20 HTTP
 

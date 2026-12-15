@@ -1,0 +1,16 @@
+; A program in three files: this one, modules/shapes and modules/numbers, which shapes uses too.
+
+(use "modules/shapes" area describe unless-zero)
+(use "modules/numbers" evaluations)
+
+(print (area 3))
+(print (describe 2))
+(unless-zero 0 (print "never printed"))
+(unless-zero 1 (print "a macro of a module calls its private functions"))
+
+; numbers ran once, though two files use it.
+(print (cell-value evaluations))
+
+; The names of shapes that it does not export stay in it.
+(print (map (fn (x) (* x 10)) [1 2]))
+(square 2)

@@ -1,0 +1,8 @@
+:private
+9
+a square of 2 has a perimeter of 8
+a macro of a module calls its private functions
+1
+[10 20]
+modules.ist:16:2: undefined name: square
+exit status 1

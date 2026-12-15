@@ -78,8 +78,9 @@ void core_define_macro(struct symbol *symbol, struct value function) {
 }
 
 void core_define_native(istle_context *context, const char *name, istle_function *function) {
-    core_define(core_intern(context, name, strlen(name)),
-                core_function(core_function_new(function, NULL, NULL, NULL)));
+    struct symbol *symbol = core_intern(context, name, strlen(name));
+    core_define(symbol, core_function(core_function_new(function, NULL, NULL, NULL)));
+    symbol->shared = true;
 }
 
 /* --- Scopes --- */
@@ -223,10 +224,12 @@ void core_locate_fault(istle_context *context, struct position position) {
     if (context->fault == NULL || context->fault_located || position.source == NULL) {
         return;
     }
-    core_fault(context, "%s:%lu:%lu: %s%s%s%s", position.source->name, (unsigned long)position.line,
-               (unsigned long)position.column, position.macro == NULL ? "" : "in macro ",
-               position.macro == NULL ? "" : position.macro->name,
-               position.macro == NULL ? "" : ": ", context->fault);
+    const char *macro = position.macro == NULL ? "" : position.macro->name;
+    core_fault(context, "%s:%lu:%lu: %s%.*s%s%s", position.source->name,
+               (unsigned long)position.line, (unsigned long)position.column,
+               position.macro == NULL ? "" : "in macro ",
+               (int)strcspn(macro, "."), /* a unique name, as of a module, without its number */
+               macro, position.macro == NULL ? "" : ": ", context->fault);
     context->fault_located = true;
 }
 
@@ -251,6 +254,8 @@ istle_context *istle_context_create(const unsigned char seed[ISTLE_SEED_SIZE]) {
         {"template", SPECIAL_TEMPLATE},
         {"fill", SPECIAL_FILL},
         {"fill-all", SPECIAL_FILL_ALL},
+        {"use", SPECIAL_USE},
+        {"export", SPECIAL_EXPORT},
     };
     istle_context *context = istle_allocate(sizeof *context);
     *context = (istle_context){.seed = core_hash_seed(seed == NULL ? fixed_seed : seed),
@@ -298,6 +303,7 @@ void istle_context_destroy(istle_context *context) {
         istle_unpin(&emptied->slot);
     }
     core_release_object(context->lost_errors); /* after everything that may end a fiber */
+    core_modules_destroy(context);
     while (context->plugins != NULL) {
         struct plugin *next = context->plugins->next;
         istle_free(context->plugins);

@@ -1,0 +1,2 @@
+command-line/missing-module.ist:2:1: cannot read command-line/no-such-module.ist: No such file or directory
+exit status 1

@@ -14,7 +14,7 @@ Principles behind every decision below:
 4. **Homoiconic.** Code is data, represented as lists, so macros feel natural.
 5. **Competitive performance.** Compact, cache-friendly structures for everyday work, without relying on linked lists for everything.
 
-Each ADR has a status, context, decision and consequences. Every ADR in this version is either **Accepted** or **Proposed**.
+Each ADR has a status, context, decision and consequences. Every ADR in this version is **Accepted**, **Proposed** or **Superseded** by a later one, which says what it keeps.
 
 ## ADR-001 — Minimal, pluggable core
 
@@ -380,7 +380,7 @@ Discarding an error is a fault. That covers every expression whose value goes no
 
 ## ADR-019 — Libraries are plugins, with global names
 
-**Status:** Accepted
+**Status:** Superseded by ADR-027, which keeps its rules for plugins
 
 **Context.** The first library beyond the prelude raises three questions: whether its names need a space of their own, whether a plugin can use the names of another, and how plugins reach a program. Istle has few names so far, and a program is a single file.
 
@@ -561,10 +561,36 @@ Counting characters would match what a person sees a little better, but every po
 - A program that needs a key as a keyword converts it; a program that needs an integer beyond 64 bits cannot read it from JSON.
 - Indented output, reading a document from a stream in pieces, comments and commas at the end wait for a need.
 
+## ADR-027 — Modules: files with private names
+
+**Status:** Accepted
+
+**Context.** ADR-019 left every name global and made each library a plugin, linked with the program. A program in several files, or a library by other people written in Istle, needs to load a `.ist` file from another without the names of one getting in the way of the other. Names with a prefix, such as `geometry/area`, would add punctuation to every call. The core performs no I/O (ADR-001), so it cannot read a file by itself. Globals live in the symbols themselves, so a separate space of names for each file would change how every name is looked up.
+
+**Decision.** A `.ist` file loaded by another is a module. Its names are private, except those it exports, and whoever uses it lists the names it brings in.
+
+- **Using.** `(use "geometry" area perimeter)` loads the module and brings in the names listed, without a prefix. Bringing in a name that is already defined is a fault: a global in the program, a global or a name of its own in a module. There is no form that brings in every name.
+- **Exporting.** A module lists the names it offers with `(export area perimeter)`, anywhere at its top level and as many times as it wants. Macros are exported like functions. Exporting a name that the module does not define is a fault when it finishes loading, and asking a module for a name it does not export is a fault too.
+- **Private names.** Before its code is expanded, each name of a module that is not a global of the core or of a plugin becomes a unique symbol of that module, which no source text can write; so do the names it defines, even those that are also global. The templates of its macros keep these symbols, so code that a macro of the module made in another file still calls the functions of the module. A module can only define its own names: a `define` of a global, as one that a macro of another module made, is a fault.
+- **Paths.** The path is relative to the directory of the file that contains the `use`, without the `.ist` extension, and `.` and `..` in it are resolved as text. In the REPL, and in code without a name, it is relative to the current directory. There is no list of directories to search: libraries by other people are copied into the project.
+- **Reading.** The core asks the embedder for the text of a module through a function set with `istle_set_module_reader`. Without one, `use` faults. The `istle` executable gives one that reads files. A module that does not exist or cannot be read is a fault, with the path and the reason, since nothing in the program could handle it. This is an addition to ABI 3.
+- **Once.** A module is evaluated once per context, the first time something uses it; later uses share its values. Modules that use each other in a cycle are a fault that shows the cycle.
+- **Top level.** `use` and `export` are special forms allowed only at the top level, of a program or of a module. The program itself is not a module: its names stay global, and so do those it brings in.
+- **Plugins.** The rules of ADR-019 stay for plugins: their names are global, `istle_plugin_require` declares a dependency and the embedder loads them, linked with the program. The prelude and the sequence library remain plugins.
+
+**Consequences.**
+
+- Calls stay short and the files of a program keep their names apart, without new punctuation.
+- A module sees the globals of the core and of the plugins; a module that defines one of them uses its own from that definition on, while earlier code of the module keeps the global.
+- Names that a module brings in with `use` are private to it: it cannot export them again.
+- A unique symbol of a module shows up in the messages of faults without its number, but a value printed with `print` can still show it.
+- Values are copied when a module is used: redefining a name inside a module after another used it does not change the copy.
+- A search path, versions of modules, names with a prefix or another name, reloading a module in the REPL and `use` of plugins wait for a need.
+
 ## Open questions
 
 - [ ] The language's name. Decided: Istle, after a plant fibre (a nod to cooperative fibers); source files use the .ist extension and C symbols the istle_ prefix.
 - [x] Whether mutable state needs an explicit cell, besides the resources of plugins (ADR-015). Decided in ADR-025.
 - [ ] Optional typing as a future plugin.
 - [ ] Parallelism across CPU cores.
-- [ ] Versions of the interfaces between plugins, and who defines each one. ADR-019 covers only whether a plugin is there.
+- [ ] Versions of the interfaces between plugins and between modules, and who defines each one. ADR-027 covers only whether a plugin or a module is there.

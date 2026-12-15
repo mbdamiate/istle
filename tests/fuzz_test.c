@@ -213,6 +213,13 @@ static const char *const interesting[] = {
     "define",
     "macro",
     "(rest x)",
+    "(use \"m\")",
+    "(use \"m\" x)",
+    "(use \"../m\" first)",
+    "(export x)",
+    "(export first)",
+    "use",
+    "export",
 };
 
 /* Replaces a range of the program with tokens from anywhere. */
@@ -313,10 +320,27 @@ static void require(bool condition, const char *what) {
     }
 }
 
+/* Gives a changed program as the text of almost any module, up to a number of them. */
+static istle_status read_any_module(istle_context *context, const char *path, void *data,
+                                    istle_value *source) {
+    (void)path;
+    size_t *reads = data;
+    if (++*reads > 20 || below(8) == 0) {
+        return istle_fault(context, "fuzz: no such module");
+    }
+    struct string *text = make_program();
+    *source = istle_buffer(context, text->bytes, text->length);
+    core_release_object(text);
+    return ISTLE_OK;
+}
+
 static istle_context *create_context(void) {
     static const istle_stream_operations operations = {.write = write_nowhere};
     static const istle_resource_type type = {.name = "nowhere", .stream = &operations};
+    static size_t module_reads;
     istle_context *context = istle_context_create(NULL);
+    module_reads = 0;
+    istle_set_module_reader(context, read_any_module, &module_reads);
     require(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK &&
                 istle_plugin_load(context, istle_clock_init) == ISTLE_OK &&
                 istle_plugin_load(context, istle_prelude_init) == ISTLE_OK &&
@@ -721,24 +745,36 @@ static char *read_source(const char *path) {
     return bytes;
 }
 
-/* Reads the programs of tests/lang/ in a fixed order. Their tokens point into the sources. */
-static bool read_files(char *sources[MAX_FILES]) {
-    char *names[MAX_FILES];
-    size_t count = 0;
-    DIR *directory = opendir("tests/lang");
+/* Adds the paths of the programs in a directory. */
+static bool list_files(const char *path, char *names[MAX_FILES], size_t *count) {
+    DIR *directory = opendir(path);
     if (directory == NULL) {
         return false;
     }
     const struct dirent *entry;
-    while ((entry = readdir(directory)) != NULL && count < MAX_FILES) {
+    while ((entry = readdir(directory)) != NULL && *count < MAX_FILES) {
         const char *extension = strrchr(entry->d_name, '.');
         if (extension != NULL && strcmp(extension, ".ist") == 0) {
-            size_t size = strlen(entry->d_name) + sizeof "tests/lang/";
-            names[count] = istle_allocate(size);
-            snprintf(names[count++], size, "tests/lang/%s", entry->d_name);
+            size_t size = strlen(path) + strlen(entry->d_name) + 2;
+            names[*count] = istle_allocate(size);
+            snprintf(names[(*count)++], size, "%s/%s", path, entry->d_name);
         }
     }
     closedir(directory);
+    return true;
+}
+
+/*
+ * Reads the programs of tests/lang/ and of its modules in a fixed order. Their tokens point into
+ * the sources.
+ */
+static bool read_files(char *sources[MAX_FILES]) {
+    char *names[MAX_FILES];
+    size_t count = 0;
+    if (!list_files("tests/lang", names, &count) ||
+        !list_files("tests/lang/modules", names, &count)) {
+        return false;
+    }
     qsort(names, count, sizeof names[0], compare_names);
     for (size_t i = 0; i < count; i++) {
         sources[i] = read_source(names[i]);

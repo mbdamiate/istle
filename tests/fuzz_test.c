@@ -31,6 +31,7 @@ istle_init istle_event_loop_init;
 istle_init istle_clock_init;
 istle_init istle_prelude_init;
 istle_init istle_sequences_init;
+istle_init istle_text_init;
 
 /* --- Random numbers --- */
 
@@ -190,6 +191,9 @@ static const char *const interesting[] = {
     "(template (a (fill 1) (fill-all [2 3])))",
     "(expand '(when a b))",
     "(sleep 1)",
+    "(split \"a,b\" \",\")",
+    "(slice \"abc\" 1)",
+    "(number \"12\")",
     "(",
     ")",
     "[",
@@ -309,6 +313,7 @@ static istle_context *create_context(void) {
                 istle_plugin_load(context, istle_clock_init) == ISTLE_OK &&
                 istle_plugin_load(context, istle_prelude_init) == ISTLE_OK &&
                 istle_plugin_load(context, istle_sequences_init) == ISTLE_OK &&
+                istle_plugin_load(context, istle_text_init) == ISTLE_OK &&
                 istle_global_define(context, "standard-output",
                                     istle_resource(context, &type, NULL)) == ISTLE_OK,
             "cannot prepare the context");
@@ -356,7 +361,8 @@ static const char *const functions[] = {
     "type-of",       "error",  "error?",  "error-data", "buffer", "string",
     "unique-symbol", "expand", "start",   "wait",       "or",     "when",
     "map",           "filter", "reduce",  "each",       "sort",   "reverse",
-    "concatenate",   "take",   "drop",
+    "concatenate",   "take",   "drop",    "number",     "slice",  "position-of",
+    "split",         "join",   "text-of",
 };
 
 static const char *const arguments[] = {
@@ -387,6 +393,12 @@ static const char *const arguments[] = {
     "(fn (a b) (put a b a))",
     "(fn (a b) (do (pause) b))",
     "(table 1 (string \"o\" \"ne\") 2 [2])",
+    "\"日本\"",
+    "\"-12.5e3\"",
+    "\",\"",
+    "(buffer \",\")",
+    "[\"a\" \"b\"]",
+    "3",
 };
 
 /* Writes a call such as (put v1 2 v3), with arguments that are often those of the function. */

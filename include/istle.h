@@ -211,6 +211,13 @@ istle_status istle_get_buffer(istle_context *context, istle_value value, const c
 /* The name has no colon and lives as long as the context. */
 istle_status istle_get_keyword(istle_context *context, istle_value value, const char **name);
 
+/*
+ * The elements of a list or a vector, in order. *elements is a new array of *count handles, or NULL
+ * when there are none, which the caller frees with istle_free. Faults if the value is neither.
+ */
+istle_status istle_get_elements(istle_context *context, istle_value sequence, size_t *count,
+                                istle_value **elements);
+
 /* *result is nil when the table does not have the key. */
 istle_status istle_table_get(istle_context *context, istle_value table, istle_value key,
                              istle_value *result);

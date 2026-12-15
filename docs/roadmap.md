@@ -21,6 +21,7 @@
 | P12 Randomness | P03 | **Done (2026-12-14)** |
 | P13 Robustness | P12 | **Done (2026-12-14)** |
 | P14 Networking | P11, P12, P13 | **Done (2026-12-14)** |
+| P15 Text | P14, an ADR on text | **Done (2026-12-14)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -261,3 +262,15 @@
 
 - Writing to a named pipe, opened with `open-file`, that nobody reads anymore still ends the process with SIGPIPE, as does writing to the standard streams. Only connections give an error instead.
 - Each lookup of a name that is in progress takes a thread.
+
+## P15 Text
+
+**Goal:** programs that turn text into numbers, take parts of it and search in it, as a server needs to read its port and the requests that it receives.
+
+**Scope:**
+
+- The `text` plugin, written in C, with the functions marked P15 in *Istle Naming Guide*, as ADR-023 describes. The `istle` executable always loads it. Upper and lower case, trimming spaces, replacing and regular expressions are left out.
+- `length` and `empty?` accept strings, and count their bytes.
+- The public API gains `istle_get_elements`, which reads lists and vectors. The ABI is still 3.
+
+**Done when:** a minimal HTTP server written in Istle reads its port from `program-arguments`, reads a request that arrives in pieces and answers it, and an invalid port gives an error that the program handles.

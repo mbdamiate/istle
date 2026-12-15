@@ -26,6 +26,7 @@ istle_init istle_randomness_init;
 istle_init istle_networking_init;
 istle_init istle_prelude_init;
 istle_init istle_sequences_init;
+istle_init istle_text_init;
 
 /* --- Helpers --- */
 
@@ -37,7 +38,8 @@ static istle_context *start(void) {
           istle_plugin_load(context, istle_randomness_init) == ISTLE_OK &&
           istle_plugin_load(context, istle_networking_init) == ISTLE_OK &&
           istle_plugin_load(context, istle_prelude_init) == ISTLE_OK &&
-          istle_plugin_load(context, istle_sequences_init) == ISTLE_OK);
+          istle_plugin_load(context, istle_sequences_init) == ISTLE_OK &&
+          istle_plugin_load(context, istle_text_init) == ISTLE_OK);
     return context;
 }
 
@@ -218,6 +220,29 @@ static void test_large_copy(void) {
     CHECK(has_pattern("output", SIZE));
     CHECK(unlink("input") == 0 && unlink("output") == 0);
     delete_files("pipe", 1);
+}
+
+/* --- Text --- */
+
+/* A file of many lines, split, read as numbers and joined back. */
+static void test_large_text(void) {
+    enum { LINES = 300000 };
+    FILE *file = fopen("numbers", "wb");
+    for (int i = 0; i < LINES; i++) {
+        fprintf(file, "%d\n", i * 3 - LINES);
+    }
+    fclose(file);
+    istle_context *context = start();
+    CHECK(gives(context,
+                "(define text (string (read-all (open-file \"numbers\"))))"
+                "(define lines (split text \"\\n\"))"
+                "(define numbers (map number (take (- (length lines) 1) lines)))"
+                "(list (length numbers) (reduce + 0 numbers)"
+                "  (= (join (map text-of numbers) \"\\n\") (slice text 0 (- (length text) 1)))"
+                "  (position-of text \"\\n299999\\n\") (position-of text \"599997\\n\" 100))",
+                "(300000 44999550000 true nil 2125918)"));
+    istle_context_destroy(context);
+    CHECK(unlink("numbers") == 0);
 }
 
 /* Closing a stream that many fibers wait for is a fault in each one of them. */
@@ -557,6 +582,7 @@ int main(void) {
     RUN_SHOWING_TIME(test_side_by_side);
     RUN_SHOWING_TIME(test_large_copy);
     RUN_SHOWING_TIME(test_close);
+    RUN_SHOWING_TIME(test_large_text);
     RUN_SHOWING_TIME(test_connections);
     RUN_SHOWING_TIME(test_large_connections);
     RUN_SHOWING_TIME(test_abandoned_fibers);

@@ -252,6 +252,10 @@ static istle_status values(istle_context *context, size_t count, const istle_val
 
 /* --- Sequences, tables and buffers --- */
 
+static bool has_bytes(struct value value) {
+    return value.type == ISTLE_STRING || value.type == ISTLE_BUFFER;
+}
+
 /* Checks the arguments of a function that takes a collection or a buffer, and perhaps more. */
 static istle_status check_collection(istle_context *context, const char *name, size_t count,
                                      size_t expected, const istle_value *arguments) {
@@ -265,12 +269,26 @@ static istle_status check_collection(istle_context *context, const char *name, s
                       core_type_name(arguments[0]->value.type));
 }
 
-static istle_status is_empty(istle_context *context, size_t count, const istle_value *arguments,
-                             istle_value *result) {
-    if (check_collection(context, "empty?", count, 1, arguments) != ISTLE_OK) {
+/* Checks the single argument of a function that also takes a string, whose bytes it counts. */
+static istle_status check_measurable(istle_context *context, const char *name, size_t count,
+                                     const istle_value *arguments) {
+    if (check_count(context, name, count, 1) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    if (arguments[0]->value.type == ISTLE_BUFFER) {
+    if (core_is_collection(arguments[0]->value) || has_bytes(arguments[0]->value)) {
+        return ISTLE_OK;
+    }
+    return core_fault(context,
+                      "%s: expected a list, a vector, a table, a buffer or a string, got %s", name,
+                      core_type_name(arguments[0]->value.type));
+}
+
+static istle_status is_empty(istle_context *context, size_t count, const istle_value *arguments,
+                             istle_value *result) {
+    if (check_measurable(context, "empty?", count, arguments) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    if (has_bytes(arguments[0]->value)) {
         *result = istle_boolean(context, arguments[0]->value.as.string->length == 0);
         return ISTLE_OK;
     }
@@ -282,7 +300,7 @@ static istle_status is_empty(istle_context *context, size_t count, const istle_v
 
 static istle_status length(istle_context *context, size_t count, const istle_value *arguments,
                            istle_value *result) {
-    if (check_collection(context, "length", count, 1, arguments) != ISTLE_OK) {
+    if (check_measurable(context, "length", count, arguments) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     struct value collection = arguments[0]->value;
@@ -291,7 +309,7 @@ static istle_status length(istle_context *context, size_t count, const istle_val
         elements = collection.as.table->length;
     } else if (collection.type == ISTLE_VECTOR) {
         elements = collection.as.vector->length;
-    } else if (collection.type == ISTLE_BUFFER) {
+    } else if (has_bytes(collection)) {
         elements = collection.as.string->length;
     } else {
         for (const struct node *node = collection.as.list; node != NULL; node = node->rest) {
@@ -418,10 +436,6 @@ static istle_status error_data(istle_context *context, size_t count, const istle
 }
 
 /* --- Strings and buffers --- */
-
-static bool has_bytes(struct value value) {
-    return value.type == ISTLE_STRING || value.type == ISTLE_BUFFER;
-}
 
 /* Joins strings, buffers and integers, each of which stands for one byte. */
 static struct string *join(size_t count, const istle_value *parts) {

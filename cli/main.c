@@ -17,6 +17,7 @@ istle_init istle_files_init;
 istle_init istle_clock_init;
 istle_init istle_randomness_init;
 istle_init istle_networking_init;
+istle_init istle_text_init;
 istle_init istle_prelude_init;
 istle_init istle_sequences_init;
 istle_init istle_repl_init;
@@ -89,6 +90,7 @@ static int run(const char *name, const char *source, size_t length, bool is_prog
         istle_plugin_load(context, istle_clock_init) != ISTLE_OK ||
         istle_plugin_load(context, istle_randomness_init) != ISTLE_OK ||
         istle_plugin_load(context, istle_networking_init) != ISTLE_OK ||
+        istle_plugin_load(context, istle_text_init) != ISTLE_OK ||
         istle_plugin_load(context, istle_prelude_init) != ISTLE_OK ||
         istle_plugin_load(context, istle_sequences_init) != ISTLE_OK ||
         istle_plugin_load(context, istle_repl_init) != ISTLE_OK ||

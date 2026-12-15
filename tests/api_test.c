@@ -608,6 +608,44 @@ static void test_vectors(void) {
     istle_context_destroy(context);
 }
 
+/* Elements of lists and vectors, which live after their sequence is gone. */
+static void test_elements(void) {
+    istle_context *context = istle_context_create(NULL);
+    istle_value sequence;
+    size_t count = 1;
+    istle_value *elements = NULL;
+    CHECK(evaluate(context, "'()", &sequence) == ISTLE_OK);
+    CHECK(istle_get_elements(context, sequence, &count, &elements) == ISTLE_OK);
+    CHECK(count == 0 && elements == NULL);
+    istle_scope scope = istle_scope_open(context);
+    CHECK(evaluate(context, "(list 1 (vector \"two\") :three)", &sequence) == ISTLE_OK);
+    istle_scope inner = istle_scope_open(context);
+    CHECK(istle_get_elements(context, sequence, &count, &elements) == ISTLE_OK);
+    CHECK(count == 3);
+    int64_t first = 0;
+    CHECK(istle_get_integer(context, elements[0], &first) == ISTLE_OK && first == 1);
+    CHECK(istle_type_of(elements[1]) == ISTLE_VECTOR &&
+          istle_type_of(elements[2]) == ISTLE_KEYWORD);
+    istle_free(elements);
+    istle_scope_close(context, inner);
+    enum { COUNT = 1000 };
+    istle_value numbers[COUNT];
+    for (int64_t i = 0; i < COUNT; i++) {
+        numbers[i] = istle_integer(context, i * 2);
+    }
+    CHECK(istle_get_elements(context, istle_vector(context, COUNT, numbers), &count, &elements) ==
+          ISTLE_OK);
+    int64_t last = 0;
+    CHECK(count == COUNT && istle_get_integer(context, elements[COUNT - 1], &last) == ISTLE_OK &&
+          last == 2 * (COUNT - 1));
+    istle_free(elements);
+    istle_scope_close(context, scope);
+    CHECK(faulted_with(context,
+                       istle_get_elements(context, istle_integer(context, 1), &count, &elements),
+                       "expected a list or a vector, got an integer"));
+    istle_context_destroy(context);
+}
+
 int main(void) {
     RUN(test_plugin);
     RUN(test_nested_evaluation);
@@ -618,6 +656,7 @@ int main(void) {
     RUN(test_floats);
     RUN(test_keywords_and_tables);
     RUN(test_vectors);
+    RUN(test_elements);
     RUN(test_errors);
     RUN(test_incomplete);
     RUN(test_globals);

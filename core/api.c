@@ -273,6 +273,24 @@ istle_status istle_get_keyword(istle_context *context, istle_value value, const 
     return ISTLE_OK;
 }
 
+istle_status istle_get_elements(istle_context *context, istle_value sequence, size_t *count,
+                                istle_value **elements) {
+    if (!core_is_sequence(sequence->value)) {
+        return core_fault(context, "expected a list or a vector, got %s",
+                          core_type_name(sequence->value.type));
+    }
+    size_t capacity = 0;
+    *count = 0;
+    *elements = NULL;
+    struct cursor cursor = core_cursor(sequence->value);
+    struct value element;
+    while (core_cursor_next(&cursor, &element)) {
+        *elements = core_make_room(*elements, *count, &capacity, sizeof **elements);
+        (*elements)[(*count)++] = core_handle(context, core_retain(element));
+    }
+    return ISTLE_OK;
+}
+
 istle_status istle_table_get(istle_context *context, istle_value table, istle_value key,
                              istle_value *result) {
     if (expect_type(context, table, ISTLE_TABLE) != ISTLE_OK) {

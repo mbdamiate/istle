@@ -1,0 +1,3 @@
+; A position computed by the program that splits a character is a fault.
+(print (slice "olá" 0 3))
+(print "not reached")

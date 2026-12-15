@@ -15,6 +15,10 @@
           (print kind)))
       (print value))))
 
+; Only the kind, where versions of OpenSSL say why in other words.
+(define show-kind
+  (fn (value) (print (if (error? value) (get (error-data value) :kind) value))))
+
 (define listener (listen "127.0.0.1" 0 5000))
 (define port (listening-port listener))
 
@@ -79,7 +83,7 @@
 (show (wait server))
 (define server (refuse))
 (show (client "example.com" trusted))
-(show (wait server))
+(show-kind (wait server))
 (define server (serve-once (table :certificate "../tls/self-signed.pem"
                                   :key "../tls/self-signed-key.pem")
                            (fn (secure) (close secure))))
@@ -110,7 +114,7 @@
            (let (connection (try (accept listener)))
              (try (write-all connection (buffer "HTTP/1.1 400 Bad Request\r\n\r\n")))
              (close connection)))))
-(show (client "localhost" trusted))
+(show-kind (client "localhost" trusted))
 (print (wait server))
 (define server (serve-once certificates (fn (secure) (close secure))))
 (define connection (try (connect "127.0.0.1" port 5000)))

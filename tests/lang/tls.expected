@@ -12,7 +12,7 @@ true nil
 :untrusted-certificate cannot trust the certificate of localhost: unable to get local issuer certificate nil
 :tls-failure cannot speak TLS with a client: tlsv1 alert unknown ca nil
 :untrusted-certificate cannot trust the certificate of example.com: hostname mismatch nil
-:tls-failure cannot speak TLS with a client: tls alert bad certificate nil
+:tls-failure
 :untrusted-certificate cannot trust the certificate of localhost: self-signed certificate nil
 :tls-failure cannot speak TLS with a client: tlsv1 alert unknown ca nil
 -- files that cannot be used
@@ -25,7 +25,7 @@ the client fails: true
 :tls-failure cannot use the authorities in ../tls/invalid.pem: no certificate or crl found ../tls/invalid.pem
 nil
 -- a peer that does not speak TLS
-:tls-failure cannot speak TLS with localhost: wrong version number nil
+:tls-failure
 nil
 :tls-failure cannot speak TLS with a client: http request nil
 -- a peer that never answers

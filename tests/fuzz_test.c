@@ -15,7 +15,8 @@
 
 /*
  * Runs code that nobody wrote, under the sanitizers: the programs of tests/lang/ with random
- * changes, random calls that share their values, and random values that are written and read back.
+ * changes, random calls that share their values, random values that are written and read back, and
+ * random requests to an HTTP server.
  * Runs from the root of the repository.
  *
  *     fuzz_test                     a short run, as part of make test
@@ -33,6 +34,8 @@ istle_init istle_prelude_init;
 istle_init istle_sequences_init;
 istle_init istle_text_init;
 istle_init istle_json_init;
+istle_init istle_networking_init;
+istle_init istle_http_init;
 
 /* --- Random numbers --- */
 
@@ -728,6 +731,97 @@ static void run_json(void) {
     istle_context_destroy(context);
 }
 
+/* --- HTTP --- */
+
+/* Pieces of requests, valid and not, that random requests are made of. */
+static const char *const http_pieces[] = {
+    "GET",
+    "POST",
+    "HEAD",
+    " ",
+    "/",
+    "/path?query",
+    "HTTP/1.1",
+    "HTTP/1.0",
+    "HTTP/2",
+    "\r\n",
+    "\r\n\r\n",
+    "\n",
+    "Host: x",
+    "Content-Length: ",
+    "Transfer-Encoding: chunked",
+    "Transfer-Encoding: gzip",
+    "Expect: 100-continue",
+    "Connection: close",
+    "Connection: keep-alive",
+    ":",
+    ";",
+    ",",
+    "0",
+    "5",
+    "1f",
+    "ffffffffffffffff",
+    "-1",
+    "abc",
+    "hello",
+    "\t",
+    "\xC3\xA9",
+    "\xFF",
+    "",
+};
+
+/*
+ * A request of random pieces, written over a connection to serve-http: the server never faults,
+ * and answers with HTTP or with nothing. Its listener waits only a little for each read, so that a
+ * request that never ends closes the connection soon.
+ */
+static void run_http(void) {
+    istle_context *context = istle_context_create(NULL);
+    require(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK &&
+                istle_plugin_load(context, istle_networking_init) == ISTLE_OK &&
+                istle_plugin_load(context, istle_text_init) == ISTLE_OK &&
+                istle_plugin_load(context, istle_prelude_init) == ISTLE_OK &&
+                istle_plugin_load(context, istle_http_init) == ISTLE_OK,
+            "cannot load http");
+    char bytes[512];
+    size_t length = 0;
+    for (size_t pieces = below(40); pieces > 0; pieces--) {
+        const char *piece = http_pieces[below(sizeof http_pieces / sizeof http_pieces[0])];
+        size_t size = strlen(piece);
+        if (length + size > sizeof bytes) {
+            break;
+        }
+        memcpy(bytes + length, piece, size);
+        length += size;
+    }
+    require(istle_global_define(context, "request", istle_buffer(context, bytes, length)) ==
+                ISTLE_OK,
+            "cannot define");
+    static const char source[] =
+        "(let (listener (listen \"127.0.0.1\" 0 50)"
+        "      server (start serve-http listener"
+        "                    (fn (request) (table :status 200 :body (get request :body)))"
+        "                    (table :body-limit 64))"
+        "      connection (connect \"127.0.0.1\" (listening-port listener) 2000)"
+        "      written (write-all connection request)"
+        "      answer (read-all connection)"
+        "      closed (close listener)"
+        "      ended (wait server))"
+        "  (if (error? answer) (get (error-data answer) :kind)"
+        "    (if (or (empty? answer) (= (position-of answer (buffer \"HTTP/1.1 \")) 0))"
+        "      :valid :invalid)))";
+    istle_value result;
+    const char *kind = "";
+    if (istle_evaluate(context, "http", source, strlen(source), &result) != ISTLE_OK) {
+        fprintf(stderr, "%.*s\n%s\n", (int)length, bytes, istle_fault_message(context));
+        require(false, "serve-http faulted");
+    }
+    require(istle_get_keyword(context, result, &kind) == ISTLE_OK &&
+                (strcmp(kind, "valid") == 0 || strcmp(kind, "connection-closed") == 0),
+            "serve-http did not answer with HTTP");
+    istle_context_destroy(context);
+}
+
 /* --- The runs --- */
 
 static int compare_names(const void *a, const void *b) {
@@ -799,6 +893,7 @@ static void run_seed(uint64_t seed, bool verbose) {
             core_release_object(run_value());
             run_json();
         }
+        run_http();
         return;
     }
     if (seed % 4 == 1) {

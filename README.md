@@ -1,6 +1,6 @@
 # Istle
 
-Istle is a small, embeddable Lisp written from scratch in C, in the spirit of Janet. Its core performs no I/O: standard input and output, files, the clock, randomness, networking and the event loop all come in as plugins behind a C API, so whoever embeds the language decides what it can do.
+Istle is a small, embeddable Lisp written from scratch in C, in the spirit of Janet. Its core performs no I/O: standard input and output, files, the clock, randomness, networking, HTTP and the event loop all come in as plugins behind a C API, so whoever embeds the language decides what it can do.
 
 The name comes from istle, a plant fibre, a nod to the language's cooperative fibers. Source files use the `.ist` extension.
 
@@ -34,7 +34,7 @@ If clang-format is not found, pass it explicitly: `make format-check CLANG_FORMA
 ./build/istle hello.ist
 ```
 
-Macros and functions such as `or`, `when` and `map` come from the prelude, and `sort`, `range` and others on sequences from the `sequences` plugin. Both are written in Istle, and an embedder can leave them out. Turning text into numbers, taking parts of it and searching in it come from the `text` plugin, and reading and writing JSON from the `json` plugin.
+Macros and functions such as `or`, `when` and `map` come from the prelude, and `sort`, `range` and others on sequences from the `sequences` plugin. Both are written in Istle, and an embedder can leave them out. Turning text into numbers, taking parts of it and searching in it come from the `text` plugin, reading and writing JSON from the `json` plugin, and HTTP servers and clients from the `http` plugin, also written in Istle.
 
 Fibers wait without holding back the others:
 

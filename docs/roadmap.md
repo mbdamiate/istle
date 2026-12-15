@@ -26,7 +26,7 @@
 | P17 State and channels | P16, an ADR on mutable state | **Done (2026-12-14)** |
 | P18 JSON | P17, an ADR on JSON | **Done (2026-12-14)** |
 | P19 Modules | P18, an ADR replacing ADR-019 | **Done (2026-12-14)** |
-| P20 HTTP | P19 | Draft, to be grilled |
+| P20 HTTP | P19, an ADR on HTTP | **Done (2026-12-15)** |
 | P21 TLS | P20, an ADR on the dependency | Draft, to be grilled |
 | P22 System | P19 | Draft, to be grilled |
 | P23 Tooling and documentation | P22 | Draft, to be grilled |
@@ -331,17 +331,28 @@
 
 **Done when:** a program in three files, the program, `a` and `b`, which `a` uses, runs with paths relative to each file; a private name is not visible to whoever uses its module; an exported macro that calls a private function works in the file that uses it; a cycle, a name that is already defined, a module that does not exist and an invalid export are faults with clear messages; a module used by two files is evaluated once; `make stress` loads a chain of a thousand modules; `make fuzz` covers `use`; `make stress` and `make fuzz` pass.
 
-## Draft phases
-
-P20 to P23 are a sketch, not yet grilled with the user. Their goals, scopes, order and open questions change once each one is discussed, before it starts. The milestone they aim at is an HTTP service that speaks JSON, at P20. The license, an open item of *Istle Tech Stack*, can be chosen at any time, and Windows waits until after P21.
-
-### P20 HTTP
+## P20 HTTP
 
 **Goal:** HTTP/1.1 clients and servers that programs can rely on.
 
-**Scope:** a plugin written in Istle over `networking`, with connections that stay open, chunked bodies and headers as tables; ending only the writing side of a connection, and the address of who connected.
+**Scope:**
 
-**Open questions:** how much of HTTP/1.1 to cover, and how a server hands requests to the program.
+- The `http` plugin, written in Istle over `networking` and `text`, with the functions marked P20 in *Istle Naming Guide*, as ADR-028 describes. The `istle` executable always loads it.
+- Servers call a handler with a table for each request and write the table that it gives. Connections stay open, requests sent before the last answer wait their turn, `Expect: 100-continue`, `HEAD`, 204 and 304 work, and bodies are read with `Content-Length` or chunked and written with `Content-Length`.
+- Clients open a connection for each request, to URLs of `http://`.
+- `remote-address` in `networking` gives the address of the other side of a connection.
+- The public API does not change. The ABI stays at 3.
+- Left out: a stream for each body, writing chunked bodies, trailers, compression, multipart bodies, ranges, `Upgrade`, proxies, following redirects, a pool of client connections, decoding paths and queries, HTTP/2, and ending only the writing side of a connection.
+
+**Done when:** a JSON service and the client of the plugin talk in the same program; two requests in a row, and two sent together, are answered on one connection; a chunked body that arrives in pieces is read whole; `Expect: 100-continue`, `HEAD` and 204 work; a malformed request, a head too large and a body too large get 400, 431 and 413; a handler that gives an error gets 500, and a program handles `:invalid-http` and `:invalid-url`; `remote-address` gives the address of the client; closing the listener stops the server; `make stress` sends thousands of requests over connections that stay open; `make fuzz` covers the reading of requests; `make stress` and `make fuzz` pass.
+
+**Temporary limits:**
+
+- `listen` uses the backlog of the system, 128 on macOS, so many clients that connect at once can be refused before the server accepts them.
+
+## Draft phases
+
+P21 to P23 are a sketch, not yet grilled with the user. Their goals, scopes, order and open questions change once each one is discussed, before it starts. P20 reached the milestone of an HTTP service that speaks JSON. The license, an open item of *Istle Tech Stack*, can be chosen at any time, and Windows waits until after P21.
 
 ### P21 TLS
 

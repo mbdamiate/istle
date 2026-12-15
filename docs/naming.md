@@ -399,6 +399,7 @@ The `networking` plugin adds these functions, for connections over TCP.
 | `listen` | `(listen host port limit)`: starts to receive connections at an address of this machine, and gives a listener | P14 |
 | `accept` | `(accept listener)`: the next connection, for which it pauses the fiber; `nil` once the listener is closed | P14 |
 | `listening-port` | `(listening-port listener)`: the port where a listener receives connections | P14 |
+| `remote-address` | `(remote-address connection)`: a table with the `:address`, as numbers, and the `:port` of the other side | P20 |
 
 This server sends back what it receives. Each connection has a fiber of its own:
 
@@ -443,6 +444,7 @@ This server sends back what it receives. Each connection has a fiber of its own:
 | `:connect-failed` `:listen-failed` `:accept-failed` `:read-failed` `:write-failed` `:close-failed` | Anything else |
 
 - A connection is written `<connection>`, and a listener `<listener>`.
+- `remote-address` works on a connection that is already closed, and gives what it was when the connection was made.
 
 ## Randomness
 
@@ -529,6 +531,47 @@ This function answers a request whose body is JSON with a greeting, or explains 
 - Invalid JSON gives an error of the kind `:invalid-json`, with the `:position` in bytes in its context. That includes text after the value, a number that does not fit in 64 bits or in a float, invalid UTF-8 in a buffer, an escape of half a surrogate pair and nesting deeper than 512 levels.
 - `json-of` writes `nil`, booleans, integers, floats, strings, vectors, lists and tables, and keywords as strings with their name. Keys must be strings or keywords, and are written sorted by their bytes, with no spaces. A float is written with `.` or `e`, so that it reads back as a float.
 - Writing any other value, any other key, a table where a keyword and a string give the same key, or nesting deeper than 512 levels, is a fault.
+
+## HTTP
+
+The `http` plugin adds these functions, written in Istle over `networking` and `text`. ADR-028 in *Istle ADRs* explains their choices.
+
+| Name | Meaning | Phase |
+| --- | --- | --- |
+| `serve-http` | `(serve-http listener handler options)`: answers the requests of each connection that the listener accepts, with the table that the handler gives for each one, until the listener is closed; then gives `nil`. The options are optional | P20 |
+| `request-http` | `(request-http request)`: sends a request, described by a table, and gives the response as a table | P20 |
+
+This service greets in JSON whoever sends a name, and a client asks it in the same program:
+
+```lisp
+(define greet
+  (fn (request)
+    (let (data (try (parse-json (get request :body))))
+      (table :status 200
+             :headers (table "content-type" "application/json")
+             :body (json-of (table "greeting" (string "hello, " (get data "name"))))))))
+
+(define listener (try (listen "127.0.0.1" 8080 60000)))
+(define server (start serve-http listener greet))
+
+(define response
+  (try (request-http (table :url "http://127.0.0.1:8080/greet" :method "POST"
+                            :body (json-of (table "name" "Ada"))))))
+(print (get (parse-json (get response :body)) "greeting"))
+(close listener)
+```
+
+- A request is a table with `:method`, `:path` and `:query`, strings as the request wrote them, without decoding; `:query` is `nil` without `?`. It also has `:headers`, `:body`, a buffer that is empty when there is none, and the `:address` and `:port` of the client.
+- Headers are a table whose names are strings in lower case. A header that repeats has its values joined with `", "`.
+- A response is a table with `:status`, from 200 to 599, and optionally `:headers`, a table of strings, and `:body`, a string or a buffer. The plugin writes `content-length` and `connection` itself, and a response cannot have them, nor `transfer-encoding`. A response to `HEAD` has no body, and those of 204 and 304 have neither a body nor its length.
+- A handler runs in the fiber of its connection, so it can pause. If it gives an error, the client receives 500. A response that is not a table as above is a fault.
+- A connection stays open for the next request, unless the client is on HTTP/1.0 or asked to close it.
+- The plugin answers by itself, and then closes the connection: 400 for a request that is not valid HTTP, 431 for a head larger than 64 KiB and 413 for a body larger than the limit. The limit is 1 MiB, or `(table :body-limit bytes)` in the options.
+- The limit of time of the listener covers each wait for a request. Without one, a connection that stays open waits for as long as the client wants.
+- A request for `request-http` has the `:url`, such as `"http://host:8080/path?query"`, and optionally the `:method`, `"GET"` when left out, `:headers`, `:body` and a `:limit` of time, as `connect` takes. The port is 80 when left out, and an address of IPv6 goes between brackets.
+- The plugin writes `host`, `content-length` and `connection` itself, and the headers of a request cannot have them, nor `transfer-encoding`.
+- A response of `request-http` has the `:status`, the `:headers` and the `:body`, a buffer. A status of 4xx or 5xx is a response like any other.
+- `request-http` gives an error of the kind `:invalid-url`, with the `:url` in its context, for a URL that is not of `http://`; `:invalid-request` for a method that is not a word, or headers or a body that cannot be sent; and `:invalid-http` for a response that is not valid HTTP. Errors of the connection come from `networking`.
 
 ## Plugin functions and values
 

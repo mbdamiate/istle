@@ -29,6 +29,9 @@ struct bytes {
 };
 
 static void add_bytes(struct bytes *bytes, const char *more, size_t length) {
+    if (length == 0) { /* memcpy needs pointers that are not null, even for no bytes */
+        return;
+    }
     if (bytes->capacity - bytes->length < length) {
         size_t capacity = bytes->capacity == 0 ? 64 : bytes->capacity;
         while (capacity - bytes->length < length) {

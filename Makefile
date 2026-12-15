@@ -28,6 +28,25 @@ CLANG_FORMAT ?= $(shell command -v clang-format 2>/dev/null || \
 	ls /opt/homebrew/opt/llvm@$(CLANG_FORMAT_MAJOR)/bin/clang-format \
 	/usr/local/opt/llvm@$(CLANG_FORMAT_MAJOR)/bin/clang-format 2>/dev/null | head -n 1)
 
+# OpenSSL, for the tls plugin: from pkg-config, or else from Homebrew, unless the command line gives
+# both. See docs/tech-stack.md.
+ifeq ($(origin OPENSSL_LIBS),undefined)
+ifneq ($(shell pkg-config --atleast-version=3.0 openssl 2>/dev/null && echo yes),)
+OPENSSL_CFLAGS := $(shell pkg-config --cflags openssl)
+OPENSSL_LIBS := $(shell pkg-config --libs openssl)
+else
+OPENSSL_PREFIX := $(shell brew --prefix openssl 2>/dev/null)
+ifneq ($(wildcard $(OPENSSL_PREFIX)/include/openssl/ssl.h),)
+OPENSSL_CFLAGS := -I$(OPENSSL_PREFIX)/include
+OPENSSL_LIBS := -L$(OPENSSL_PREFIX)/lib -lssl -lcrypto
+else
+$(error OpenSSL 3.0 or later not found: install libssl-dev or brew install openssl, or give \
+OPENSSL_CFLAGS and OPENSSL_LIBS to make)
+endif
+endif
+endif
+LIBS := $(OPENSSL_LIBS) -lm
+
 # Each output exists only once its sources do.
 TARGETS :=
 ifneq ($(CORE_SRCS),)
@@ -53,7 +72,7 @@ $(BUILD)/libistle.a: $(CORE_OBJS)
 	$(AR) rcs $@ $^
 
 $(BUILD)/istle: $(CLI_OBJS) $(PLUGIN_OBJS) $(BUILD)/libistle.a
-	$(CC) $(CFLAGS) $(LDFLAGS) -pthread $^ -lm -o $@
+	$(CC) $(CFLAGS) $(LDFLAGS) -pthread $^ $(LIBS) -o $@
 
 $(BUILD)/obj/%.o: %.c
 	@mkdir -p $(@D)
@@ -66,6 +85,8 @@ $(BUILD)/test/obj/%.o: %.c
 # Warnings in third-party code are not ours to fix.
 $(BUILD)/obj/plugins/repl/line_editor.o $(BUILD)/test/obj/plugins/repl/line_editor.o: \
 	ISTLE_CFLAGS += -w
+
+$(BUILD)/obj/plugins/tls/%.o $(BUILD)/test/obj/plugins/tls/%.o: ISTLE_CFLAGS += $(OPENSSL_CFLAGS)
 
 # These plugins are written in Istle and go into the binary as lists of bytes.
 define ISTLE_PLUGIN
@@ -82,17 +103,17 @@ endef
 $(foreach plugin,prelude sequences http,$(eval $(call ISTLE_PLUGIN,$(plugin))))
 
 $(BUILD)/test/%_test: $(BUILD)/test/obj/tests/%_test.o $(TEST_LIB_OBJS)
-	$(CC) $(SANITIZE) $(LDFLAGS) -pthread $^ -lm -o $@
+	$(CC) $(SANITIZE) $(LDFLAGS) -pthread $^ $(LIBS) -o $@
 
 $(BUILD)/test/istle: $(TEST_CLI_OBJS) $(TEST_LIB_OBJS)
-	$(CC) $(SANITIZE) $(LDFLAGS) -pthread $^ -lm -o $@
+	$(CC) $(SANITIZE) $(LDFLAGS) -pthread $^ $(LIBS) -o $@
 
 test: $(TEST_BINS) $(BUILD)/test/istle
 	@status=0; for t in $(TEST_BINS); do ./$$t || status=1; done; \
 	sh tests/lang.sh $(BUILD)/test/istle $(BUILD)/test/lang || status=1; exit $$status
 
 $(BUILD)/test/stress: $(BUILD)/test/obj/tests/stress.o $(TEST_LIB_OBJS)
-	$(CC) $(SANITIZE) $(LDFLAGS) -pthread $^ -lm -o $@
+	$(CC) $(SANITIZE) $(LDFLAGS) -pthread $^ $(LIBS) -o $@
 
 stress: $(BUILD)/test/stress
 	./$<

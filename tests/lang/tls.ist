@@ -1,0 +1,130 @@
+; The tls plugin: clients and servers in the same program, with the certificates of tests/tls.
+
+(define certificates (table :certificate "../tls/server.pem" :key "../tls/server-key.pem"))
+(define trusted (table :trust "../tls/authority.pem"))
+
+; An error of TLS as its kind, its message and the file in its context, if any. Other errors
+; show only their kind, since their messages have ports and words of the system.
+(define show
+  (fn (value)
+    (if (error? value)
+      (let (data (error-data value)
+            kind (get data :kind))
+        (if (or (= kind :tls-failure) (= kind :untrusted-certificate))
+          (print kind (get data :message) (get (or (get data :context) (table)) :file))
+          (print kind)))
+      (print value))))
+
+; Only the kind, where versions of OpenSSL say why in other words.
+(define show-kind
+  (fn (value) (print (if (error? value) (get (error-data value) :kind) value))))
+
+(define listener (listen "127.0.0.1" 0 5000))
+(define port (listening-port listener))
+
+; Accepts one connection, speaks TLS with the options and calls then with the stream.
+(define serve-once
+  (fn (options then)
+    (start (fn ()
+             (let (connection (try (accept listener))
+                   secure (tls-server connection options))
+               (if (error? secure) secure (then secure)))))))
+
+(define client
+  (fn (host options)
+    (let (connection (try (connect "127.0.0.1" port 5000)))
+      (tls-client connection host options))))
+
+(print "-- an exchange")
+(define echo
+  (serve-once certificates
+              (fn (secure)
+                (let (got (try (read secure)))
+                  (try (write-all secure (buffer "echo: " got)))
+                  (print "the server reads after the end:" (read secure))
+                  (close secure)))))
+(define secure (try (client "localhost" trusted)))
+(try (write-all secure (buffer "hello")))
+(print (string (try (read secure))))
+(close secure)
+(print (wait echo))
+
+(print "-- a host given as numbers")
+(define numbers (serve-once certificates (fn (secure) (close secure))))
+(define secure (try (client "127.0.0.1" trusted)))
+(print (read secure))
+(close secure)
+(print (wait numbers))
+
+(print "-- a megabyte each way, at the same time")
+(define megabyte (buffer (join (map (fn (i) "0123456789abcdef") (range 0 65536)) "")))
+(define copier
+  (serve-once certificates
+              (fn (secure)
+                (let (writing (start write-all secure megabyte)
+                      total (loop (total 0)
+                              (if (< total (length megabyte))
+                                (again (+ total (length (try (read secure)))))
+                                total)))
+                  (try (wait writing))
+                  (close secure)
+                  total))))
+(define secure (try (client "localhost" trusted)))
+(define writing (start write-all secure megabyte))
+(define back (try (read-all secure)))
+(print (= back megabyte) (wait writing))
+(close secure)
+(print (wait copier))
+
+(print "-- certificates that are not trusted")
+(define refuse (fn () (serve-once certificates (fn (secure) (close secure)))))
+(define server (refuse))
+(show (client "localhost" (table)))
+(show (wait server))
+(define server (refuse))
+(show (client "example.com" trusted))
+(show-kind (wait server))
+(define server (serve-once (table :certificate "../tls/self-signed.pem"
+                                  :key "../tls/self-signed-key.pem")
+                           (fn (secure) (close secure))))
+(show (client "localhost" trusted))
+(show (wait server))
+
+(print "-- files that cannot be used")
+(define server (serve-once (table :certificate "../tls/invalid.pem" :key "../tls/server-key.pem")
+                           (fn (secure) (close secure))))
+(print "the client fails:" (error? (client "localhost" trusted)))
+(show (wait server))
+(define server (serve-once (table :certificate "../tls/server.pem" :key "../tls/missing.pem")
+                           (fn (secure) (close secure))))
+(print "the client fails:" (error? (client "localhost" trusted)))
+(show (wait server))
+(define server (serve-once (table :certificate "../tls/server.pem"
+                                  :key "../tls/self-signed-key.pem")
+                           (fn (secure) (close secure))))
+(print "the client fails:" (error? (client "localhost" trusted)))
+(show (wait server))
+(define plain (start (fn () (close (try (accept listener))))))
+(show (client "localhost" (table :trust "../tls/invalid.pem")))
+(print (wait plain))
+
+(print "-- a peer that does not speak TLS")
+(define server
+  (start (fn ()
+           (let (connection (try (accept listener)))
+             (try (write-all connection (buffer "HTTP/1.1 400 Bad Request\r\n\r\n")))
+             (close connection)))))
+(show-kind (client "localhost" trusted))
+(print (wait server))
+(define server (serve-once certificates (fn (secure) (close secure))))
+(define connection (try (connect "127.0.0.1" port 5000)))
+(try (write-all connection (buffer "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")))
+(show (wait server))
+(close connection)
+
+(print "-- a peer that never answers")
+(define silent (start (fn () (let (connection (try (accept listener))) connection))))
+(show (tls-client (try (connect "127.0.0.1" port 100)) "localhost" trusted))
+(close (wait silent))
+
+(close listener)

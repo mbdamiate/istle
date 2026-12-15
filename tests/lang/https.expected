@@ -1,0 +1,11 @@
+-- requests over https
+200 GET /a  from 127.0.0.1
+200 POST /b data from 127.0.0.1
+200 GET /c  from 127.0.0.1
+-- a server that is not trusted
+:untrusted-certificate
+-- plain HTTP to a server of TLS
+:invalid-http
+-- the server goes on
+200 GET /f  from 127.0.0.1
+nil

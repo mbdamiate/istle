@@ -614,7 +614,33 @@ A server that gives the program each connection, or a stream for each body, woul
 - A client that sends a request in several pieces holds a fiber, not a thread, while the server waits for it.
 - The functions of the plugin are slower than in C, and they use global names such as `split` and `read-all`, so a program that gives those another value changes the plugin too.
 - A client opens a connection for each request.
-- TLS, a stream for each body and decoding paths and queries wait for a need.
+- A stream for each body and decoding paths and queries wait for a need. ADR-029 adds TLS.
+
+## ADR-029 — TLS: OpenSSL, in a plugin of streams over streams
+
+**Status:** Accepted
+
+**Context.** Most of the internet speaks HTTPS, so programs need TLS, both to call others and to serve. Nobody should write TLS of their own, so it brings the first dependency of the runtime beyond the C standard library and the operating system; linenoise only serves the REPL. A stream that encrypts another fits ADR-007, and since ADR-015 a plugin can build one stream on top of another from C.
+
+**Decision.** The `tls` plugin, written in C over OpenSSL, offers `tls-client` and `tls-server`. The `istle` executable always loads it.
+
+- **The dependency.** OpenSSL 3.0 or later, linked from the system and found with `pkg-config`: `libssl-dev` on Linux and Homebrew's `openssl` on macOS. Its license is Apache 2.0. Only the API that OpenSSL 3.0 does not deprecate is used, so that OpenSSL 4 builds it too. Without OpenSSL, `make` fails with a message that says so. mbedTLS, copied into the repository as linenoise is, would build everywhere without anything installed, but it cannot read the certificates that the system trusts, and its sources are some hundred thousand lines that every sanitized build would compile.
+- **Memory.** The plugin gives OpenSSL the allocator of the core when it first loads, unless OpenSSL has already allocated, as in a program that embeds Istle and uses OpenSSL itself.
+- **Streams over streams.** `(tls-client stream host options)` and `(tls-server stream options)` take a stream that reads and writes, usually a connection, and give a new stream. They pause the fiber until the handshake ends, so that an untrusted certificate is an error of the function, not of the first read. The new stream owns the one below: closing it sends the closing message of TLS, if it can, and closes the one below; a handshake that fails closes it too. Waits, limits of time and errors of the stream below pass through unchanged. The ABI stays at 3.
+- **Verification.** A client always checks the certificate of the server against the authorities that the system trusts, and against the host, a name or an address. The option `:trust` names a PEM file of more authorities, for tests and private networks. There is no option to skip the check, since it would reach production sooner or later.
+- **Servers.** The options of `tls-server` name a PEM file with the chain of the certificate, `:certificate`, and one with its private key, `:key`. The files are read at each call.
+- **Versions.** TLS 1.2 and 1.3. Renegotiation is refused.
+- **The end.** A stream that ends without the closing message of TLS ends as any other, since many servers close that way. Whoever needs to know that a message arrived whole counts its bytes, as HTTP does with `Content-Length`.
+- **Errors.** `:untrusted-certificate`, with the `:host` and the `:reason` in its context, when the check fails, and `:tls-failure` for anything else of TLS: a handshake or a message that fails, a peer that does not speak TLS, and a certificate or a key that cannot be read, which has the `:file` in its context.
+- **HTTP.** `request-http` accepts URLs of `https://`, with port 443 when it is left out, and `:trust` in the request. `serve-http` takes `(table :tls (table :certificate path :key path))` in its options and speaks TLS on each connection that it accepts. A server that cannot read its certificate or its key is a defect, so the fiber of the connection ends with the error, which nobody receives. The other failures of TLS close the connection, as a request that is not HTTP does. The `http` plugin does not require `tls`, so that a program that embeds Istle without it still has HTTP; there, a URL of `https://` is a fault.
+- **Left out.** TLS before 1.2, certificates of clients, ALPN, resuming sessions, several certificates chosen by name in a server, reloading a certificate and starting TLS in the middle of a conversation.
+
+**Consequences.**
+
+- Building Istle needs OpenSSL installed, and a program that embeds it and leaves out the `tls` plugin does not.
+- A server reads its certificate and its key at each connection.
+- A body read until the end of a connection may arrive cut short without an error, as over TCP.
+- Windows support needs OpenSSL there too.
 
 ## Open questions
 

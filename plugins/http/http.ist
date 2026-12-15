@@ -1,5 +1,5 @@
 ; The http plugin: HTTP/1.1 servers and clients, described in the Istle Naming Guide and in ADR-028.
-; It uses the prelude, networking and text.
+; It uses the prelude, networking and text, and tls for https, as ADR-029 adds.
 ;
 ; Everything is in one let, whose value is a vector with serve-http and request-http. The C part of
 ; the plugin defines those two names, so the others stay private. A local function cannot call
@@ -292,7 +292,7 @@
       ; Answers one request. Gives the bytes left for the next one, nil when the connection is to
       ; close, or an error.
       serve-one
-      (fn (connection handler limit received)
+      (fn (connection handler limit received address)
         (let (head (try (read-head connection received))
               request-line (try (parse-request-line (get head 0)))
               method (get request-line 0)
@@ -312,7 +312,6 @@
                           nil)
               body (try (read-body connection (get head 2) headers limit false))
               question (position-of target "?")
-              address (remote-address connection)
               response (handler (table :method method
                                        :path (if question (slice target 0 question) target)
                                        :query (if question (slice target (+ question 1)) nil)
@@ -330,10 +329,10 @@
 
       ; Answers the requests of a connection until it closes. Gives nil, or an error that the
       ; handler caused, which then has nobody to receive it and ends the program.
-      serve-connection
-      (fn (connection handler limit)
+      serve-stream
+      (fn (connection handler limit address)
         (let (outcome (loop (received (buffer))
-                        (let (next (serve-one connection handler limit received))
+                        (let (next (serve-one connection handler limit received address))
                           (if (and next (not (error? next))) (again next) next)))
               kind (if (error? outcome) (get (error-data outcome) :kind) nil)
               status (get (table :head-too-large 431 :too-large 413 :invalid-http 400
@@ -343,27 +342,41 @@
               closed (close connection))
           (if (= kind :invalid-response) outcome nil)))
 
+      ; Speaks TLS first, with the options of :tls, if there are any. A certificate or a key that
+      ; cannot be read is a defect of the server, so its error ends the program; after any other
+      ; failure of TLS, which closes the connection, there is nobody to answer.
+      serve-connection
+      (fn (connection handler limit tls)
+        (let (address (remote-address connection)
+              stream (if tls (tls-server connection tls) connection))
+          (if (error? stream)
+            (if (has? (or (get (error-data stream) :context) (table)) :file) stream nil)
+            (serve-stream stream handler limit address))))
+
       serve-http
       (fn (listener handler (rest options))
         (let (settings (if (empty? options) (table) (first options))
-              limit (if (has? settings :body-limit) (get settings :body-limit) default-body-limit))
+              limit (if (has? settings :body-limit) (get settings :body-limit) default-body-limit)
+              tls (get settings :tls))
           (loop ()
             (let (connection (try (accept listener)))
               (if connection
                 (do
-                  (start serve-connection connection handler limit)
+                  (start serve-connection connection handler limit tls)
                   (again))
                 nil)))))
 
       ; --- Client ---
 
-      ; Gives the host, the port, the authority and the target of a URL, in a vector.
+      ; Gives the host, the port, the authority, the target of a URL and whether it is of https,
+      ; in a vector.
       parse-url
       (fn (url)
         (let (invalid (error :invalid-url (string "expected a URL such as http://host:port/path, got "
                                                   url)
                              (table :url url))
-              prefix "http://")
+              secure (= (position-of url "https://") 0)
+              prefix (if secure "https://" "http://"))
           (if (not (= (position-of url prefix) 0))
             invalid
             (let (after (slice url (length prefix))
@@ -384,7 +397,7 @@
                   host (if bracket
                          (slice authority 1 bracket)
                          (slice authority 0 (or colon (length authority))))
-                  port (if colon (parse-natural (slice authority (+ colon 1)) 10) 80))
+                  port (if colon (parse-natural (slice authority (+ colon 1)) 10) (if secure 443 80)))
               (if (or (empty? host)
                       (position-of authority "@")
                       (and bracket (not (or (not colon) (= (get (buffer authority) colon) 58))))
@@ -394,7 +407,7 @@
                       (position-of target " ")
                       (not (field-value? target)))
                 invalid
-                [host port authority target])))))
+                [host port authority target secure])))))
 
       client-reserved
       (table "host" true "content-length" true "transfer-encoding" true "connection" true)
@@ -455,9 +468,12 @@
               bytes (try (encode-request method (get url 2) (get url 3)
                                          (or (get request :headers) (table))
                                          (get request :body)))
-              connection (try (if limit
-                                (connect (get url 0) (get url 1) limit)
-                                (connect (get url 0) (get url 1))))
+              plain (try (if limit
+                           (connect (get url 0) (get url 1) limit)
+                           (connect (get url 0) (get url 1))))
+              connection (try (if (get url 4)
+                                (tls-client plain (get url 0) (table :trust (get request :trust)))
+                                plain))
               sent (write-all connection bytes)
               outcome (if (error? sent) sent (read-response connection (= method "HEAD")))
               closed (close connection))

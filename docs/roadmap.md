@@ -27,7 +27,7 @@
 | P18 JSON | P17, an ADR on JSON | **Done (2026-12-14)** |
 | P19 Modules | P18, an ADR replacing ADR-019 | **Done (2026-12-14)** |
 | P20 HTTP | P19, an ADR on HTTP | **Done (2026-12-15)** |
-| P21 TLS | P20, an ADR on the dependency | Draft, to be grilled |
+| P21 TLS | P20, an ADR on the dependency | **Done (2026-12-15)** |
 | P22 System | P19 | Draft, to be grilled |
 | P23 Tooling and documentation | P22 | Draft, to be grilled |
 
@@ -350,17 +350,24 @@
 
 - `listen` uses the backlog of the system, 128 on macOS, so many clients that connect at once can be refused before the server accepts them.
 
-## Draft phases
-
-P21 to P23 are a sketch, not yet grilled with the user. Their goals, scopes, order and open questions change once each one is discussed, before it starts. P20 reached the milestone of an HTTP service that speaks JSON. The license, an open item of *Istle Tech Stack*, can be chosen at any time, and Windows waits until after P21.
-
-### P21 TLS
+## P21 TLS
 
 **Goal:** talking to the internet as it is.
 
-**Scope:** a TLS stream over a connection.
+**Scope:**
 
-**Open questions:** the dependency, OpenSSL or mbedTLS, the first beyond linenoise, with its license and its effect on CI.
+- The `tls` plugin, written in C over OpenSSL 3.0 or later, with the functions marked P21 in *Istle Naming Guide*, as ADR-029 describes. The `istle` executable always loads it.
+- Clients check the certificate of the server against the authorities of the system, or more of them in a PEM file. Servers read their certificate and key from PEM files.
+- `request-http` accepts URLs of `https://`, and `serve-http` speaks TLS with the option `:tls`.
+- `make` finds OpenSSL with `pkg-config`, or in Homebrew, and CI installs it.
+- The public API does not change. The ABI stays at 3.
+- Left out: TLS before 1.2, certificates of clients, ALPN, resuming sessions, several certificates chosen by name in a server, reloading a certificate and starting TLS in the middle of a conversation.
+
+**Done when:** a TLS client and a TLS server exchange data in the same program, with no access to the network; `request-http` talks to `serve-http` over `https://`; a certificate that no authority of `:trust` signed, or that was made for another host, gives `:untrusted-certificate`; an invalid PEM file and a peer that does not speak TLS give `:tls-failure`; closing a TLS stream closes its connection; `make stress` runs hundreds of TLS connections at once; `make fuzz` covers random bytes received by a TLS server; `make stress` and `make fuzz` pass.
+
+## Draft phases
+
+P22 and P23 are a sketch, not yet grilled with the user. Their goals, scopes, order and open questions change once each one is discussed, before it starts. P20 reached the milestone of an HTTP service that speaks JSON, and P21 that of talking to the internet over HTTPS. The license and Windows, open items of *Istle Tech Stack*, can be taken up at any time.
 
 ### P22 System
 

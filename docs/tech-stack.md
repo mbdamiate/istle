@@ -11,6 +11,7 @@
 | Event loop | kqueue on macOS, epoll on Linux, only in the `event-loop` plugin |
 | Names of hosts | `getaddrinfo` in POSIX threads, only in the `networking` plugin |
 | Random bytes | `getentropy`, only in the `randomness` plugin and in `cli/` |
+| TLS | OpenSSL 3.0 or later, only in the `tls` plugin |
 | CI | GitHub Actions |
 
 ## Compiler flags
@@ -18,6 +19,7 @@
 - Always: `-std=c11 -Wall -Wextra -Wpedantic -Werror`
 - Always, when linking too: `-pthread`, for the `networking` plugin
 - Always when linking: `-lm`, for the rounding functions of the core, which Linux keeps in a library of its own
+- For the `tls` plugin and when linking: the flags of OpenSSL, from `pkg-config openssl`, or else `-I` and `-L` of Homebrew's `openssl`, then `-lssl -lcrypto`
 - `make`: `-O2 -g`
 - `make test`: `-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -g -O1`
 
@@ -36,6 +38,19 @@ The `repl` plugin uses [linenoise](https://github.com/antirez/linenoise) for lin
 
 It was preferred over isocline, which is over four times larger and documents no way to read without blocking, and over GNU readline, whose license is the GPL.
 
+## OpenSSL
+
+The `tls` plugin uses [OpenSSL](https://openssl-library.org) for TLS (ADR-029). It is the only dependency of the runtime beyond the C standard library and the operating system, and the only one that is not copied into the repository.
+
+- **Version:** 3.0 or later. The plugin uses only the API that 3.0 does not deprecate, with `OPENSSL_API_COMPAT` at 30000 and `OPENSSL_NO_DEPRECATED`, so OpenSSL 4 builds it too. Development uses Homebrew's `openssl`, 4.1 in December 2026; CI uses the one of each runner.
+- **License:** Apache 2.0.
+- **Installing:** `apt install libssl-dev` on Debian and Ubuntu, and `brew install openssl` on macOS, whose own LibreSSL has no headers. Without OpenSSL, `make` stops with a message that says so.
+- **Finding it:** `make` asks `pkg-config openssl`, and without `pkg-config` uses `brew --prefix openssl`. `OPENSSL_CFLAGS` and `OPENSSL_LIBS` on the command line of `make` replace both.
+- **Memory:** the plugin gives OpenSSL the allocator of the core, unless OpenSSL has already allocated.
+- **Certificates of the tests:** `tests/tls/` holds an authority, a certificate that it signed for `localhost`, `127.0.0.1` and `::1`, its key, a certificate that signs itself with its own key, and a file that is not PEM. The certificates are valid for a hundred years, and `tests/tls/make-certificates.sh` makes them again. The key of the authority is not kept.
+
+It was preferred over mbedTLS, which cannot read the certificates that the system trusts, and whose sources would be copied into the repository and compiled with the sanitizers in every build.
+
 ## Plugins written in Istle
 
 The Makefile turns the source of `prelude`, `sequences` and `http`, such as `plugins/prelude/prelude.ist`, into a list of bytes with `od` and `sed`, in `build/generated/`, and the plugin includes it. C11 has no `#embed`, and compilers may refuse string literals as long as those files.
@@ -51,17 +66,19 @@ The Makefile turns the source of `prelude`, `sequences` and `http`, such as `plu
 - **Hash:** `tests/table_test.c` compares SipHash-1-3 with values from CPython, which uses the same function.
 - **Order of tables:** C tests create contexts with the fixed seed, but the language tests run with a random one, so their output must not depend on the order of the pairs of a table.
 - **Files:** `tests/files_test.c` works in a temporary directory of its own, which it removes.
+- **TLS:** `tests/tls_test.c` and the language tests talk TLS only inside the machine, with the certificates of `tests/tls/`.
 - **Networking:** `tests/networking_test.c` only connects inside the machine, partly to sockets that the test itself handles. It looks up `localhost` and a name under `.invalid`, which never exists, though some systems need a network to say so. Connecting past the limit of time is only tested on Linux, because macOS refuses the connections that a full queue leaves waiting on Linux. No test provokes `:unreachable` or `:permission-denied`, which depend on the machine.
 - **REPL in a terminal:** `tests/repl_test.c` types into a pseudo-terminal.
 
 ## Fuzzing
 
-`tests/fuzz_test.c` runs code that nobody wrote, with the sanitizers: the programs of `tests/lang/` with random changes, random calls that share their values, random values that are written and read back, and random documents read as JSON. Besides crashes and leaks, it checks that:
+`tests/fuzz_test.c` runs code that nobody wrote, with the sanitizers: the programs of `tests/lang/` with random changes, random calls that share their values, random values that are written and read back, and random documents read as JSON, and random bytes received by a TLS server. Besides crashes and leaks, it checks that:
 
 - a value never changes, whatever is made from it
 - a value read back is equal to the one written, with the same hash
 - a context goes on working after any fault
 - a document read as JSON gives a value or an error, never a fault, and a value written as JSON reads back as itself
+- random bytes received by a TLS server give an error, never a fault
 
 Each case runs in a process of its own and depends only on its seed and on the files in `tests/lang/`. A failure shows the seed and the command that repeats it. `make test` runs 400 cases, always the same ones, and `make fuzz` runs for a minute; `make fuzz FUZZ_SECONDS=600 FUZZ_SEED=1000000` goes further. A changed program may repeat forever, so it stops after two seconds without failing.
 
@@ -69,7 +86,7 @@ It was preferred over libFuzzer, which Apple clang does not ship.
 
 ## Stress tests
 
-`make stress` runs `tests/stress.c`, with the sanitizers: thousands of fibers with timers and pipes, copies of many megabytes, a server with a hundred clients at once, contexts created and destroyed with fibers in the middle of a wait, a text of many lines split and read as numbers, a JSON document of several megabytes written and read back, and large tables and vectors compared with simple arrays. It checks results and never times, which it only shows.
+`make stress` runs `tests/stress.c`, with the sanitizers: thousands of fibers with timers and pipes, copies of many megabytes, a server with a hundred clients at once, contexts created and destroyed with fibers in the middle of a wait, a text of many lines split and read as numbers, a JSON document of several megabytes written and read back, hundreds of TLS connections at once, and large tables and vectors compared with simple arrays. It checks results and never times, which it only shows.
 
 ## Coverage
 
@@ -87,7 +104,7 @@ LLVM style with 4-space indentation and 100 columns. `make format-check` require
 
 ## CI
 
-On each pull request and each push to `main`, one Linux job with clang and one with gcc run `make`, `make test` and `make format-check`. The one with clang also runs `make stress` and `make fuzz`.
+On each pull request and each push to `main`, after installing OpenSSL, one Linux job with clang and one with gcc run `make`, `make test` and `make format-check`. The one with clang also runs `make stress` and `make fuzz`.
 
 On each push to `main`, a macOS job with clang runs `make` and `make test`. It does not run on pull requests, because macOS runners can stay in the queue for long and cost more. Development happens on macOS, where `make test` runs before each pull request.
 

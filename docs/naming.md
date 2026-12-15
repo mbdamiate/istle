@@ -569,9 +569,46 @@ This service greets in JSON whoever sends a name, and a client asks it in the sa
 - The plugin answers by itself, and then closes the connection: 400 for a request that is not valid HTTP, 431 for a head larger than 64 KiB and 413 for a body larger than the limit. The limit is 1 MiB, or `(table :body-limit bytes)` in the options.
 - The limit of time of the listener covers each wait for a request. Without one, a connection that stays open waits for as long as the client wants.
 - A request for `request-http` has the `:url`, such as `"http://host:8080/path?query"`, and optionally the `:method`, `"GET"` when left out, `:headers`, `:body` and a `:limit` of time, as `connect` takes. The port is 80 when left out, and an address of IPv6 goes between brackets.
+- A URL of `https://` speaks TLS, with port 443 when it is left out, and the request may have `:trust`, as `tls-client` takes (P21).
+- `(table :tls (table :certificate path :key path))` in the options of `serve-http` makes it speak TLS on each connection, as `tls-server` does (P21). A server that cannot read its certificate or its key is a fault, at the first connection; any other failure of TLS closes the connection.
 - The plugin writes `host`, `content-length` and `connection` itself, and the headers of a request cannot have them, nor `transfer-encoding`.
 - A response of `request-http` has the `:status`, the `:headers` and the `:body`, a buffer. A status of 4xx or 5xx is a response like any other.
-- `request-http` gives an error of the kind `:invalid-url`, with the `:url` in its context, for a URL that is not of `http://`; `:invalid-request` for a method that is not a word, or headers or a body that cannot be sent; and `:invalid-http` for a response that is not valid HTTP. Errors of the connection come from `networking`.
+- `request-http` gives an error of the kind `:invalid-url`, with the `:url` in its context, for a URL that is not of `http://` or `https://`; `:invalid-request` for a method that is not a word, or headers or a body that cannot be sent; and `:invalid-http` for a response that is not valid HTTP. Errors of the connection come from `networking`, and those of TLS from `tls`.
+
+## TLS
+
+The `tls` plugin adds these functions, written in C over OpenSSL. ADR-029 in *Istle ADRs* explains their choices.
+
+| Name | Meaning | Phase |
+| --- | --- | --- |
+| `tls-client` | `(tls-client stream host options)`: speaks TLS as a client over a stream that reads and writes, usually a connection, and gives a new stream once the certificate of the host is checked. The options are optional | P21 |
+| `tls-server` | `(tls-server stream options)`: speaks TLS as a server over a stream that reads and writes, with the certificate and the key that the options name, and gives a new stream once the client has started | P21 |
+
+This client and this server talk in the same program, with a certificate that the server's own authority signed:
+
+```lisp
+(define listener (try (listen "127.0.0.1" 8443 60000)))
+(define server
+  (start (fn ()
+           (let (connection (try (accept listener))
+                 secure (try (tls-server connection (table :certificate "server.pem"
+                                                           :key "server-key.pem"))))
+             (try (write-all secure (buffer "hello")))
+             (close secure)))))
+
+(define secure
+  (try (tls-client (try (connect "localhost" 8443 60000)) "localhost"
+                   (table :trust "authority.pem"))))
+(print (string (try (read-all secure))))
+(close secure)
+(close listener)
+```
+
+- Both functions pause the fiber until the handshake ends. The new stream owns the one below: closing it sends the closing message of TLS, if it can, and closes the one below, and a handshake that fails closes the one below too.
+- The client checks the certificate against the authorities that the system trusts, and against the host, a name or an address as numbers. `(table :trust path)` in the options adds the authorities of a PEM file. Nothing skips the check.
+- The options of `tls-server` are `:certificate`, a PEM file with the certificate followed by those of the authorities between it and the root, and `:key`, a PEM file with its private key. They are read at each call.
+- TLS 1.2 and 1.3. A stream that ends without the closing message of TLS ends as any other.
+- Limits of time and errors of the stream below pass through unchanged. The errors of TLS have the kinds `:untrusted-certificate`, with the `:host` and the `:reason` in their context, when the certificate fails the check, and `:tls-failure` for everything else, with the `:file` in their context when a certificate or a key cannot be read.
 
 ## Plugin functions and values
 

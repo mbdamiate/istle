@@ -958,7 +958,7 @@ static istle_status expand(istle_context *context, size_t count, const istle_val
         return ISTLE_FAULT;
     }
     struct node form = {.first = arguments[0]->value};
-    if (core_expand(context, &form, &expanded) != ISTLE_OK) {
+    if (core_expand(context, &form, false, &expanded) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     *result = core_handle(context, core_retain(expanded->first));

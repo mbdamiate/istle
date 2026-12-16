@@ -58,7 +58,7 @@ static void test_deep_values(void) {
 
     struct frame *frame = NULL;
     for (size_t i = 0; i < 200000; i++) {
-        frame = core_frame_new(frame, NULL, core_nil());
+        frame = core_frame_new(frame, 1);
     }
     core_release_object(frame);
 }

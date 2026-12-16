@@ -109,10 +109,14 @@ struct node *core_node_new(struct value first, struct node *rest) {
     return node;
 }
 
-struct frame *core_frame_new(struct frame *parent, const struct symbol *name, struct value value) {
-    struct frame *frame = istle_allocate(sizeof *frame);
-    *frame = (struct frame){
-        .object = core_object(OBJECT_FRAME), .parent = parent, .name = name, .value = value};
+struct frame *core_frame_new(struct frame *parent, size_t count) {
+    struct frame *frame = istle_allocate(sizeof *frame + count * sizeof frame->slots[0]);
+    frame->object = core_object(OBJECT_FRAME);
+    frame->parent = parent;
+    frame->count = count;
+    for (size_t i = 0; i < count; i++) {
+        frame->slots[i] = core_nil();
+    }
     return frame;
 }
 
@@ -124,6 +128,9 @@ struct function *core_function_new(istle_function *native, struct node *paramete
                                   .parameters = parameters,
                                   .body = body,
                                   .scope = scope};
+    for (const struct node *node = parameters; node != NULL; node = node->rest) {
+        function->parameter_count++;
+    }
     return function;
 }
 
@@ -214,7 +221,9 @@ void core_release_object(void *pointer) {
             break;
         case OBJECT_FRAME: {
             struct frame *frame = (struct frame *)object;
-            drop(core_counted_object(frame->value), &dead);
+            for (size_t i = 0; i < frame->count; i++) {
+                drop(core_counted_object(frame->slots[i]), &dead);
+            }
             drop(frame->parent, &dead);
             break;
         }

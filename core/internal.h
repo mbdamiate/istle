@@ -40,15 +40,24 @@ struct object {
  * the context and are not counted, and neither are keywords, which share the structure of the
  * symbol of the same name. The empty list has no object.
  */
+/*
+ * In resolved code only (ADR-032): a local name, found by its place in the frames of its scope.
+ * Programs and plugins never see it, and it has no object.
+ */
+#define CORE_LOCAL ((istle_type)(ISTLE_CHANNEL + 1))
+#define CORE_MAX_SLOTS 65535 /* names that one form binds */
+
 struct value {
     istle_type type;
+    uint16_t depth; /* of a local name: how many frames out from the innermost */
+    uint16_t slot;  /* of a local name: which slot of that frame */
     union {
         bool boolean;
         int64_t integer;
         double floating; /* always finite */
         struct object *object;
         struct string *string; /* of a buffer too */
-        struct symbol *symbol; /* of a keyword too */
+        struct symbol *symbol; /* of a keyword and of a local name too */
         struct node *list;     /* of an error too */
         struct vector *vector;
         struct table *table;
@@ -204,11 +213,12 @@ struct cursor {
 };
 
 /* One local name. Frames are chained from the innermost name outwards. */
+/* The values of the names that one form binds: a call, a let, or one turn of a loop (ADR-032). */
 struct frame {
     struct object object;
     struct frame *parent;
-    const struct symbol *name;
-    struct value value;
+    size_t count;
+    struct value slots[]; /* nil until bound */
 };
 
 /*
@@ -227,6 +237,7 @@ struct function {
     struct node *parameters;
     struct node *body;
     struct frame *scope;
+    size_t parameter_count;    /* the slots of the frame of a call */
     const struct symbol *name; /* the first that define gave it, for messages of faults; or NULL */
 };
 
@@ -291,6 +302,7 @@ struct activation {
     const struct node *loop;  /* the loop whose body this is in tail position of, if any */
     struct frame *loop_scope; /* owned; the scope around that loop */
     size_t base;              /* where its values start, among those of the fiber */
+    size_t bound;             /* the slots of the frame of a let or a loop filled so far */
 };
 
 enum fiber_state {
@@ -489,7 +501,7 @@ struct string *core_string_new(size_t length); /* the caller fills in the bytes 
  */
 struct string *core_buffer_extend(const struct string *first, size_t more);
 struct node *core_node_new(struct value first, struct node *rest);
-struct frame *core_frame_new(struct frame *parent, const struct symbol *name, struct value value);
+struct frame *core_frame_new(struct frame *parent, size_t count); /* takes over the parent */
 struct function *core_function_new(istle_function *native, struct node *parameters,
                                    struct node *body, struct frame *scope);
 
@@ -719,7 +731,12 @@ istle_function core_wait;
 istle_function core_pause;
 
 /* expand.c: copies a node by itself, with the macros in its first element expanded. */
-istle_status core_expand(istle_context *context, const struct node *at, struct node **result);
+/*
+ * Copies the expression with its macros expanded. To evaluate it, the copy is also resolved: its
+ * local names become their places in the frames (ADR-032).
+ */
+istle_status core_expand(istle_context *context, const struct node *at, bool resolve,
+                         struct node **result);
 
 /* template.c */
 

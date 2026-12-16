@@ -36,35 +36,36 @@ static bool is_true(struct value value) {
     return value.type != ISTLE_NIL && !(value.type == ISTLE_BOOLEAN && !value.as.boolean);
 }
 
-/* NULL when the name is not local. */
-static const struct frame *find_local(const struct symbol *name, const struct frame *scope) {
-    while (scope != NULL && scope->name != name) {
-        scope = scope->parent;
-    }
-    return scope;
-}
-
 /* How much of a name to show in a message: a unique one without its number. */
 static int shown_length(const struct symbol *name) { return (int)strcspn(name->name, "."); }
 
-static istle_status look_up(istle_context *context, const struct symbol *name,
-                            const struct frame *scope, struct value *result) {
-    const struct frame *local = find_local(name, scope);
-    if (local != NULL) {
-        *result = core_retain(local->value);
+/* Finds a local name by its place (ADR-032), or a global one by its symbol. */
+static istle_status look_up(istle_context *context, struct value name, const struct frame *scope,
+                            struct value *result) {
+    if (name.type == CORE_LOCAL) {
+        for (uint16_t depth = name.depth; depth > 0; depth--) {
+            scope = scope->parent;
+        }
+        *result = core_retain(scope->slots[name.slot]);
         return ISTLE_OK;
     }
-    if (name->special != NOT_SPECIAL) {
-        return core_fault(context, "%s is a special form, not a value", name->name);
+    const struct symbol *symbol = name.as.symbol;
+    if (symbol->special != NOT_SPECIAL) {
+        return core_fault(context, "%s is a special form, not a value", symbol->name);
     }
-    if (!name->defined) {
-        return core_fault(context, "undefined name: %.*s", shown_length(name), name->name);
+    if (!symbol->defined) {
+        return core_fault(context, "undefined name: %.*s", shown_length(symbol), symbol->name);
     }
-    if (name->macro) {
-        return core_fault(context, "%.*s is a macro, not a value", shown_length(name), name->name);
+    if (symbol->macro) {
+        return core_fault(context, "%.*s is a macro, not a value", shown_length(symbol),
+                          symbol->name);
     }
-    *result = core_retain(name->global);
+    *result = core_retain(symbol->global);
     return ISTLE_OK;
+}
+
+static bool is_name(struct value form) {
+    return form.type == ISTLE_SYMBOL || form.type == CORE_LOCAL;
 }
 
 static istle_status check_name(istle_context *context, struct value name) {
@@ -249,8 +250,8 @@ static enum step ask(struct evaluator *evaluator, const struct node *at) {
     struct value form = at->first;
     istle_status status = ISTLE_OK;
     const struct activation *activation = innermost(evaluator);
-    if (form.type == ISTLE_SYMBOL) {
-        status = look_up(evaluator->context, form.as.symbol, activation->scope, &evaluator->value);
+    if (is_name(form)) {
+        status = look_up(evaluator->context, form, activation->scope, &evaluator->value);
     } else if (form.type != ISTLE_VECTOR && (form.type != ISTLE_LIST || form.as.list == NULL)) {
         evaluator->value = core_retain(form);
     } else if (evaluator->fiber->activation_count == CORE_MAX_EVALUATION_DEPTH) {
@@ -362,6 +363,8 @@ static enum step start_let(struct evaluator *evaluator, const struct node *opera
     if (activation->place == TOP_LEVEL) {
         activation->place = INSIDE_LET;
     }
+    activation->scope = core_frame_new(activation->scope, list_length(operands->first.as.list) / 2);
+    activation->bound = 0;
     activation->work = WORK_LET;
     activation->next = operands->first.as.list;
     return bind_names(evaluator);
@@ -563,13 +566,10 @@ static enum step finish_again(struct evaluator *evaluator) {
     struct fiber *fiber = evaluator->fiber;
     struct activation *activation = innermost(evaluator);
     const struct node *loop = activation->loop->first.as.list;
-    struct frame *scope = activation->loop_scope;
-    core_retain_object(scope);
-    size_t next = activation->base;
-    for (const struct node *name = loop->rest->first.as.list; name != NULL;
-         name = name->rest->rest) {
-        scope = core_frame_new(scope, name->first.as.symbol, fiber->values[next++]);
-    }
+    core_retain_object(activation->loop_scope);
+    size_t count = fiber->value_count - activation->base;
+    struct frame *scope = core_frame_new(activation->loop_scope, count);
+    memcpy(scope->slots, fiber->values + activation->base, count * sizeof scope->slots[0]);
     fiber->value_count = activation->base;
     core_release_object(activation->scope);
     activation->scope = scope;
@@ -622,8 +622,7 @@ static enum step start_template(struct evaluator *evaluator, const struct node *
 
 /* Here the first value is the function. */
 static enum step start_call(struct evaluator *evaluator, const struct node *call) {
-    if (call->first.type == ISTLE_SYMBOL && call->first.as.symbol->macro &&
-        find_local(call->first.as.symbol, innermost(evaluator)->scope) == NULL) {
+    if (call->first.type == ISTLE_SYMBOL && call->first.as.symbol->macro) {
         core_fault(evaluator->context,
                    "%s is a macro, and was not defined before the whole expression",
                    call->first.as.symbol->name);
@@ -657,7 +656,7 @@ static istle_status check_call(istle_context *context, struct value function,
     if (function.type != ISTLE_FUNCTION) {
         return core_fault(context, "cannot call %s", core_type_name(function.type));
     }
-    bool named = call->first.type == ISTLE_SYMBOL;
+    bool named = is_name(call->first);
     return core_check_argument_count(context, named ? call->first.as.symbol->name : "",
                                      named ? ": " : "", function.as.function,
                                      list_length(call->rest));
@@ -670,9 +669,10 @@ static istle_status check_call(istle_context *context, struct value function,
 static struct frame *bind_arguments(istle_context *context, struct fiber *fiber,
                                     const struct function *function, size_t base,
                                     const struct node *code) {
-    struct frame *scope = function->scope;
-    core_retain_object(scope);
+    core_retain_object(function->scope);
+    struct frame *scope = core_frame_new(function->scope, function->parameter_count);
     size_t next = base;
+    size_t slot = 0;
     for (const struct node *node = function->parameters; node != NULL; node = node->rest) {
         struct value argument;
         if (!core_is_rest_parameter(context, node->first)) {
@@ -688,7 +688,7 @@ static struct frame *bind_arguments(istle_context *context, struct fiber *fiber,
             }
             argument = core_list(others);
         }
-        scope = core_frame_new(scope, parameter_name(context, node->first).as.symbol, argument);
+        scope->slots[slot++] = argument;
     }
     fiber->value_count = base;
     return scope;
@@ -844,8 +844,7 @@ static enum step receive(struct evaluator *evaluator) {
         core_define(activation->at->first.as.list->rest->first.as.symbol, core_retain(value));
         return give(evaluator, value);
     case WORK_LET:
-        activation->scope =
-            core_frame_new(activation->scope, activation->next->first.as.symbol, value);
+        activation->scope->slots[activation->bound++] = value;
         activation->next = activation->next->rest->rest;
         return bind_names(evaluator);
     case WORK_IF:
@@ -912,9 +911,9 @@ static enum step start_list(struct evaluator *evaluator, const struct node *list
 static enum step start(struct evaluator *evaluator) {
     const struct activation *activation = innermost(evaluator);
     struct value form = activation->at->first;
-    if (form.type == ISTLE_SYMBOL) {
+    if (is_name(form)) {
         struct value value;
-        if (look_up(evaluator->context, form.as.symbol, activation->scope, &value) != ISTLE_OK) {
+        if (look_up(evaluator->context, form, activation->scope, &value) != ISTLE_OK) {
             return STEP_FAULT;
         }
         return give(evaluator, value);

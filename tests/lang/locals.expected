@@ -1,0 +1,8 @@
+(20 3)
+(1 2 (2 3))
+[10 11 12]
+10
+(let (x 1) x) (fn (y) y)
+42
+locals.ist:13:28: g: expected 1 argument, got 2
+exit status 1

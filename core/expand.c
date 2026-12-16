@@ -17,22 +17,62 @@ enum text {
 
 struct expander {
     istle_context *context;
+    bool resolve;                 /* whether local names become their places (ADR-032) */
     struct position origin;       /* the macro call that the current code comes from, if any */
     const struct symbol **locals; /* names around the current code, which hide macros */
-    size_t count;
+    size_t count;                 /* NULL for one that is not a name, which faults when it runs */
     size_t capacity;
+    size_t *frames; /* where the names of each form around the current code start in locals */
+    size_t frame_count;
+    size_t frame_capacity;
 };
 
 static istle_status expand(struct expander *expander, enum text text, struct value form,
                            struct position *position, struct value *result);
 
-static void add_local(struct expander *expander, struct value name) {
-    if (name.type != ISTLE_SYMBOL) {
-        return; /* a fault, which the evaluator reports */
+/* Starts the names of a form, which the evaluator keeps in a frame of its own. */
+static void open_frame(struct expander *expander) {
+    expander->frames = core_make_room(expander->frames, expander->frame_count,
+                                      &expander->frame_capacity, sizeof expander->frames[0]);
+    expander->frames[expander->frame_count++] = expander->count;
+}
+
+static void close_frame(struct expander *expander) {
+    expander->count = expander->frames[--expander->frame_count];
+}
+
+/* Every name takes a slot, so that the slots follow the order of the names. */
+static istle_status add_local(struct expander *expander, struct value name) {
+    size_t start = expander->frame_count == 0 ? 0 : expander->frames[expander->frame_count - 1];
+    if (expander->count - start == CORE_MAX_SLOTS) {
+        return core_fault(expander->context, "a form binds more than %d names", CORE_MAX_SLOTS);
     }
     expander->locals = core_make_room(expander->locals, expander->count, &expander->capacity,
                                       sizeof expander->locals[0]);
-    expander->locals[expander->count++] = name.as.symbol;
+    expander->locals[expander->count++] = name.type == ISTLE_SYMBOL ? name.as.symbol : NULL;
+    return ISTLE_OK;
+}
+
+/* The place of a local name, or the name itself, which is global. */
+static struct value resolve_name(const struct expander *expander, struct value name) {
+    if (!expander->resolve || name.as.symbol->special != NOT_SPECIAL) {
+        return name;
+    }
+    size_t i = expander->count;
+    while (i > 0 && expander->locals[i - 1] != name.as.symbol) {
+        i--;
+    }
+    if (i == 0) {
+        return name;
+    }
+    size_t frame = expander->frame_count;
+    while (expander->frames[frame - 1] > i - 1) {
+        frame--;
+    }
+    return (struct value){.type = CORE_LOCAL,
+                          .depth = (uint16_t)(expander->frame_count - frame),
+                          .slot = (uint16_t)(i - 1 - expander->frames[frame - 1]),
+                          .as.symbol = name.as.symbol};
 }
 
 static bool is_macro(const struct expander *expander, struct value name) {
@@ -99,14 +139,18 @@ static istle_status expand_operands(struct expander *expander, enum text text,
 static istle_status expand_function(struct expander *expander, const struct node *call,
                                     struct node **result) {
     const struct node *parameters = call->rest;
-    size_t outer = expander->count;
-    for (const struct node *node = parameters->first.as.list; node != NULL; node = node->rest) {
+    open_frame(expander);
+    istle_status status = ISTLE_OK;
+    for (const struct node *node = parameters->first.as.list; node != NULL && status == ISTLE_OK;
+         node = node->rest) {
         bool rest = core_is_rest_parameter(expander->context, node->first);
-        add_local(expander, rest ? node->first.as.list->rest->first : node->first);
+        status = add_local(expander, rest ? node->first.as.list->rest->first : node->first);
     }
-    struct node *body;
-    istle_status status = expand_elements(expander, CODE, parameters->rest, &body);
-    expander->count = outer;
+    struct node *body = NULL;
+    if (status == ISTLE_OK) {
+        status = expand_elements(expander, CODE, parameters->rest, &body);
+    }
+    close_frame(expander);
     if (status == ISTLE_OK) {
         *result = copy_element(call, copy_element(parameters, body));
     }
@@ -132,7 +176,10 @@ static istle_status expand_bindings(struct expander *expander, const struct node
             tail = &(*tail)->rest;
             bindings = bindings->rest;
         }
-        add_local(expander, name->first);
+        if (add_local(expander, name->first) != ISTLE_OK) {
+            core_release_object(first);
+            return ISTLE_FAULT;
+        }
     }
     *result = first;
     return ISTLE_OK;
@@ -140,7 +187,7 @@ static istle_status expand_bindings(struct expander *expander, const struct node
 
 static istle_status expand_let(struct expander *expander, const struct node *call,
                                struct node **result) {
-    size_t outer = expander->count;
+    open_frame(expander);
     struct node *bindings;
     istle_status status = expand_bindings(expander, call->rest->first.as.list, &bindings);
     if (status == ISTLE_OK) {
@@ -154,7 +201,7 @@ static istle_status expand_let(struct expander *expander, const struct node *cal
             core_release_object(bindings);
         }
     }
-    expander->count = outer;
+    close_frame(expander);
     return status;
 }
 
@@ -204,6 +251,16 @@ static istle_status expand_code(struct expander *expander, const struct node *ca
             return expand_let(expander, call, result);
         }
         break;
+    case SPECIAL_DEFINE: /* the name is global, as define is only allowed outside fn and let */
+        if (call->rest != NULL) {
+            struct node *value;
+            if (expand_elements(expander, CODE, call->rest->rest, &value) != ISTLE_OK) {
+                return ISTLE_FAULT;
+            }
+            *result = copy_element(call, copy_element(call->rest, value));
+            return ISTLE_OK;
+        }
+        break;
     default:
         break;
     }
@@ -240,6 +297,10 @@ static istle_status expand(struct expander *expander, enum text text, struct val
     istle_context *context = expander->context;
     *position = text == DATA ? (struct position){0} : find_position(expander, form, *position);
     bool is_list = form.type == ISTLE_LIST && form.as.list != NULL;
+    if (text == CODE && form.type == ISTLE_SYMBOL) {
+        *result = resolve_name(expander, form);
+        return ISTLE_OK;
+    }
     if (!is_list && form.type != ISTLE_VECTOR) {
         *result = core_retain(form);
         return ISTLE_OK;
@@ -265,15 +326,17 @@ static istle_status expand(struct expander *expander, enum text text, struct val
     return status;
 }
 
-istle_status core_expand(istle_context *context, const struct node *at, struct node **result) {
+istle_status core_expand(istle_context *context, const struct node *at, bool resolve,
+                         struct node **result) {
     if (core_enter(context, "macro expansion") != ISTLE_OK) {
         core_locate_fault(context, at->position);
         return ISTLE_FAULT;
     }
-    struct expander expander = {.context = context};
+    struct expander expander = {.context = context, .resolve = resolve};
     struct node single = {.first = at->first, .position = at->position};
     istle_status status = expand_elements(&expander, CODE, &single, result);
     istle_free(expander.locals);
+    istle_free(expander.frames);
     context->depth--;
     return status;
 }

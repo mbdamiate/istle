@@ -704,17 +704,17 @@ Named time zones could come from the files of the system, but they would put I/O
 
 **Decision.**
 
-- **Frames.** A frame holds the values of all the names of one form: the parameters of a call, the names of a `let`, or those of one turn of a `loop`. Its parent is the frame of the form around it, and a function keeps the frame where it was made, as now.
+- **Frames.** A frame holds the values of all the parameters of a call, or of all the names of one turn of a `loop`. Each name of a `let`, and of the start of a `loop`, has a frame of its own, made once its value is known: a function made in that value keeps the frames before it, and would otherwise keep the frame that holds it, a cycle that reference counting never frees (ADR-005). When the names at the start of a `loop` are all bound, they go into a single frame, as each turn gives. A frame's parent is that of the form around it, and a function keeps the frame where it was made, as before.
 - **Resolution.** After a whole top-level form is expanded, and before it runs, the core makes a resolved copy of it. Each name that a `fn`, `let` or `loop` binds becomes, where it is used, a reference to its place: how many frames out, and which slot. Every other name stays its symbol, which is global, so it is found without walking frames.
 - **Programs never see resolved code.** The copy is internal to the evaluator. What `quote` and `template` give, what `expand` gives, and the arguments of macros are the forms as read and expanded, which resolution does not change. A form that resolution does not understand, such as a `let` without a list of names, is copied as it is, and faults when it runs, with the same message as now.
-- **Order of `let`.** A name of a `let` sees those before it in the same `let`, which fill its frame one at a time. A name bound twice in the same form refers to the last binding before the use.
+- **Order of `let`.** A name of a `let` sees those before it in the same `let`. A name bound twice in the same form refers to the last binding before the use.
 - **Faults.** A name that is neither local nor defined still faults when it runs, as `undefined name`, so a program may use a global that a later top-level form defines.
 
 The evaluator could instead cache the position in each node of the code, but code nodes are values that a program can hold, and a macro can put the same list in code and in data. A pass that resolves every function when `fn` runs would repeat the work at each closure.
 
 **Consequences.**
 
-- A call allocates one frame, whatever the number of parameters, and a global name costs no walk through local frames.
+- A call and a turn of a `loop` allocate one frame, whatever the number of names, and a global name costs no walk through local frames. A `let` still allocates a frame for each name.
 - Each top-level form is copied once before it runs; code written in a REPL or read from a module is resolved the same way.
 - The resolved copy is a first step that bytecode could replace (ADR-016), as it already decides where each name lives.
 - The C stack is used by resolution as by expansion, with the same limit of nesting.

@@ -346,10 +346,29 @@ static enum step start_define(struct evaluator *evaluator, const struct node *op
     return ask(evaluator, operands->rest);
 }
 
+/*
+ * Gives the names of a loop, each in a frame of its own while they were bound, a single frame, as
+ * again does for each turn (ADR-032).
+ */
+static void join_loop_names(struct activation *activation) {
+    size_t count = list_length(activation->at->first.as.list->rest->first.as.list) / 2;
+    core_retain_object(activation->loop_scope);
+    struct frame *joined = core_frame_new(activation->loop_scope, count);
+    const struct frame *bound = activation->scope;
+    for (size_t i = count; i > 0; i--, bound = bound->parent) {
+        joined->slots[i - 1] = core_retain(bound->slots[0]);
+    }
+    core_release_object(activation->scope);
+    activation->scope = joined;
+}
+
 /* Goes on from the binding that comes next. */
 static enum step bind_names(struct evaluator *evaluator) {
-    const struct activation *activation = innermost(evaluator);
+    struct activation *activation = innermost(evaluator);
     if (activation->next == NULL) {
+        if (activation->loop == activation->at) {
+            join_loop_names(activation);
+        }
         return start_body(evaluator, activation->at->first.as.list->rest->rest);
     }
     if (check_name(evaluator->context, activation->next->first) != ISTLE_OK) {
@@ -372,8 +391,6 @@ static enum step start_let(struct evaluator *evaluator, const struct node *opera
     if (activation->place == TOP_LEVEL) {
         activation->place = INSIDE_LET;
     }
-    activation->scope = core_frame_new(activation->scope, list_length(operands->first.as.list) / 2);
-    activation->bound = 0;
     activation->work = WORK_LET;
     activation->next = operands->first.as.list;
     return bind_names(evaluator);
@@ -875,7 +892,9 @@ static enum step receive(struct evaluator *evaluator) {
         core_define(activation->at->first.as.list->rest->first.as.symbol, core_retain(value));
         return give(evaluator, value);
     case WORK_LET:
-        activation->scope->slots[activation->bound++] = value;
+        /* Each name has a frame of its own, made after its value, which cannot keep it. */
+        activation->scope = core_frame_new(activation->scope, 1);
+        activation->scope->slots[0] = value;
         activation->next = activation->next->rest->rest;
         return bind_names(evaluator);
     case WORK_IF:

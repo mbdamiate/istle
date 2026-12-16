@@ -157,7 +157,7 @@ static istle_status expand_function(struct expander *expander, const struct node
     return status;
 }
 
-/* Each value sees the names before it. */
+/* Each value sees the names before it, and each name has a frame of its own. */
 static istle_status expand_bindings(struct expander *expander, const struct node *bindings,
                                     struct node **result) {
     struct node *first = NULL;
@@ -176,6 +176,7 @@ static istle_status expand_bindings(struct expander *expander, const struct node
             tail = &(*tail)->rest;
             bindings = bindings->rest;
         }
+        open_frame(expander);
         if (add_local(expander, name->first) != ISTLE_OK) {
             core_release_object(first);
             return ISTLE_FAULT;
@@ -185,11 +186,26 @@ static istle_status expand_bindings(struct expander *expander, const struct node
     return ISTLE_OK;
 }
 
+/*
+ * The names of a let keep a frame each in its body. Those of a loop share one there, from where
+ * they started, as each turn gives them their values at once; it exists even without names.
+ */
+static void join_frames(struct expander *expander, size_t outer_frames, size_t outer_count) {
+    expander->frame_count = outer_frames;
+    expander->frames = core_make_room(expander->frames, expander->frame_count,
+                                      &expander->frame_capacity, sizeof expander->frames[0]);
+    expander->frames[expander->frame_count++] = outer_count;
+}
+
 static istle_status expand_let(struct expander *expander, const struct node *call,
                                struct node **result) {
-    open_frame(expander);
+    size_t outer_frames = expander->frame_count;
+    size_t outer_count = expander->count;
     struct node *bindings;
     istle_status status = expand_bindings(expander, call->rest->first.as.list, &bindings);
+    if (status == ISTLE_OK && core_special(core_list((struct node *)call)) == SPECIAL_LOOP) {
+        join_frames(expander, outer_frames, outer_count);
+    }
     if (status == ISTLE_OK) {
         struct node *body;
         status = expand_elements(expander, CODE, call->rest->rest, &body);
@@ -201,7 +217,8 @@ static istle_status expand_let(struct expander *expander, const struct node *cal
             core_release_object(bindings);
         }
     }
-    close_frame(expander);
+    expander->frame_count = outer_frames;
+    expander->count = outer_count;
     return status;
 }
 

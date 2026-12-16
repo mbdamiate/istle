@@ -213,7 +213,7 @@ struct cursor {
 };
 
 /* One local name. Frames are chained from the innermost name outwards. */
-/* The values of the names that one form binds: a call, a let, or one turn of a loop (ADR-032). */
+/* The values of the names of a call, of one turn of a loop, or of one name of a let (ADR-032). */
 struct frame {
     struct object object;
     struct frame *parent;
@@ -307,7 +307,6 @@ struct activation {
     const struct node *loop;  /* the loop whose body this is in tail position of, if any */
     struct frame *loop_scope; /* owned; the scope around that loop */
     size_t base;              /* where its values start, among those of the fiber */
-    size_t bound;             /* the slots of the frame of a let or a loop filled so far */
 };
 
 enum fiber_state {

@@ -47,13 +47,13 @@ static int shortest_digits(double number, char digits[MAX_DIGITS], int *exponent
                 digits[found++] = *byte;
             }
         }
-        *exponent = atoi(byte + 1);
+        *exponent = (int)strtol(byte + 1, NULL, 10);
         return count;
     }
 }
 
 void core_format_float(double number, char text[CORE_FLOAT_TEXT_SIZE]) {
-    char digits[MAX_DIGITS];
+    char digits[MAX_DIGITS] = {0};
     int exponent;
     int count = shortest_digits(number, digits, &exponent);
     bool scientific = exponent < -4 || exponent > 15;

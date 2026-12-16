@@ -65,7 +65,7 @@ static istle_status expand_elements(struct expander *expander, enum text text,
     struct node **tail = &first;
     for (; elements != NULL; elements = elements->rest) {
         struct position position = elements->position;
-        struct value element;
+        struct value element = {0};
         if (expand(expander, text, elements->first, &position, &element) != ISTLE_OK) {
             core_release_object(first);
             return ISTLE_FAULT;

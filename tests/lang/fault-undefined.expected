@@ -1,3 +1,4 @@
 before
 fault-undefined.ist:3:12: undefined name: missing
+  in show, called at fault-undefined.ist:4:1
 exit status 1

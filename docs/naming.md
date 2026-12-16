@@ -128,6 +128,20 @@ An error is a value that a function returns when something goes wrong in a corre
 - An error is written the way it is created: `(error :not-found "no such file")`.
 - The kind says what went wrong, not where: `:not-found`, never `:load-failed-in-settings`.
 
+The message of a fault starts with where it happened, then lists the calls of functions still in progress, from the innermost one outwards:
+
+```text
+main.ist:3:23: +: expected a number, got a string
+  in inner, called at main.ist:5:28
+  in middle, called at main.ist:6:27
+  in fn, called at main.ist:9:5
+```
+
+- A function is named by the first `define` that gave it a name, and a function without one by `fn`.
+- A call in tail position replaces its caller (ADR-012), so the caller is not in the list.
+- Functions of plugins, including those written in Istle such as `map`, are not in the list. A function of the program that one of them calls is, with the position of the call in the program.
+- A list of more than 20 calls keeps the 10 innermost and the 10 outermost, with a line that counts the others: `  ... 99980 more`.
+
 ## Macros
 
 A macro receives code and gives the code to run in its place. This is how the prelude defines `unless`:

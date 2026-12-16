@@ -251,7 +251,8 @@ static bool describe_address(const struct sockaddr_storage *address, socklen_t s
         return false;
     }
     size_t length = strlen(host) + 1;
-    *endpoint = (struct endpoint){.host = istle_allocate(length), .port = atoi(port)};
+    *endpoint =
+        (struct endpoint){.host = istle_allocate(length), .port = (int)strtol(port, NULL, 10)};
     memcpy(endpoint->host, host, length);
     return true;
 }

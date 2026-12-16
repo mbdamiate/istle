@@ -30,7 +30,8 @@
 | P21 TLS | P20, an ADR on the dependency | **Done (2026-12-15)** |
 | P22 System | P19, an ADR on child processes | **Done (2026-12-15)** |
 | P23 Text and dates | P22, an ADR on dates | **Done (2026-12-16)** |
-| P24 Tooling and documentation | P23 | Draft, to be grilled |
+| P24 Tooling | P23 | **Done (2026-12-16)** |
+| P25 Documentation | P24 | Draft |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -401,14 +402,30 @@
 
 **Done when:** `upper-case`, `lower-case`, `trim` and `replace` work on strings and buffers and leave the bytes that are not ASCII as they are; a time goes through `date-of`, `date-text` and `time-of` and comes back the same, in leap years, before 1970, at the edges of the years 0 and 9999 and at negative and positive offsets; text that is not a date, or a date that does not exist, gives `:invalid-date`; a field or an offset out of range is a fault; `make fuzz` covers the new functions with random arguments; `make stress` and `make fuzz` pass.
 
+## P24 Tooling
+
+**Goal:** a runtime that others can trust: faults that say how the program got there, measurements of its speed, static analysis and a license.
+
+**Scope:**
+
+- The message of a fault lists the calls of functions still in progress, as *Istle Naming Guide* describes, without those that a tail call replaced (ADR-012). A list of more than 20 calls keeps its 10 innermost and 10 outermost.
+- Six benchmarks in `tests/bench/`: calls, `loop` with arithmetic, vectors and tables, strings and buffers, JSON, and fibers with a channel. `make bench` runs each one five times without the sanitizers and shows the median time. It does not run in CI.
+- *Istle Benchmarks* records the results, where the time goes, and a comparison with Lua 5.4 and Janet when they are installed. ADR-016 points to it. The decision on bytecode is not taken in this phase.
+- clang-tidy 22, configured in `.clang-tidy`, over `core/`, `plugins/` without linenoise, and `cli/`. `make tidy` runs it, and CI runs it in the Linux job with clang.
+- The MIT license, in `LICENSE`. Making the repository public stays a decision of the user.
+- The public API does not change. The ABI stays at 3.
+- Left out: the tutorial and the reference (P25), bytecode, and Windows.
+
+**Done when:** a fault in nested calls lists them, without those that a tail call replaced, and a list longer than 20 calls is cut in the middle; `make bench` runs the six benchmarks and *Istle Benchmarks* records their results; `make tidy` passes in CI; `LICENSE` exists; `make stress` and `make fuzz` pass.
+
 ## Draft phases
 
-P24 is a sketch, not yet grilled with the user. Its goals, scope and open questions change once it is discussed, before it starts. P20 reached the milestone of an HTTP service that speaks JSON, and P21 that of talking to the internet over HTTPS. The license and Windows, open items of *Istle Tech Stack*, can be taken up at any time.
+P25 is a sketch, not yet grilled with the user. Its goals, scope and open questions change once it is discussed, before it starts. Windows, an open item of *Istle Tech Stack*, can be taken up at any time.
 
-### P24 Tooling and documentation
+### P25 Documentation
 
-**Goal:** a language that others can learn and trust.
+**Goal:** a language that others can learn.
 
-**Scope:** the callers in messages of faults, a tutorial and a reference for users, benchmarks that inform the decision on bytecode of ADR-016, and clang-tidy.
+**Scope:** *Istle Naming Guide* becomes *Istle Reference* (`docs/reference.md`), with the rules of names as its first section, and a new *Istle Tutorial* (`docs/tutorial.md`) teaches the language. Their examples of code, each followed by its expected output, run in `make test`.
 
-**Open questions:** where the documentation for users lives, and which benchmarks count.
+**Open questions:** what the tutorial covers and in which order, and how the examples are marked and extracted.

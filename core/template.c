@@ -190,7 +190,7 @@ static istle_status fill_elements(struct filling *filling, enum text text,
         if (core_special(elements->first) == SPECIAL_FILL_ALL) {
             status = fill_all(filling, tail);
         } else {
-            struct value element;
+            struct value element = {0};
             status = fill(filling, text, elements->first, &element);
             if (status == ISTLE_OK) {
                 *tail = core_node_new(element, NULL);

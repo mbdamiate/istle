@@ -95,6 +95,10 @@ With no file, `istle` starts a REPL, where Ctrl-C discards the current input and
 
 More examples are in `tests/lang/`.
 
+## License
+
+Istle is under the MIT License, in `LICENSE`.
+
 ## Third-party code
 
 The REPL includes [linenoise](https://github.com/antirez/linenoise), under the license in `plugins/repl/linenoise/LICENSE`. The `tls` plugin links [OpenSSL](https://openssl-library.org), under the Apache License 2.0, which is not part of this repository.
@@ -105,4 +109,5 @@ The REPL includes [linenoise](https://github.com/antirez/linenoise), under the l
 - [Istle ADRs](docs/adrs.md): architecture decisions and open questions
 - [Istle Tech Stack](docs/tech-stack.md): compilers, build, sanitizers and tests
 - [Istle Naming Guide](docs/naming.md): names of special forms and built-in functions
+- [Istle Benchmarks](docs/benchmarks.md): measurements of speed, and where the time goes
 - [Glossary](GLOSSARY.md): language and runtime terms

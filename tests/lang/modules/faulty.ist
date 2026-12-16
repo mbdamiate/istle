@@ -1,0 +1,6 @@
+; Used by fault-callers-module.ist: a fault in a private function of a module.
+
+(export check)
+
+(define positive (fn (x) (if (< 0 x) x (+ x "never a number"))))
+(define check (fn (x) (do (positive x) x)))

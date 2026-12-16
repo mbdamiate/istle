@@ -11,7 +11,8 @@ static istle_status evaluate(istle_context *context, const char *source, istle_v
 }
 
 static bool faulted_with(istle_context *context, istle_status status, const char *message) {
-    bool same = status == ISTLE_FAULT && strcmp(istle_fault_message(context), message) == 0;
+    bool same =
+        status == ISTLE_FAULT && strcmp(fault_line(istle_fault_message(context)), message) == 0;
     if (!same) {
         fprintf(stderr, "got: %s\n", istle_fault_message(context));
     }

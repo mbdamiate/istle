@@ -24,7 +24,10 @@
 #define MAX_EVENTS 64
 
 /* The data of the event loop, the descriptor of its queue, in place of a pointer. */
-static void *to_data(int queue) { return (void *)(intptr_t)queue; }
+static void *to_data(int queue) {
+    /* NOLINTNEXTLINE(performance-no-int-to-ptr): never used as a pointer */
+    return (void *)(intptr_t)queue;
+}
 
 static int to_queue(void *data) { return (int)(intptr_t)data; }
 

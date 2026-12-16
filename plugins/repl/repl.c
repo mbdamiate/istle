@@ -206,10 +206,14 @@ static istle_status next_line(istle_context *context, struct session *session, s
 
 /* --- Evaluation --- */
 
+static bool is_blank_byte(char byte) {
+    return byte == ' ' || byte == '\t' || byte == '\r' || byte == '\n';
+}
+
 /* Whether the line has only blanks and a comment. */
 static bool is_blank(const struct text *line) {
     size_t i = 0;
-    while (i < line->length && memchr(" \t\r\n", line->bytes[i], 4) != NULL) {
+    while (i < line->length && is_blank_byte(line->bytes[i])) {
         i++;
     }
     return i == line->length || line->bytes[i] == ';';

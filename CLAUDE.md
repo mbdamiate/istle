@@ -13,6 +13,7 @@ Scope rule: keep it as small as possible and ship something runnable early. The 
 | `docs/adrs.md` (*Istle ADRs*) | Architecture decisions (ADR-001 to ADR-031) and open questions. |
 | `docs/tech-stack.md` (*Istle Tech Stack*) | Compilers, build tool, sanitizers, test and fuzz tools, with versions, and *Open items* still to decide. |
 | `docs/naming.md` (*Istle Naming Guide*) | Names of built-in functions and special forms, per ADR-002. |
+| `docs/benchmarks.md` (*Istle Benchmarks*) | Results of `make bench`, where the time goes, and what they mean for ADR-016. |
 | `GLOSSARY.md` | Language and runtime terms (fiber, stream, pin, opaque value). No implementation details. |
 | `include/istle.h` | The public plugin API. It is the only header plugins may include. |
 
@@ -46,6 +47,8 @@ File names: convention files at the root in capitals (`README.md`, `CLAUDE.md`, 
 - `make test`: build with AddressSanitizer and UndefinedBehaviorSanitizer and run all tests. This is the done criterion of every phase; run it before finishing.
 - `make stress` and `make fuzz`: large loads, and random code for a minute. Run both before the pull request of a phase that changes `core/` or an I/O plugin.
 - `make coverage`: show which lines the tests never reach.
+- `make tidy`: static analysis with clang-tidy. Run it before the pull request of a phase that changes C code.
+- `make bench`: time the benchmarks in `tests/bench/`, as *Istle Benchmarks* describes.
 - `make format-check`: check formatting with clang-format.
 - `./build/istle file.ist [argument ...]`: run a program; `./build/istle` with no file starts the REPL.
 

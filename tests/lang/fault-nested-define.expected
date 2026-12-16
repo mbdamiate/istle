@@ -1,2 +1,3 @@
 fault-nested-define.ist:1:16: define: only allowed outside fn and let
+  in fn, called at fault-nested-define.ist:1:1
 exit status 1

@@ -33,6 +33,7 @@ static char *duplicate(const char *text) {
 #define strdup duplicate
 
 #include "line_editor.h"
+/* NOLINTNEXTLINE(bugprone-suspicious-include): with the allocator above */
 #include "linenoise/linenoise.c"
 
 bool line_editor_is_supported(void) { return isatty(STDIN_FILENO) && !isUnsupportedTerm(); }
@@ -44,6 +45,7 @@ bool line_editor_start(struct linenoiseState *state, const char *prompt) {
         istle_free(buffer);
         return false;
     }
+    /* NOLINTNEXTLINE(bugprone-implicit-widening-of-multiplication-result): of linenoise */
     state->buflen_max = LINENOISE_MAX_LINE;
     /* Other fibers may write meanwhile, and their line breaks must still return to the margin. */
     struct termios mode;

@@ -24,6 +24,7 @@ istle_init istle_json_init;
 istle_init istle_prelude_init;
 istle_init istle_sequences_init;
 istle_init istle_http_init;
+istle_init istle_dates_init;
 istle_init istle_repl_init;
 
 enum { EXIT_USAGE = 2 };
@@ -148,6 +149,7 @@ static int run(const char *name, const char *source, size_t length, bool is_prog
         istle_plugin_load(context, istle_prelude_init) != ISTLE_OK ||
         istle_plugin_load(context, istle_sequences_init) != ISTLE_OK ||
         istle_plugin_load(context, istle_http_init) != ISTLE_OK ||
+        istle_plugin_load(context, istle_dates_init) != ISTLE_OK ||
         istle_plugin_load(context, istle_repl_init) != ISTLE_OK ||
         istle_plugin_load(context, command_line_init) != ISTLE_OK ||
         define_arguments(context, argument_count, arguments) != ISTLE_OK ||

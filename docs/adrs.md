@@ -668,6 +668,34 @@ A handler of `SIGCHLD` that writes to a pipe would wake the fiber at once, but a
 - A child receives no terminal of its own, and the output and the errors cannot be joined into one stream.
 - Windows needs a plugin of its own.
 
+## ADR-031 — Text case and dates: ASCII, and UTC with fixed offsets
+
+**Status:** Accepted
+
+**Context.** Programs show text and time to people and read them back from people and other programs: headers and keywords in either case, values with spaces around them, timestamps in logs and in JSON. ADR-023 left case, trimming and replacing for a need, and the `clock` plugin gives the time only as milliseconds since 1970 (ADR-020). Case in all of Unicode needs tables of thousands of characters, and the time of a place needs the database of time zones, which the system keeps in files and which changes several times a year.
+
+**Decision.**
+
+- **Text.** The `text` plugin gains `upper-case`, `lower-case`, `trim` and `replace`, in C. They accept strings and buffers and give the type that they receive, as in ADR-023.
+- **Case is ASCII only.** `upper-case` and `lower-case` change the letters from `a` to `z` and from `A` to `Z`, and leave every other byte as it is: `(upper-case "é")` is `"é"`. That serves names of headers, keywords and identifiers, and never breaks a character of UTF-8.
+- **Trimming.** `trim` takes the ASCII white space, space, tab, line feed, carriage return, form feed and vertical tab, from both ends.
+- **Replacing.** `(replace text piece replacement)` replaces every piece, from left to right and without overlaps. The three must be of the same type, and an empty piece is a fault, as an empty separator is in `split`.
+- **Dates.** The new `dates` plugin, written in Istle over `prelude` and `text`, offers `date-of`, `time-of` and `date-text`. A time is the integer of milliseconds since the start of 1970, in UTC, that `current-time` gives.
+  - `(date-of time offset)` gives a table with `:year`, `:month`, `:day`, `:hour`, `:minute`, `:second`, `:millisecond`, `:weekday`, a keyword from `:monday` to `:sunday`, and `:offset`.
+  - `(time-of date)` does the reverse, from such a table or from text in the profile of ISO 8601 of RFC 3339, such as `"2026-12-16T09:07:18.5-03:00"`.
+  - `(date-text time offset)` writes that text, always with milliseconds, and with `Z` for an offset of zero.
+- **Calendar and offsets.** The Gregorian calendar, extended back before 1582, and years from 0 to 9999, the ones that the text can write. The offset is a fixed number of minutes from UTC, from -1439 to 1439, optional and 0 by default: -180 is the time of Brasília. There are no named time zones, no local time of the system and no leap seconds, as in the time of POSIX.
+- **What fails how.** As in ADR-023: text that is not a date, or names a date that does not exist, gives an error of the kind `:invalid-date`, with the `:text` in its context, because text comes from outside the program. A table with a field out of its range, a field that is not an integer, an offset out of range and a time whose date falls outside the years 0 to 9999 are faults, because the program computed them.
+
+Named time zones could come from the files of the system, but they would put I/O in a plugin of pure computation and give different answers on different machines. A plugin in C would be faster, but the dates are a few dozen lines of arithmetic over `quotient` and `remainder`.
+
+**Consequences.**
+
+- `(upper-case "café")` gives `"CAFé"`: a program that shows names to people in another case needs a plugin of Unicode.
+- A program that shows the local time asks the user for the offset, and has to change it itself when summer time starts or ends.
+- `time-of` keeps milliseconds and drops the digits after them, and refuses a second 60.
+- The format of dates of HTTP and email, as `Wed, 16 Dec 2026 12:07:18 GMT`, waits for a need.
+
 ## Open questions
 
 - [ ] The language's name. Decided: Istle, after a plant fibre (a nod to cooperative fibers); source files use the .ist extension and C symbols the istle_ prefix.

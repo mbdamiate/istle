@@ -46,18 +46,9 @@
                 (again (append pieces bytes) (+ total (length bytes)))
                 (error :incomplete "the connection ended in the middle of a message"))))))
 
-      ; Header names and keywords such as "chunked" are ASCII, and compared in lower case.
-      lower-case
-      (fn (text)
-        (let (bytes (buffer text))
-          (loop (i 0 pieces [])
-            (if (= i (length bytes))
-              (string (join pieces (buffer)))
-              (let (byte (get bytes i))
-                (again (+ i 1)
-                       (append pieces (buffer (if (and (>= byte 65) (<= byte 90))
-                                                (+ byte 32)
-                                                byte)))))))))
+      ; Header names and keywords such as "chunked" are ASCII, and compared in lower case, as
+      ; strings. The value of the name is the lower-case of the text plugin.
+      lower-case (fn (text) (string (lower-case text)))
 
       blank? (fn (byte) (or (= byte 32) (= byte 9)))
 

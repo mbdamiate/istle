@@ -34,7 +34,7 @@ If clang-format is not found, pass it explicitly: `make format-check CLANG_FORMA
 ./build/istle hello.ist
 ```
 
-Macros and functions such as `or`, `when` and `map` come from the prelude, and `sort`, `range` and others on sequences from the `sequences` plugin. Both are written in Istle, and an embedder can leave them out. Turning text into numbers, taking parts of it and searching in it come from the `text` plugin, reading and writing JSON from the `json` plugin, HTTP servers and clients from the `http` plugin, also written in Istle, and TLS, for `https://` too, from the `tls` plugin.
+Macros and functions such as `or`, `when` and `map` come from the prelude, and `sort`, `range` and others on sequences from the `sequences` plugin. Both are written in Istle, and an embedder can leave them out. Turning text into numbers, taking parts of it, searching in it, changing its case and replacing in it come from the `text` plugin, dates at UTC or at a fixed offset, as tables and as ISO 8601 text, from the `dates` plugin, also written in Istle, reading and writing JSON from the `json` plugin, HTTP servers and clients from the `http` plugin, also written in Istle, and TLS, for `https://` too, from the `tls` plugin.
 
 Fibers wait without holding back the others:
 

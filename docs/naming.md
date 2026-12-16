@@ -476,7 +476,7 @@ The `randomness` plugin adds these functions. Nobody can predict what they give,
 
 ## Text
 
-The `text` plugin adds these functions, written in C. ADR-023 in *Istle ADRs* explains their choices.
+The `text` plugin adds these functions, written in C. ADR-023 and ADR-031 in *Istle ADRs* explain their choices.
 
 | Name | Meaning | Phase |
 | --- | --- | --- |
@@ -486,6 +486,9 @@ The `text` plugin adds these functions, written in C. ADR-023 in *Istle ADRs* ex
 | `split` | `(split text separator)`: a vector with the parts of a string or a buffer between the separators | P15 |
 | `join` | `(join pieces separator)`: the strings or the buffers of a list or a vector, one after the other, with the separator between them | P15 |
 | `text-of` | `(text-of value)`: a string with the value written as `print` writes it: a string as it is, anything else as in source code | P15 |
+| `upper-case` `lower-case` | `(upper-case text)`: a string or a buffer with the ASCII letters in upper case; `lower-case` puts them in lower case | P23 |
+| `trim` | `(trim text)`: a string or a buffer without the ASCII white space at its start and at its end | P23 |
+| `replace` | `(replace text piece replacement)`: a string or a buffer with every piece replaced | P23 |
 
 This function reads the request line of HTTP from what a connection sends, which can arrive in pieces:
 
@@ -513,6 +516,37 @@ This function reads the request line of HTTP from what a connection sends, which
 - `split` gives the parts in order, with the empty ones: `(split "a,,b" ",")` gives `["a" "" "b"]`, and `(split "" ",")` gives `[""]`. An empty separator is a fault.
 - `join` of no pieces gives an empty string or buffer, of the type of the separator.
 - `(text-of 42)` gives `"42"`, and `(text-of [1 "a"])` gives `"[1 \"a\"]"`. `number` reads back what `text-of` gives for a number.
+- `upper-case` and `lower-case` change only the letters from `a` to `z` and from `A` to `Z`: `(upper-case "café")` gives `"CAFé"`.
+- `trim` takes the space, the tab, the line feed, the carriage return, the form feed and the vertical tab.
+- `replace` goes from left to right, and replaced text is not searched again: `(replace "aaa" "aa" "b")` gives `"ba"`. The text, the piece and the replacement must be of the same type, and an empty piece is a fault.
+
+## Dates
+
+The `dates` plugin adds these functions, written in Istle. They use the time of the `clock` plugin, milliseconds since the start of 1970 in UTC. ADR-031 in *Istle ADRs* explains their choices.
+
+| Name | Meaning | Phase |
+| --- | --- | --- |
+| `date-of` | `(date-of time offset)`: a table with the `:year`, `:month`, `:day`, `:hour`, `:minute`, `:second`, `:millisecond`, `:weekday` and `:offset` of a time. The offset is optional and defaults to 0 | P23 |
+| `time-of` | `(time-of date)`: the time of a table such as `date-of` gives, or of text such as `"2026-12-16T09:07:18.500-03:00"` | P23 |
+| `date-text` | `(date-text time offset)`: the time as text, such as `"2026-12-16T09:07:18.500-03:00"`. The offset is optional and defaults to 0 | P23 |
+
+```lisp
+(define stamp
+  (fn (message)
+    (print (string (date-text (current-time) -180) " " message))))
+
+(define days-between
+  (fn (from to)
+    (quotient (- (try (time-of to)) (try (time-of from))) 86400000)))
+```
+
+- The offset counts minutes from UTC, from -1439 to 1439: -180 is the time of Brasília. There are no named time zones and no local time of the system.
+- The calendar is the Gregorian one, also before 1582, for the years from 0 to 9999. There are no leap seconds.
+- Months and days start at 1, and the rest at 0. The `:weekday` is a keyword, from `:monday` to `:sunday`.
+- `time-of` needs the `:year`, the `:month` and the `:day` of a table; the other fields default to 0, and the `:weekday` is not read.
+- The text is that of RFC 3339: the date, `T`, the time with optional fractions of a second, and `Z` or the offset as `+03:00` or `-03:00`. `T` and `Z` may be in lower case. `time-of` keeps the first three digits of a fraction, and `date-text` always writes three, with `Z` for an offset of 0.
+- Text that is not a date, or a date that does not exist, such as `"2026-02-30T00:00:00Z"`, gives an error of the kind `:invalid-date`, with the `:text` in its context. A second 60 does not exist.
+- A field or an offset out of its range, or that is not an integer, is a fault, and so is a time whose date falls outside the years from 0 to 9999.
 
 ## JSON
 

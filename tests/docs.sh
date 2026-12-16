@@ -1,0 +1,61 @@
+#!/bin/sh
+# Runs the examples of the documents: sh tests/docs.sh <istle executable> <output directory>
+#
+# An example is a block marked lisp followed at once, after blank lines only, by a block marked
+# output. Each one runs alone, as a program of its own, in an empty directory, and what it prints is
+# compared with the block of output: stdout, then stderr, then a line with the exit status when it
+# is not zero, as tests/lang.sh does.
+
+set -u
+
+mkdir -p "$2" || exit 1
+istle=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
+output=$(cd "$2" && pwd)
+root=$(cd "$(dirname "$0")/.." && pwd)
+
+count=0
+failures=0
+
+for document in README.md docs/reference.md docs/tutorial.md; do
+    [ -f "$root/$document" ] || continue
+    name=$(basename "$document" .md)
+    rm -rf "${output:?}/$name"
+    mkdir -p "$output/$name"
+    # Writes <line>.ist and <line>.expected for each example, named after the line of its code.
+    awk -v directory="$output/$name" '
+        function finish_code() { code_end = NR; state = "after" }
+        state == "code" && /^```$/ { finish_code(); next }
+        state == "code" { code = code $0 "\n"; next }
+        state == "output" && /^```$/ {
+            printf "%s", code > (directory "/" start ".ist")
+            printf "%s", text > (directory "/" start ".expected")
+            close(directory "/" start ".ist"); close(directory "/" start ".expected")
+            state = ""; next
+        }
+        state == "output" { text = text $0 "\n"; next }
+        state == "after" && /^$/ { next }
+        state == "after" && /^```output$/ { state = "output"; text = ""; next }
+        state == "after" { state = "" }
+        /^```lisp$/ { state = "code"; code = ""; start = NR; next }
+    ' "$root/$document" || exit 1
+    for source in "$output/$name"/*.ist; do
+        [ -f "$source" ] || continue
+        line=$(basename "$source" .ist)
+        count=$((count + 1))
+        work="$output/$name/$line.run"
+        mkdir -p "$work"
+        (cd "$work" && "$istle" "$source" >"$work/stdout" 2>"$work/stderr")
+        status=$?
+        cat "$work/stdout" "$work/stderr" >"$output/$name/$line.actual"
+        if [ "$status" -ne 0 ]; then
+            echo "exit status $status" >>"$output/$name/$line.actual"
+        fi
+        if ! diff -u "$output/$name/$line.expected" "$output/$name/$line.actual" >&2; then
+            echo "tests/docs: the example at $document:$line failed" >&2
+            failures=$((failures + 1))
+        fi
+    done
+done
+
+echo "docs: $count examples, $failures failures"
+[ "$failures" -eq 0 ]

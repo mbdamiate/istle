@@ -118,7 +118,8 @@ $(BUILD)/test/istle: $(TEST_CLI_OBJS) $(TEST_LIB_OBJS)
 
 test: $(TEST_BINS) $(BUILD)/test/istle
 	@status=0; for t in $(TEST_BINS); do ./$$t || status=1; done; \
-	sh tests/lang.sh $(BUILD)/test/istle $(BUILD)/test/lang || status=1; exit $$status
+	sh tests/lang.sh $(BUILD)/test/istle $(BUILD)/test/lang || status=1; \
+	sh tests/docs.sh $(BUILD)/test/istle $(BUILD)/test/docs || status=1; exit $$status
 
 $(BUILD)/test/stress: $(BUILD)/test/obj/tests/stress.o $(TEST_LIB_OBJS)
 	$(CC) $(SANITIZE) $(LDFLAGS) -pthread $^ $(LIBS) -o $@

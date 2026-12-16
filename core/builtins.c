@@ -4,7 +4,7 @@
 #include <math.h>
 #include <string.h>
 
-/* The core functions of the Istle Naming Guide. */
+/* The core functions of the Istle Reference. */
 
 istle_status core_check_count(istle_context *context, const char *name, size_t count,
                               size_t expected) {

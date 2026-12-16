@@ -34,7 +34,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P23 Text and dates | P22, an ADR on dates | **Done (2026-12-16)** |
 | P24 Tooling | P23 | **Done (2026-12-16)** |
 | P25 Documentation | P24 | **Done (2026-12-16)** |
-| P26 Performance | P25 | Draft |
+| P26 Performance | P25, an ADR on local names | In progress |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -436,14 +436,27 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 
 **Done when:** every example runs in `make test` with the output written after it; *Istle Tutorial* has its twelve chapters; `tests/reference_test.c` passes.
 
-## Draft phases
-
-P26 is a sketch, not yet grilled with the user. Its goals, scope and open questions change once it is discussed, before it starts. Windows, an open item of *Istle Tech Stack*, can be taken up at any time.
-
-### P26 Performance
+## P26 Performance
 
 **Goal:** a faster runtime without bytecode, from what *Istle Benchmarks* found.
 
-**Scope:** the changes that *Istle Benchmarks* names as cheaper than bytecode: finding local names by their position in the frame, decided once; calling the functions of the core without the handles and scopes of the plugin API; joining many pieces into a buffer or a string at once, or reusing a buffer that only one value refers to, so that building one is no longer quadratic; and writing floats without trying each precision with `snprintf`. ADR-016 stays open.
+**Scope,** in this order, one commit each, with `make bench` after each:
 
-**Open questions:** which of these changes come first, whether any needs an ADR, and how much faster the benchmarks must become.
+1. Joining to a buffer that only one value refers to reuses it, so that a buffer built one piece at a time is no longer quadratic (ADR-005).
+2. Floats are written by an algorithm of the core, in C11 with no dependency, that finds the shortest text that reads back as the same number, instead of trying each precision with `snprintf`. The text written does not change.
+3. The functions of the core are called without the handles and scopes of the plugin API (ADR-010). Plugins still use them.
+4. Local names are found by their position in the frame, decided once, instead of by walking the frames each time. ADR-032 decides how, and the user approves it before this step.
+
+- `include/istle.h` does not change.
+- Reference counting and allocation, which take about a third of the time of most benchmarks, are left out, and *Istle Benchmarks* names them as the next target.
+- Bytecode is left out. The phase ends with a recommendation on it in *Istle Benchmarks*, not a decision.
+
+**Done when:**
+
+- `text.ist` grows linearly: 100,000 lines take at most about 2.2 times as long as 50,000.
+- `json.ist` is at least twice as fast, and `calls.ist`, `loop.ist` and `fibers.ist` at least 25% faster, than in *Istle Benchmarks* of December 16, 2026. No benchmark is slower.
+- *Istle Benchmarks* records the new results, where the time goes now, and the recommendation on bytecode.
+
+## Draft phases
+
+None. Windows, an open item of *Istle Tech Stack*, can be taken up at any time.

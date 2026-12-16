@@ -24,10 +24,16 @@ If clang-format is not found, pass it explicitly: `make format-check CLANG_FORMA
 
 ## Run
 
+*Istle Tutorial* teaches the language, and *Istle Reference* describes every name; both are listed under Documents below.
+
 ```lisp
 ; hello.ist
 (define greet (fn (name) (print "hello," name)))
 (greet "world")
+```
+
+```output
+hello, world
 ```
 
 ```sh
@@ -108,6 +114,7 @@ The REPL includes [linenoise](https://github.com/antirez/linenoise), under the l
 - [Istle Roadmap](docs/roadmap.md): phases, dependencies and done criteria
 - [Istle ADRs](docs/adrs.md): architecture decisions and open questions
 - [Istle Tech Stack](docs/tech-stack.md): compilers, build, sanitizers and tests
-- [Istle Naming Guide](docs/naming.md): names of special forms and built-in functions
+- [Istle Tutorial](docs/tutorial.md): learn the language, chapter by chapter
+- [Istle Reference](docs/reference.md): every special form and built-in function
 - [Istle Benchmarks](docs/benchmarks.md): measurements of speed, and where the time goes
 - [Glossary](GLOSSARY.md): language and runtime terms

@@ -12,7 +12,8 @@ Scope rule: keep it as small as possible and ship something runnable early. The 
 | `docs/roadmap.md` (*Istle Roadmap*) | Phases, dependencies, done criteria, milestones, and phase status (**Done (date)**). |
 | `docs/adrs.md` (*Istle ADRs*) | Architecture decisions (ADR-001 to ADR-031) and open questions. |
 | `docs/tech-stack.md` (*Istle Tech Stack*) | Compilers, build tool, sanitizers, test and fuzz tools, with versions, and *Open items* still to decide. |
-| `docs/naming.md` (*Istle Naming Guide*) | Names of built-in functions and special forms, per ADR-002. |
+| `docs/reference.md` (*Istle Reference*) | The rules of names (ADR-002), then every special form and built-in function. Its examples run in `make test`. |
+| `docs/tutorial.md` (*Istle Tutorial*) | Teaches the language, chapter by chapter. Its examples run in `make test`. |
 | `docs/benchmarks.md` (*Istle Benchmarks*) | Results of `make bench`, where the time goes, and what they mean for ADR-016. |
 | `GLOSSARY.md` | Language and runtime terms (fiber, stream, pin, opaque value). No implementation details. |
 | `include/istle.h` | The public plugin API. It is the only header plugins may include. |
@@ -57,7 +58,7 @@ The build tool and flags are recorded in *Istle Tech Stack*; change them there f
 ## Language design rules (from *Istle ADRs*)
 
 - **Minimal core (ADR-001).** The core holds the reader, the evaluator, value types, collections, memory management, fibers and the plugin interface. It performs no I/O: no `stdio.h` output, `fopen`, sockets, clocks or randomness in `core/`. Those come from plugins.
-- **Descriptive names (ADR-002).** No historical names at the language level: `first`, `rest`, `prepend`, `fn`, never `car`, `cdr`, `cons`, `lambda`, `gensym`. Short abbreviations only when universal (`let`). New built-ins are added to *Istle Naming Guide*.
+- **Descriptive names (ADR-002).** No historical names at the language level: `first`, `rest`, `prepend`, `fn`, never `car`, `cdr`, `cons`, `lambda`, `gensym`. Short abbreviations only when universal (`let`). New built-ins are added to *Istle Reference*.
 - **Words over punctuation.** Avoid symbolic notation in Istle code, including in macros and templates. Never introduce one on your own: when a phase needs new syntax, grill the user about it first.
 - **Data structures (ADR-003).** Linked lists represent code; vectors, tables, UTF-8 strings, buffers, symbols, keywords, 64-bit integers, floats, booleans and nil are the everyday types. Sequence functions accept lists and vectors alike.
 - **Immutable by default (ADR-004).** No built-in mutates a value. "Updates" return new values.
@@ -75,5 +76,5 @@ The build tool and flags are recorded in *Istle Tech Stack*; change them there f
 - Plugin API (ADR-010): values are opaque handles; plugins never see internal structs. Each plugin exports one init function that registers its functions and types, and declares the ABI version it was built for. Plugins never touch reference counts: values live until the plugin call returns, and a value kept beyond the call is pinned and later unpinned explicitly.
 - No abbreviations in C names: `length`, `context`, `result`, never `len`, `ctx`, `res`. The exceptions are loop counters (`i`, `j`), the two sides of an operation (`a`, `b`), `argc` and `argv`, and names that come from C, the operating system or a library.
 - Every allocation goes through the core allocator, never raw `malloc` in plugins.
-- Tests: C unit tests in `tests/` named after the file they cover (`tests/reader_test.c`); language-level tests as `.ist` files in `tests/lang/` with their expected output next to them.
+- Tests: C unit tests in `tests/` named after the file they cover (`tests/reader_test.c`); language-level tests as `.ist` files in `tests/lang/` with their expected output next to them; examples in documents as a block marked `lisp` followed at once by a block marked `output`, which `tests/docs.sh` runs.
 - Formatting by clang-format (`.clang-format` at the root); Markdown is formatted by hand.

@@ -61,6 +61,7 @@ The Makefile turns the source of `prelude`, `sequences` and `http`, such as `plu
 
 - **C unit tests:** each `tests/*_test.c` is its own executable, built with the sanitizers and linked against the core and the plugins.
 - **Language tests:** `tests/lang.sh` runs each `tests/lang/*.ist` with a sanitized `istle` and compares the output with the `.expected` file next to it: stdout, then stderr, then the exit status when it is not zero. Each `tests/lang/*.input` goes to the standard input of the REPL in the same way. The files in `tests/lang/command-line/` run with the arguments that `tests/lang.sh` gives them.
+- **Examples in documents:** `tests/docs.sh` takes from `README.md`, *Istle Reference* and *Istle Tutorial* each block marked `lisp` that a block marked `output` follows, runs it alone in an empty directory and compares the output in the same way. `tests/reference_test.c` checks that *Istle Reference* names every global of the core and of the bundled plugins.
 - **Failures of I/O:** the tests provoke them with the operating system itself, such as a broken or full pipe, a limit on the size of files and a limit on descriptors. Nothing simulates system calls, so a failure that cannot be provoked has no test, like that of `getentropy`.
 - **Event loop:** `tests/fiber_test.c` runs fibers over pipes and sockets, with the real event loop, and also over simulated ones, which have a simulated clock.
 - **Clock:** `tests/clock_test.c` sleeps for real. Its upper limits are generous, because CI machines can be slow.

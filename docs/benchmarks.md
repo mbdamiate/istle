@@ -88,4 +88,4 @@ Bytecode would replace the evaluator, which takes about half of the time of code
 - Joining many pieces into a buffer or a string at once, or reusing a buffer that only one value refers to, so that building one is no longer quadratic.
 - Writing floats without trying each precision with `snprintf`.
 
-Lua and Janet show how far a virtual machine of bytecode can go, but Istle is ten times slower than Janet even in the programs where the evaluator takes half of the time, so the cost of each step lies in more than the evaluator. The measurements do not yet ask for bytecode. A decision on it, or on any of these changes, is a phase of its own with an ADR that the user approves first.
+Lua and Janet show how far a virtual machine of bytecode can go, but Istle is ten times slower than Janet even in the programs where the evaluator takes half of the time, so the cost of each step lies in more than the evaluator. The measurements do not yet ask for bytecode. A decision on it, or on any of these changes, is a phase of its own with an ADR that the user approves first. P26 in *Istle Roadmap* is the draft of that phase.

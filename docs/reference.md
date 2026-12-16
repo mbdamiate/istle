@@ -1,8 +1,22 @@
-# Istle Naming Guide
+# Istle Reference
 
-Names of special forms and built-in functions, per ADR-002. Every new built-in is added here.
+Every special form and every built-in function of Istle, with the rules of their names first. *Istle Tutorial* teaches the language; this document is where to look a name up. Every new built-in is added here.
 
-## Rules
+A block of code followed at once by its output is an example that runs in `make test`, alone, as a program of its own:
+
+```lisp
+(print (+ 1 2))
+```
+
+```output
+3
+```
+
+Other blocks of code show a part of a program and do not run.
+
+## Names
+
+ADR-002 in *Istle ADRs* explains these rules.
 
 - Names are descriptive. Abbreviations are accepted only when they are short and universal, like `let`.
 - No historical names: `first`, never `car`.
@@ -11,25 +25,38 @@ Names of special forms and built-in functions, per ADR-002. Every new built-in i
 - Arithmetic and comparison use their usual symbols.
 - Everything else prefers words to punctuation, in syntax and in macros too. Any new punctuation is decided with the user first.
 
+## Reading and truth
+
+- `;` starts a comment that runs to the end of the line.
+- Only `nil` and `false` count as false.
+- `()` is the empty list. It evaluates to itself, differs from `nil` and counts as true.
+- `[1 (+ 1 1)]` is a vector. It evaluates each element, unless it is quoted.
+- A table has no notation of its own: it is created with `table` and written the same way, `(table :a 1)`.
+- `:name` is a keyword. It evaluates to itself, and its name follows the rules for names.
+- A float has a fraction, an exponent or both, with digits on both sides of the point: `1.5`, `-0.5`, `1e3`, `1.5e-3`. It is written with the fewest digits that read back as the same float, and never as an integer: `2.0`.
+- Strings are between double quotes, may span lines and accept the escapes `\n`, `\t`, `\r`, `\"` and `\\`.
+- Names use letters, digits, any character outside ASCII and `+ - * / = < > ! ? _ % &`. They do not start like a number.
+- All other characters are reserved for later phases and are faults until then.
+
 ## Special forms
 
-| Name | Form | Meaning | Phase |
-| --- | --- | --- | --- |
-| `define` | `(define name value)` | Names a value globally and returns it | P01 |
-| `fn` | `(fn (x y) body...)` | Creates a function | P01 |
-| `let` | `(let (x 1 y 2) body...)` | Names values locally | P01 |
-| `loop` | `(loop (x 1 y 2) body...)` | Names values locally, as `let` does, and evaluates the body, which `again` can start again | P16 |
-| `again` | `(again value ...)` | Gives the names of the innermost loop new values and starts its body again | P16 |
-| `if` | `(if condition then else)` | Chooses between two expressions; `else` is optional and defaults to `nil` | P01 |
-| `do` | `(do expression...)` | Evaluates in order and returns the last value | P01 |
-| `quote` | `(quote form)` or `'form` | Returns code as data | P01 |
-| `try` | `(try expression)` | Gives the value of the expression; if it is an error, returns it from the current function | P04 |
-| `macro` | `(define name (macro (x y) body...))` | Creates a macro; only allowed there | P06 |
-| `template` | `(template form)` | Gives a copy of the form with its gaps filled | P06 |
-| `fill` | `(fill expression)` | A gap of a template, for the value of the expression | P06 |
-| `fill-all` | `(fill-all expression)` | A gap of a template, for each element of a list or a vector | P06 |
-| `use` | `(use "path" name...)` | Loads a module and brings in the names listed; only at the top level | P19 |
-| `export` | `(export name...)` | Offers names of a module to those that use it; only at the top level of a module | P19 |
+| Name | Form | Meaning |
+| --- | --- | --- |
+| `define` | `(define name value)` | Names a value globally and returns it |
+| `fn` | `(fn (x y) body...)` | Creates a function |
+| `let` | `(let (x 1 y 2) body...)` | Names values locally |
+| `loop` | `(loop (x 1 y 2) body...)` | Names values locally, as `let` does, and evaluates the body, which `again` can start again |
+| `again` | `(again value ...)` | Gives the names of the innermost loop new values and starts its body again |
+| `if` | `(if condition then else)` | Chooses between two expressions; `else` is optional and defaults to `nil` |
+| `do` | `(do expression...)` | Evaluates in order and returns the last value |
+| `quote` | `(quote form)` or `'form` | Returns code as data |
+| `try` | `(try expression)` | Gives the value of the expression; if it is an error, returns it from the current function |
+| `macro` | `(define name (macro (x y) body...))` | Creates a macro; only allowed there |
+| `template` | `(template form)` | Gives a copy of the form with its gaps filled |
+| `fill` | `(fill expression)` | A gap of a template, for the value of the expression |
+| `fill-all` | `(fill-all expression)` | A gap of a template, for each element of a list or a vector |
+| `use` | `(use "path" name...)` | Loads a module and brings in the names listed; only at the top level |
+| `export` | `(export name...)` | Offers names of a module to those that use it; only at the top level of a module |
 
 Parameters and bindings are lists, because code is represented as lists (ADR-003).
 
@@ -44,53 +71,60 @@ Parameters and bindings are lists, because code is represented as lists (ADR-003
       (if (> i n)
         total
         (again (+ i 1) (+ total i))))))
+
+(print (sum-to 100))
 ```
+
+```output
+5050
+```
+
 - A function takes exactly as many arguments as it has parameters, unless the last one is `(rest name)`. That name receives a list with the remaining arguments, which may be empty: `(fn (a (rest others)) others)`.
 - A body with no expressions gives `nil`.
 - The names of special forms cannot be given to anything else. The names of core functions can.
 
 ## Core functions
 
-| Name | Meaning | Phase |
-| --- | --- | --- |
-| `first` | First element of a sequence; `nil` if it is empty | P01 |
-| `rest` | The sequence without its first element; empty if it is already empty | P01 |
-| `prepend` | A new sequence with one element added at the front | P01 |
-| `list` | Creates a list from its arguments | P01 |
-| `vector` | Creates a vector from its arguments | P02 |
-| `length` | How many elements a sequence has, keys a table has or bytes a buffer or a string has (strings since P15) | P02 |
-| `append` | `(append sequence element)`: a new sequence with one element added at the end | P03 |
-| `get` | `(get collection key)`: the value of a key in a table, or the element or byte at an index of a sequence or buffer, counted from zero; `nil` if there is none | P02 |
-| `table` | `(table key value ...)`: creates a table from keys and their values | P03 |
-| `put` | `(put collection key value)`: a new table with the key set to the value, or a new vector with the element at an index replaced | P03 |
-| `remove` | `(remove table key)`: a new table without the key | P03 |
-| `has?` | `(has? table key)`: whether a table has a key | P03 |
-| `keys` `values` | Vectors with the keys and with the values of a table, in the same order | P03 |
-| `empty?` | Whether a sequence or a table has no elements, or a buffer or a string no bytes (strings since P15) | P01 |
-| `+` `*` | Sum and product of any number of numbers | P01 |
-| `-` | Subtracts from the first number; with a single one, negates it | P01 |
-| `/` | Divides the first number by the others, always giving a float; with a single one, divides 1 by it | P16 |
-| `quotient` `remainder` | `(quotient a b)`: the quotient of two integers, rounded toward zero; `remainder` gives what is left, with the sign of the first | P16 |
-| `round` `floor` `ceiling` `truncate` | `(round number)`: the integer nearest to a number, with halves away from zero; `floor` rounds down, `ceiling` up and `truncate` toward zero | P16 |
-| `float` | `(float number)`: the float of an integer, or the float itself | P16 |
-| `=` | Whether two values are equal | P01 |
-| `<` | Whether the first of two numbers is smaller, or the first of two strings comes before the other | P01 |
-| `type-of` | `(type-of value)`: the type of a value, as a keyword | P08 |
-| `error` | `(error kind message context)`: creates an error from a keyword, a string and, optionally, a table | P04 |
-| `error?` | Whether a value is an error | P04 |
-| `error-data` | A table with the `:kind` and the `:message` of an error and, if it has one, its `:context` | P04 |
-| `buffer` | `(buffer part ...)`: joins strings, buffers and bytes, given as integers from 0 to 255, into a buffer | P05 |
-| `string` | `(string part ...)`: joins strings and buffers into a string | P05 |
-| `read` | `(read stream)`: a buffer with the bytes available, up to 4 KiB, or `nil` at the end | P05 |
-| `write` | `(write stream buffer)`: writes what it can and gives a buffer with the bytes left to write | P05 |
-| `close` | `(close stream)`: closes a stream and gives `nil` | P05 |
-| `unique-symbol` | `(unique-symbol 'name)`: a new symbol, different from any other | P06 |
-| `expand` | `(expand form)`: the form with all its macros expanded | P06 |
-| `start` | `(start function argument ...)`: creates a fiber that calls the function with the arguments, and gives the fiber | P07 |
-| `wait` | `(wait fiber)`: pauses until the fiber ends, and gives its value | P07 |
-| `pause` | `(pause)`: lets the other fibers run, and gives `nil` | P07 |
-| `print` | Writes its arguments to `standard-output`, separated by spaces, and a line break; gives `nil` | P01 |
-| `print-to` | `(print-to stream value ...)`: does the same in another stream | P05 |
+| Name | Meaning |
+| --- | --- |
+| `first` | First element of a sequence; `nil` if it is empty |
+| `rest` | The sequence without its first element; empty if it is already empty |
+| `prepend` | A new sequence with one element added at the front |
+| `list` | Creates a list from its arguments |
+| `vector` | Creates a vector from its arguments |
+| `length` | How many elements a sequence has, keys a table has or bytes a buffer or a string has |
+| `append` | `(append sequence element)`: a new sequence with one element added at the end |
+| `get` | `(get collection key)`: the value of a key in a table, or the element or byte at an index of a sequence or buffer, counted from zero; `nil` if there is none |
+| `table` | `(table key value ...)`: creates a table from keys and their values |
+| `put` | `(put collection key value)`: a new table with the key set to the value, or a new vector with the element at an index replaced |
+| `remove` | `(remove table key)`: a new table without the key |
+| `has?` | `(has? table key)`: whether a table has a key |
+| `keys` `values` | Vectors with the keys and with the values of a table, in the same order |
+| `empty?` | Whether a sequence or a table has no elements, or a buffer or a string no bytes |
+| `+` `*` | Sum and product of any number of numbers |
+| `-` | Subtracts from the first number; with a single one, negates it |
+| `/` | Divides the first number by the others, always giving a float; with a single one, divides 1 by it |
+| `quotient` `remainder` | `(quotient a b)`: the quotient of two integers, rounded toward zero; `remainder` gives what is left, with the sign of the first |
+| `round` `floor` `ceiling` `truncate` | `(round number)`: the integer nearest to a number, with halves away from zero; `floor` rounds down, `ceiling` up and `truncate` toward zero |
+| `float` | `(float number)`: the float of an integer, or the float itself |
+| `=` | Whether two values are equal |
+| `<` | Whether the first of two numbers is smaller, or the first of two strings comes before the other |
+| `type-of` | `(type-of value)`: the type of a value, as a keyword |
+| `error` | `(error kind message context)`: creates an error from a keyword, a string and, optionally, a table |
+| `error?` | Whether a value is an error |
+| `error-data` | A table with the `:kind` and the `:message` of an error and, if it has one, its `:context` |
+| `buffer` | `(buffer part ...)`: joins strings, buffers and bytes, given as integers from 0 to 255, into a buffer |
+| `string` | `(string part ...)`: joins strings and buffers into a string |
+| `read` | `(read stream)`: a buffer with the bytes available, up to 4 KiB, or `nil` at the end |
+| `write` | `(write stream buffer)`: writes what it can and gives a buffer with the bytes left to write |
+| `close` | `(close stream)`: closes a stream and gives `nil` |
+| `unique-symbol` | `(unique-symbol 'name)`: a new symbol, different from any other |
+| `expand` | `(expand form)`: the form with all its macros expanded |
+| `start` | `(start function argument ...)`: creates a fiber that calls the function with the arguments, and gives the fiber |
+| `wait` | `(wait fiber)`: pauses until the fiber ends, and gives its value |
+| `pause` | `(pause)`: lets the other fibers run, and gives `nil` |
+| `print` | Writes its arguments to `standard-output`, separated by spaces, and a line break; gives `nil` |
+| `print-to` | `(print-to stream value ...)`: does the same in another stream |
 
 - A sequence is a list or a vector. `rest`, `prepend` and `append` give a sequence of the same type they receive.
 - Any value can be a key, and keys are compared as `=` does: `1` and `1.0` are different keys. When `table` receives a key twice, the last value stays.
@@ -154,9 +188,16 @@ A macro receives code and gives the code to run in its place. This is how the pr
         nil
         (do (fill-all body))))))
 
+(define names ["Ada" "Grace"])
+
 (unless (empty? names)
   (print "first:" (first names))
   (print "done"))
+```
+
+```output
+first: Ada
+done
 ```
 
 - A macro is called like a function and accepts the same parameters, but is not a value: `(list unless)` is a fault, and the `define` that creates it gives `nil`.
@@ -203,25 +244,31 @@ A program can be split into files. `geometry.ist` offers two names and keeps a t
 
 The `prelude` plugin adds these names, which are written in Istle. ADR-018 in *Istle ADRs* explains how.
 
-| Name | Meaning | Phase |
-| --- | --- | --- |
-| `or` | `(or expression ...)`: the first value that counts as true, otherwise the last one; `nil` without expressions | P08 |
-| `and` | `(and expression ...)`: the first value that counts as false, otherwise the last one; `true` without expressions | P08 |
-| `when` | `(when condition body...)`: evaluates the body if the condition is true, otherwise gives `nil` | P08 |
-| `unless` | `(unless condition body...)`: evaluates the body if the condition is false, otherwise gives `nil` | P08 |
-| `not` | Whether a value counts as false | P08 |
-| `>` `<=` `>=` | Compare two numbers or two strings, as `<` does | P08 |
-| `map` | `(map function sequence)`: a new sequence with what the function gives for each element | P08 |
-| `filter` | `(filter function sequence)`: a new sequence with the elements for which the function gives true | P08 |
-| `reduce` | `(reduce function initial sequence)`: calls the function with the result so far and each element, and gives the last result | P08 |
-| `each` | `(each function sequence)`: calls the function with each element, and gives `nil` | P08 |
-| `read-all` | `(read-all stream)`: a buffer with all the bytes until the end of the stream | P10 |
-| `write-all` | `(write-all stream buffer)`: writes the whole buffer, and gives `nil` | P10 |
+| Name | Meaning |
+| --- | --- |
+| `or` | `(or expression ...)`: the first value that counts as true, otherwise the last one; `nil` without expressions |
+| `and` | `(and expression ...)`: the first value that counts as false, otherwise the last one; `true` without expressions |
+| `when` | `(when condition body...)`: evaluates the body if the condition is true, otherwise gives `nil` |
+| `unless` | `(unless condition body...)`: evaluates the body if the condition is false, otherwise gives `nil` |
+| `not` | Whether a value counts as false |
+| `>` `<=` `>=` | Compare two numbers or two strings, as `<` does |
+| `map` | `(map function sequence)`: a new sequence with what the function gives for each element |
+| `filter` | `(filter function sequence)`: a new sequence with the elements for which the function gives true |
+| `reduce` | `(reduce function initial sequence)`: calls the function with the result so far and each element, and gives the last result |
+| `each` | `(each function sequence)`: calls the function with each element, and gives `nil` |
+| `read-all` | `(read-all stream)`: a buffer with all the bytes until the end of the stream |
+| `write-all` | `(write-all stream buffer)`: writes the whole buffer, and gives `nil` |
 
 ```lisp
 (define total
   (fn (prices)
     (reduce + 0 (filter (fn (price) (> price 0)) prices))))
+
+(print (total [3 -1 4]))
+```
+
+```output
+7
 ```
 
 - `or`, `and`, `when` and `unless` are macros, and the others are functions. `or` and `and` evaluate nothing after the expression that decides.
@@ -238,19 +285,25 @@ The `prelude` plugin adds these names, which are written in Istle. ADR-018 in *I
 
 The `sequences` plugin adds these functions, which are written in Istle and use the prelude.
 
-| Name | Meaning | Phase |
-| --- | --- | --- |
-| `sort` | `(sort function sequence)`: the elements in order, where the function says whether the first of two comes before the second | P09 |
-| `reverse` | `(reverse sequence)`: the elements from the last to the first | P09 |
-| `concatenate` | `(concatenate sequence ...)`: the elements of one or more sequences, one sequence after the other | P09 |
-| `take` | `(take count sequence)`: the first elements, as many as the count | P09 |
-| `drop` | `(drop count sequence)`: the elements left without the first ones, as many as the count | P09 |
-| `range` | `(range start end)`: a vector with the integers from the start up to the end, without the end | P09 |
+| Name | Meaning |
+| --- | --- |
+| `sort` | `(sort function sequence)`: the elements in order, where the function says whether the first of two comes before the second |
+| `reverse` | `(reverse sequence)`: the elements from the last to the first |
+| `concatenate` | `(concatenate sequence ...)`: the elements of one or more sequences, one sequence after the other |
+| `take` | `(take count sequence)`: the first elements, as many as the count |
+| `drop` | `(drop count sequence)`: the elements left without the first ones, as many as the count |
+| `range` | `(range start end)`: a vector with the integers from the start up to the end, without the end |
 
 ```lisp
 (define three-cheapest
   (fn (prices)
     (take 3 (sort < prices))))
+
+(print (three-cheapest [5 1 4 2 3]))
+```
+
+```output
+[1 2 3]
 ```
 
 - All of them give a sequence of the same type they receive, except `range`, which always gives a vector. `concatenate` follows the type of the first.
@@ -288,16 +341,16 @@ The `sequences` plugin adds these functions, which are written in Istle and use 
 
 The `files` plugin adds these functions.
 
-| Name | Meaning | Phase |
-| --- | --- | --- |
-| `open-file` | `(open-file path mode)`: opens a file as a stream. The mode is `:read`, `:write` or `:append`, and `:read` when it is left out | P10 |
-| `delete-file` | `(delete-file path)`: deletes a file and gives `nil` | P10 |
-| `file-exists?` | `(file-exists? path)`: whether there is a file at the path | P10 |
-| `list-directory` | `(list-directory path)`: a vector with the names in a directory, sorted by their bytes, without `.` and `..` | P22 |
-| `create-directory` | `(create-directory path)`: creates a directory, whose parent must exist, and gives `nil` | P22 |
-| `delete-directory` | `(delete-directory path)`: deletes an empty directory and gives `nil` | P22 |
-| `rename-file` | `(rename-file from to)`: gives a file or a directory another path, in the same file system, replacing a file that is there, and gives `nil` | P22 |
-| `file-details` | `(file-details path)`: a table with the `:kind` of a file, `:file`, `:directory` or `:other`, its `:size` in bytes and when it last `:modified`, in milliseconds since the start of 1970 | P22 |
+| Name | Meaning |
+| --- | --- |
+| `open-file` | `(open-file path mode)`: opens a file as a stream. The mode is `:read`, `:write` or `:append`, and `:read` when it is left out |
+| `delete-file` | `(delete-file path)`: deletes a file and gives `nil` |
+| `file-exists?` | `(file-exists? path)`: whether there is a file at the path |
+| `list-directory` | `(list-directory path)`: a vector with the names in a directory, sorted by their bytes, without `.` and `..` |
+| `create-directory` | `(create-directory path)`: creates a directory, whose parent must exist, and gives `nil` |
+| `delete-directory` | `(delete-directory path)`: deletes an empty directory and gives `nil` |
+| `rename-file` | `(rename-file from to)`: gives a file or a directory another path, in the same file system, replacing a file that is there, and gives `nil` |
+| `file-details` | `(file-details path)`: a table with the `:kind` of a file, `:file`, `:directory` or `:other`, its `:size` in bytes and when it last `:modified`, in milliseconds since the start of 1970 |
 
 ```lisp
 (define copy
@@ -308,14 +361,29 @@ The `files` plugin adds these functions.
 (try (copy (first program-arguments) (get program-arguments 1)))
 ```
 
-- The errors have the kinds `:not-found`, also for a path through something that is not a directory, `:permission-denied`, `:is-directory`, `:already-exists`, `:not-empty` and `:invalid-path`, for a path with a null byte. Anything else gives a kind named after what failed, such as `:open-failed` or `:rename-failed`. Their context has the `:path`.
-- `file-details` follows links, so it describes the file that a link points to. A name in a directory that is not valid UTF-8 gives `:invalid-text` in `list-directory` (P22).
+This one writes a file in the current directory and reads it back:
 
+```lisp
+(try (write-all (try (open-file "note.txt" :write)) (buffer "first line\n")))
+(try (write-all (try (open-file "note.txt" :append)) (buffer "second line\n")))
+(print (split (string (try (read-all (try (open-file "note.txt"))))) "\n"))
+(print (get (try (file-details "note.txt")) :size))
+(try (delete-file "note.txt"))
+(print (file-exists? "note.txt"))
+```
+
+```output
+["first line" "second line" ""]
+23
+false
+```
+
+- The errors have the kinds `:not-found`, also for a path through something that is not a directory, `:permission-denied`, `:is-directory`, `:already-exists`, `:not-empty` and `:invalid-path`, for a path with a null byte. Anything else gives a kind named after what failed, such as `:open-failed` or `:rename-failed`. Their context has the `:path`.
+- `file-details` follows links, so it describes the file that a link points to. A name in a directory that is not valid UTF-8 gives `:invalid-text` in `list-directory`.
 - `:write` creates the file, or removes what it had. `:append` creates it if needed and writes at the end. Any other mode is a fault.
 - A path is a string. When it is relative, it starts at the directory where the program was run, not at that of its source.
 - A file is closed when nothing refers to it anymore. Use `close` to do it earlier, or to see an error of closing.
-- `open-file` and `delete-file` give an error of the kind `:not-found`, `:permission-denied` or `:is-directory`, and otherwise `:open-failed` or `:delete-failed`. The streams give `:read-failed`, `:write-failed` and `:close-failed`. The context of all of them has the `:path`.
-- A path with a null byte gives an error of the kind `:invalid-path`.
+- The streams of files give `:read-failed`, `:write-failed` and `:close-failed`, with the `:path` in their context too.
 - `file-exists?` never gives an error, which would count as true. It gives false for directories and for what cannot be reached. The file can be gone right after it, so prefer to open the file and handle `:not-found`.
 - A file is written `<file>`.
 
@@ -350,14 +418,14 @@ This program copies in both directions at once, with `write-all` from the prelud
 
 These functions belong to the core (ADR-025).
 
-| Name | Meaning | Phase |
-| --- | --- | --- |
-| `cell` | `(cell value)`: a new cell that holds the value | P17 |
-| `cell-value` | `(cell-value cell)`: the value that the cell holds | P17 |
-| `set-cell` | `(set-cell cell value)`: makes the cell hold the value, and gives it | P17 |
-| `channel` | `(channel)` or `(channel capacity)`: a new channel, without room or with room for that many values | P17 |
-| `send` | `(send channel value)`: sends the value, pausing until a fiber receives it or the channel has room; gives `nil` | P17 |
-| `receive` | `(receive channel)`: pauses until there is a value, and gives it | P17 |
+| Name | Meaning |
+| --- | --- |
+| `cell` | `(cell value)`: a new cell that holds the value |
+| `cell-value` | `(cell-value cell)`: the value that the cell holds |
+| `set-cell` | `(set-cell cell value)`: makes the cell hold the value, and gives it |
+| `channel` | `(channel)` or `(channel capacity)`: a new channel, without room or with room for that many values |
+| `send` | `(send channel value)`: sends the value, pausing until a fiber receives it or the channel has room; gives `nil` |
+| `receive` | `(receive channel)`: pauses until there is a value, and gives it |
 
 This program counts what a worker receives, until the channel closes:
 
@@ -377,6 +445,10 @@ This program counts what a worker receives, until the channel closes:
   (print (wait worker)))
 ```
 
+```output
+100
+```
+
 - A cell and a channel are equal only to themselves, and are written `<cell>` and `<channel>`.
 - The value in a cell never changes: `set-cell` replaces it with another.
 - A fiber can pause between `cell-value` and `set-cell`, and another one can change the cell meanwhile. Code that pauses there loses that change.
@@ -391,11 +463,11 @@ This program counts what a worker receives, until the channel closes:
 
 The `clock` plugin adds these functions. They count time in milliseconds, as integers.
 
-| Name | Meaning | Phase |
-| --- | --- | --- |
-| `sleep` | `(sleep milliseconds)`: pauses the fiber for this long, and gives `nil` | P11 |
-| `running-time` | `(running-time)`: the time since the program started. It never goes back | P11 |
-| `current-time` | `(current-time)`: the time since the start of 1970, in UTC | P11 |
+| Name | Meaning |
+| --- | --- |
+| `sleep` | `(sleep milliseconds)`: pauses the fiber for this long, and gives `nil` |
+| `running-time` | `(running-time)`: the time since the program started. It never goes back |
+| `current-time` | `(current-time)`: the time since the start of 1970, in UTC |
 
 ```lisp
 (define every
@@ -415,13 +487,13 @@ The `clock` plugin adds these functions. They count time in milliseconds, as int
 
 The `networking` plugin adds these functions, for connections over TCP.
 
-| Name | Meaning | Phase |
-| --- | --- | --- |
-| `connect` | `(connect host port limit)`: connects to a server, and gives the connection, a stream that reads and writes | P14 |
-| `listen` | `(listen host port limit)`: starts to receive connections at an address of this machine, and gives a listener | P14 |
-| `accept` | `(accept listener)`: the next connection, for which it pauses the fiber; `nil` once the listener is closed | P14 |
-| `listening-port` | `(listening-port listener)`: the port where a listener receives connections | P14 |
-| `remote-address` | `(remote-address connection)`: a table with the `:address`, as numbers, and the `:port` of the other side | P20 |
+| Name | Meaning |
+| --- | --- |
+| `connect` | `(connect host port limit)`: connects to a server, and gives the connection, a stream that reads and writes |
+| `listen` | `(listen host port limit)`: starts to receive connections at an address of this machine, and gives a listener |
+| `accept` | `(accept listener)`: the next connection, for which it pauses the fiber; `nil` once the listener is closed |
+| `listening-port` | `(listening-port listener)`: the port where a listener receives connections |
+| `remote-address` | `(remote-address connection)`: a table with the `:address`, as numbers, and the `:port` of the other side |
 
 This server sends back what it receives. Each connection has a fiber of its own:
 
@@ -472,11 +544,11 @@ This server sends back what it receives. Each connection has a fiber of its own:
 
 The `randomness` plugin adds these functions. Nobody can predict what they give, so they are good enough for passwords and keys.
 
-| Name | Meaning | Phase |
-| --- | --- | --- |
-| `random-integer` | `(random-integer start end)`: an integer from the start up to the end, without the end | P12 |
-| `random-float` | `(random-float)`: a float from 0 up to 1, without 1 | P12 |
-| `random-buffer` | `(random-buffer count)`: a buffer with as many bytes as the count | P12 |
+| Name | Meaning |
+| --- | --- |
+| `random-integer` | `(random-integer start end)`: an integer from the start up to the end, without the end |
+| `random-float` | `(random-float)`: a float from 0 up to 1, without 1 |
+| `random-buffer` | `(random-buffer count)`: a buffer with as many bytes as the count |
 
 ```lisp
 (define choose
@@ -492,17 +564,17 @@ The `randomness` plugin adds these functions. Nobody can predict what they give,
 
 The `text` plugin adds these functions, written in C. ADR-023 and ADR-031 in *Istle ADRs* explain their choices.
 
-| Name | Meaning | Phase |
-| --- | --- | --- |
-| `number` | `(number text)`: the integer or the float that a string writes | P15 |
-| `slice` | `(slice text start end)`: the part of a string or a buffer from the start up to the end, without the end. The end is optional and defaults to the length | P15 |
-| `position-of` | `(position-of text piece start)`: the position of the first piece in a string or a buffer, from the start on; `nil` if there is none. The start is optional and defaults to 0 | P15 |
-| `split` | `(split text separator)`: a vector with the parts of a string or a buffer between the separators | P15 |
-| `join` | `(join pieces separator)`: the strings or the buffers of a list or a vector, one after the other, with the separator between them | P15 |
-| `text-of` | `(text-of value)`: a string with the value written as `print` writes it: a string as it is, anything else as in source code | P15 |
-| `upper-case` `lower-case` | `(upper-case text)`: a string or a buffer with the ASCII letters in upper case; `lower-case` puts them in lower case | P23 |
-| `trim` | `(trim text)`: a string or a buffer without the ASCII white space at its start and at its end | P23 |
-| `replace` | `(replace text piece replacement)`: a string or a buffer with every piece replaced | P23 |
+| Name | Meaning |
+| --- | --- |
+| `number` | `(number text)`: the integer or the float that a string writes |
+| `slice` | `(slice text start end)`: the part of a string or a buffer from the start up to the end, without the end. The end is optional and defaults to the length |
+| `position-of` | `(position-of text piece start)`: the position of the first piece in a string or a buffer, from the start on; `nil` if there is none. The start is optional and defaults to 0 |
+| `split` | `(split text separator)`: a vector with the parts of a string or a buffer between the separators |
+| `join` | `(join pieces separator)`: the strings or the buffers of a list or a vector, one after the other, with the separator between them |
+| `text-of` | `(text-of value)`: a string with the value written as `print` writes it: a string as it is, anything else as in source code |
+| `upper-case` `lower-case` | `(upper-case text)`: a string or a buffer with the ASCII letters in upper case; `lower-case` puts them in lower case |
+| `trim` | `(trim text)`: a string or a buffer without the ASCII white space at its start and at its end |
+| `replace` | `(replace text piece replacement)`: a string or a buffer with every piece replaced |
 
 This function reads the request line of HTTP from what a connection sends, which can arrive in pieces:
 
@@ -522,6 +594,20 @@ This function reads the request line of HTTP from what a connection sends, which
     (split (first (split (try (read-head connection (buffer))) "\r\n")) " ")))
 ```
 
+```lisp
+(print (number "1.5e3") (slice "hello, world" 7) (position-of "banana" "an" 2))
+(print (split "a,,b" ",") (join ["a" "b" "c"] "-"))
+(print (upper-case "café") (trim "  both sides \n") (replace "aaa" "aa" "b"))
+(print (get (error-data (number "4 2")) :kind))
+```
+
+```output
+1500.0 world 3
+["a" "" "b"] a-b-c
+CAFé both sides ba
+:invalid-number
+```
+
 - Positions and lengths count bytes, in strings too: `(length "é")` is 2. They start at 0.
 - `slice`, `position-of`, `split` and `join` accept strings and buffers, and give the type that they receive. The text, the piece and the separator of one call must be of the same type, and so must the pieces of `join`.
 - `number` accepts the numbers of source code, such as `"42"`, `"-7"` and `"1.5e3"`, and nothing else, not even spaces around them. Otherwise, or when the number does not fit in 64 bits or in a float, it gives an error of the kind `:invalid-number`, with the `:text` in its context.
@@ -538,11 +624,11 @@ This function reads the request line of HTTP from what a connection sends, which
 
 The `dates` plugin adds these functions, written in Istle. They use the time of the `clock` plugin, milliseconds since the start of 1970 in UTC. ADR-031 in *Istle ADRs* explains their choices.
 
-| Name | Meaning | Phase |
-| --- | --- | --- |
-| `date-of` | `(date-of time offset)`: a table with the `:year`, `:month`, `:day`, `:hour`, `:minute`, `:second`, `:millisecond`, `:weekday` and `:offset` of a time. The offset is optional and defaults to 0 | P23 |
-| `time-of` | `(time-of date)`: the time of a table such as `date-of` gives, or of text such as `"2026-12-16T09:07:18.500-03:00"` | P23 |
-| `date-text` | `(date-text time offset)`: the time as text, such as `"2026-12-16T09:07:18.500-03:00"`. The offset is optional and defaults to 0 | P23 |
+| Name | Meaning |
+| --- | --- |
+| `date-of` | `(date-of time offset)`: a table with the `:year`, `:month`, `:day`, `:hour`, `:minute`, `:second`, `:millisecond`, `:weekday` and `:offset` of a time. The offset is optional and defaults to 0 |
+| `time-of` | `(time-of date)`: the time of a table such as `date-of` gives, or of text such as `"2026-12-16T09:07:18.500-03:00"` |
+| `date-text` | `(date-text time offset)`: the time as text, such as `"2026-12-16T09:07:18.500-03:00"`. The offset is optional and defaults to 0 |
 
 ```lisp
 (define stamp
@@ -552,6 +638,16 @@ The `dates` plugin adds these functions, written in Istle. They use the time of 
 (define days-between
   (fn (from to)
     (quotient (- (try (time-of to)) (try (time-of from))) 86400000)))
+
+(print (days-between "2026-01-01T00:00:00Z" "2026-12-16T00:00:00Z"))
+(print (date-text 0 -180))
+(print (get (date-of 0) :weekday))
+```
+
+```output
+349
+1969-12-31T21:00:00.000-03:00
+:thursday
 ```
 
 - The offset counts minutes from UTC, from -1439 to 1439: -180 is the time of Brasília. There are no named time zones and no local time of the system.
@@ -566,10 +662,10 @@ The `dates` plugin adds these functions, written in Istle. They use the time of 
 
 The `json` plugin adds these functions, written in C. ADR-026 in *Istle ADRs* explains their choices.
 
-| Name | Meaning | Phase |
-| --- | --- | --- |
-| `parse-json` | `(parse-json text)`: the value that a string or a buffer of JSON writes | P18 |
-| `json-of` | `(json-of value)`: a string with the value written as JSON | P18 |
+| Name | Meaning |
+| --- | --- |
+| `parse-json` | `(parse-json text)`: the value that a string or a buffer of JSON writes |
+| `json-of` | `(json-of value)`: a string with the value written as JSON |
 
 This function answers a request whose body is JSON with a greeting, or explains what is wrong:
 
@@ -580,6 +676,14 @@ This function answers a request whose body is JSON with a greeting, or explains 
       (if (error? request)
         (json-of (table :problem "invalid JSON" :at (get (get (error-data request) :context) :position)))
         (json-of (table :greeting (string "hello, " (get request "name"))))))))
+
+(print (greeting "{\"name\": \"Ada\"}"))
+(print (greeting "{\"name\": "))
+```
+
+```output
+{"greeting":"hello, Ada"}
+{"at":9,"problem":"invalid JSON"}
 ```
 
 - `null` is `nil`, `true` and `false` are themselves, an array becomes a vector and an object a table whose keys are strings. A number without `.` or `e` becomes an integer, and one with either becomes a float.
@@ -592,10 +696,10 @@ This function answers a request whose body is JSON with a greeting, or explains 
 
 The `http` plugin adds these functions, written in Istle over `networking` and `text`. ADR-028 in *Istle ADRs* explains their choices.
 
-| Name | Meaning | Phase |
-| --- | --- | --- |
-| `serve-http` | `(serve-http listener handler options)`: answers the requests of each connection that the listener accepts, with the table that the handler gives for each one, until the listener is closed; then gives `nil`. The options are optional | P20 |
-| `request-http` | `(request-http request)`: sends a request, described by a table, and gives the response as a table | P20 |
+| Name | Meaning |
+| --- | --- |
+| `serve-http` | `(serve-http listener handler options)`: answers the requests of each connection that the listener accepts, with the table that the handler gives for each one, until the listener is closed; then gives `nil`. The options are optional |
+| `request-http` | `(request-http request)`: sends a request, described by a table, and gives the response as a table |
 
 This service greets in JSON whoever sends a name, and a client asks it in the same program:
 
@@ -607,14 +711,19 @@ This service greets in JSON whoever sends a name, and a client asks it in the sa
              :headers (table "content-type" "application/json")
              :body (json-of (table "greeting" (string "hello, " (get data "name"))))))))
 
-(define listener (try (listen "127.0.0.1" 8080 60000)))
+(define listener (try (listen "127.0.0.1" 0 60000)))
 (define server (start serve-http listener greet))
+(define url (string "http://127.0.0.1:" (text-of (listening-port listener)) "/greet"))
 
 (define response
-  (try (request-http (table :url "http://127.0.0.1:8080/greet" :method "POST"
+  (try (request-http (table :url url :method "POST"
                             :body (json-of (table "name" "Ada"))))))
 (print (get (parse-json (get response :body)) "greeting"))
 (close listener)
+```
+
+```output
+hello, Ada
 ```
 
 - A request is a table with `:method`, `:path` and `:query`, strings as the request wrote them, without decoding; `:query` is `nil` without `?`. It also has `:headers`, `:body`, a buffer that is empty when there is none, and the `:address` and `:port` of the client.
@@ -625,8 +734,8 @@ This service greets in JSON whoever sends a name, and a client asks it in the sa
 - The plugin answers by itself, and then closes the connection: 400 for a request that is not valid HTTP, 431 for a head larger than 64 KiB and 413 for a body larger than the limit. The limit is 1 MiB, or `(table :body-limit bytes)` in the options.
 - The limit of time of the listener covers each wait for a request. Without one, a connection that stays open waits for as long as the client wants.
 - A request for `request-http` has the `:url`, such as `"http://host:8080/path?query"`, and optionally the `:method`, `"GET"` when left out, `:headers`, `:body` and a `:limit` of time, as `connect` takes. The port is 80 when left out, and an address of IPv6 goes between brackets.
-- A URL of `https://` speaks TLS, with port 443 when it is left out, and the request may have `:trust`, as `tls-client` takes (P21).
-- `(table :tls (table :certificate path :key path))` in the options of `serve-http` makes it speak TLS on each connection, as `tls-server` does (P21). A server that cannot read its certificate or its key is a fault, at the first connection; any other failure of TLS closes the connection.
+- A URL of `https://` speaks TLS, with port 443 when it is left out, and the request may have `:trust`, as `tls-client` takes.
+- `(table :tls (table :certificate path :key path))` in the options of `serve-http` makes it speak TLS on each connection, as `tls-server` does. A server that cannot read its certificate or its key is a fault, at the first connection; any other failure of TLS closes the connection.
 - The plugin writes `host`, `content-length` and `connection` itself, and the headers of a request cannot have them, nor `transfer-encoding`.
 - A response of `request-http` has the `:status`, the `:headers` and the `:body`, a buffer. A status of 4xx or 5xx is a response like any other.
 - `request-http` gives an error of the kind `:invalid-url`, with the `:url` in its context, for a URL that is not of `http://` or `https://`; `:invalid-request` for a method that is not a word, or headers or a body that cannot be sent; and `:invalid-http` for a response that is not valid HTTP. Errors of the connection come from `networking`, and those of TLS from `tls`.
@@ -635,10 +744,10 @@ This service greets in JSON whoever sends a name, and a client asks it in the sa
 
 The `tls` plugin adds these functions, written in C over OpenSSL. ADR-029 in *Istle ADRs* explains their choices.
 
-| Name | Meaning | Phase |
-| --- | --- | --- |
-| `tls-client` | `(tls-client stream host options)`: speaks TLS as a client over a stream that reads and writes, usually a connection, and gives a new stream once the certificate of the host is checked. The options are optional | P21 |
-| `tls-server` | `(tls-server stream options)`: speaks TLS as a server over a stream that reads and writes, with the certificate and the key that the options name, and gives a new stream once the client has started | P21 |
+| Name | Meaning |
+| --- | --- |
+| `tls-client` | `(tls-client stream host options)`: speaks TLS as a client over a stream that reads and writes, usually a connection, and gives a new stream once the certificate of the host is checked. The options are optional |
+| `tls-server` | `(tls-server stream options)`: speaks TLS as a server over a stream that reads and writes, with the certificate and the key that the options name, and gives a new stream once the client has started |
 
 This client and this server talk in the same program, with a certificate that the server's own authority signed:
 
@@ -670,12 +779,12 @@ This client and this server talk in the same program, with a certificate that th
 
 The `system` plugin adds these functions, written in C. ADR-030 in *Istle ADRs* explains their choices.
 
-| Name | Meaning | Phase |
-| --- | --- | --- |
-| `start-process` | `(start-process program arguments options)`: starts a program with the arguments, a list or a vector of strings, and gives a table with the streams `:input`, `:output` and `:error` of the child and the `:process`. The arguments and the options are optional | P22 |
-| `wait-process` | `(wait-process process)`: pauses the fiber until the child ends, and gives its exit status | P22 |
-| `stop-process` | `(stop-process process)` or `(stop-process process :force)`: asks the child to end, or ends it, and gives `nil` without waiting | P22 |
-| `environment-variable` | `(environment-variable name)`: the value of a variable of the environment, or `nil` if it is not set | P22 |
+| Name | Meaning |
+| --- | --- |
+| `start-process` | `(start-process program arguments options)`: starts a program with the arguments, a list or a vector of strings, and gives a table with the streams `:input`, `:output` and `:error` of the child and the `:process`. The arguments and the options are optional |
+| `wait-process` | `(wait-process process)`: pauses the fiber until the child ends, and gives its exit status |
+| `stop-process` | `(stop-process process)` or `(stop-process process :force)`: asks the child to end, or ends it, and gives `nil` without waiting |
+| `environment-variable` | `(environment-variable name)`: the value of a variable of the environment, or `nil` if it is not set |
 
 ```lisp
 (let (child (try (start-process "sort" ["-r"])))
@@ -683,6 +792,14 @@ The `system` plugin adds these functions, written in C. ADR-030 in *Istle ADRs* 
   (close (get child :input))
   (print (string (try (read-all (get child :output)))))
   (print (wait-process (get child :process))))
+```
+
+```output
+c
+b
+a
+
+0
 ```
 
 - There is no shell: the arguments reach the program as they are. A program without `/` is searched in the `PATH` of the process.
@@ -695,26 +812,13 @@ The `system` plugin adds these functions, written in C. ADR-030 in *Istle ADRs* 
 
 ## Plugin functions and values
 
-| Name | Plugin | Meaning | Phase |
-| --- | --- | --- | --- |
-| `standard-input` `standard-output` `standard-error` | `standard-streams` | The standard streams of the process | P05 |
-| `repl` | `repl` | Reads expressions from standard input and prints their values until the input ends | P02 |
+| Name | Plugin | Meaning |
+| --- | --- | --- |
+| `standard-input` `standard-output` `standard-error` | `standard-streams` | The standard streams of the process |
+| `repl` | `repl` | Reads expressions from standard input and prints their values until the input ends |
 
-The `istle` executable itself defines `program-arguments` (P10), a vector of strings with what comes after the file on the command line. It is empty in the REPL. It also defines `exit` (P22): `(exit status)` ends the program at once with the status, an integer from 0 to 255, from any fiber, without waiting for the others or closing streams. In the REPL it ends the session.
+The `istle` executable itself defines `program-arguments`, a vector of strings with what comes after the file on the command line. It is empty in the REPL. It also defines `exit`: `(exit status)` ends the program at once with the status, an integer from 0 to 255, from any fiber, without waiting for the others or closing streams. In the REPL it ends the session.
 
 The errors of the standard streams have the kinds `:read-failed` and `:write-failed`. Closing one of these streams leaves the descriptor of the process open. The `event-loop` plugin adds no names: it lets fibers wait for streams and for time without keeping the processor busy.
 
 `repl` writes the value of the last expression of each input to `standard-output`, as in source code. The message of a fault goes to `standard-error` and does not end the session. An error is written like any other value. The session ends when the REPL cannot write. Other fibers run while it waits for input, and the messages of their faults go to `standard-error` too.
-
-## Reading and truth
-
-- `;` starts a comment that runs to the end of the line.
-- Only `nil` and `false` count as false.
-- `()` is the empty list. It evaluates to itself, differs from `nil` and counts as true.
-- `[1 (+ 1 1)]` is a vector. It evaluates each element, unless it is quoted.
-- A table has no notation of its own: it is created with `table` and written the same way, `(table :a 1)`.
-- `:name` is a keyword. It evaluates to itself, and its name follows the rules for names.
-- A float has a fraction, an exponent or both, with digits on both sides of the point: `1.5`, `-0.5`, `1e3`, `1.5e-3`. It is written with the fewest digits that read back as the same float, and never as an integer: `2.0`.
-- Strings are between double quotes, may span lines and accept the escapes `\n`, `\t`, `\r`, `\"` and `\\`.
-- Names use letters, digits, any character outside ASCII and `+ - * / = < > ! ? _ % &`. They do not start like a number.
-- All other characters are reserved for later phases and are faults until then.

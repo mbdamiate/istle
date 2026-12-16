@@ -2,6 +2,8 @@
 
 `make test` passing is a done criterion of every phase, on top of the ones listed here. P02 onwards is a sketch, refined when each phase starts.
 
+Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a column with the phase that brought each name. The phases below that cite the names "marked" with a phase refer to that column, which git history keeps.
+
 ## Phases
 
 | Phase | Depends on | Status |
@@ -31,7 +33,8 @@
 | P22 System | P19, an ADR on child processes | **Done (2026-12-15)** |
 | P23 Text and dates | P22, an ADR on dates | **Done (2026-12-16)** |
 | P24 Tooling | P23 | **Done (2026-12-16)** |
-| P25 Documentation | P24 | Draft |
+| P25 Documentation | P24 | **Done (2026-12-16)** |
+| P26 Performance | P25 | Draft |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -48,7 +51,7 @@
 **Scope:**
 
 - Types: nil, boolean, 64-bit integer, string, symbol, list and function.
-- The special forms and functions marked P01 in *Istle Naming Guide*.
+- The special forms and functions marked P01 in *Istle Reference*.
 - The `istle` executable runs a file; with no file it prints its usage.
 - `include/istle.h` starts as ABI 0, explicitly unstable.
 - Reference counting from the start. A function's reference to the global environment is not counted, which avoids a cycle; `let` does not support local recursive functions.
@@ -73,7 +76,7 @@
 **Scope:**
 
 - Types: float, keyword and vector.
-- The functions marked P02 in *Istle Naming Guide*. Division and adding at the end of a sequence are left out.
+- The functions marked P02 in *Istle Reference*. Division and adding at the end of a sequence are left out.
 - The REPL is the `repl` plugin, with line editing and a history that lasts for the session.
 - The public API gains scopes, the core allocator, floats and the status that tells incomplete source from an error. It is still ABI 0.
 
@@ -90,7 +93,7 @@
 
 **Scope:**
 
-- Tables, with the functions marked P03 in *Istle Naming Guide*.
+- Tables, with the functions marked P03 in *Istle Reference*.
 - The persistent structures of ADR-013, with reuse of temporary values.
 - The public API gains only the type of tables. Creating and reading them from a plugin arrives in P04, when errors need it.
 
@@ -102,7 +105,7 @@
 
 **Scope:**
 
-- The type, the special form and the functions marked P04 in *Istle Naming Guide*, as ADR-014 describes.
+- The type, the special form and the functions marked P04 in *Istle Reference*, as ADR-014 describes.
 - What ends a program is called a fault, in the public API too. Core functions fail only with faults.
 - The public API gains keywords, errors, and creating and reading tables. Updating tables and going through their keys wait for a plugin that needs them.
 - `print` returns an error when it cannot write.
@@ -115,7 +118,7 @@
 
 **Scope:**
 
-- Buffers and streams, with the functions marked P05 in *Istle Naming Guide*. Taking part of a buffer is left out until something needs it.
+- Buffers and streams, with the functions marked P05 in *Istle Reference*. Taking part of a buffer is left out until something needs it.
 - ABI 1, as ADR-015 describes: resources, stream operations, pins, buffers and global names. Reading lists and vectors from a plugin is left out until one needs it.
 - The `standard-streams` plugin replaces `stdout`, and `print` moves to the core.
 - The REPL writes through streams.
@@ -134,7 +137,7 @@
 
 **Scope:**
 
-- The special forms and functions marked P06 in *Istle Naming Guide*, as ADR-009 describes.
+- The special forms and functions marked P06 in *Istle Reference*, as ADR-009 describes.
 - Parameters that take the remaining arguments, in functions too, so that a macro can receive a body.
 - Faults in code that a macro made point to the call and name the macro.
 - The public API does not change. Getting a macro through `istle_global_get` is a fault.
@@ -154,7 +157,7 @@
 **Scope:**
 
 - The evaluator keeps its stack on the heap, as ADR-016 describes.
-- Fibers, with the functions marked P07 in *Istle Naming Guide*, as ADR-017 describes.
+- Fibers, with the functions marked P07 in *Istle Reference*, as ADR-017 describes.
 - The `event-loop` plugin, with kqueue on macOS and epoll on Linux.
 - Reading, writing and printing pause the fiber when the stream is not ready. The standard streams and the REPL no longer block, which ends the temporary limits of P02 and P05.
 - The public API gains fibers as a type, event loops and waiting from C. The ABI is still 1.
@@ -172,7 +175,7 @@
 
 **Scope:**
 
-- The `prelude` plugin, as ADR-018 describes, with the macros and functions marked P08 in *Istle Naming Guide*. The `istle` executable always loads it.
+- The `prelude` plugin, as ADR-018 describes, with the macros and functions marked P08 in *Istle Reference*. The `istle` executable always loads it.
 - `type-of` in the core, so that `map` and `filter` can give a sequence of the type that they receive.
 - `istle_evaluate` accepts code without a name, whose faults point to the caller. The ABI is still 1.
 
@@ -188,7 +191,7 @@
 
 **Scope:**
 
-- The `sequences` plugin, written in Istle, with the functions marked P09 in *Istle Naming Guide*. The `istle` executable always loads it. `map`, `filter`, `reduce` and `each` stay in the prelude.
+- The `sequences` plugin, written in Istle, with the functions marked P09 in *Istle Reference*. The `istle` executable always loads it. `map`, `filter`, `reduce` and `each` stay in the prelude.
 - Plugins that need other plugins, as ADR-019 describes, with `istle_plugin_require` in the public API. The ABI is still 1.
 - `<` compares strings too, so that they can be sorted.
 
@@ -204,7 +207,7 @@
 
 **Scope:**
 
-- The `files` plugin, with the functions marked P10 in *Istle Naming Guide*. Directories, renaming, permissions, metadata and moving the position in a file are left out.
+- The `files` plugin, with the functions marked P10 in *Istle Reference*. Directories, renaming, permissions, metadata and moving the position in a file are left out.
 - `read-all` and `write-all` in the prelude, for any stream.
 - `program-arguments`, which the `istle` executable defines with what comes after the file. A first argument that starts with `-` is kept for options.
 - The public API gains creating vectors. The ABI is still 1.
@@ -223,7 +226,7 @@
 
 **Scope:**
 
-- The `clock` plugin, with the functions marked P11 in *Istle Naming Guide*, in whole milliseconds. Dates, time zones, formatting, repeating timers, a limit for `wait` and cancelling fibers are left out.
+- The `clock` plugin, with the functions marked P11 in *Istle Reference*, in whole milliseconds. Dates, time zones, formatting, repeating timers, a limit for `wait` and cancelling fibers are left out.
 - Deadlines in the interface of event loops and in any wait, as ADR-020 describes.
 - The public API gains `istle_pause`, for functions in C that pause their fiber. The ABI becomes 2.
 
@@ -239,7 +242,7 @@
 
 **Scope:**
 
-- The `randomness` plugin, with the functions marked P12 in *Istle Naming Guide*. Shuffling, other distributions and repeating a sequence from a seed are left out.
+- The `randomness` plugin, with the functions marked P12 in *Istle Reference*. Shuffling, other distributions and repeating a sequence from a seed are left out.
 - A hash with a seed for tables and symbols, as ADR-021 describes. The `istle` executable uses a random one each time it runs.
 - In the public API, `istle_context_create` receives the seed. The ABI becomes 3.
 
@@ -263,7 +266,7 @@
 
 **Scope:**
 
-- The `networking` plugin, with the functions marked P14 in *Istle Naming Guide*, as ADR-022 describes. UDP, TLS, Unix sockets, the address of who connected and ending only the writing side of a connection are left out.
+- The `networking` plugin, with the functions marked P14 in *Istle Reference*, as ADR-022 describes. UDP, TLS, Unix sockets, the address of who connected and ending only the writing side of a connection are left out.
 - The public API gains `istle_wake`, for plugins that close a descriptor that fibers wait for. The ABI is still 3.
 
 **Done when:** a server and several clients talk in the same program without a slow connection delaying the others, closing the listener stops the server, looking up a name does not hold back other fibers, and a refused connection, a port in use, a host that does not exist, a limit of time and a connection that goes away give errors that the program can handle.
@@ -279,7 +282,7 @@
 
 **Scope:**
 
-- The `text` plugin, written in C, with the functions marked P15 in *Istle Naming Guide*, as ADR-023 describes. The `istle` executable always loads it. Upper and lower case, trimming spaces, replacing and regular expressions are left out.
+- The `text` plugin, written in C, with the functions marked P15 in *Istle Reference*, as ADR-023 describes. The `istle` executable always loads it. Upper and lower case, trimming spaces, replacing and regular expressions are left out.
 - `length` and `empty?` accept strings, and count their bytes.
 - The public API gains `istle_get_elements`, which reads lists and vectors. The ABI is still 3.
 
@@ -291,7 +294,7 @@
 
 **Scope:**
 
-- Division, rounding and conversion between integers and floats in the core, with the functions marked P16 in *Istle Naming Guide*. Dividing by zero is a fault, as overflow is. Minimum, maximum, absolute value, powers, roots and other mathematical functions are left out.
+- Division, rounding and conversion between integers and floats in the core, with the functions marked P16 in *Istle Reference*. Dividing by zero is a fault, as overflow is. Minimum, maximum, absolute value, powers, roots and other mathematical functions are left out.
 - The special forms `loop` and `again`, as ADR-024 describes, instead of a recursive `let`, which would create cycles of references.
 - The public API does not change. Linking needs `-lm` on Linux.
 
@@ -303,7 +306,7 @@
 
 **Scope:**
 
-- Cells and channels as types of the core, as ADR-025 describes, with the functions marked P17 in *Istle Naming Guide*. `close` also closes channels.
+- Cells and channels as types of the core, as ADR-025 describes, with the functions marked P17 in *Istle Reference*. `close` also closes channels.
 - `istle_type` gains `ISTLE_CELL` and `ISTLE_CHANNEL`. The ABI stays at 3.
 - Left out: a limit of time for `wait`, `send` and `receive`, waiting for several channels at once, and updating a cell with a function.
 
@@ -315,7 +318,7 @@
 
 **Scope:**
 
-- The `json` plugin, written in C, with the functions marked P18 in *Istle Naming Guide*, as ADR-026 describes. The `istle` executable always loads it.
+- The `json` plugin, written in C, with the functions marked P18 in *Istle Reference*, as ADR-026 describes. The `istle` executable always loads it.
 - The public API gains `istle_get_pairs`, which reads all the pairs of a table. The ABI stays at 3.
 - Left out: indented output, reading a document from a stream in pieces, comments and commas at the end, and keys as keywords.
 
@@ -327,7 +330,7 @@
 
 **Scope:**
 
-- Modules, as ADR-027 describes: the special forms `use` and `export`, marked P19 in *Istle Naming Guide*, private names in each module, paths relative to the file that uses one, and each module evaluated once per context.
+- Modules, as ADR-027 describes: the special forms `use` and `export`, marked P19 in *Istle Reference*, private names in each module, paths relative to the file that uses one, and each module evaluated once per context.
 - The public API gains `istle_set_module_reader`, which the `istle` executable gives with a reader of files. The ABI stays at 3.
 - Left out: a search path and environment variables, versions of modules, names with a prefix or another name, bringing in every name, exporting again a name brought in, reloading a module in the REPL, and `use` of plugins.
 
@@ -339,7 +342,7 @@
 
 **Scope:**
 
-- The `http` plugin, written in Istle over `networking` and `text`, with the functions marked P20 in *Istle Naming Guide*, as ADR-028 describes. The `istle` executable always loads it.
+- The `http` plugin, written in Istle over `networking` and `text`, with the functions marked P20 in *Istle Reference*, as ADR-028 describes. The `istle` executable always loads it.
 - Servers call a handler with a table for each request and write the table that it gives. Connections stay open, requests sent before the last answer wait their turn, `Expect: 100-continue`, `HEAD`, 204 and 304 work, and bodies are read with `Content-Length` or chunked and written with `Content-Length`.
 - Clients open a connection for each request, to URLs of `http://`.
 - `remote-address` in `networking` gives the address of the other side of a connection.
@@ -358,7 +361,7 @@
 
 **Scope:**
 
-- The `tls` plugin, written in C over OpenSSL 3.0 or later, with the functions marked P21 in *Istle Naming Guide*, as ADR-029 describes. The `istle` executable always loads it.
+- The `tls` plugin, written in C over OpenSSL 3.0 or later, with the functions marked P21 in *Istle Reference*, as ADR-029 describes. The `istle` executable always loads it.
 - Clients check the certificate of the server against the authorities of the system, or more of them in a PEM file. Servers read their certificate and key from PEM files.
 - `request-http` accepts URLs of `https://`, and `serve-http` speaks TLS with the option `:tls`.
 - `make` finds OpenSSL with `pkg-config`, or in Homebrew, and CI installs it.
@@ -373,7 +376,7 @@
 
 **Scope:**
 
-- The `files` plugin gains the functions marked P22 in *Istle Naming Guide*: listing, creating and deleting directories, renaming, and the details of a file.
+- The `files` plugin gains the functions marked P22 in *Istle Reference*: listing, creating and deleting directories, renaming, and the details of a file.
 - The new `system` plugin, written in C, with child processes as streams and the environment variables of the process, as ADR-030 describes. The `istle` executable always loads it.
 - `exit`, which the `istle` executable defines, ends the program with a status.
 - Linux and macOS only.
@@ -393,7 +396,7 @@
 
 **Scope:**
 
-- The `text` plugin gains `upper-case`, `lower-case`, `trim` and `replace`, marked P23 in *Istle Naming Guide*, as ADR-031 describes. Case covers ASCII only.
+- The `text` plugin gains `upper-case`, `lower-case`, `trim` and `replace`, marked P23 in *Istle Reference*, as ADR-031 describes. Case covers ASCII only.
 - The new `dates` plugin, written in Istle, with `date-of`, `time-of` and `date-text`, as ADR-031 describes. The `istle` executable always loads it.
 - Dates in the Gregorian calendar, from year 0 to 9999, in UTC or at a fixed offset in minutes, written as text in the profile of ISO 8601 of RFC 3339.
 - The `http` plugin uses `lower-case` instead of a copy of its own.
@@ -408,7 +411,7 @@
 
 **Scope:**
 
-- The message of a fault lists the calls of functions still in progress, as *Istle Naming Guide* describes, without those that a tail call replaced (ADR-012). A list of more than 20 calls keeps its 10 innermost and 10 outermost.
+- The message of a fault lists the calls of functions still in progress, as *Istle Reference* describes, without those that a tail call replaced (ADR-012). A list of more than 20 calls keeps its 10 innermost and 10 outermost.
 - Six benchmarks in `tests/bench/`: calls, `loop` with arithmetic, vectors and tables, strings and buffers, JSON, and fibers with a channel. `make bench` runs each one five times without the sanitizers and shows the median time. It does not run in CI.
 - *Istle Benchmarks* records the results, where the time goes, and a comparison with Lua 5.4 and Janet when they are installed. ADR-016 points to it. The decision on bytecode is not taken in this phase.
 - clang-tidy 22, configured in `.clang-tidy`, over `core/`, `plugins/` without linenoise, and `cli/`. `make tidy` runs it, and CI runs it in the Linux job with clang.
@@ -418,14 +421,29 @@
 
 **Done when:** a fault in nested calls lists them, without those that a tail call replaced, and a list longer than 20 calls is cut in the middle; `make bench` runs the six benchmarks and *Istle Benchmarks* records their results; `make tidy` passes in CI; `LICENSE` exists; `make stress` and `make fuzz` pass.
 
-## Draft phases
-
-P25 is a sketch, not yet grilled with the user. Its goals, scope and open questions change once it is discussed, before it starts. Windows, an open item of *Istle Tech Stack*, can be taken up at any time.
-
-### P25 Documentation
+## P25 Documentation
 
 **Goal:** a language that others can learn.
 
-**Scope:** *Istle Naming Guide* becomes *Istle Reference* (`docs/reference.md`), with the rules of names as its first section, and a new *Istle Tutorial* (`docs/tutorial.md`) teaches the language. Their examples of code, each followed by its expected output, run in `make test`.
+**Scope:**
 
-**Open questions:** what the tutorial covers and in which order, and how the examples are marked and extracted.
+- *Istle Naming Guide* becomes *Istle Reference* (`docs/reference.md`), with the rules of names as its first section and without the column of phases.
+- A new *Istle Tutorial* (`docs/tutorial.md`) teaches the language in twelve chapters: running programs and the REPL; values and expressions; names and functions; conditions, recursion and `loop`; sequences and the prelude; tables and immutability; errors as values; macros and templates; modules; buffers, streams and files; fibers and channels; and a complete program that counts the words of a file.
+- A block of code marked `lisp` followed at once by a block marked `output` is an example that runs: `tests/docs.sh` takes them from `README.md`, *Istle Reference* and *Istle Tutorial*, runs each one alone and compares what it prints. Other blocks only illustrate.
+- `tests/reference_test.c` checks that every global name of the core and of the bundled plugins appears in *Istle Reference*.
+- The public API does not change. The ABI stays at 3.
+- Left out: networking, HTTP and TLS in the tutorial, a guide to the C API and to embedding, and the findings of *Istle Benchmarks* (P26).
+
+**Done when:** every example runs in `make test` with the output written after it; *Istle Tutorial* has its twelve chapters; `tests/reference_test.c` passes.
+
+## Draft phases
+
+P26 is a sketch, not yet grilled with the user. Its goals, scope and open questions change once it is discussed, before it starts. Windows, an open item of *Istle Tech Stack*, can be taken up at any time.
+
+### P26 Performance
+
+**Goal:** a faster runtime without bytecode, from what *Istle Benchmarks* found.
+
+**Scope:** the changes that *Istle Benchmarks* names as cheaper than bytecode: finding local names by their position in the frame, decided once; calling the functions of the core without the handles and scopes of the plugin API; joining many pieces into a buffer or a string at once, or reusing a buffer that only one value refers to, so that building one is no longer quadratic; and writing floats without trying each precision with `snprintf`. ADR-016 stays open.
+
+**Open questions:** which of these changes come first, whether any needs an ADR, and how much faster the benchmarks must become.

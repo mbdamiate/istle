@@ -8,3 +8,10 @@
 ; A string comes back only if the bytes are valid UTF-8.
 (print (string hello "!") (string) (string (buffer 195) (buffer 161)))
 (print (string (buffer 255)))
+
+; Buffers built from the same buffer each keep their own bytes.
+(define base (buffer (buffer "ab") "c"))
+(define left (buffer base "x"))
+(define right (buffer base "y"))
+(print base left right (buffer left "z") (buffer right) left)
+(print (length (loop (i 0 built (buffer)) (if (= i 1000) built (again (+ i 1) (buffer built 120))))))

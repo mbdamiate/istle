@@ -5,3 +5,5 @@ true false false
 1
 olá, world!  á
 (error :invalid-text "the bytes are not valid UTF-8")
+(buffer "abc") (buffer "abcx") (buffer "abcy") (buffer "abcxz") (buffer "abcy") (buffer "abcx")
+1000

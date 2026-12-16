@@ -87,6 +87,50 @@ static void test_symbols(void) {
     istle_context_destroy(context);
 }
 
+/* A buffer extended with the bytes, as the function buffer does. */
+static struct string *extend(const struct string *first, const char *more) {
+    struct string *buffer = core_buffer_extend(first, strlen(more));
+    memcpy(buffer->bytes + first->length, more, strlen(more));
+    return buffer;
+}
+
+static bool has_bytes(const struct string *buffer, const char *expected) {
+    return buffer->length == strlen(expected) &&
+           memcmp(buffer->bytes, expected, buffer->length) == 0;
+}
+
+static void test_shared_buffers(void) {
+    struct string *start = core_string_new(2);
+    memcpy(start->bytes, "ab", 2);
+    struct string *base = extend(start, "c");
+    CHECK(base->storage != NULL);
+    /* The first to extend the base claims the room after it; the second gets a storage of its own.
+     */
+    struct string *first = extend(base, "x");
+    struct string *second = extend(base, "y");
+    CHECK(first->storage == base->storage);
+    CHECK(second->storage != base->storage);
+    CHECK(has_bytes(base, "abc"));
+    CHECK(has_bytes(first, "abcx"));
+    CHECK(has_bytes(second, "abcy"));
+    /* Growing past the room moves to a new storage, and the old buffers keep theirs. */
+    struct string *grown = first;
+    core_retain_object(grown);
+    for (int i = 0; i < 1000; i++) {
+        struct string *next = extend(grown, "z");
+        core_release_object(grown);
+        grown = next;
+    }
+    CHECK(grown->length == 1004 && grown->bytes[1003] == 'z');
+    CHECK(has_bytes(first, "abcx"));
+    core_release_object(base); /* the others still refer to its storage */
+    CHECK(has_bytes(first, "abcx"));
+    core_release_object(grown);
+    core_release_object(second);
+    core_release_object(first);
+    core_release_object(start);
+}
+
 static void test_scopes(void) {
     istle_context *context = istle_context_create(NULL);
     struct value text = string("kept");
@@ -111,6 +155,7 @@ int main(void) {
     RUN(test_deep_values);
     RUN(test_utf8_prefix);
     RUN(test_symbols);
+    RUN(test_shared_buffers);
     RUN(test_scopes);
     return test_report("value");
 }

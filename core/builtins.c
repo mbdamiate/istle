@@ -446,15 +446,25 @@ static istle_status error_data(istle_context *context, size_t count, struct valu
 
 /* --- Strings and buffers --- */
 
-/* Joins strings, buffers and integers, each of which stands for one byte. */
-static struct string *join(size_t count, const struct value *parts) {
+/*
+ * Joins strings, buffers and integers, each of which stands for one byte. A buffer built from a
+ * buffer goes on in its storage, so that building one a piece at a time is not quadratic.
+ */
+static struct string *join(size_t count, const struct value *parts, bool buffer) {
     size_t length = 0;
     for (size_t i = 0; i < count; i++) {
         length += has_bytes(parts[i]) ? parts[i].as.string->length : 1;
     }
-    struct string *joined = core_string_new(length);
-    char *end = joined->bytes;
-    for (size_t i = 0; i < count; i++) {
+    size_t first = 0;
+    struct string *joined;
+    if (buffer && count > 0 && parts[0].type == ISTLE_BUFFER) {
+        joined = core_buffer_extend(parts[0].as.string, length - parts[0].as.string->length);
+        first = 1;
+    } else {
+        joined = core_string_new(length);
+    }
+    char *end = joined->bytes + (first == 1 ? parts[0].as.string->length : 0);
+    for (size_t i = first; i < count; i++) {
         struct value part = parts[i];
         if (has_bytes(part)) {
             memcpy(end, part.as.string->bytes, part.as.string->length);
@@ -479,7 +489,7 @@ static istle_status buffer(istle_context *context, size_t count, struct value *a
                               part.as.integer);
         }
     }
-    *result = core_buffer(join(count, arguments));
+    *result = core_buffer(join(count, arguments, true));
     return ISTLE_OK;
 }
 
@@ -491,7 +501,7 @@ static istle_status string(istle_context *context, size_t count, struct value *a
                               core_type_name(arguments[i].type));
         }
     }
-    struct string *joined = join(count, arguments);
+    struct string *joined = join(count, arguments, false);
     if (core_utf8_prefix(joined->bytes, joined->length) < joined->length) {
         core_release_object(joined);
         static const char message[] = "the bytes are not valid UTF-8";

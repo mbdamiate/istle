@@ -72,8 +72,35 @@ struct string *core_string_new(size_t length) {
     struct string *string = istle_allocate(sizeof *string + length + 1);
     string->object = core_object(OBJECT_STRING);
     string->length = length;
+    string->storage = NULL;
+    string->bytes = string->own_bytes;
     string->bytes[length] = '\0';
     return string;
+}
+
+enum { BUFFER_STORAGE_MINIMUM = 64 };
+
+struct string *core_buffer_extend(const struct string *first, size_t more) {
+    struct buffer_storage *storage = first->storage;
+    size_t end = storage == NULL ? 0 : (size_t)(first->bytes - storage->bytes) + first->length;
+    if (storage == NULL || end != storage->used || storage->capacity - end < more) {
+        /* A new storage, with room to grow as much again. */
+        size_t length = first->length + more;
+        size_t capacity = length < BUFFER_STORAGE_MINIMUM / 2 ? BUFFER_STORAGE_MINIMUM : 2 * length;
+        storage = istle_allocate(sizeof *storage + capacity);
+        *storage =
+            (struct buffer_storage){.references = 0, .used = first->length, .capacity = capacity};
+        memcpy(storage->bytes, first->bytes, first->length);
+        end = first->length;
+    }
+    storage->used = end + more;
+    storage->references++;
+    struct string *buffer = istle_allocate(sizeof *buffer);
+    buffer->object = core_object(OBJECT_STRING);
+    buffer->length = first->length + more;
+    buffer->storage = storage;
+    buffer->bytes = storage->bytes + end - first->length;
+    return buffer;
 }
 
 struct node *core_node_new(struct value first, struct node *rest) {
@@ -152,8 +179,13 @@ void core_release_object(void *pointer) {
         struct object *object = dead;
         dead = object->next_dead;
         switch ((enum object_kind)object->kind) {
-        case OBJECT_STRING:
+        case OBJECT_STRING: {
+            struct buffer_storage *storage = ((struct string *)object)->storage;
+            if (storage != NULL && --storage->references == 0) {
+                istle_free(storage);
+            }
             break;
+        }
         case OBJECT_NODE: {
             struct node *node = (struct node *)object;
             drop(core_counted_object(node->first), &dead);

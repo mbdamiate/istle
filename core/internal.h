@@ -60,11 +60,25 @@ struct value {
     } as;
 };
 
+/*
+ * Bytes that buffers built one piece at a time share. Each buffer sees only its own length, and the
+ * bytes after the last one written can only be claimed by the buffer that ends there, so no value
+ * ever sees its bytes change. The storage never moves while a buffer refers to it.
+ */
+struct buffer_storage {
+    size_t references; /* of buffers */
+    size_t used;
+    size_t capacity;
+    char bytes[];
+};
+
 /* The bytes are valid UTF-8 in a string, and can be any in a buffer. */
 struct string {
     struct object object;
     size_t length;
-    char bytes[]; /* followed by a null byte */
+    struct buffer_storage *storage; /* where the bytes of a buffer are, or NULL */
+    char *bytes; /* followed by a null byte, except in a storage, which is only for buffers */
+    char own_bytes[];
 };
 
 enum special_form {
@@ -468,6 +482,12 @@ struct value core_channel(struct channel *channel);
 
 /* The constructors below take over the references they are given. */
 struct string *core_string_new(size_t length); /* the caller fills in the bytes */
+
+/*
+ * A buffer of the bytes of the first one followed by more, which the caller writes at the end. When
+ * the first ends where its storage ends and there is room, the new one shares the storage.
+ */
+struct string *core_buffer_extend(const struct string *first, size_t more);
 struct node *core_node_new(struct value first, struct node *rest);
 struct frame *core_frame_new(struct frame *parent, const struct symbol *name, struct value value);
 struct function *core_function_new(istle_function *native, struct node *parameters,

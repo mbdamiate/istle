@@ -643,7 +643,8 @@ istle_status core_check_argument_count(istle_context *context, const char *subje
         more = core_is_rest_parameter(context, node->first);
         expected += more ? 0 : 1;
     }
-    if (function->native != NULL || count == expected || (more && count > expected)) {
+    if (function->native != NULL || function->core != NULL || count == expected ||
+        (more && count > expected)) {
         return ISTLE_OK;
     }
     return core_fault(context, "%s%sexpected %s%zu argument%s, got %zu", subject, separator,
@@ -731,12 +732,33 @@ static enum step call_native(struct evaluator *evaluator, istle_function *native
     return step;
 }
 
+/* Calls a function of the core on the values themselves, which it can neither pause nor leave. */
+static enum step call_core(struct evaluator *evaluator, core_native *function, size_t base) {
+    istle_context *context = evaluator->context;
+    struct fiber *fiber = evaluator->fiber;
+    size_t count = fiber->value_count - base - 1;
+    struct value result = core_nil();
+    istle_status status = function(context, count, fiber->values + base + 1, &result);
+    drop_values(fiber, base);
+    if (status != ISTLE_OK) {
+        core_release(result);
+        if (context->fault == NULL) {
+            core_fault(context, "function faulted without a message");
+        }
+        return STEP_FAULT;
+    }
+    return give(evaluator, result);
+}
+
 /* The values are the function and its arguments. One written in Istle replaces the expression. */
 static enum step call(struct evaluator *evaluator) {
     struct fiber *fiber = evaluator->fiber;
     struct activation *activation = innermost(evaluator);
     size_t base = activation->base;
     struct function *function = fiber->values[base].as.function;
+    if (function->core != NULL) {
+        return call_core(evaluator, function->core, base);
+    }
     if (function->native != NULL) {
         return call_native(evaluator, function->native, base);
     }

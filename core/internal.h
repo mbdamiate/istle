@@ -197,9 +197,19 @@ struct frame {
     struct value value;
 };
 
+/*
+ * A function of the core that works on values directly, without the handles and scopes of the
+ * plugin API. The caller owns the arguments, which the function may take, leaving nil, as an update
+ * reuses a value that nothing else refers to. The function owns the result it gives. It cannot
+ * pause the fiber or run code.
+ */
+typedef istle_status core_native(istle_context *context, size_t count, struct value *arguments,
+                                 struct value *result);
+
 struct function {
     struct object object;
-    istle_function *native; /* NULL for a function written in Istle */
+    istle_function *native; /* of a plugin, or of the core through the plugin API */
+    core_native *core;      /* of the core, on values; both are NULL for a function in Istle */
     struct node *parameters;
     struct node *body;
     struct frame *scope;
@@ -579,6 +589,7 @@ struct symbol *core_intern(istle_context *context, const char *name, size_t leng
 void core_define(struct symbol *symbol, struct value value);          /* takes over the value */
 void core_define_macro(struct symbol *symbol, struct value function); /* takes it over */
 void core_define_native(istle_context *context, const char *name, istle_function *function);
+void core_define_core(istle_context *context, const char *name, core_native *function);
 
 /* A new symbol, named after another, that no source text can write. */
 struct symbol *core_unique_symbol(istle_context *context, const struct symbol *name);

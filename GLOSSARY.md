@@ -132,6 +132,14 @@ _Avoid_: Server, server socket, acceptor
 A function that an HTTP server calls with each request, as a **table**, and that gives the response, as another one.
 _Avoid_: Route, callback, controller
 
+**Child process**:
+Another program that this one starts, with a **stream** for its input, one for its output and one for its errors, and an exit status once it ends.
+_Avoid_: Subprocess, command, spawn
+
+**Exit status**:
+The integer with which a program ends: 0 when it went well. A child ended by a signal has 128 plus the number of the signal.
+_Avoid_: Return code, exit code
+
 **Not ready**:
 The answer of a **stream** that cannot proceed yet, saying what to wait on.
 _Avoid_: Would block, pending

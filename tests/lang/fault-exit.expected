@@ -1,0 +1,2 @@
+fault-exit.ist:2:1: exit: expected a status from 0 to 255
+exit status 1

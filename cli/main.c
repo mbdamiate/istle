@@ -14,6 +14,7 @@
 istle_init istle_event_loop_init;
 istle_init istle_standard_streams_init;
 istle_init istle_files_init;
+istle_init istle_system_init;
 istle_init istle_clock_init;
 istle_init istle_randomness_init;
 istle_init istle_networking_init;
@@ -78,6 +79,32 @@ static istle_status read_module(istle_context *context, const char *path, void *
     return ISTLE_OK;
 }
 
+/*
+ * (exit status): ends the program at once, without waiting for the other fibers or closing
+ * streams, whose bytes were already handed to the system.
+ */
+static istle_status exit_program(istle_context *context, size_t count, const istle_value *arguments,
+                                 istle_value *result) {
+    (void)result;
+    int64_t status;
+    if (count != 1 || istle_type_of(arguments[0]) != ISTLE_INTEGER ||
+        istle_get_integer(context, arguments[0], &status) != ISTLE_OK || status < 0 ||
+        status > 255) {
+        return istle_fault(context, "exit: expected a status from 0 to 255");
+    }
+    fflush(NULL);
+    exit((int)status);
+}
+
+/* The names that the executable itself adds, but for program-arguments. */
+static istle_status command_line_init(istle_context *context) {
+    if (istle_plugin_declare(context, "command-line", ISTLE_ABI_VERSION) != ISTLE_OK ||
+        istle_function_register(context, "exit", exit_program) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    return ISTLE_OK;
+}
+
 /* Defines program-arguments, a vector of strings. */
 static istle_status define_arguments(istle_context *context, size_t count, char **arguments) {
     istle_value *values = istle_allocate((count + 1) * sizeof *values); /* never of size zero */
@@ -111,6 +138,7 @@ static int run(const char *name, const char *source, size_t length, bool is_prog
     if (istle_plugin_load(context, istle_event_loop_init) != ISTLE_OK ||
         istle_plugin_load(context, istle_standard_streams_init) != ISTLE_OK ||
         istle_plugin_load(context, istle_files_init) != ISTLE_OK ||
+        istle_plugin_load(context, istle_system_init) != ISTLE_OK ||
         istle_plugin_load(context, istle_clock_init) != ISTLE_OK ||
         istle_plugin_load(context, istle_randomness_init) != ISTLE_OK ||
         istle_plugin_load(context, istle_networking_init) != ISTLE_OK ||
@@ -121,6 +149,7 @@ static int run(const char *name, const char *source, size_t length, bool is_prog
         istle_plugin_load(context, istle_sequences_init) != ISTLE_OK ||
         istle_plugin_load(context, istle_http_init) != ISTLE_OK ||
         istle_plugin_load(context, istle_repl_init) != ISTLE_OK ||
+        istle_plugin_load(context, command_line_init) != ISTLE_OK ||
         define_arguments(context, argument_count, arguments) != ISTLE_OK ||
         istle_evaluate(context, name, source, length, NULL) != ISTLE_OK ||
         (is_program && istle_run(context) != ISTLE_OK)) {

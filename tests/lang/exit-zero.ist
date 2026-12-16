@@ -1,0 +1,3 @@
+; A status of 0 ends the program as if it had finished.
+(start (fn () (do (sleep 60000) (print "not reached"))))
+(exit 0)

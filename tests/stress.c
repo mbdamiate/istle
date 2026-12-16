@@ -11,6 +11,7 @@
 #include <string.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -30,6 +31,7 @@ istle_init istle_text_init;
 istle_init istle_json_init;
 istle_init istle_http_init;
 istle_init istle_tls_init;
+istle_init istle_system_init;
 
 /* --- Helpers --- */
 
@@ -45,7 +47,8 @@ static istle_context *start(void) {
           istle_plugin_load(context, istle_text_init) == ISTLE_OK &&
           istle_plugin_load(context, istle_json_init) == ISTLE_OK &&
           istle_plugin_load(context, istle_http_init) == ISTLE_OK &&
-          istle_plugin_load(context, istle_tls_init) == ISTLE_OK);
+          istle_plugin_load(context, istle_tls_init) == ISTLE_OK &&
+          istle_plugin_load(context, istle_system_init) == ISTLE_OK);
     return context;
 }
 
@@ -838,6 +841,38 @@ static void test_tls(void) {
     istle_context_destroy(context);
 }
 
+/* Many children at once, each echoing what it receives through cat, and then none left. */
+static void test_processes(void) {
+    int before = count_descriptors();
+    istle_context *context = start();
+    CHECK(gives(context,
+                "(define echo (fn (n)"
+                "  (let (child (try (start-process \"cat\"))"
+                "        sent (random-buffer (* 1000 n))"
+                "        writer (start (fn () (do (try (write-all (get child :input) sent))"
+                "                                 (close (get child :input)))))"
+                "        received (try (read-all (get child :output))))"
+                "    (and (= received sent) (= nil (wait writer))"
+                "         (= 0 (wait-process (get child :process)))))))"
+                "(define round (fn ()"
+                "  (filter (fn (same) (not same))"
+                "    (map wait (map (fn (n) (start echo n)) (range 0 150))))))"
+                "[(round) (round) (round)]",
+                "[[] [] []]"));
+    /* Children that never end, stopped and left behind. */
+    CHECK(gives(
+        context,
+        "(let (children (map (fn (n) (try (start-process \"sleep\" [\"100\"]))) (range 0 200)))"
+        "  (do (each (fn (child) (stop-process (get child :process) :force)) children)"
+        "      (length children)))",
+        "200"));
+    usleep(500000);
+    CHECK(gives(context, "(wait-process (get (start-process \"true\") :process))", "0"));
+    CHECK(waitpid(-1, NULL, WNOHANG) < 0);
+    istle_context_destroy(context);
+    CHECK(count_descriptors() == before);
+}
+
 #define RUN_SHOWING_TIME(test)                                                                     \
     do {                                                                                           \
         time_t before = time(NULL);                                                                \
@@ -883,6 +918,7 @@ int main(void) {
     RUN_SHOWING_TIME(test_modules);
     RUN_SHOWING_TIME(test_http);
     RUN_SHOWING_TIME(test_tls);
+    RUN_SHOWING_TIME(test_processes);
     CHECK(rmdir(directory) == 0); /* each test leaves it empty */
     return test_report("stress");
 }

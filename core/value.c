@@ -357,6 +357,9 @@ struct text {
 };
 
 static void append(struct text *text, const char *bytes, size_t length) {
+    if (length == 0) {
+        return; /* the bytes may still be NULL, which memcpy never accepts */
+    }
     if (text->capacity - text->length < length) {
         text->capacity = (text->length + length) * 2;
         text->bytes = istle_reallocate(text->bytes, text->capacity);
@@ -518,7 +521,9 @@ struct value core_to_text(struct value value) {
         append_atom(&text, value);
     }
     struct string *string = core_string_new(text.length);
-    memcpy(string->bytes, text.bytes, text.length);
+    if (text.length > 0) {
+        memcpy(string->bytes, text.bytes, text.length);
+    }
     istle_free(text.bytes);
     return core_string(string);
 }

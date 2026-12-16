@@ -751,7 +751,9 @@ static enum step call_core(struct evaluator *evaluator, core_native *function, s
     struct value few[4];
     struct value *arguments =
         count <= sizeof few / sizeof few[0] ? few : istle_allocate(count * sizeof *arguments);
-    memcpy(arguments, fiber->values + base + 1, count * sizeof *arguments);
+    for (size_t i = 0; i < count; i++) { /* few, so a loop is cheaper than memcpy */
+        arguments[i] = fiber->values[base + 1 + i];
+    }
     core_release(fiber->values[base]);
     fiber->value_count = base;
     struct value result = core_nil();
@@ -794,14 +796,15 @@ static enum step call(struct evaluator *evaluator) {
     struct frame *scope = bind_arguments(fiber, function, base + 1, activation->next);
     fiber->value_count = base;
     leave_loop(activation);
-    struct activation previous = *activation;
+    struct frame *previous_scope = activation->scope;
+    struct function *previous_running = activation->running;
     activation->call = core_fiber_position(fiber);
     activation->scope = scope;
     activation->running = function;
     activation->place = INSIDE_FUNCTION;
     enum step step = start_body(evaluator, function->body);
-    core_release_object(previous.scope);
-    core_release_object(previous.running);
+    core_release_object(previous_scope);
+    core_release_object(previous_running);
     return step;
 }
 

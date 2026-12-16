@@ -12,7 +12,7 @@ static bool gives(const char *source, const char *expected) {
     if (istle_evaluate(context, "t", source, strlen(source), &result) == ISTLE_OK) {
         istle_get_string(context, istle_to_text(context, result), &actual, &length);
     } else {
-        actual = istle_fault_message(context);
+        actual = fault_line(istle_fault_message(context));
     }
     bool same = strcmp(actual, expected) == 0;
     if (!same) {
@@ -303,6 +303,64 @@ static void test_discarded_errors(void) {
     CHECK(gives(FAIL "(fail)", "(error :a \"b\")"));
 }
 
+/* Evaluates source that faults and compares the whole message, with the calls in progress. */
+static bool faults_with(const char *source, const char *expected) {
+    istle_context *context = istle_context_create(NULL);
+    istle_value result;
+    bool same = istle_evaluate(context, "t", source, strlen(source), &result) == ISTLE_FAULT &&
+                strcmp(istle_fault_message(context), expected) == 0;
+    if (!same) {
+        fprintf(stderr, "got: %s\n", istle_fault_message(context));
+    }
+    istle_context_destroy(context);
+    return same;
+}
+
+static void test_callers(void) {
+    CHECK(faults_with("(define f (fn (x) (+ x \"a\")))\n(define g (fn (y) (+ 1 (f y))))\n(g 1)",
+                      "t:1:19: +: expected a number, got a string\n"
+                      "  in f, called at t:2:24\n"
+                      "  in g, called at t:3:1"));
+    /* A tail call replaces its caller; a function without a define is fn. */
+    CHECK(faults_with(
+        "(define f (fn (x) (first x)))\n(define g (fn (y) (f y)))\n((fn () (do (g 1) 1)))",
+        "t:1:19: first: expected a list or a vector, got an integer\n"
+        "  in f, called at t:2:19\n"
+        "  in fn, called at t:3:1"));
+    /* The first define names the function, and another name for it does not change that. */
+    CHECK(faults_with(
+        "(define f (fn () (+ 1 nil)))\n(define h f)\n(define g (fn () (do (h) 1)))\n(g)",
+        "t:1:18: +: expected a number, got nil\n"
+        "  in f, called at t:3:22\n"
+        "  in g, called at t:4:1"));
+    /* Twenty calls are all listed; one more cuts the middle. */
+    const char *count_down =
+        "(define down (fn (n) (if (= n 0) (+ 1 nil) (do (down (- n 1)) n))))\n";
+    char source[256];
+    char expected[2048];
+    snprintf(source, sizeof source, "%s(down 19)", count_down);
+    int length = snprintf(expected, sizeof expected, "t:1:34: +: expected a number, got nil");
+    for (int i = 0; i < 19; i++) {
+        length += snprintf(expected + length, sizeof expected - (size_t)length,
+                           "\n  in down, called at t:1:48");
+    }
+    snprintf(expected + length, sizeof expected - (size_t)length, "\n  in down, called at t:2:1");
+    CHECK(faults_with(source, expected));
+    snprintf(source, sizeof source, "%s(down 20)", count_down);
+    length = snprintf(expected, sizeof expected, "t:1:34: +: expected a number, got nil");
+    for (int i = 0; i < 10; i++) {
+        length += snprintf(expected + length, sizeof expected - (size_t)length,
+                           "\n  in down, called at t:1:48");
+    }
+    length += snprintf(expected + length, sizeof expected - (size_t)length, "\n  ... 1 more");
+    for (int i = 0; i < 9; i++) {
+        length += snprintf(expected + length, sizeof expected - (size_t)length,
+                           "\n  in down, called at t:1:48");
+    }
+    snprintf(expected + length, sizeof expected - (size_t)length, "\n  in down, called at t:2:1");
+    CHECK(faults_with(source, expected));
+}
+
 int main(void) {
     RUN(test_values);
     RUN(test_define);
@@ -324,5 +382,6 @@ int main(void) {
     RUN(test_errors);
     RUN(test_try);
     RUN(test_discarded_errors);
+    RUN(test_callers);
     return test_report("eval");
 }

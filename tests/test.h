@@ -4,6 +4,7 @@
 /* Minimal test harness: one executable per *_test.c file, each with its own main. */
 
 #include <stdio.h>
+#include <string.h>
 
 static int test_count;
 static int test_failures;
@@ -22,6 +23,17 @@ static int test_failures;
         test_count++;                                                                              \
         test();                                                                                    \
     } while (0)
+
+/*
+ * The first line of the message of a fault: where it happened and what went wrong, without the
+ * calls that were in progress. Valid until the next call.
+ */
+static inline const char *fault_line(const char *message) {
+    static char line[1024];
+    size_t length = strcspn(message, "\n");
+    snprintf(line, sizeof line, "%.*s", (int)length, message);
+    return line;
+}
 
 /* Prints a summary and returns the exit status for main. */
 static int test_report(const char *name) {

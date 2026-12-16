@@ -22,7 +22,8 @@ struct text {
 static istle_status fault(istle_context *context, const char *name, const char *problem) {
     char message[160];
     snprintf(message, sizeof message, "%s: %s", name, problem);
-    return istle_fault(context, message);
+    istle_fault(context, message);
+    return ISTLE_FAULT; /* as istle_fault does, but visible to static analysis */
 }
 
 /* Reads a string or a buffer. With a type other than ISTLE_NIL, only that one is accepted. */
@@ -203,9 +204,9 @@ static istle_status slice(istle_context *context, size_t count, const istle_valu
     if (count != 2 && count != 3) {
         return fault(context, "slice", "expected a text, a start and perhaps an end");
     }
-    struct text text;
-    size_t start;
-    size_t end;
+    struct text text = {0};
+    size_t start = 0;
+    size_t end = 0;
     if (get_text(context, "slice", arguments[0], ISTLE_NIL, &text) != ISTLE_OK ||
         get_position(context, "slice", arguments[1], &text, &start) != ISTLE_OK) {
         return ISTLE_FAULT;
@@ -364,7 +365,7 @@ static istle_status change_case(istle_context *context, const char *name, size_t
     if (count != 1) {
         return fault(context, name, "expected a string or a buffer");
     }
-    struct text text;
+    struct text text = {0};
     if (get_text(context, name, arguments[0], ISTLE_NIL, &text) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
@@ -398,7 +399,7 @@ static istle_status trim(istle_context *context, size_t count, const istle_value
     if (count != 1) {
         return fault(context, "trim", "expected a string or a buffer");
     }
-    struct text text;
+    struct text text = {0};
     if (get_text(context, "trim", arguments[0], ISTLE_NIL, &text) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
@@ -422,9 +423,9 @@ static istle_status replace(istle_context *context, size_t count, const istle_va
     if (count != 3) {
         return fault(context, "replace", "expected a text, a piece and a replacement");
     }
-    struct text text;
-    struct text piece;
-    struct text replacement;
+    struct text text = {0};
+    struct text piece = {0};
+    struct text replacement = {0};
     if (get_text(context, "replace", arguments[0], ISTLE_NIL, &text) != ISTLE_OK ||
         get_text(context, "replace", arguments[1], text.type, &piece) != ISTLE_OK ||
         get_text(context, "replace", arguments[2], text.type, &replacement) != ISTLE_OK) {
@@ -437,7 +438,7 @@ static istle_status replace(istle_context *context, size_t count, const istle_va
     size_t length = 0;
     char *bytes = istle_allocate(capacity);
     for (size_t start = 0;;) {
-        size_t found;
+        size_t found = 0;
         bool more = find(&text, start, &piece, &found);
         size_t end = more ? found : text.length;
         size_t needed = length + (end - start) + (more ? replacement.length : 0);

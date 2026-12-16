@@ -1,0 +1,15 @@
+# Static analysis for make tidy. Checks and exceptions are recorded in docs/tech-stack.md.
+Checks: >
+  -*,
+  clang-analyzer-*,
+  bugprone-*,
+  performance-*,
+  portability-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-multi-level-implicit-pointer-conversion,
+  -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling
+WarningsAsErrors: '*'
+HeaderFilterRegex: '(core|include|plugins|cli)/'
+ExcludeHeaderFilterRegex: 'linenoise'
+CheckOptions:
+  bugprone-reserved-identifier.AllowedIdentifiers: '_DEFAULT_SOURCE;_GNU_SOURCE;_DARWIN_C_SOURCE'

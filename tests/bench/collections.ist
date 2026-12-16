@@ -1,0 +1,21 @@
+; Persistent vectors and tables: building them, updating them and reading them back.
+
+(define size 200000)
+
+(define numbers
+  (loop (i 0 items [])
+    (if (= i size) items (again (+ i 1) (append items i)))))
+
+(define squares
+  (loop (i 0 squares (table))
+    (if (= i size) squares (again (+ i 1) (put squares i (* i i))))))
+
+(define doubled
+  (loop (i 0 items numbers)
+    (if (= i size) items (again (+ i 1) (put items i (* 2 (get items i)))))))
+
+(print
+  (loop (i 0 total 0)
+    (if (= i size)
+      total
+      (again (+ i 1) (remainder (+ total (get doubled i) (get squares i)) 1000003)))))

@@ -326,7 +326,7 @@ Discarding an error is a fault. That covers every expression whose value goes no
 **Consequences.**
 
 - The evaluator stays small: there is no compiler, and code has a single representation.
-- It is as fast as the recursive one was. Bytecode would probably be faster, and remains possible, since plugins do not see the evaluator. It waits for measurements that ask for it.
+- It is as fast as the recursive one was. Bytecode would probably be faster, and remains possible, since plugins do not see the evaluator. It waits for measurements that ask for it: *Istle Benchmarks* records them.
 - Nested calls no longer depend on the size of the C stack, and everything is portable C that the sanitizers understand.
 - Tail calls (ADR-012) replace an entry instead of adding one.
 

@@ -1,0 +1,23 @@
+; Fibers that pass values through channels, pausing at every one.
+
+(define relay
+  (fn (from to count)
+    (loop (i 0)
+      (if (= i count)
+        nil
+        (do (send to (+ 1 (receive from)))
+            (again (+ i 1)))))))
+
+(define count 500000)
+(define first-channel (channel))
+(define second-channel (channel))
+(define third-channel (channel))
+(start relay first-channel second-channel count)
+(start relay second-channel third-channel count)
+
+(print
+  (loop (i 0 total 0)
+    (if (= i count)
+      total
+      (do (send first-channel i)
+          (again (+ i 1) (+ total (receive third-channel)))))))

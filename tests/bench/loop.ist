@@ -1,0 +1,9 @@
+; A loop with integer and float arithmetic, and no allocation of collections.
+
+(print
+  (loop (i 0 total 0 average 0.0)
+    (if (= i 1000000)
+      (list total average)
+      (again (+ i 1)
+             (remainder (+ total (* i i)) 1000003)
+             (/ (+ (* average i) i) (+ i 1))))))

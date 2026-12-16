@@ -381,14 +381,15 @@ istle_status istle_get_resource(istle_context *context, istle_value value,
 
 istle_status istle_error(istle_context *context, const char *kind, const char *message,
                          istle_value details, istle_value *result) {
-    istle_value keyword;
-    istle_value string;
+    istle_value keyword = NULL;
+    istle_value string = NULL;
     if (istle_keyword(context, kind, &keyword) != ISTLE_OK ||
         istle_string(context, message, strlen(message), &string) != ISTLE_OK ||
         (details != NULL && expect_type(context, details, ISTLE_TABLE) != ISTLE_OK)) {
         return ISTLE_FAULT;
     }
     const struct value *table = details == NULL ? NULL : &details->value;
+    /* NOLINTNEXTLINE(clang-analyzer-core.NullDereference): core_fault always faults */
     *result = core_handle(context, core_error(keyword->value, string->value, table));
     return ISTLE_OK;
 }

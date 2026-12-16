@@ -1,2 +1,23 @@
 fault-evaluation-depth.ist:1:30: evaluation is nested too deeply
+  in forever, called at fault-evaluation-depth.ist:1:30
+  in forever, called at fault-evaluation-depth.ist:1:30
+  in forever, called at fault-evaluation-depth.ist:1:30
+  in forever, called at fault-evaluation-depth.ist:1:30
+  in forever, called at fault-evaluation-depth.ist:1:30
+  in forever, called at fault-evaluation-depth.ist:1:30
+  in forever, called at fault-evaluation-depth.ist:1:30
+  in forever, called at fault-evaluation-depth.ist:1:30
+  in forever, called at fault-evaluation-depth.ist:1:30
+  in forever, called at fault-evaluation-depth.ist:1:30
+  ... 99980 more
+  in forever, called at fault-evaluation-depth.ist:1:30
+  in forever, called at fault-evaluation-depth.ist:1:30
+  in forever, called at fault-evaluation-depth.ist:1:30
+  in forever, called at fault-evaluation-depth.ist:1:30
+  in forever, called at fault-evaluation-depth.ist:1:30
+  in forever, called at fault-evaluation-depth.ist:1:30
+  in forever, called at fault-evaluation-depth.ist:1:30
+  in forever, called at fault-evaluation-depth.ist:1:30
+  in forever, called at fault-evaluation-depth.ist:1:30
+  in forever, called at fault-evaluation-depth.ist:2:1
 exit status 1

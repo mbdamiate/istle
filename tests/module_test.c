@@ -49,7 +49,7 @@ static bool runs(const char *const *files, const char *name, const char *source,
     if (status == ISTLE_OK) {
         istle_get_string(context, istle_to_text(context, result), &actual, &length);
     } else {
-        actual = istle_fault_message(context);
+        actual = fault_line(istle_fault_message(context));
     }
     bool same = strcmp(actual, expected) == 0 && status != ISTLE_INCOMPLETE;
     if (!same) {

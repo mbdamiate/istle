@@ -298,7 +298,7 @@ static istle_status read_arguments(istle_context *context, istle_value sequence,
     istle_status status = ISTLE_OK;
     for (size_t i = 0; i < count && status == ISTLE_OK && istle_type_of(*result) == ISTLE_NIL;
          i++) {
-        bool has_null;
+        bool has_null = false;
         status = get_text(context, elements[i], &start->arguments[i + 1], &has_null);
         if (status == ISTLE_OK && has_null) {
             status = error_with(context, "invalid-argument", "an argument cannot have a null byte",
@@ -323,8 +323,8 @@ static istle_status read_environment(istle_context *context, istle_value table, 
          i++) {
         const char *name;
         const char *value;
-        bool name_has_null;
-        bool value_has_null;
+        bool name_has_null = false;
+        bool value_has_null = false;
         status = get_text(context, pairs[2 * i], &name, &name_has_null);
         if (status == ISTLE_OK) {
             status = get_text(context, pairs[2 * i + 1], &value, &value_has_null);
@@ -360,7 +360,7 @@ static istle_status read_options(istle_context *context, istle_value options, st
         return ISTLE_FAULT;
     }
     if (istle_type_of(value) != ISTLE_NIL) {
-        bool has_null;
+        bool has_null = false;
         if (get_text(context, value, &start->directory, &has_null) != ISTLE_OK) {
             return ISTLE_FAULT;
         }
@@ -476,7 +476,7 @@ static istle_status child_table(istle_context *context, const char *program, int
                                 pid_t pid, istle_value *result) {
     static const char *const keys[] = {"input", "output", "error", "process"};
     istle_value pairs[8];
-    for (int i = 0; i < 4; i++) {
+    for (size_t i = 0; i < 4; i++) {
         if (istle_keyword(context, keys[i], &pairs[2 * i]) != ISTLE_OK) {
             return ISTLE_FAULT;
         }
@@ -499,7 +499,7 @@ static istle_status start_process(istle_context *context, size_t count,
     }
     reap_left_behind();
     struct start start = {0};
-    bool has_null;
+    bool has_null = false;
     if (get_text(context, arguments[0], &start.program, &has_null) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
@@ -556,7 +556,8 @@ static istle_status get_process(istle_context *context, const char *function, si
         istle_get_resource(context, arguments[0], &process_type, (void **)process) != ISTLE_OK) {
         char message[96];
         snprintf(message, sizeof message, "%s: expected a process", function);
-        return istle_fault(context, message);
+        istle_fault(context, message);
+        return ISTLE_FAULT; /* as istle_fault does, but visible to static analysis */
     }
     return ISTLE_OK;
 }
@@ -599,7 +600,7 @@ static istle_status wait_process(istle_context *context, size_t count, const ist
 static istle_status stop_process(istle_context *context, size_t count, const istle_value *arguments,
                                  istle_value *result) {
     (void)result;
-    struct process *process;
+    struct process *process = NULL;
     if (get_process(context, "stop-process", count, 2, arguments, &process) != ISTLE_OK) {
         return ISTLE_FAULT;
     }

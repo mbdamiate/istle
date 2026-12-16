@@ -284,7 +284,7 @@ static bool gives(istle_context *context, const char *source, const char *expect
     if (istle_evaluate(context, "t", source, strlen(source), &result) == ISTLE_OK) {
         istle_get_string(context, istle_to_text(context, result), &actual, &length);
     } else {
-        actual = istle_fault_message(context);
+        actual = fault_line(istle_fault_message(context));
     }
     bool same = is_same(actual, expected);
     istle_scope_close(context, scope);
@@ -292,7 +292,7 @@ static bool gives(istle_context *context, const char *source, const char *expect
 }
 
 static bool faults(istle_context *context, istle_status status, const char *expected) {
-    return status == ISTLE_FAULT && is_same(istle_fault_message(context), expected);
+    return status == ISTLE_FAULT && is_same(fault_line(istle_fault_message(context)), expected);
 }
 
 /* --- Tests --- */

@@ -11,7 +11,7 @@ static bool evaluates(istle_context *context, const char *source, const char *ex
     if (istle_evaluate(context, "t", source, strlen(source), &result) == ISTLE_OK) {
         istle_get_string(context, istle_to_text(context, result), &actual, &length);
     } else {
-        actual = istle_fault_message(context);
+        actual = fault_line(istle_fault_message(context));
     }
     bool same = strcmp(actual, expected) == 0;
     if (!same) {

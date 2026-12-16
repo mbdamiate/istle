@@ -8,6 +8,8 @@
 | Tests | In-repo harness, `tests/test.h` |
 | Line editing | linenoise, only in the `repl` plugin |
 | Formatting | clang-format 22 (CI pins 22.1.8) |
+| Static analysis | clang-tidy 22 (CI pins 22.1.8) |
+| License | MIT, in `LICENSE` |
 | Event loop | kqueue on macOS, epoll on Linux, only in the `event-loop` plugin |
 | Names of hosts | `getaddrinfo` in POSIX threads, only in the `networking` plugin |
 | Random bytes | `getentropy`, only in the `randomness` plugin and in `cli/` |
@@ -102,14 +104,29 @@ On macOS, macros that expand each other up to the limit take up to 1.8 MiB of C 
 
 LLVM style with 4-space indentation and 100 columns. `make format-check` requires major version 22, because output differs between versions. It uses `clang-format` from the `PATH`, then Homebrew's `llvm@22`.
 
+## Static analysis
+
+`make tidy` runs clang-tidy over `core/`, `plugins/` and `cli/`, one file at a time, so `make -j` runs them at once. It requires major version 22, from the `PATH` or else Homebrew's `llvm@22`, which ships it. `.clang-tidy` turns on `clang-analyzer-*`, `bugprone-*`, `performance-*` and `portability-*`, and every warning is an error. Linenoise and the headers of OpenSSL and of the system are left out.
+
+These checks are off, because they only flag what is usual in C:
+
+- `bugprone-easily-swappable-parameters`: functions that take two values of the same type.
+- `bugprone-multi-level-implicit-pointer-conversion`: `void *` from the allocator turned into a pointer to pointers, as `istle_value *` is.
+- `clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling`: `memcpy`, `memset` and `snprintf`, which C11 has no other way to call.
+- `bugprone-reserved-identifier` accepts the macros that ask the system for its functions, such as `_DEFAULT_SOURCE`.
+
+The analyzer cannot see what a function of another file gives, so it may believe that `core_fault` or `istle_fault` succeeded. Variables that a function fills only when it succeeds start with a value, helpers of plugins give `ISTLE_FAULT` themselves, and the few places left have a `NOLINTNEXTLINE` that says why.
+
+## Benchmarks
+
+`make bench` builds `istle` as `make` does, and runs each program of `tests/bench/` five times with `tests/bench/runner.c`, which shows the median and the fastest time. `BENCH_RUNS` changes the count. The output of the programs goes to `/dev/null`, and a run that fails stops the benchmarks. CI does not run them, because times on its machines vary too much. *Istle Benchmarks* records the results.
+
 ## CI
 
-On each pull request and each push to `main`, after installing OpenSSL, one Linux job with clang and one with gcc run `make`, `make test` and `make format-check`. The one with clang also runs `make stress` and `make fuzz`.
+On each pull request and each push to `main`, after installing OpenSSL, one Linux job with clang and one with gcc run `make`, `make test` and `make format-check`. The one with clang also runs `make tidy`, `make stress` and `make fuzz`.
 
 On each push to `main`, a macOS job with clang runs `make` and `make test` on `macos-15-intel`. It does not run on pull requests, because macOS runners can stay in the queue for long and cost more, but it can be started by hand on any branch with `gh workflow run CI --ref <branch>`. Development happens on macOS with Apple silicon, where `make test` runs before each pull request, so CI covers Intel. The job ran on `macos-latest`, Apple silicon, until December 2026, when GitHub found no runner for it four times in a row.
 
 ## Open items
 
-- [ ] License. The repository stays private until it is chosen.
-- [ ] Static analysis with clang-tidy.
 - [ ] Windows support.

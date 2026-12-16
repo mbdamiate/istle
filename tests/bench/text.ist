@@ -1,0 +1,15 @@
+; Strings and buffers: joining them, splitting them and reading numbers from them.
+
+(define line (fn (i) (string (text-of i) "," (text-of (* i 7)) "\n")))
+
+(define text
+  (loop (i 0 parts (buffer))
+    (if (= i 50000) (string parts) (again (+ i 1) (buffer parts (line i))))))
+
+(print
+  (reduce (fn (total row)
+            (if (empty? row)
+              total
+              (+ total (length (split row ",")))))
+          0
+          (split text "\n")))

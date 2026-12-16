@@ -180,6 +180,55 @@ struct position core_fiber_position(const struct fiber *fiber) {
     return position;
 }
 
+/* Whether a fault lists the call of the function that an activation runs. */
+static bool is_traced(const struct activation *activation) {
+    const struct function *function = activation->running;
+    return function != NULL && function->body != NULL && function->body->position.source != NULL &&
+           activation->call.source != NULL;
+}
+
+static void trace_caller(istle_context *context, const struct activation *activation) {
+    const struct symbol *name = activation->running->name;
+    const char *shown = name == NULL ? "fn" : name->name;
+    struct position call = activation->call;
+    core_fault(context, "%s\n  in %.*s, called at %s:%lu:%lu", context->fault,
+               (int)strcspn(shown, "."), /* without the number of a unique name */
+               shown, call.source->name, (unsigned long)call.line, (unsigned long)call.column);
+}
+
+/*
+ * Adds to the message of the fault a line for each call of a function that is still in progress,
+ * from the innermost one outwards, without those that a tail call replaced (ADR-012). A long list
+ * keeps only its ends.
+ */
+static void trace_callers(istle_context *context, const struct fiber *fiber) {
+    if (context->fault == NULL) {
+        return;
+    }
+    core_locate_fault(context, core_fiber_position(fiber));
+    bool located = context->fault_located;
+    size_t count = 0;
+    for (size_t i = 0; i < fiber->activation_count; i++) {
+        count += is_traced(&fiber->activations[i]);
+    }
+    size_t seen = 0;
+    for (size_t i = fiber->activation_count; i > 0; i--) {
+        const struct activation *activation = &fiber->activations[i - 1];
+        if (!is_traced(activation)) {
+            continue;
+        }
+        seen++;
+        if (count <= CORE_MAX_TRACED_CALLS || seen <= CORE_MAX_TRACED_CALLS / 2 ||
+            seen > count - CORE_MAX_TRACED_CALLS / 2) {
+            trace_caller(context, activation);
+        } else if (seen == CORE_MAX_TRACED_CALLS / 2 + 1) {
+            core_fault(context, "%s\n  ... %zu more", context->fault,
+                       count - CORE_MAX_TRACED_CALLS);
+        }
+    }
+    context->fault_located = located;
+}
+
 void core_unwind(istle_context *context, struct fiber *fiber) {
     core_locate_fault(context, core_fiber_position(fiber));
     while (fiber->activation_count > 0) {
@@ -275,7 +324,7 @@ static enum step start_define(struct evaluator *evaluator, const struct node *op
     }
     struct value value = operands->rest->first;
     if (core_special(value) == SPECIAL_MACRO) {
-        struct value function;
+        struct value function = {0};
         if (make_function(context, "macro", value.as.list->rest, activation->scope, &function) !=
             ISTLE_OK) {
             return STEP_FAULT;
@@ -696,6 +745,7 @@ static enum step call(struct evaluator *evaluator) {
     fiber->value_count = base;
     leave_loop(activation);
     struct activation previous = *activation;
+    activation->call = core_fiber_position(fiber);
     activation->scope = scope;
     activation->running = function;
     activation->place = INSIDE_FUNCTION;
@@ -766,6 +816,9 @@ static enum step receive(struct evaluator *evaluator) {
         }
         return start_body(evaluator, activation->at->rest);
     case WORK_DEFINE:
+        if (value.type == ISTLE_FUNCTION && value.as.function->name == NULL) {
+            value.as.function->name = activation->at->first.as.list->rest->first.as.symbol;
+        }
         core_define(activation->at->first.as.list->rest->first.as.symbol, core_retain(value));
         return give(evaluator, value);
     case WORK_LET:
@@ -788,7 +841,9 @@ static enum step receive(struct evaluator *evaluator) {
 
 static enum step start_list(struct evaluator *evaluator, const struct node *list) {
     istle_context *context = evaluator->context;
-    switch (list->first.type == ISTLE_SYMBOL ? list->first.as.symbol->special : NOT_SPECIAL) {
+    enum special_form special =
+        list->first.type == ISTLE_SYMBOL ? list->first.as.symbol->special : NOT_SPECIAL;
+    switch (special) {
     case SPECIAL_DEFINE:
         return start_define(evaluator, list->rest);
     case SPECIAL_FN: {
@@ -883,6 +938,7 @@ void core_step(istle_context *context, struct fiber *fiber) {
         case STEP_PAUSE:
             return;
         case STEP_FAULT:
+            trace_callers(context, fiber);
             core_unwind(context, fiber);
             fiber->state = FIBER_FAULTED;
             return;

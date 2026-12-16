@@ -9,6 +9,7 @@
 #define CORE_MAX_READ_DEPTH 1000
 #define CORE_MAX_NESTING 5000            /* of macro expansions, templates and fibers run from C */
 #define CORE_MAX_EVALUATION_DEPTH 100000 /* of a fiber, whose stack is not the one of C */
+#define CORE_MAX_TRACED_CALLS 20 /* in the message of a fault; a longer list keeps its ends */
 
 /* --- Values --- */
 
@@ -202,6 +203,7 @@ struct function {
     struct node *parameters;
     struct node *body;
     struct frame *scope;
+    const struct symbol *name; /* the first that define gave it, for messages of faults; or NULL */
 };
 
 struct resource {
@@ -258,6 +260,7 @@ struct activation {
     enum place place;
     const struct node *at;
     struct position caller;   /* where code without positions was called from, if at is such code */
+    struct position call;     /* of the call of the function that it runs, if running */
     const struct node *next;  /* the inner expression in progress, if it is one of many */
     struct frame *scope;      /* owned */
     struct function *running; /* owned; keeps the code under evaluation alive */

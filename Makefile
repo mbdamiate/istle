@@ -11,7 +11,7 @@ CORE_SRCS := $(wildcard core/*.c)
 PLUGIN_SRCS := $(wildcard plugins/*/*.c)
 CLI_SRCS := $(wildcard cli/*.c)
 TEST_SRCS := $(wildcard tests/*_test.c)
-FORMAT_SRCS := $(wildcard core/*.[ch] include/*.h plugins/*/*.[ch] cli/*.[ch] tests/*.[ch])
+FORMAT_SRCS := $(wildcard core/*.[ch] include/*.h plugins/*/*.[ch] cli/*.[ch] tests/*.[ch] tests/bench/*.c)
 
 CORE_OBJS := $(CORE_SRCS:%.c=$(BUILD)/obj/%.o)
 PLUGIN_OBJS := $(PLUGIN_SRCS:%.c=$(BUILD)/obj/%.o)
@@ -27,6 +27,11 @@ CLANG_FORMAT_MAJOR := 22
 CLANG_FORMAT ?= $(shell command -v clang-format 2>/dev/null || \
 	ls /opt/homebrew/opt/llvm@$(CLANG_FORMAT_MAJOR)/bin/clang-format \
 	/usr/local/opt/llvm@$(CLANG_FORMAT_MAJOR)/bin/clang-format 2>/dev/null | head -n 1)
+
+CLANG_TIDY_MAJOR := 22
+CLANG_TIDY ?= $(shell command -v clang-tidy 2>/dev/null || \
+	ls /opt/homebrew/opt/llvm@$(CLANG_TIDY_MAJOR)/bin/clang-tidy \
+	/usr/local/opt/llvm@$(CLANG_TIDY_MAJOR)/bin/clang-tidy 2>/dev/null | head -n 1)
 
 # OpenSSL, for the tls plugin: from pkg-config, or else from Homebrew, unless the command line gives
 # both. See docs/tech-stack.md.
@@ -62,7 +67,8 @@ endif
 FUZZ_SECONDS ?= 60
 FUZZ_SEED ?= 1
 
-.PHONY: all test stress fuzz coverage format format-check check-clang-format
+.PHONY: all test stress fuzz bench tidy coverage format format-check check-clang-format \
+	check-clang-tidy
 .SECONDARY:
 
 all: $(TARGETS)
@@ -122,6 +128,39 @@ stress: $(BUILD)/test/stress
 
 fuzz: $(BUILD)/test/fuzz_test
 	./$< $(FUZZ_SEED) $(FUZZ_SECONDS)s
+
+# Benchmarks: each one runs five times, without the sanitizers, and shows its median time.
+BENCH_RUNS ?= 5
+
+$(BUILD)/bench-runner: tests/bench/runner.c
+	@mkdir -p $(@D)
+	$(CC) $(ISTLE_CFLAGS) -O2 $< -o $@
+
+bench: $(BUILD)/istle $(BUILD)/bench-runner
+	./$(BUILD)/bench-runner $(BUILD)/istle $(BENCH_RUNS) tests/bench/*.ist
+
+# Static analysis of the core, the plugins without linenoise, and cli/. One stamp for each file, so
+# make -j runs them at once. Headers of OpenSSL and of the system are not ours to fix.
+TIDY_SRCS := $(CORE_SRCS) $(PLUGIN_SRCS) $(CLI_SRCS)
+TIDY_STAMPS := $(TIDY_SRCS:%.c=$(BUILD)/tidy/%.stamp)
+TIDY_SYSROOT := $(shell xcrun --show-sdk-path 2>/dev/null)
+TIDY_FLAGS := -std=c11 -Iinclude -Icore -I$(BUILD)/generated \
+	$(patsubst -I%,-isystem %,$(OPENSSL_CFLAGS)) $(if $(TIDY_SYSROOT),-isysroot $(TIDY_SYSROOT))
+
+tidy: $(TIDY_STAMPS)
+
+$(BUILD)/tidy/%.stamp: %.c .clang-tidy $(wildcard core/*.h include/*.h plugins/*/*.h) | check-clang-tidy
+	@mkdir -p $(@D)
+	$(CLANG_TIDY) --quiet $< -- $(TIDY_FLAGS)
+	@touch $@
+
+$(foreach plugin,prelude sequences http dates,\
+	$(eval $(BUILD)/tidy/plugins/$(plugin)/$(plugin).stamp: $(BUILD)/generated/$(plugin)_source.inc))
+
+check-clang-tidy:
+	@test -n "$(CLANG_TIDY)" || { echo "clang-tidy $(CLANG_TIDY_MAJOR) not found" >&2; exit 1; }
+	@$(CLANG_TIDY) --version | grep -q "version $(CLANG_TIDY_MAJOR)\." || \
+		{ echo "clang-tidy $(CLANG_TIDY_MAJOR) required" >&2; exit 1; }
 
 # Needs clang and the tools of the same LLVM, which xcrun finds on macOS.
 COVERAGE := $(BUILD)/coverage

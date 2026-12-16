@@ -522,7 +522,7 @@ static istle_status parse_json(istle_context *context, size_t count, const istle
     } else {
         return fault(context, "parse-json", "expected a string or a buffer");
     }
-    istle_value value;
+    istle_value value = NULL;
     outcome state = parse_value(&parser, &value);
     skip_spaces(&parser);
     if (state == PARSED && parser.offset < parser.length) {

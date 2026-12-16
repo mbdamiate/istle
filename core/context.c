@@ -119,7 +119,7 @@ void istle_scope_close(istle_context *context, istle_scope scope) {
         while (chunk->used > 0 && chunk->before + chunk->used > scope) {
             core_release(chunk->slots[--chunk->used].value);
         }
-        if (chunk->before <= scope) {
+        if (chunk->before <= scope || chunk->previous == NULL) {
             return;
         }
         context->slots = chunk->previous;

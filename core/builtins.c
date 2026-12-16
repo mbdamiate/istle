@@ -24,9 +24,8 @@ istle_status core_check_type(istle_context *context, const char *name, istle_val
                       core_type_name(value->value.type));
 }
 
-/* The same as core_check_type, for the functions of the core that work on values. */
-static istle_status check_type(istle_context *context, const char *name, struct value value,
-                               istle_type type) {
+istle_status core_check_value_type(istle_context *context, const char *name, struct value value,
+                                   istle_type type) {
     if (value.type == type) {
         return ISTLE_OK;
     }
@@ -192,7 +191,7 @@ static istle_status check_table(istle_context *context, const char *name, size_t
     if (core_check_count(context, name, count, expected) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    return check_type(context, name, arguments[0], ISTLE_TABLE);
+    return core_check_value_type(context, name, arguments[0], ISTLE_TABLE);
 }
 
 static istle_status table(istle_context *context, size_t count, struct value *arguments,
@@ -332,7 +331,7 @@ static istle_status length(istle_context *context, size_t count, struct value *a
 /* An element of a sequence or a byte of a buffer. */
 static istle_status get_at_index(istle_context *context, struct value *arguments,
                                  struct value *result) {
-    if (check_type(context, "get", arguments[1], ISTLE_INTEGER) != ISTLE_OK) {
+    if (core_check_value_type(context, "get", arguments[1], ISTLE_INTEGER) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     struct value sequence = arguments[0];
@@ -395,7 +394,7 @@ static istle_status put(istle_context *context, size_t count, struct value *argu
         return core_fault(context, "put: expected a table or a vector, got %s",
                           core_type_name(collection.type));
     }
-    if (check_type(context, "put", arguments[1], ISTLE_INTEGER) != ISTLE_OK) {
+    if (core_check_value_type(context, "put", arguments[1], ISTLE_INTEGER) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     if (!has_index(collection.as.vector, key.as.integer)) {
@@ -415,9 +414,10 @@ static istle_status error(istle_context *context, size_t count, struct value *ar
     if (count != 2 && count != 3) {
         return core_fault(context, "error: expected 2 or 3 arguments, got %zu", count);
     }
-    if (check_type(context, "error", arguments[0], ISTLE_KEYWORD) != ISTLE_OK ||
-        check_type(context, "error", arguments[1], ISTLE_STRING) != ISTLE_OK ||
-        (count == 3 && check_type(context, "error", arguments[2], ISTLE_TABLE) != ISTLE_OK)) {
+    if (core_check_value_type(context, "error", arguments[0], ISTLE_KEYWORD) != ISTLE_OK ||
+        core_check_value_type(context, "error", arguments[1], ISTLE_STRING) != ISTLE_OK ||
+        (count == 3 &&
+         core_check_value_type(context, "error", arguments[2], ISTLE_TABLE) != ISTLE_OK)) {
         return ISTLE_FAULT;
     }
     const struct value *details = count == 3 ? &arguments[2] : NULL;
@@ -437,7 +437,7 @@ static istle_status is_error(istle_context *context, size_t count, struct value 
 static istle_status error_data(istle_context *context, size_t count, struct value *arguments,
                                struct value *result) {
     if (core_check_count(context, "error-data", count, 1) != ISTLE_OK ||
-        check_type(context, "error-data", arguments[0], ISTLE_ERROR) != ISTLE_OK) {
+        core_check_value_type(context, "error-data", arguments[0], ISTLE_ERROR) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     *result = core_error_data(context, arguments[0]);
@@ -803,8 +803,8 @@ static istle_status divide(istle_context *context, size_t count, struct value *a
 static istle_status check_division(istle_context *context, const char *name, size_t count,
                                    struct value *arguments) {
     if (core_check_count(context, name, count, 2) != ISTLE_OK ||
-        check_type(context, name, arguments[0], ISTLE_INTEGER) != ISTLE_OK ||
-        check_type(context, name, arguments[1], ISTLE_INTEGER) != ISTLE_OK) {
+        core_check_value_type(context, name, arguments[0], ISTLE_INTEGER) != ISTLE_OK ||
+        core_check_value_type(context, name, arguments[1], ISTLE_INTEGER) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     if (arguments[1].as.integer == 0) {
@@ -911,7 +911,7 @@ static istle_status less(istle_context *context, size_t count, struct value *arg
     struct value a = arguments[0];
     struct value b = arguments[1];
     if (a.type == ISTLE_STRING) {
-        if (check_type(context, "<", arguments[1], ISTLE_STRING) != ISTLE_OK) {
+        if (core_check_value_type(context, "<", arguments[1], ISTLE_STRING) != ISTLE_OK) {
             return ISTLE_FAULT;
         }
         *result = core_boolean(core_string_less(a.as.string, b.as.string));

@@ -1,5 +1,7 @@
 #include "internal.h"
 
+#include <string.h>
+
 /*
  * Cells and channels (ADR-025): values whose state changes. A fiber that waits for a channel is in
  * one of its queues, and keeps the channel alive through the call that it will make when it wakes.
@@ -140,14 +142,16 @@ static struct value take_last_item(struct channel *channel) {
 }
 
 /* Pauses the current fiber in a queue until it is woken, and then calls the function. */
-static istle_status wait_in(istle_context *context, struct fiber_queue *queue, istle_function *next,
-                            istle_value channel) {
+static istle_status wait_in(istle_context *context, struct fiber_queue *queue, core_native *next,
+                            struct value channel) {
     struct fiber *current = context->current;
     if (current == NULL || current->state != FIBER_RUNNING) {
         return core_fault(context, "there is no running fiber to pause");
     }
-    core_prepare_call(current, core_function(core_function_new(next, NULL, NULL, NULL)));
-    core_prepare_argument(current, core_retain(channel->value));
+    struct function *function = core_function_new(NULL, NULL, NULL, NULL);
+    function->core = next;
+    core_prepare_call(current, core_function(function));
+    core_prepare_argument(current, core_retain(channel));
     current->state = FIBER_WAITING;
     core_fiber_enqueue(queue, current);
     return ISTLE_OK;
@@ -179,8 +183,8 @@ static istle_status make_channel(istle_context *context, size_t count, const ist
 }
 
 /* Called when a sender wakes: its value was accepted, unless the channel closed first. */
-static istle_status finish_send(istle_context *context, size_t count, const istle_value *arguments,
-                                istle_value *result) {
+static istle_status finish_send(istle_context *context, size_t count, struct value *arguments,
+                                struct value *result) {
     (void)count;
     (void)arguments;
     (void)result;
@@ -192,18 +196,18 @@ static istle_status finish_send(istle_context *context, size_t count, const istl
     return ISTLE_OK;
 }
 
-static istle_status send(istle_context *context, size_t count, const istle_value *arguments,
-                         istle_value *result) {
+static istle_status send(istle_context *context, size_t count, struct value *arguments,
+                         struct value *result) {
     (void)result;
     if (core_check_count(context, "send", count, 2) != ISTLE_OK ||
-        core_check_type(context, "send", arguments[0], ISTLE_CHANNEL) != ISTLE_OK) {
+        core_check_value_type(context, "send", arguments[0], ISTLE_CHANNEL) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    struct channel *channel = arguments[0]->value.as.channel;
+    struct channel *channel = arguments[0].as.channel;
     if (channel->closed) {
         return core_fault(context, "send: the channel is closed");
     }
-    add_item(channel, core_retain(arguments[1]->value));
+    add_item(channel, core_retain(arguments[1]));
     if (channel->receivers.first != NULL) {
         core_fiber_wake(channel->receivers.first);
     }
@@ -218,16 +222,16 @@ static istle_status send(istle_context *context, size_t count, const istle_value
     return ISTLE_OK;
 }
 
-static istle_status receive(istle_context *context, size_t count, const istle_value *arguments,
-                            istle_value *result) {
+static istle_status receive(istle_context *context, size_t count, struct value *arguments,
+                            struct value *result) {
     if (core_check_count(context, "receive", count, 1) != ISTLE_OK ||
-        core_check_type(context, "receive", arguments[0], ISTLE_CHANNEL) != ISTLE_OK) {
+        core_check_value_type(context, "receive", arguments[0], ISTLE_CHANNEL) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    struct channel *channel = arguments[0]->value.as.channel;
+    struct channel *channel = arguments[0].as.channel;
     if (channel->count > 0) {
         bool had_waiting_sender = channel->count > channel->capacity;
-        *result = core_handle(context, take_first_item(channel));
+        *result = take_first_item(channel);
         /* The first sender that waits now has its value taken, or within the capacity. */
         struct fiber *sender = channel->senders.first;
         if (had_waiting_sender && sender != NULL) {
@@ -237,7 +241,13 @@ static istle_status receive(istle_context *context, size_t count, const istle_va
         return ISTLE_OK;
     }
     if (channel->closed) {
-        return istle_error(context, "closed", "the channel is closed", NULL, result);
+        static const char message[] = "the channel is closed";
+        struct string *text = core_string_new(sizeof message - 1);
+        memcpy(text->bytes, message, sizeof message - 1);
+        struct value kind = core_keyword(core_intern(context, "closed", 6));
+        *result = core_error(kind, core_string(text), NULL);
+        core_release_object(text);
+        return ISTLE_OK;
     }
     return wait_in(context, &channel->receivers, receive, arguments[0]);
 }
@@ -286,6 +296,6 @@ void core_register_state(istle_context *context) {
     core_define_native(context, "cell-value", cell_value);
     core_define_native(context, "set-cell", set_cell);
     core_define_native(context, "channel", make_channel);
-    core_define_native(context, "send", send);
-    core_define_native(context, "receive", receive);
+    core_define_core(context, "send", send);
+    core_define_core(context, "receive", receive);
 }

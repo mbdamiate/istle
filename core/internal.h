@@ -224,11 +224,15 @@ struct frame {
 /*
  * A function of the core that works on values directly, without the handles and scopes of the
  * plugin API. The caller owns the arguments, which the function may take, leaving nil, as an update
- * reuses a value that nothing else refers to. The function owns the result it gives. It cannot
- * pause the fiber or run code.
+ * reuses a value that nothing else refers to. The function owns the result it gives. It can pause
+ * the fiber as a function of a plugin does, but cannot run code.
  */
 typedef istle_status core_native(istle_context *context, size_t count, struct value *arguments,
                                  struct value *result);
+
+/* The same as core_check_type, for the functions of the core that work on values. */
+istle_status core_check_value_type(istle_context *context, const char *name, struct value value,
+                                   istle_type type);
 
 struct function {
     struct object object;

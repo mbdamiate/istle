@@ -740,20 +740,41 @@ static enum step call_native(struct evaluator *evaluator, istle_function *native
     return step;
 }
 
-/* Calls a function of the core on the values themselves, which it can neither pause nor leave. */
+/*
+ * Calls a function of the core on the values themselves. They leave the stack first, so that a
+ * function that pauses the fiber can leave there the call that goes on.
+ */
 static enum step call_core(struct evaluator *evaluator, core_native *function, size_t base) {
     istle_context *context = evaluator->context;
     struct fiber *fiber = evaluator->fiber;
     size_t count = fiber->value_count - base - 1;
+    struct value few[4];
+    struct value *arguments =
+        count <= sizeof few / sizeof few[0] ? few : istle_allocate(count * sizeof *arguments);
+    memcpy(arguments, fiber->values + base + 1, count * sizeof *arguments);
+    core_release(fiber->values[base]);
+    fiber->value_count = base;
     struct value result = core_nil();
-    istle_status status = function(context, count, fiber->values + base + 1, &result);
-    drop_values(fiber, base);
+    istle_status status = function(context, count, arguments, &result);
+    for (size_t i = 0; i < count; i++) {
+        core_release(arguments[i]);
+    }
+    if (arguments != few) {
+        istle_free(arguments);
+    }
     if (status != ISTLE_OK) {
         core_release(result);
         if (context->fault == NULL) {
             core_fault(context, "function faulted without a message");
         }
+        if (fiber->state != FIBER_RUNNING) {
+            core_cancel_pause(context, fiber);
+        }
         return STEP_FAULT;
+    }
+    if (fiber->state != FIBER_RUNNING) {
+        core_release(result);
+        return STEP_PAUSE;
     }
     return give(evaluator, result);
 }

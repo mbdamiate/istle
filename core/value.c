@@ -136,12 +136,6 @@ struct function *core_function_new(istle_function *native, struct node *paramete
 
 /* --- Reference counting --- */
 
-void core_retain_object(void *object) {
-    if (object != NULL) {
-        ((struct object *)object)->references++;
-    }
-}
-
 /* Puts the object in the list of dead ones if this was the last reference to it. */
 static void drop(void *pointer, void *list) {
     struct object *object = pointer;
@@ -153,7 +147,7 @@ static void drop(void *pointer, void *list) {
 }
 
 /* Works through a list of dead objects rather than recursing, so depth is no concern. */
-void core_release_object(void *pointer) {
+void core_release_last(void *pointer) {
     struct object *dead = NULL;
     drop(pointer, &dead);
     while (dead != NULL) {

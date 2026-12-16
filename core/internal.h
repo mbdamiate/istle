@@ -510,8 +510,27 @@ struct frame *core_frame_new(struct frame *parent, size_t count); /* takes over 
 struct function *core_function_new(istle_function *native, struct node *parameters,
                                    struct node *body, struct frame *scope);
 
-void core_retain_object(void *object);  /* ignores NULL */
-void core_release_object(void *object); /* ignores NULL */
+/* Frees the object, whose last reference this was, and releases what it refers to. */
+void core_release_last(void *object);
+
+/* Both ignore NULL. Inline, as the evaluator retains and releases at every step. */
+static inline void core_retain_object(void *object) {
+    if (object != NULL) {
+        ((struct object *)object)->references++;
+    }
+}
+
+static inline void core_release_object(void *object) {
+    struct object *counted = object;
+    if (counted == NULL) {
+        return;
+    }
+    if (counted->references > 1) {
+        counted->references--;
+        return;
+    }
+    core_release_last(counted);
+}
 
 /* The types whose values have an object, which the empty list does not. */
 #define CORE_COUNTED_TYPES                                                                         \

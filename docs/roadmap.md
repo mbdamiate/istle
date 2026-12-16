@@ -34,7 +34,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P23 Text and dates | P22, an ADR on dates | **Done (2026-12-16)** |
 | P24 Tooling | P23 | **Done (2026-12-16)** |
 | P25 Documentation | P24 | **Done (2026-12-16)** |
-| P26 Performance | P25, ADR-032 | In progress |
+| P26 Performance | P25, ADR-032 | **Done (2026-12-16)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -447,6 +447,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 3. The functions of the core are called without the handles and scopes of the plugin API (ADR-010). Plugins still use them.
 4. Local names are found by their position in the frame, decided once, instead of by walking the frames each time, as ADR-032 decides.
 
+- On the way, to reach the targets below: a function knows its number of parameters when it is made, retaining and releasing a value inline in the common case, and `send` and `receive` work on values, which may now pause a fiber.
 - `include/istle.h` does not change.
 - Reference counting and allocation, which take about a third of the time of most benchmarks, are left out, and so is moving a local value at its last use, so that an update in a loop reuses it. *Istle Benchmarks* names them as the next targets.
 - Bytecode is left out. The phase ends with a recommendation on it in *Istle Benchmarks*, not a decision.

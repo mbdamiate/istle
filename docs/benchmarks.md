@@ -21,12 +21,12 @@ Each program in `tests/bench/` exercises one part of the runtime and prints a re
 
 | Program | Median | Fastest | Per unit of work |
 | --- | --- | --- | --- |
-| `calls.ist` | 0.577 s | 0.570 s | 0.21 µs per call |
-| `collections.ist` | 0.675 s | 0.670 s | 0.56 µs per element added, updated or read |
-| `fibers.ist` | 0.590 s | 0.588 s | 0.39 µs per value sent and received |
-| `json.ist` | 0.458 s | 0.455 s | 2.3 µs per table written and read |
-| `loop.ist` | 0.519 s | 0.516 s | 0.52 µs per repetition, which calls nine functions of the core |
-| `text.ist` | 0.089 s | 0.089 s | 1.8 µs per line joined, split and counted; it grows linearly |
+| `calls.ist` | 0.549 s | 0.546 s | 0.20 µs per call |
+| `collections.ist` | 0.674 s | 0.672 s | 0.56 µs per element added, updated or read |
+| `fibers.ist` | 0.608 s | 0.607 s | 0.41 µs per value sent and received |
+| `json.ist` | 0.470 s | 0.468 s | 2.3 µs per table written and read |
+| `loop.ist` | 0.522 s | 0.522 s | 0.52 µs per repetition, which calls nine functions of the core |
+| `text.ist` | 0.091 s | 0.090 s | 1.8 µs per line joined, split and counted; it grows linearly |
 
 ## What P26 changed
 
@@ -34,14 +34,14 @@ The same machine ran the runtime before P26 and after it, one program after the 
 
 | Program | Before | After | Faster by |
 | --- | --- | --- | --- |
-| `calls.ist` | 0.796 s | 0.585 s | 27% |
-| `collections.ist` | 0.908 s | 0.673 s | 26% |
-| `fibers.ist` | 0.869 s | 0.593 s | 32% |
-| `json.ist` | 0.645 s | 0.458 s | 29% |
-| `loop.ist` | 0.903 s | 0.514 s | 43% |
-| `text.ist` | 0.462 s | 0.092 s | 80% |
+| `calls.ist` | 0.822 s | 0.551 s | 33% |
+| `collections.ist` | 0.945 s | 0.681 s | 28% |
+| `fibers.ist` | 0.877 s | 0.610 s | 30% |
+| `json.ist` | 0.689 s | 0.469 s | 32% |
+| `loop.ist` | 0.942 s | 0.523 s | 44% |
+| `text.ist` | 0.469 s | 0.091 s | 81% |
 
-- **Buffers** share a storage that grows at its end, so joining a piece to a buffer no longer copies it: `text.ist` with 25,000, 50,000 and 100,000 lines takes 0.047 s, 0.089 s and 0.172 s, where it took 0.16 s, 0.43 s and 1.54 s.
+- **Buffers** share a storage that grows at its end, so joining a piece to a buffer no longer copies it: `text.ist` with 25,000, 50,000 and 100,000 lines takes 0.048 s, 0.091 s and 0.175 s, where it took 0.16 s, 0.43 s and 1.54 s.
 - **Numbers** are written by the core without `snprintf`: a float that is the nearest to a decimal of at most 15 digits is written from that decimal, and any other from its exact digits, computed with integers of up to 1,280 bits. The text is the same as before, which a test checks against `printf` and `strtod`.
 - **Functions of the core** that need no plugin API work on the values of the fiber, without handles and scopes, and so do `send` and `receive`, which pause it.
 - **Local names** are found by their place in the frames around them, and a call or a turn of a loop allocates a single frame for all its names (ADR-032). Global names are found without walking the local frames.
@@ -63,11 +63,11 @@ The versions in the other languages are written as people write them in those la
 
 | Program | Istle | Lua | Janet | Istle against Lua | Istle against Janet |
 | --- | --- | --- | --- | --- | --- |
-| `calls` | 0.577 s | 0.048 s | 0.080 s | 12 times slower | 7 times slower |
-| `loop` | 0.519 s | 0.027 s | 0.083 s | 19 times slower | 6 times slower |
-| `fibers` | 0.590 s | 0.164 s | 0.207 s | 4 times slower | 3 times slower |
-| `collections` | 0.675 s | 0.013 s | 0.058 s | 52 times slower | 12 times slower |
-| `text` | 0.089 s | 0.059 s | 0.055 s | 1.5 times slower | 1.6 times slower |
+| `calls` | 0.549 s | 0.049 s | 0.082 s | 11 times slower | 7 times slower |
+| `loop` | 0.522 s | 0.029 s | 0.084 s | 18 times slower | 6 times slower |
+| `fibers` | 0.608 s | 0.168 s | 0.212 s | 4 times slower | 3 times slower |
+| `collections` | 0.674 s | 0.013 s | 0.061 s | 52 times slower | 11 times slower |
+| `text` | 0.091 s | 0.059 s | 0.056 s | 1.5 times slower | 1.6 times slower |
 
 - In `calls` and `loop`, Istle is now six to seven times slower than Janet, where it was ten times before P26.
 - In `text`, building the buffer is no longer quadratic, and the gap is that of splitting the text and counting the fields.

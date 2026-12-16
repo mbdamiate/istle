@@ -23,6 +23,20 @@ static bool gives(const char *source, const char *expected) {
     return same;
 }
 
+/* A let with more names than a name can be frames out of (ADR-032). */
+static void test_local_name_limits(void) {
+    enum { NAMES = 65535 };
+    size_t size = NAMES * 16 + 64;
+    char *source = istle_allocate(size);
+    size_t length = (size_t)snprintf(source, size, "(let (");
+    for (int i = 0; i < NAMES; i++) {
+        length += (size_t)snprintf(source + length, size - length, "n%d %d ", i, i);
+    }
+    snprintf(source + length, size - length, ") n0)");
+    CHECK(gives(source, "t:1:1: local names are nested more than 65534 deep"));
+    istle_free(source);
+}
+
 static void test_values(void) {
     CHECK(gives("", "nil"));
     CHECK(gives("1 \"two\"", "\"two\""));
@@ -362,6 +376,7 @@ static void test_callers(void) {
 }
 
 int main(void) {
+    RUN(test_local_name_limits);
     RUN(test_values);
     RUN(test_define);
     RUN(test_functions);

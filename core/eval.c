@@ -42,8 +42,8 @@ static int shown_length(const struct symbol *name) { return (int)strcspn(name->n
 /* Finds a local name by its place (ADR-032), or a global one by its symbol. */
 static istle_status look_up(istle_context *context, struct value name, const struct frame *scope,
                             struct value *result) {
-    if (name.type == CORE_LOCAL) {
-        for (uint16_t depth = name.depth; depth > 0; depth--) {
+    if (name.depth != 0) {
+        for (uint16_t depth = name.depth; depth > 1; depth--) {
             scope = scope->parent;
         }
         *result = core_retain(scope->slots[name.slot]);
@@ -62,10 +62,6 @@ static istle_status look_up(istle_context *context, struct value name, const str
     }
     *result = core_retain(symbol->global);
     return ISTLE_OK;
-}
-
-static bool is_name(struct value form) {
-    return form.type == ISTLE_SYMBOL || form.type == CORE_LOCAL;
 }
 
 static istle_status check_name(istle_context *context, struct value name) {
@@ -255,7 +251,7 @@ static enum step ask(struct evaluator *evaluator, const struct node *at) {
     struct value form = at->first;
     istle_status status = ISTLE_OK;
     const struct activation *activation = innermost(evaluator);
-    if (is_name(form)) {
+    if (form.type == ISTLE_SYMBOL) {
         status = look_up(evaluator->context, form, activation->scope, &evaluator->value);
     } else if (form.type != ISTLE_VECTOR && (form.type != ISTLE_LIST || form.as.list == NULL)) {
         evaluator->value = core_retain(form);
@@ -648,7 +644,8 @@ static enum step start_template(struct evaluator *evaluator, const struct node *
 
 /* Here the first value is the function. */
 static enum step start_call(struct evaluator *evaluator, const struct node *call) {
-    if (call->first.type == ISTLE_SYMBOL && call->first.as.symbol->macro) {
+    if (call->first.type == ISTLE_SYMBOL && call->first.depth == 0 &&
+        call->first.as.symbol->macro) {
         core_fault(evaluator->context,
                    "%s is a macro, and was not defined before the whole expression",
                    call->first.as.symbol->name);
@@ -681,7 +678,7 @@ static istle_status check_call(istle_context *context, struct value function,
     if (function.as.function->native != NULL || function.as.function->core != NULL) {
         return ISTLE_OK; /* they check their own arguments */
     }
-    bool named = is_name(call->first);
+    bool named = call->first.type == ISTLE_SYMBOL;
     return core_check_argument_count(context, named ? call->first.as.symbol->name : "",
                                      named ? ": " : "", function.as.function,
                                      list_length(call->rest));
@@ -961,7 +958,7 @@ static enum step start_list(struct evaluator *evaluator, const struct node *list
 static enum step start(struct evaluator *evaluator) {
     const struct activation *activation = innermost(evaluator);
     struct value form = activation->at->first;
-    if (is_name(form)) {
+    if (form.type == ISTLE_SYMBOL) {
         struct value value;
         if (look_up(evaluator->context, form, activation->scope, &value) != ISTLE_OK) {
             return STEP_FAULT;

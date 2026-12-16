@@ -718,6 +718,7 @@ The evaluator could instead cache the position in each node of the code, but cod
 - Each top-level form is copied once before it runs; code written in a REPL or read from a module is resolved the same way.
 - The resolved copy is a first step that bytecode could replace (ADR-016), as it already decides where each name lives.
 - The C stack is used by resolution as by expansion, with the same limit of nesting.
+- A name is at most 65,534 frames out, and a form binds at most 65,535 names: a `let` with more names than that is a fault, before it runs.
 
 ## Open questions
 

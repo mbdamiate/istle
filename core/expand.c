@@ -31,10 +31,15 @@ static istle_status expand(struct expander *expander, enum text text, struct val
                            struct position *position, struct value *result);
 
 /* Starts the names of a form, which the evaluator keeps in a frame of its own. */
-static void open_frame(struct expander *expander) {
+static istle_status open_frame(struct expander *expander) {
+    if (expander->frame_count == CORE_MAX_SLOTS - 1) { /* the depth of a name, plus one, fits */
+        return core_fault(expander->context, "local names are nested more than %d deep",
+                          CORE_MAX_SLOTS - 1);
+    }
     expander->frames = core_make_room(expander->frames, expander->frame_count,
                                       &expander->frame_capacity, sizeof expander->frames[0]);
     expander->frames[expander->frame_count++] = expander->count;
+    return ISTLE_OK;
 }
 
 static void close_frame(struct expander *expander) {
@@ -69,8 +74,8 @@ static struct value resolve_name(const struct expander *expander, struct value n
     while (expander->frames[frame - 1] > i - 1) {
         frame--;
     }
-    return (struct value){.type = CORE_LOCAL,
-                          .depth = (uint16_t)(expander->frame_count - frame),
+    return (struct value){.type = ISTLE_SYMBOL,
+                          .depth = (uint16_t)(expander->frame_count - frame + 1),
                           .slot = (uint16_t)(i - 1 - expander->frames[frame - 1]),
                           .as.symbol = name.as.symbol};
 }
@@ -139,7 +144,9 @@ static istle_status expand_operands(struct expander *expander, enum text text,
 static istle_status expand_function(struct expander *expander, const struct node *call,
                                     struct node **result) {
     const struct node *parameters = call->rest;
-    open_frame(expander);
+    if (open_frame(expander) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
     istle_status status = ISTLE_OK;
     for (const struct node *node = parameters->first.as.list; node != NULL && status == ISTLE_OK;
          node = node->rest) {
@@ -176,8 +183,7 @@ static istle_status expand_bindings(struct expander *expander, const struct node
             tail = &(*tail)->rest;
             bindings = bindings->rest;
         }
-        open_frame(expander);
-        if (add_local(expander, name->first) != ISTLE_OK) {
+        if (open_frame(expander) != ISTLE_OK || add_local(expander, name->first) != ISTLE_OK) {
             core_release_object(first);
             return ISTLE_FAULT;
         }

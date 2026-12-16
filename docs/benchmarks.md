@@ -44,7 +44,7 @@ The same machine ran the runtime before P26 and after it, one program after the 
 - **Buffers** share a storage that grows at its end, so joining a piece to a buffer no longer copies it: `text.ist` with 25,000, 50,000 and 100,000 lines takes 0.047 s, 0.089 s and 0.172 s, where it took 0.16 s, 0.43 s and 1.54 s.
 - **Numbers** are written by the core without `snprintf`: a float that is the nearest to a decimal of at most 15 digits is written from that decimal, and any other from its exact digits, computed with integers of up to 1,280 bits. The text is the same as before, which a test checks against `printf` and `strtod`.
 - **Functions of the core** that need no plugin API work on the values of the fiber, without handles and scopes, and so do `send` and `receive`, which pause it.
-- **Local names** are found by their place in frames that hold all the names of a form (ADR-032), and global names without walking the local frames.
+- **Local names** are found by their place in the frames around them, and a call or a turn of a loop allocates a single frame for all its names (ADR-032). Global names are found without walking the local frames.
 - **The evaluator** knows the number of parameters of a function when the function is made, and retaining and releasing a value without an object, or with other references left, no longer calls a function.
 
 ## Compared with Lua and Janet

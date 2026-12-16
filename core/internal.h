@@ -40,16 +40,15 @@ struct object {
  * the context and are not counted, and neither are keywords, which share the structure of the
  * symbol of the same name. The empty list has no object.
  */
-/*
- * In resolved code only (ADR-032): a local name, found by its place in the frames of its scope.
- * Programs and plugins never see it, and it has no object.
- */
-#define CORE_LOCAL ((istle_type)(ISTLE_CHANNEL + 1))
 #define CORE_MAX_SLOTS 65535 /* names that one form binds */
 
+/*
+ * In resolved code only (ADR-032), a symbol that names a local is found by its place in the frames
+ * of its scope: depth and slot, which programs and plugins never see.
+ */
 struct value {
     istle_type type;
-    uint16_t depth; /* of a local name: how many frames out from the innermost */
+    uint16_t depth; /* of a local name: how many frames out from the innermost, plus one; else 0 */
     uint16_t slot;  /* of a local name: which slot of that frame */
     union {
         bool boolean;
@@ -57,7 +56,7 @@ struct value {
         double floating; /* always finite */
         struct object *object;
         struct string *string; /* of a buffer too */
-        struct symbol *symbol; /* of a keyword and of a local name too */
+        struct symbol *symbol; /* of a keyword too */
         struct node *list;     /* of an error too */
         struct vector *vector;
         struct table *table;

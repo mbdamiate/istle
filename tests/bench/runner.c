@@ -1,6 +1,6 @@
 /*
  * Runs each benchmark several times and shows its median time:
- * runner <istle executable> <runs> <program.ist> ...
+ * runner <interpreter> <runs> <program> ...
  *
  * The programs write to /dev/null. A run that does not end with status 0 stops the benchmarks.
  */
@@ -25,15 +25,15 @@ static double seconds_now(void) {
 }
 
 /* Gives the seconds that one run took, or a negative number if it failed. */
-static double run_once(const char *istle, const char *program) {
+static double run_once(const char *interpreter, const char *program) {
     posix_spawn_file_actions_t actions;
     posix_spawn_file_actions_init(&actions);
     posix_spawn_file_actions_addopen(&actions, 1, "/dev/null", O_WRONLY, 0);
-    char *argv[] = {(char *)istle, (char *)program, NULL};
+    char *argv[] = {(char *)interpreter, (char *)program, NULL};
     double start = seconds_now();
     pid_t pid;
     int status = 0;
-    int failed = posix_spawn(&pid, istle, &actions, NULL, argv, environ);
+    int failed = posix_spawn(&pid, interpreter, &actions, NULL, argv, environ);
     posix_spawn_file_actions_destroy(&actions);
     if (failed != 0 || waitpid(pid, &status, 0) != pid || !WIFEXITED(status) ||
         WEXITSTATUS(status) != 0) {
@@ -51,11 +51,10 @@ static int compare(const void *a, const void *b) {
 int main(int argc, char **argv) {
     int runs = argc > 2 ? atoi(argv[2]) : 0;
     if (argc < 4 || runs < 1 || runs > MAX_RUNS) {
-        fprintf(stderr, "usage: runner <istle executable> <runs, 1 to %d> <program.ist> ...\n",
-                MAX_RUNS);
+        fprintf(stderr, "usage: runner <interpreter> <runs, 1 to %d> <program> ...\n", MAX_RUNS);
         return 2;
     }
-    printf("%-32s %10s %10s\n", "benchmark", "median", "fastest");
+    printf("%-36s %10s %10s\n", "benchmark", "median", "fastest");
     for (int i = 3; i < argc; i++) {
         double times[MAX_RUNS];
         for (int run = 0; run < runs; run++) {
@@ -68,7 +67,7 @@ int main(int argc, char **argv) {
         qsort(times, (size_t)runs, sizeof times[0], compare);
         double median =
             runs % 2 == 1 ? times[runs / 2] : (times[runs / 2 - 1] + times[runs / 2]) / 2;
-        printf("%-32s %8.3f s %8.3f s\n", argv[i], median, times[0]);
+        printf("%-36s %8.3f s %8.3f s\n", argv[i], median, times[0]);
         fflush(stdout);
     }
     return 0;

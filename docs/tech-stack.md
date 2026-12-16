@@ -119,7 +119,7 @@ The analyzer cannot see what a function of another file gives, so it may believe
 
 ## Benchmarks
 
-`make bench` builds `istle` as `make` does, and runs each program of `tests/bench/` five times with `tests/bench/runner.c`, which shows the median and the fastest time. `BENCH_RUNS` changes the count. The output of the programs goes to `/dev/null`, and a run that fails stops the benchmarks. CI does not run them, because times on its machines vary too much. *Istle Benchmarks* records the results.
+`make bench` builds `istle` as `make` does, and runs each program of `tests/bench/` five times with `tests/bench/runner.c`, which shows the median and the fastest time. `BENCH_RUNS` changes the count. The output of the programs goes to `/dev/null`, and a run that fails stops the benchmarks. CI does not run them, because times on its machines vary too much. The same programs in Lua and in Janet, in `tests/bench/lua/` and `tests/bench/janet/`, run after them when `lua` and `janet` are on the `PATH`, or where `LUA` and `JANET` point; they are not dependencies, and the comparison used Lua 5.5.1 and Janet 1.43.1 from Homebrew. *Istle Benchmarks* records the results.
 
 ## CI
 

@@ -129,8 +129,11 @@ stress: $(BUILD)/test/stress
 fuzz: $(BUILD)/test/fuzz_test
 	./$< $(FUZZ_SEED) $(FUZZ_SECONDS)s
 
-# Benchmarks: each one runs five times, without the sanitizers, and shows its median time.
+# Benchmarks: each one runs five times, without the sanitizers, and shows its median time. The
+# same programs in Lua and Janet run too, when those are installed, for comparison.
 BENCH_RUNS ?= 5
+LUA ?= $(shell command -v lua 2>/dev/null)
+JANET ?= $(shell command -v janet 2>/dev/null)
 
 $(BUILD)/bench-runner: tests/bench/runner.c
 	@mkdir -p $(@D)
@@ -138,6 +141,12 @@ $(BUILD)/bench-runner: tests/bench/runner.c
 
 bench: $(BUILD)/istle $(BUILD)/bench-runner
 	./$(BUILD)/bench-runner $(BUILD)/istle $(BENCH_RUNS) tests/bench/*.ist
+ifneq ($(LUA),)
+	./$(BUILD)/bench-runner $(LUA) $(BENCH_RUNS) tests/bench/lua/*.lua
+endif
+ifneq ($(JANET),)
+	./$(BUILD)/bench-runner $(JANET) $(BENCH_RUNS) tests/bench/janet/*.janet
+endif
 
 # Static analysis of the core, the plugins without linenoise, and cli/. One stamp for each file, so
 # make -j runs them at once. Headers of OpenSSL and of the system are not ours to fix.

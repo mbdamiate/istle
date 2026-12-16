@@ -163,6 +163,58 @@ static void test_text_of(void) {
     istle_context_destroy(context);
 }
 
+static void test_case(void) {
+    istle_context *context = create_context();
+    CHECK(gives(context, "(upper-case \"az AZ 09 @[`{\")", "\"AZ AZ 09 @[`{\""));
+    CHECK(gives(context, "(lower-case \"az AZ 09 @[`{\")", "\"az az 09 @[`{\""));
+    CHECK(gives(context, "(upper-case \"café ÿ\")", "\"CAFé ÿ\""));
+    CHECK(gives(context, "(lower-case (buffer \"ÀB\" 255))", "(buffer 195 128 98 255)"));
+    CHECK(gives(context, "(upper-case \"\")", "\"\""));
+    CHECK(gives(context, "(upper-case (buffer))", "(buffer)"));
+    CHECK(gives(context, "(upper-case 'a)", "t:1:1: upper-case: expected a string or a buffer"));
+    CHECK(gives(context, "(lower-case \"a\" \"b\")",
+                "t:1:1: lower-case: expected a string or a buffer"));
+    istle_context_destroy(context);
+}
+
+static void test_trim(void) {
+    istle_context *context = create_context();
+    CHECK(gives(context, "(trim \" \\t\\n\\r a b \\n\")", "\"a b\""));
+    CHECK(gives(context, "(trim (buffer 12 11 97 12 11))", "(buffer \"a\")"));
+    CHECK(gives(context, "(trim \" \\t \")", "\"\""));
+    CHECK(gives(context, "(trim \"\")", "\"\""));
+    CHECK(gives(context, "(trim \"a\")", "\"a\""));
+    /* A space that is not ASCII stays. */
+    CHECK(gives(context,
+                "(trim \" \xc2\xa0"
+                "a\xc2\xa0 \")",
+                "\"\xc2\xa0"
+                "a\xc2\xa0\""));
+    CHECK(gives(context, "(trim 1)", "t:1:1: trim: expected a string or a buffer"));
+    istle_context_destroy(context);
+}
+
+static void test_replace(void) {
+    istle_context *context = create_context();
+    CHECK(gives(context, "(replace \"aaa\" \"aa\" \"b\")", "\"ba\""));
+    CHECK(gives(context, "(replace \"a,b,,c\" \",\" \", \")", "\"a, b, , c\""));
+    CHECK(gives(context, "(replace \"abc\" \"x\" \"y\")", "\"abc\""));
+    CHECK(gives(context, "(replace \"abc\" \"abc\" \"\")", "\"\""));
+    CHECK(gives(context, "(replace \"olá olá\" \"á\" \"a\")", "\"ola ola\""));
+    CHECK(gives(context, "(replace \"x\" \"x\" \"xx\")", "\"xx\""));
+    CHECK(gives(context, "(replace (buffer 255 97 255) (buffer 255) (buffer 98 99))",
+                "(buffer \"bcabc\")"));
+    CHECK(gives(context, "(replace \"a\" \"\" \"b\")",
+                "t:1:1: replace: expected a piece that is not empty"));
+    CHECK(gives(context, "(replace \"a\" (buffer \"a\") \"b\")",
+                "t:1:1: replace: expected a string, as the text is one"));
+    CHECK(gives(context, "(replace (buffer \"a\") (buffer \"a\") \"b\")",
+                "t:1:1: replace: expected a buffer, as the text is one"));
+    CHECK(gives(context, "(replace \"a\" \"a\")",
+                "t:1:1: replace: expected a text, a piece and a replacement"));
+    istle_context_destroy(context);
+}
+
 /* Large texts, with many parts, take one pass. */
 static void test_large_texts(void) {
     istle_context *context = create_context();
@@ -173,6 +225,11 @@ static void test_large_texts(void) {
                 "(list (length large) (length (split large \",\")) (position-of large \"x\")"
                 " (position-of large \"b,ab\" 393213) (length (join (split large \",\") \"\")))",
                 "(393215 131072 nil nil 262144)"));
+    CHECK(gives(context,
+                "(let (replaced (replace large \",\" \"<>\"))"
+                " (list (length replaced) (length (split replaced \"<>\"))"
+                " (length (trim (upper-case (replace large \"ab\" \" \"))))))",
+                "(524286 131072 262141)"));
     istle_context_destroy(context);
 }
 
@@ -184,6 +241,9 @@ int main(void) {
     RUN(test_positions);
     RUN(test_split_and_join);
     RUN(test_text_of);
+    RUN(test_case);
+    RUN(test_trim);
+    RUN(test_replace);
     RUN(test_large_texts);
     return test_report("text");
 }

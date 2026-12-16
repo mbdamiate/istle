@@ -40,6 +40,7 @@ istle_init istle_http_init;
 istle_init istle_tls_init;
 istle_init istle_files_init;
 istle_init istle_system_init;
+istle_init istle_dates_init;
 
 /* --- Random numbers --- */
 
@@ -354,6 +355,7 @@ static istle_context *create_context(void) {
                 istle_plugin_load(context, istle_sequences_init) == ISTLE_OK &&
                 istle_plugin_load(context, istle_text_init) == ISTLE_OK &&
                 istle_plugin_load(context, istle_json_init) == ISTLE_OK &&
+                istle_plugin_load(context, istle_dates_init) == ISTLE_OK &&
                 istle_global_define(context, "standard-output",
                                     istle_resource(context, &type, NULL)) == ISTLE_OK,
             "cannot prepare the context");
@@ -394,18 +396,19 @@ static void run_program(const struct string *source) {
 enum { VALUES = 8, LARGEST_TEXT = 2000 };
 
 static const char *const functions[] = {
-    "first",         "rest",     "prepend", "append",     "put",      "put",
-    "put",           "remove",   "remove",  "get",        "has?",     "keys",
-    "values",        "list",     "vector",  "table",      "table",    "length",
-    "empty?",        "+",        "-",       "*",          "=",        "<",
-    "type-of",       "error",    "error?",  "error-data", "buffer",   "string",
-    "unique-symbol", "expand",   "start",   "wait",       "or",       "when",
-    "map",           "filter",   "reduce",  "each",       "sort",     "reverse",
-    "concatenate",   "take",     "drop",    "number",     "slice",    "position-of",
-    "split",         "join",     "text-of", "/",          "quotient", "remainder",
-    "round",         "floor",    "ceiling", "truncate",   "float",    "cell",
-    "cell-value",    "set-cell", "channel", "send",       "receive",  "close",
-    "parse-json",    "json-of",
+    "first",         "rest",     "prepend",    "append",     "put",      "put",
+    "put",           "remove",   "remove",     "get",        "has?",     "keys",
+    "values",        "list",     "vector",     "table",      "table",    "length",
+    "empty?",        "+",        "-",          "*",          "=",        "<",
+    "type-of",       "error",    "error?",     "error-data", "buffer",   "string",
+    "unique-symbol", "expand",   "start",      "wait",       "or",       "when",
+    "map",           "filter",   "reduce",     "each",       "sort",     "reverse",
+    "concatenate",   "take",     "drop",       "number",     "slice",    "position-of",
+    "split",         "join",     "text-of",    "/",          "quotient", "remainder",
+    "round",         "floor",    "ceiling",    "truncate",   "float",    "cell",
+    "cell-value",    "set-cell", "channel",    "send",       "receive",  "close",
+    "parse-json",    "json-of",  "upper-case", "lower-case", "trim",     "replace",
+    "date-of",       "time-of",  "date-text",
 };
 
 static const char *const arguments[] = {
@@ -446,6 +449,13 @@ static const char *const arguments[] = {
     "\"[1, {\\\"a\\\": null}]\"",
     "(buffer \"{\\\"k\\\": [1.5]}\")",
     "3",
+    "\" a\\tB \"",
+    "-180",
+    "253402300799999",
+    "\"2026-12-16T09:07:18.5-03:00\"",
+    "\"2024-02-29t00:00:00z\"",
+    "(table :year 2024 :month 2 :day 29 :offset 90)",
+    "(table :year 0 :month 1 :day 1 :hour 23)",
 };
 
 /* Writes a call such as (put v1 2 v3), with arguments that are often those of the function. */

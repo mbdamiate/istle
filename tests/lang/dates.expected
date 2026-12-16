@@ -1,0 +1,9 @@
+1797422838500
+2026-12-16T12:07:18.500Z 2026-12-16T09:07:18.500-03:00 2026-12-16T17:37:18.500+05:30
+2026 12 16 9 :wednesday
+true
+1709208000000
+(error :invalid-date "the date does not exist" (table :text "2026-02-30T00:00:00Z"))
+true
+365 366
+:invalid-date soon

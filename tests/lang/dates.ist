@@ -1,0 +1,17 @@
+; Dates at UTC and at fixed offsets, as tables and as text.
+(define launch (time-of "2026-12-16T09:07:18.5-03:00"))
+(print launch)
+(print (date-text launch) (date-text launch -180) (date-text launch 330))
+(define date (date-of launch -180))
+(print (get date :year) (get date :month) (get date :day) (get date :hour) (get date :weekday))
+(print (= (time-of date) launch))
+(print (time-of (table :year 2024 :month 2 :day 29 :hour 12)))
+(print (time-of "2026-02-30T00:00:00Z"))
+(print (error? (time-of "yesterday")))
+(define days-between
+  (fn (from to)
+    (quotient (- (try (time-of to)) (try (time-of from))) 86400000)))
+(print (days-between "2026-01-01T00:00:00Z" "2027-01-01T00:00:00Z")
+       (days-between "2024-01-01T00:00:00Z" "2025-01-01T00:00:00Z"))
+(define late (error-data (days-between "2026-01-01T00:00:00Z" "soon")))
+(print (get late :kind) (get (get late :context) :text))

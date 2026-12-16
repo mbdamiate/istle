@@ -29,7 +29,7 @@
 | P20 HTTP | P19, an ADR on HTTP | **Done (2026-12-15)** |
 | P21 TLS | P20, an ADR on the dependency | **Done (2026-12-15)** |
 | P22 System | P19, an ADR on child processes | **Done (2026-12-15)** |
-| P23 Text and dates | P22 | Draft, to be grilled |
+| P23 Text and dates | P22, an ADR on dates | **Done (2026-12-16)** |
 | P24 Tooling and documentation | P23 | Draft, to be grilled |
 
 **First milestone:** P01, a program that prints `hello, world`.
@@ -386,17 +386,24 @@
 - A fiber that waits for a child finds out that it ended by asking the system again, after waits that grow up to 50 ms, so it can learn up to 50 ms late.
 - A child that nothing refers to anymore and that has not ended is reaped by the next call to a function of processes, or stays a zombie until the program ends.
 
-## Draft phases
-
-P23 and P24 are a sketch, not yet grilled with the user. Their goals, scopes, order and open questions change once each one is discussed, before it starts. P20 reached the milestone of an HTTP service that speaks JSON, and P21 that of talking to the internet over HTTPS. The license and Windows, open items of *Istle Tech Stack*, can be taken up at any time.
-
-### P23 Text and dates
+## P23 Text and dates
 
 **Goal:** text and time in the forms that people read and write.
 
-**Scope:** text in upper and lower case, trimmed and replaced, and dates.
+**Scope:**
 
-**Open questions:** whether case covers only ASCII or all of Unicode, and which calendars and time zones dates know.
+- The `text` plugin gains `upper-case`, `lower-case`, `trim` and `replace`, marked P23 in *Istle Naming Guide*, as ADR-031 describes. Case covers ASCII only.
+- The new `dates` plugin, written in Istle, with `date-of`, `time-of` and `date-text`, as ADR-031 describes. The `istle` executable always loads it.
+- Dates in the Gregorian calendar, from year 0 to 9999, in UTC or at a fixed offset in minutes, written as text in the profile of ISO 8601 of RFC 3339.
+- The `http` plugin uses `lower-case` instead of a copy of its own.
+- The public API does not change. The ABI stays at 3.
+- Left out: case and white space beyond ASCII, regular expressions, named time zones and the local time of the system, leap seconds, other calendars, the format of dates of HTTP and email, and durations.
+
+**Done when:** `upper-case`, `lower-case`, `trim` and `replace` work on strings and buffers and leave the bytes that are not ASCII as they are; a time goes through `date-of`, `date-text` and `time-of` and comes back the same, in leap years, before 1970, at the edges of the years 0 and 9999 and at negative and positive offsets; text that is not a date, or a date that does not exist, gives `:invalid-date`; a field or an offset out of range is a fault; `make fuzz` covers the new functions with random arguments; `make stress` and `make fuzz` pass.
+
+## Draft phases
+
+P24 is a sketch, not yet grilled with the user. Its goals, scope and open questions change once it is discussed, before it starts. P20 reached the milestone of an HTTP service that speaks JSON, and P21 that of talking to the internet over HTTPS. The license and Windows, open items of *Istle Tech Stack*, can be taken up at any time.
 
 ### P24 Tooling and documentation
 

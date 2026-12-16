@@ -7,8 +7,9 @@
 #include <string.h>
 
 /*
- * The text plugin: numbers written as text and values as text, and parts of strings and buffers.
- * Positions count bytes, in strings too, as ADR-023 describes.
+ * The text plugin: numbers written as text and values as text, parts of strings and buffers, case,
+ * trimming and replacing. Positions count bytes, in strings too, as ADR-023 describes, and case and
+ * white space cover ASCII only, as ADR-031 does.
  */
 
 /* The bytes of a string or a buffer. */
@@ -354,6 +355,112 @@ static istle_status join(istle_context *context, size_t count, const istle_value
     return status;
 }
 
+/* --- Case, trimming and replacing --- */
+
+/* Gives a copy of the text with each ASCII letter from the first to the last moved by the shift. */
+static istle_status change_case(istle_context *context, const char *name, size_t count,
+                                const istle_value *arguments, char first, char last, int shift,
+                                istle_value *result) {
+    if (count != 1) {
+        return fault(context, name, "expected a string or a buffer");
+    }
+    struct text text;
+    if (get_text(context, name, arguments[0], ISTLE_NIL, &text) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    char *bytes = istle_allocate(text.length + 1); /* never of size zero */
+    for (size_t i = 0; i < text.length; i++) {
+        char byte = text.bytes[i];
+        bytes[i] = byte >= first && byte <= last ? (char)(byte + shift) : byte;
+    }
+    istle_status status = make_text(context, text.type, bytes, text.length, result);
+    istle_free(bytes);
+    return status;
+}
+
+static istle_status upper_case(istle_context *context, size_t count, const istle_value *arguments,
+                               istle_value *result) {
+    return change_case(context, "upper-case", count, arguments, 'a', 'z', 'A' - 'a', result);
+}
+
+static istle_status lower_case(istle_context *context, size_t count, const istle_value *arguments,
+                               istle_value *result) {
+    return change_case(context, "lower-case", count, arguments, 'A', 'Z', 'a' - 'A', result);
+}
+
+static bool is_white_space(char byte) {
+    return byte == ' ' || byte == '\t' || byte == '\n' || byte == '\r' || byte == '\f' ||
+           byte == '\v';
+}
+
+static istle_status trim(istle_context *context, size_t count, const istle_value *arguments,
+                         istle_value *result) {
+    if (count != 1) {
+        return fault(context, "trim", "expected a string or a buffer");
+    }
+    struct text text;
+    if (get_text(context, "trim", arguments[0], ISTLE_NIL, &text) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    size_t start = 0;
+    size_t end = text.length;
+    while (start < end && is_white_space(text.bytes[start])) {
+        start++;
+    }
+    while (end > start && is_white_space(text.bytes[end - 1])) {
+        end--;
+    }
+    if (start == 0 && end == text.length) {
+        *result = arguments[0];
+        return ISTLE_OK;
+    }
+    return make_text(context, text.type, text.bytes + start, end - start, result);
+}
+
+static istle_status replace(istle_context *context, size_t count, const istle_value *arguments,
+                            istle_value *result) {
+    if (count != 3) {
+        return fault(context, "replace", "expected a text, a piece and a replacement");
+    }
+    struct text text;
+    struct text piece;
+    struct text replacement;
+    if (get_text(context, "replace", arguments[0], ISTLE_NIL, &text) != ISTLE_OK ||
+        get_text(context, "replace", arguments[1], text.type, &piece) != ISTLE_OK ||
+        get_text(context, "replace", arguments[2], text.type, &replacement) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    if (piece.length == 0) {
+        return fault(context, "replace", "expected a piece that is not empty");
+    }
+    size_t capacity = text.length + 1; /* never of size zero */
+    size_t length = 0;
+    char *bytes = istle_allocate(capacity);
+    for (size_t start = 0;;) {
+        size_t found;
+        bool more = find(&text, start, &piece, &found);
+        size_t end = more ? found : text.length;
+        size_t needed = length + (end - start) + (more ? replacement.length : 0);
+        if (needed >= capacity) {
+            while (needed >= capacity) {
+                capacity *= 2;
+            }
+            bytes = istle_reallocate(bytes, capacity);
+        }
+        memcpy(bytes + length, text.bytes + start, end - start);
+        length += end - start;
+        if (!more) {
+            break;
+        }
+        memcpy(bytes + length, replacement.bytes, replacement.length);
+        length += replacement.length;
+        start = found + piece.length;
+    }
+    istle_status status = make_text(context, text.type, bytes, length, result);
+    istle_free(bytes);
+    return status;
+}
+
 /* --- text-of --- */
 
 static istle_status text_of(istle_context *context, size_t count, const istle_value *arguments,
@@ -375,7 +482,11 @@ istle_status istle_text_init(istle_context *context) {
         istle_function_register(context, "position-of", position_of) != ISTLE_OK ||
         istle_function_register(context, "split", split) != ISTLE_OK ||
         istle_function_register(context, "join", join) != ISTLE_OK ||
-        istle_function_register(context, "text-of", text_of) != ISTLE_OK) {
+        istle_function_register(context, "text-of", text_of) != ISTLE_OK ||
+        istle_function_register(context, "upper-case", upper_case) != ISTLE_OK ||
+        istle_function_register(context, "lower-case", lower_case) != ISTLE_OK ||
+        istle_function_register(context, "trim", trim) != ISTLE_OK ||
+        istle_function_register(context, "replace", replace) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     return ISTLE_OK;

@@ -1,0 +1,4 @@
+CONTENT-TYPE: CAFé content-type
+key = value (buffer "x")
+a and b and c (buffer "1;2")
+["a" "b" "c"]

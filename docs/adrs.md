@@ -698,7 +698,7 @@ Named time zones could come from the files of the system, but they would put I/O
 
 ## ADR-032 — Local names: frames of slots, resolved once after expansion
 
-**Status:** Proposed
+**Status:** Accepted
 
 **Context.** The evaluator finds a name by walking the frames of its scope, one frame for each name, and compares the name in each (ADR-016). A global name walks all the local frames before it reaches the symbol. Each call of a function, each `let` and each turn of a `loop` allocates a frame for each of its names. *Istle Benchmarks* names finding local names by their position, decided once, as cheaper than bytecode. Code is data (principle 4) and macros make code before it runs (ADR-009), so the position can only be decided after expansion.
 

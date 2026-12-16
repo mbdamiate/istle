@@ -238,6 +238,7 @@ struct function {
     struct node *body;
     struct frame *scope;
     size_t parameter_count;    /* the slots of the frame of a call */
+    bool rest_parameter;       /* whether the last parameter takes the other arguments */
     const struct symbol *name; /* the first that define gave it, for messages of faults; or NULL */
 };
 
@@ -505,13 +506,38 @@ struct frame *core_frame_new(struct frame *parent, size_t count); /* takes over 
 struct function *core_function_new(istle_function *native, struct node *parameters,
                                    struct node *body, struct frame *scope);
 
-struct value core_retain(struct value value);
-void core_release(struct value value);
 void core_retain_object(void *object);  /* ignores NULL */
 void core_release_object(void *object); /* ignores NULL */
 
-struct object core_object(enum object_kind kind);       /* with one reference */
-struct object *core_counted_object(struct value value); /* NULL when there is none to count */
+/* The types whose values have an object, which the empty list does not. */
+#define CORE_COUNTED_TYPES                                                                         \
+    (1u << ISTLE_STRING | 1u << ISTLE_BUFFER | 1u << ISTLE_LIST | 1u << ISTLE_VECTOR |             \
+     1u << ISTLE_TABLE | 1u << ISTLE_ERROR | 1u << ISTLE_FUNCTION | 1u << ISTLE_RESOURCE |         \
+     1u << ISTLE_FIBER | 1u << ISTLE_CELL | 1u << ISTLE_CHANNEL)
+
+/* Inline, as most values that the evaluator passes around have no object to count. */
+static inline struct object *core_counted_object(struct value value) {
+    return (unsigned)value.type < 32 && (CORE_COUNTED_TYPES >> value.type & 1u) != 0
+               ? value.as.object
+               : NULL;
+}
+
+static inline struct value core_retain(struct value value) {
+    struct object *object = core_counted_object(value);
+    if (object != NULL) {
+        object->references++;
+    }
+    return value;
+}
+
+static inline void core_release(struct value value) {
+    struct object *object = core_counted_object(value);
+    if (object != NULL) {
+        core_release_object(object);
+    }
+}
+
+struct object core_object(enum object_kind kind); /* with one reference */
 
 const char *core_type_name(istle_type type); /* with its article */
 struct value core_to_text(struct value value);

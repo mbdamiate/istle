@@ -136,32 +136,6 @@ struct function *core_function_new(istle_function *native, struct node *paramete
 
 /* --- Reference counting --- */
 
-struct object *core_counted_object(struct value value) {
-    switch (value.type) {
-    case ISTLE_STRING:
-    case ISTLE_BUFFER:
-    case ISTLE_LIST:
-    case ISTLE_VECTOR:
-    case ISTLE_TABLE:
-    case ISTLE_ERROR:
-    case ISTLE_FUNCTION:
-    case ISTLE_RESOURCE:
-    case ISTLE_FIBER:
-    case ISTLE_CELL:
-    case ISTLE_CHANNEL:
-        return value.as.object;
-    default:
-        return NULL;
-    }
-}
-
-struct value core_retain(struct value value) {
-    core_retain_object(core_counted_object(value));
-    return value;
-}
-
-void core_release(struct value value) { core_release_object(core_counted_object(value)); }
-
 void core_retain_object(void *object) {
     if (object != NULL) {
         ((struct object *)object)->references++;

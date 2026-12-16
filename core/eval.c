@@ -113,8 +113,10 @@ static struct activation *innermost(const struct evaluator *evaluator) {
 }
 
 static void keep_value(struct fiber *fiber, struct value value) {
-    fiber->values = core_make_room(fiber->values, fiber->value_count, &fiber->value_capacity,
-                                   sizeof fiber->values[0]);
+    if (fiber->value_count == fiber->value_capacity) {
+        fiber->values = core_make_room(fiber->values, fiber->value_count, &fiber->value_capacity,
+                                       sizeof fiber->values[0]);
+    }
     fiber->values[fiber->value_count++] = value;
 }
 
@@ -127,8 +129,11 @@ static void drop_values(struct fiber *fiber, size_t base) {
 /* Takes over the scope. Moves the activations, so pointers to them are lost. */
 static void push(struct fiber *fiber, enum work work, enum place place, const struct node *at,
                  struct frame *scope) {
-    fiber->activations = core_make_room(fiber->activations, fiber->activation_count,
-                                        &fiber->activation_capacity, sizeof fiber->activations[0]);
+    if (fiber->activation_count == fiber->activation_capacity) {
+        fiber->activations =
+            core_make_room(fiber->activations, fiber->activation_count, &fiber->activation_capacity,
+                           sizeof fiber->activations[0]);
+    }
     fiber->activations[fiber->activation_count++] = (struct activation){
         .work = work, .place = place, .at = at, .scope = scope, .base = fiber->value_count};
 }
@@ -296,7 +301,11 @@ static istle_status make_function(istle_context *context, const char *form,
     core_retain_object(parameters);
     core_retain_object(operands->rest);
     core_retain_object(scope);
-    *result = core_function(core_function_new(NULL, parameters, operands->rest, scope));
+    struct function *function = core_function_new(NULL, parameters, operands->rest, scope);
+    for (const struct node *node = parameters; node != NULL; node = node->rest) {
+        function->rest_parameter = core_is_rest_parameter(context, node->first);
+    }
+    *result = core_function(function);
     return ISTLE_OK;
 }
 
@@ -636,12 +645,8 @@ static enum step start_call(struct evaluator *evaluator, const struct node *call
 istle_status core_check_argument_count(istle_context *context, const char *subject,
                                        const char *separator, const struct function *function,
                                        size_t count) {
-    size_t expected = 0;
-    bool more = false; /* whether a rest parameter takes any others */
-    for (const struct node *node = function->parameters; node != NULL; node = node->rest) {
-        more = core_is_rest_parameter(context, node->first);
-        expected += more ? 0 : 1;
-    }
+    bool more = function->rest_parameter; /* whether a rest parameter takes any others */
+    size_t expected = function->parameter_count - (more ? 1 : 0);
     if (function->native != NULL || function->core != NULL || count == expected ||
         (more && count > expected)) {
         return ISTLE_OK;
@@ -656,6 +661,9 @@ static istle_status check_call(istle_context *context, struct value function,
     if (function.type != ISTLE_FUNCTION) {
         return core_fault(context, "cannot call %s", core_type_name(function.type));
     }
+    if (function.as.function->native != NULL || function.as.function->core != NULL) {
+        return ISTLE_OK; /* they check their own arguments */
+    }
     bool named = is_name(call->first);
     return core_check_argument_count(context, named ? call->first.as.symbol->name : "",
                                      named ? ": " : "", function.as.function,
@@ -666,16 +674,16 @@ static istle_status check_call(istle_context *context, struct value function,
  * Gives names to the arguments, which are the last values, and takes them over. Those of a macro
  * also come as the list of them in the code, which has their positions.
  */
-static struct frame *bind_arguments(istle_context *context, struct fiber *fiber,
-                                    const struct function *function, size_t base,
-                                    const struct node *code) {
+static struct frame *bind_arguments(struct fiber *fiber, const struct function *function,
+                                    size_t base, const struct node *code) {
     core_retain_object(function->scope);
     struct frame *scope = core_frame_new(function->scope, function->parameter_count);
     size_t next = base;
     size_t slot = 0;
+    size_t last = function->parameter_count - 1;
     for (const struct node *node = function->parameters; node != NULL; node = node->rest) {
         struct value argument;
-        if (!core_is_rest_parameter(context, node->first)) {
+        if (slot != last || !function->rest_parameter) {
             argument = fiber->values[next++];
             code = code == NULL ? NULL : code->rest;
         } else if (code != NULL) {
@@ -762,8 +770,7 @@ static enum step call(struct evaluator *evaluator) {
     if (function->native != NULL) {
         return call_native(evaluator, function->native, base);
     }
-    struct frame *scope =
-        bind_arguments(evaluator->context, fiber, function, base + 1, activation->next);
+    struct frame *scope = bind_arguments(fiber, function, base + 1, activation->next);
     fiber->value_count = base;
     leave_loop(activation);
     struct activation previous = *activation;

@@ -1,5 +1,9 @@
 #include "internal.h"
 
+#ifdef CORE_ORACLE
+#include <stdlib.h>
+#endif
+
 #include <inttypes.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -268,6 +272,11 @@ istle_context *istle_context_create(const unsigned char seed[ISTLE_SEED_SIZE]) {
     istle_context *context = istle_allocate(sizeof *context);
     *context = (istle_context){.seed = core_hash_seed(seed == NULL ? fixed_seed : seed),
                                .slots = new_chunk(NULL)};
+#ifdef CORE_ORACLE
+    /* Only the builds of the tests read the environment, to choose the oracle (ADR-033). */
+    const char *evaluator = getenv("ISTLE_EVALUATOR");
+    context->tree_walker = evaluator != NULL && strcmp(evaluator, "tree") == 0;
+#endif
     for (size_t i = 0; i < sizeof specials / sizeof specials[0]; i++) {
         core_intern(context, specials[i].name, strlen(specials[i].name))->special =
             specials[i].form;

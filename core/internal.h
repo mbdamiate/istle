@@ -25,7 +25,8 @@ enum object_kind {
     OBJECT_RESOURCE,
     OBJECT_FIBER,
     OBJECT_CELL,
-    OBJECT_CHANNEL
+    OBJECT_CHANNEL,
+    OBJECT_CODE
 };
 
 /* Starts every reference-counted heap object. */
@@ -243,6 +244,7 @@ struct function {
     size_t parameter_count;    /* the slots of the frame of a call */
     bool rest_parameter;       /* whether the last parameter takes the other arguments */
     const struct symbol *name; /* the first that define gave it, for messages of faults; or NULL */
+    struct code *code;         /* of a function in Istle run by the machine (ADR-033); or NULL */
 };
 
 struct resource {
@@ -268,6 +270,64 @@ struct cell {
     struct object object;
     struct state_link in_context;
     struct value value;
+};
+
+/* --- Bytecode (ADR-033) --- */
+
+/*
+ * What an instruction does, with its operands a, b and c. "The value" is the one on top of the
+ * stack, and a constant or a function is found by its index in those of the code.
+ */
+enum instruction_operation {
+    OPERATION_CONSTANT,      /* gives constant a */
+    OPERATION_LOCAL,         /* gives the local name a frames out, plus one, in slot b */
+    OPERATION_GLOBAL,        /* gives the global name, the symbol in constant a */
+    OPERATION_CALLEE,        /* the same for the function of a call of c arguments, checked */
+    OPERATION_POSITION,      /* never runs: holds the position of the name of the one before */
+    OPERATION_CHECK_CALL,    /* checks the value as the function of a call of c arguments, named
+                                by the symbol in constant a, unless a is CORE_NO_NAME */
+    OPERATION_CALL,          /* calls the function below a arguments */
+    OPERATION_TAIL_CALL,     /* the same, in place of the current call (ADR-012) */
+    OPERATION_RETURN,        /* ends the current call with the value */
+    OPERATION_JUMP,          /* goes on at instruction a */
+    OPERATION_JUMP_IF_FALSE, /* takes the value, and goes on at a if it is false or nil */
+    OPERATION_DISCARD,       /* takes the value, which faults if an error, unless b says define */
+    OPERATION_BIND,          /* takes the value into a frame of its own, for a name of a let */
+    OPERATION_UNSCOPE,       /* leaves a frames of names */
+    OPERATION_JOIN,          /* puts the last a names, a frame each, into one frame of a loop */
+    OPERATION_AGAIN,    /* takes b values into a new frame of the loop c frames out; goes to a */
+    OPERATION_VECTOR,   /* takes a values into a vector */
+    OPERATION_FILL,     /* takes c values into the gaps of the template in constant a */
+    OPERATION_FUNCTION, /* gives a function of functions[a] */
+    OPERATION_MACRO,    /* defines the symbol in constant a as the macro of functions[c] */
+    OPERATION_DEFINE_START, /* checks that the symbol in constant a can be defined here */
+    OPERATION_DEFINE,       /* defines the symbol in constant a as the value, which it keeps */
+    OPERATION_TRY,          /* with an error, leaves the function if b, or else faults */
+    OPERATION_FAULT         /* faults with the message in constant a, located already if b */
+};
+
+#define CORE_NO_NAME UINT32_MAX
+
+struct instruction {
+    uint8_t operation;
+    uint16_t b;
+    uint32_t a;
+    uint32_t c;
+};
+
+/* The bytecode of a top-level form, or of a fn or a macro in it. */
+struct code {
+    struct object object;
+    struct instruction *instructions;
+    struct position *positions; /* of each instruction, for faults */
+    uint32_t count;
+    struct value *constants;
+    uint32_t constant_count;
+    struct code **functions; /* of the fn and macro forms inside */
+    uint32_t function_count;
+    struct node *parameters; /* of a fn or a macro */
+    struct node *body;
+    bool rest_parameter;
 };
 
 /* --- Fibers --- */
@@ -306,6 +366,9 @@ struct activation {
     const struct node *loop;  /* the loop whose body this is in tail position of, if any */
     struct frame *loop_scope; /* owned; the scope around that loop */
     size_t base;              /* where its values start, among those of the fiber */
+    struct code *code;        /* owned; what the machine runs in this call (ADR-033), or NULL */
+    uint32_t place_in_code;   /* the instruction in progress */
+    size_t call_base;         /* with WORK_CALL in the machine: where the function to call is */
 };
 
 enum fiber_state {
@@ -476,6 +539,9 @@ struct istle_context {
     void *module_reader_data;
     struct module *modules; /* every one used so far, loaded or loading */
     struct module *module;  /* whose code is being evaluated; NULL in a program */
+#ifdef CORE_ORACLE
+    bool tree_walker; /* whether code runs on the tree walker instead of the machine (ADR-033) */
+#endif
 };
 
 /* value.c */
@@ -694,7 +760,60 @@ istle_status core_read(istle_context *context, const struct symbol *source, cons
 bool core_is_name(const char *name);        /* of a symbol or a keyword */
 bool core_is_symbol_name(const char *name); /* leaves out nil, true and false */
 
-/* eval.c */
+/* eval.c: what the machine and the tree walker share */
+
+size_t core_list_length(const struct node *list);
+bool core_is_true(struct value value);
+
+/* How much of a name to show in a message: a unique one without its number. */
+int core_shown_length(const struct symbol *name);
+
+/* Finds a local name by its place (ADR-032), or a global one by its symbol. */
+istle_status core_look_up(istle_context *context, struct value name, const struct frame *scope,
+                          struct value *result);
+istle_status core_check_name(istle_context *context, struct value name);
+
+/* Checks a list of parameters, which only the last one may follow with (rest name). */
+istle_status core_check_parameters(istle_context *context, const char *form,
+                                   const struct node *parameters);
+
+/* Whether the operands of a let or a loop start with a list of names and values. */
+bool core_has_bindings(const struct node *operands);
+
+/* Checks that again is only in tail position of the loop, with a value for each name. */
+istle_status core_check_loop(istle_context *context, const struct node *operands);
+
+/* Checks the function of a call before its arguments are evaluated. The name may be NULL. */
+istle_status core_check_call(istle_context *context, struct value function,
+                             const struct symbol *name, size_t count);
+
+/*
+ * Gives names to the arguments, which are the last values of the fiber from the base, and takes
+ * them over. Those of a macro also come as the list of them in the code, which has their positions.
+ */
+struct frame *core_bind_arguments(struct fiber *fiber, const struct function *function, size_t base,
+                                  const struct node *code);
+
+/* The stacks of a fiber. Push takes over the scope, and moves the activations. */
+void core_push(struct fiber *fiber, enum work work, enum place place, const struct node *at,
+               struct frame *scope);
+void core_pop(struct fiber *fiber);
+
+static inline void core_keep_value(struct fiber *fiber, struct value value) {
+    if (fiber->value_count == fiber->value_capacity) {
+        fiber->values = core_make_room(fiber->values, fiber->value_count, &fiber->value_capacity,
+                                       sizeof fiber->values[0]);
+    }
+    fiber->values[fiber->value_count++] = value;
+}
+
+void core_drop_values(struct fiber *fiber, size_t base);
+
+/* Of an activation: that of its expression, or of where it was called from. */
+struct position core_position_of(const struct activation *activation);
+
+/* Adds to the message of the fault a line for each call in progress. */
+void core_trace_callers(istle_context *context, const struct fiber *fiber);
 
 /*
  * Prepares a fiber to evaluate the first element of a node, which must outlive it and whose
@@ -732,6 +851,17 @@ istle_status core_apply_macro(istle_context *context, const struct node *call,
 
 /* Releases the value of an expression, which nobody will see. Faults if it is an error. */
 istle_status core_discard(istle_context *context, const struct node *at, struct value value);
+
+/* compile.c: compiles the first element of a node, resolved, into bytecode (ADR-033). */
+struct code *core_compile(istle_context *context, const struct node *at);
+
+/* machine.c: runs the bytecode of the fiber (ADR-033). */
+void core_machine_step(istle_context *context, struct fiber *fiber);
+
+#ifdef CORE_ORACLE
+/* tree.c: walks the code tree instead, as the oracle of the machine (ADR-016, ADR-033). */
+void core_tree_step(istle_context *context, struct fiber *fiber);
+#endif
 
 /* fiber.c */
 

@@ -200,6 +200,23 @@ void core_release_last(void *pointer) {
             drop(function->parameters, &dead);
             drop(function->body, &dead);
             drop(function->scope, &dead);
+            drop(function->code, &dead);
+            break;
+        }
+        case OBJECT_CODE: {
+            struct code *code = (struct code *)object;
+            for (uint32_t i = 0; i < code->constant_count; i++) {
+                drop(core_counted_object(code->constants[i]), &dead);
+            }
+            for (uint32_t i = 0; i < code->function_count; i++) {
+                drop(code->functions[i], &dead);
+            }
+            drop(code->parameters, &dead);
+            drop(code->body, &dead);
+            istle_free(code->instructions);
+            istle_free(code->positions);
+            istle_free(code->constants);
+            istle_free(code->functions);
             break;
         }
         case OBJECT_RESOURCE: {

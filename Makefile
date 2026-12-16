@@ -86,9 +86,10 @@ $(BUILD)/obj/%.o: %.c
 	@mkdir -p $(@D)
 	$(CC) $(ISTLE_CFLAGS) $(CFLAGS) -c $< -o $@
 
+# The builds of the tests have the tree walker too, as the oracle of the machine (ADR-033).
 $(BUILD)/test/obj/%.o: %.c
 	@mkdir -p $(@D)
-	$(CC) $(ISTLE_CFLAGS) $(SANITIZE) -c $< -o $@
+	$(CC) $(ISTLE_CFLAGS) $(SANITIZE) -DCORE_ORACLE -c $< -o $@
 
 # Warnings in third-party code are not ours to fix.
 $(BUILD)/obj/plugins/repl/line_editor.o $(BUILD)/test/obj/plugins/repl/line_editor.o: \
@@ -154,7 +155,7 @@ endif
 TIDY_SRCS := $(CORE_SRCS) $(PLUGIN_SRCS) $(CLI_SRCS)
 TIDY_STAMPS := $(TIDY_SRCS:%.c=$(BUILD)/tidy/%.stamp)
 TIDY_SYSROOT := $(shell xcrun --show-sdk-path 2>/dev/null)
-TIDY_FLAGS := -std=c11 -Iinclude -Icore -I$(BUILD)/generated \
+TIDY_FLAGS := -std=c11 -DCORE_ORACLE -Iinclude -Icore -I$(BUILD)/generated \
 	$(patsubst -I%,-isystem %,$(OPENSSL_CFLAGS)) $(if $(TIDY_SYSROOT),-isysroot $(TIDY_SYSROOT))
 
 tidy: $(TIDY_STAMPS)

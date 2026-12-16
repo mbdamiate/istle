@@ -696,6 +696,29 @@ Named time zones could come from the files of the system, but they would put I/O
 - `time-of` keeps milliseconds and drops the digits after them, and refuses a second 60.
 - The format of dates of HTTP and email, as `Wed, 16 Dec 2026 12:07:18 GMT`, waits for a need.
 
+## ADR-032 — Local names: frames of slots, resolved once after expansion
+
+**Status:** Proposed
+
+**Context.** The evaluator finds a name by walking the frames of its scope, one frame for each name, and compares the name in each (ADR-016). A global name walks all the local frames before it reaches the symbol. Each call of a function, each `let` and each turn of a `loop` allocates a frame for each of its names. *Istle Benchmarks* names finding local names by their position, decided once, as cheaper than bytecode. Code is data (principle 4) and macros make code before it runs (ADR-009), so the position can only be decided after expansion.
+
+**Decision.**
+
+- **Frames.** A frame holds the values of all the names of one form: the parameters of a call, the names of a `let`, or those of one turn of a `loop`. Its parent is the frame of the form around it, and a function keeps the frame where it was made, as now.
+- **Resolution.** After a whole top-level form is expanded, and before it runs, the core makes a resolved copy of it. Each name that a `fn`, `let` or `loop` binds becomes, where it is used, a reference to its place: how many frames out, and which slot. Every other name stays its symbol, which is global, so it is found without walking frames.
+- **Programs never see resolved code.** The copy is internal to the evaluator. What `quote` and `template` give, what `expand` gives, and the arguments of macros are the forms as read and expanded, which resolution does not change. A form that resolution does not understand, such as a `let` without a list of names, is copied as it is, and faults when it runs, with the same message as now.
+- **Order of `let`.** A name of a `let` sees those before it in the same `let`, which fill its frame one at a time. A name bound twice in the same form refers to the last binding before the use.
+- **Faults.** A name that is neither local nor defined still faults when it runs, as `undefined name`, so a program may use a global that a later top-level form defines.
+
+The evaluator could instead cache the position in each node of the code, but code nodes are values that a program can hold, and a macro can put the same list in code and in data. A pass that resolves every function when `fn` runs would repeat the work at each closure.
+
+**Consequences.**
+
+- A call allocates one frame, whatever the number of parameters, and a global name costs no walk through local frames.
+- Each top-level form is copied once before it runs; code written in a REPL or read from a module is resolved the same way.
+- The resolved copy is a first step that bytecode could replace (ADR-016), as it already decides where each name lives.
+- The C stack is used by resolution as by expansion, with the same limit of nesting.
+
 ## Open questions
 
 - [ ] The language's name. Decided: Istle, after a plant fibre (a nod to cooperative fibers); source files use the .ist extension and C symbols the istle_ prefix.

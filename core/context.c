@@ -83,6 +83,14 @@ void core_define_native(istle_context *context, const char *name, istle_function
     symbol->shared = true;
 }
 
+void core_define_core(istle_context *context, const char *name, core_native *function) {
+    struct symbol *symbol = core_intern(context, name, strlen(name));
+    struct function *made = core_function_new(NULL, NULL, NULL, NULL);
+    made->core = function;
+    core_define(symbol, core_function(made));
+    symbol->shared = true;
+}
+
 /* --- Scopes --- */
 
 static struct slot_chunk *new_chunk(struct slot_chunk *previous) {

@@ -119,7 +119,7 @@ istle_status core_evaluate_source(istle_context *context, const struct symbol *n
         }
         struct node *renamed = context->module == NULL ? NULL : core_rename(context, node);
         struct node *expanded;
-        status = core_expand(context, renamed == NULL ? node : renamed, &expanded);
+        status = core_expand(context, renamed == NULL ? node : renamed, true, &expanded);
         core_release_object(renamed);
         if (status != ISTLE_OK) {
             break;

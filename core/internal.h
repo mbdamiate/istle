@@ -40,8 +40,16 @@ struct object {
  * the context and are not counted, and neither are keywords, which share the structure of the
  * symbol of the same name. The empty list has no object.
  */
+#define CORE_MAX_SLOTS 65535 /* names that one form binds */
+
+/*
+ * In resolved code only (ADR-032), a symbol that names a local is found by its place in the frames
+ * of its scope: depth and slot, which programs and plugins never see.
+ */
 struct value {
     istle_type type;
+    uint16_t depth; /* of a local name: how many frames out from the innermost, plus one; else 0 */
+    uint16_t slot;  /* of a local name: which slot of that frame */
     union {
         bool boolean;
         int64_t integer;
@@ -60,11 +68,25 @@ struct value {
     } as;
 };
 
+/*
+ * Bytes that buffers built one piece at a time share. Each buffer sees only its own length, and the
+ * bytes after the last one written can only be claimed by the buffer that ends there, so no value
+ * ever sees its bytes change. The storage never moves while a buffer refers to it.
+ */
+struct buffer_storage {
+    size_t references; /* of buffers */
+    size_t used;
+    size_t capacity;
+    char bytes[];
+};
+
 /* The bytes are valid UTF-8 in a string, and can be any in a buffer. */
 struct string {
     struct object object;
     size_t length;
-    char bytes[]; /* followed by a null byte */
+    struct buffer_storage *storage; /* where the bytes of a buffer are, or NULL */
+    char *bytes; /* followed by a null byte, except in a storage, which is only for buffers */
+    char own_bytes[];
 };
 
 enum special_form {
@@ -190,19 +212,36 @@ struct cursor {
 };
 
 /* One local name. Frames are chained from the innermost name outwards. */
+/* The values of the names of a call, of one turn of a loop, or of one name of a let (ADR-032). */
 struct frame {
     struct object object;
     struct frame *parent;
-    const struct symbol *name;
-    struct value value;
+    size_t count;
+    struct value slots[]; /* nil until bound */
 };
+
+/*
+ * A function of the core that works on values directly, without the handles and scopes of the
+ * plugin API. The caller owns the arguments, which the function may take, leaving nil, as an update
+ * reuses a value that nothing else refers to. The function owns the result it gives. It can pause
+ * the fiber as a function of a plugin does, but cannot run code.
+ */
+typedef istle_status core_native(istle_context *context, size_t count, struct value *arguments,
+                                 struct value *result);
+
+/* The same as core_check_type, for the functions of the core that work on values. */
+istle_status core_check_value_type(istle_context *context, const char *name, struct value value,
+                                   istle_type type);
 
 struct function {
     struct object object;
-    istle_function *native; /* NULL for a function written in Istle */
+    istle_function *native; /* of a plugin, or of the core through the plugin API */
+    core_native *core;      /* of the core, on values; both are NULL for a function in Istle */
     struct node *parameters;
     struct node *body;
     struct frame *scope;
+    size_t parameter_count;    /* the slots of the frame of a call */
+    bool rest_parameter;       /* whether the last parameter takes the other arguments */
     const struct symbol *name; /* the first that define gave it, for messages of faults; or NULL */
 };
 
@@ -458,18 +497,68 @@ struct value core_channel(struct channel *channel);
 
 /* The constructors below take over the references they are given. */
 struct string *core_string_new(size_t length); /* the caller fills in the bytes */
+
+/*
+ * A buffer of the bytes of the first one followed by more, which the caller writes at the end. When
+ * the first ends where its storage ends and there is room, the new one shares the storage.
+ */
+struct string *core_buffer_extend(const struct string *first, size_t more);
 struct node *core_node_new(struct value first, struct node *rest);
-struct frame *core_frame_new(struct frame *parent, const struct symbol *name, struct value value);
+struct frame *core_frame_new(struct frame *parent, size_t count); /* takes over the parent */
 struct function *core_function_new(istle_function *native, struct node *parameters,
                                    struct node *body, struct frame *scope);
 
-struct value core_retain(struct value value);
-void core_release(struct value value);
-void core_retain_object(void *object);  /* ignores NULL */
-void core_release_object(void *object); /* ignores NULL */
+/* Frees the object, whose last reference this was, and releases what it refers to. */
+void core_release_last(void *object);
 
-struct object core_object(enum object_kind kind);       /* with one reference */
-struct object *core_counted_object(struct value value); /* NULL when there is none to count */
+/* Both ignore NULL. Inline, as the evaluator retains and releases at every step. */
+static inline void core_retain_object(void *object) {
+    if (object != NULL) {
+        ((struct object *)object)->references++;
+    }
+}
+
+static inline void core_release_object(void *object) {
+    struct object *counted = object;
+    if (counted == NULL) {
+        return;
+    }
+    if (counted->references > 1) {
+        counted->references--;
+        return;
+    }
+    core_release_last(counted);
+}
+
+/* The types whose values have an object, which the empty list does not. */
+#define CORE_COUNTED_TYPES                                                                         \
+    (1u << ISTLE_STRING | 1u << ISTLE_BUFFER | 1u << ISTLE_LIST | 1u << ISTLE_VECTOR |             \
+     1u << ISTLE_TABLE | 1u << ISTLE_ERROR | 1u << ISTLE_FUNCTION | 1u << ISTLE_RESOURCE |         \
+     1u << ISTLE_FIBER | 1u << ISTLE_CELL | 1u << ISTLE_CHANNEL)
+
+/* Inline, as most values that the evaluator passes around have no object to count. */
+static inline struct object *core_counted_object(struct value value) {
+    return (unsigned)value.type < 32 && (CORE_COUNTED_TYPES >> value.type & 1u) != 0
+               ? value.as.object
+               : NULL;
+}
+
+static inline struct value core_retain(struct value value) {
+    struct object *object = core_counted_object(value);
+    if (object != NULL) {
+        object->references++;
+    }
+    return value;
+}
+
+static inline void core_release(struct value value) {
+    struct object *object = core_counted_object(value);
+    if (object != NULL) {
+        core_release_object(object);
+    }
+}
+
+struct object core_object(enum object_kind kind); /* with one reference */
 
 const char *core_type_name(istle_type type); /* with its article */
 struct value core_to_text(struct value value);
@@ -567,6 +656,10 @@ bool core_parse_float(const char *bytes, size_t length, double *result);
 /* Writes the shortest text that reads back as the same float, and never as an integer. */
 void core_format_float(double number, char text[CORE_FLOAT_TEXT_SIZE]);
 
+/* Writes the integer in decimal, followed by a null byte, and gives its length. */
+#define CORE_INTEGER_TEXT_SIZE 21
+int core_format_integer(int64_t integer, char text[CORE_INTEGER_TEXT_SIZE]);
+
 double core_to_float(struct value number);      /* rounds large integers */
 bool core_less(struct value a, struct value b); /* compares two numbers exactly */
 
@@ -575,6 +668,7 @@ struct symbol *core_intern(istle_context *context, const char *name, size_t leng
 void core_define(struct symbol *symbol, struct value value);          /* takes over the value */
 void core_define_macro(struct symbol *symbol, struct value function); /* takes it over */
 void core_define_native(istle_context *context, const char *name, istle_function *function);
+void core_define_core(istle_context *context, const char *name, core_native *function);
 
 /* A new symbol, named after another, that no source text can write. */
 struct symbol *core_unique_symbol(istle_context *context, const struct symbol *name);
@@ -684,7 +778,12 @@ istle_function core_wait;
 istle_function core_pause;
 
 /* expand.c: copies a node by itself, with the macros in its first element expanded. */
-istle_status core_expand(istle_context *context, const struct node *at, struct node **result);
+/*
+ * Copies the expression with its macros expanded. To evaluate it, the copy is also resolved: its
+ * local names become their places in the frames (ADR-032).
+ */
+istle_status core_expand(istle_context *context, const struct node *at, bool resolve,
+                         struct node **result);
 
 /* template.c */
 

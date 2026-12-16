@@ -554,6 +554,30 @@ static void test_resources(void) {
     CHECK(box.released == 1);
 }
 
+/*
+ * A function made in the value of a name of let or loop does not keep the frame that holds it, a
+ * cycle that reference counting would never free (ADR-032).
+ */
+static void test_frames_without_cycles(void) {
+    istle_context *context = istle_context_create(NULL);
+    struct box box = {0};
+    istle_scope scope = istle_scope_open(context);
+    CHECK(istle_global_define(context, "box", istle_resource(context, &box_type, &box)) ==
+          ISTLE_OK);
+    istle_scope_close(context, scope);
+    istle_value result;
+    CHECK(evaluate(context,
+                   "(let (kept box f (fn () kept)) (f))"
+                   "(loop (i 0 kept box f (fn () kept))"
+                   "  (if (= i 2) (f) (again (+ i 1) kept (fn () kept))))"
+                   "((fn (kept) (let (g (fn () kept)) (g))) box)"
+                   "(define box nil)",
+                   &result) == ISTLE_OK);
+    CHECK(box.released == 1);
+    istle_context_destroy(context);
+    CHECK(box.released == 1);
+}
+
 static void test_pins(void) {
     istle_context *context = istle_context_create(NULL);
     struct box boxes[4] = {0};
@@ -708,6 +732,7 @@ int main(void) {
     RUN(test_globals);
     RUN(test_buffers);
     RUN(test_resources);
+    RUN(test_frames_without_cycles);
     RUN(test_pins);
     RUN(test_scopes);
     RUN(test_memory);

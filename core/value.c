@@ -72,8 +72,35 @@ struct string *core_string_new(size_t length) {
     struct string *string = istle_allocate(sizeof *string + length + 1);
     string->object = core_object(OBJECT_STRING);
     string->length = length;
+    string->storage = NULL;
+    string->bytes = string->own_bytes;
     string->bytes[length] = '\0';
     return string;
+}
+
+enum { BUFFER_STORAGE_MINIMUM = 64 };
+
+struct string *core_buffer_extend(const struct string *first, size_t more) {
+    struct buffer_storage *storage = first->storage;
+    size_t end = storage == NULL ? 0 : (size_t)(first->bytes - storage->bytes) + first->length;
+    if (storage == NULL || end != storage->used || storage->capacity - end < more) {
+        /* A new storage, with room to grow as much again. */
+        size_t length = first->length + more;
+        size_t capacity = length < BUFFER_STORAGE_MINIMUM / 2 ? BUFFER_STORAGE_MINIMUM : 2 * length;
+        storage = istle_allocate(sizeof *storage + capacity);
+        *storage =
+            (struct buffer_storage){.references = 0, .used = first->length, .capacity = capacity};
+        memcpy(storage->bytes, first->bytes, first->length);
+        end = first->length;
+    }
+    storage->used = end + more;
+    storage->references++;
+    struct string *buffer = istle_allocate(sizeof *buffer);
+    buffer->object = core_object(OBJECT_STRING);
+    buffer->length = first->length + more;
+    buffer->storage = storage;
+    buffer->bytes = storage->bytes + end - first->length;
+    return buffer;
 }
 
 struct node *core_node_new(struct value first, struct node *rest) {
@@ -82,10 +109,14 @@ struct node *core_node_new(struct value first, struct node *rest) {
     return node;
 }
 
-struct frame *core_frame_new(struct frame *parent, const struct symbol *name, struct value value) {
-    struct frame *frame = istle_allocate(sizeof *frame);
-    *frame = (struct frame){
-        .object = core_object(OBJECT_FRAME), .parent = parent, .name = name, .value = value};
+struct frame *core_frame_new(struct frame *parent, size_t count) {
+    struct frame *frame = istle_allocate(sizeof *frame + count * sizeof frame->slots[0]);
+    frame->object = core_object(OBJECT_FRAME);
+    frame->parent = parent;
+    frame->count = count;
+    for (size_t i = 0; i < count; i++) {
+        frame->slots[i] = core_nil();
+    }
     return frame;
 }
 
@@ -97,42 +128,13 @@ struct function *core_function_new(istle_function *native, struct node *paramete
                                   .parameters = parameters,
                                   .body = body,
                                   .scope = scope};
+    for (const struct node *node = parameters; node != NULL; node = node->rest) {
+        function->parameter_count++;
+    }
     return function;
 }
 
 /* --- Reference counting --- */
-
-struct object *core_counted_object(struct value value) {
-    switch (value.type) {
-    case ISTLE_STRING:
-    case ISTLE_BUFFER:
-    case ISTLE_LIST:
-    case ISTLE_VECTOR:
-    case ISTLE_TABLE:
-    case ISTLE_ERROR:
-    case ISTLE_FUNCTION:
-    case ISTLE_RESOURCE:
-    case ISTLE_FIBER:
-    case ISTLE_CELL:
-    case ISTLE_CHANNEL:
-        return value.as.object;
-    default:
-        return NULL;
-    }
-}
-
-struct value core_retain(struct value value) {
-    core_retain_object(core_counted_object(value));
-    return value;
-}
-
-void core_release(struct value value) { core_release_object(core_counted_object(value)); }
-
-void core_retain_object(void *object) {
-    if (object != NULL) {
-        ((struct object *)object)->references++;
-    }
-}
 
 /* Puts the object in the list of dead ones if this was the last reference to it. */
 static void drop(void *pointer, void *list) {
@@ -145,15 +147,20 @@ static void drop(void *pointer, void *list) {
 }
 
 /* Works through a list of dead objects rather than recursing, so depth is no concern. */
-void core_release_object(void *pointer) {
+void core_release_last(void *pointer) {
     struct object *dead = NULL;
     drop(pointer, &dead);
     while (dead != NULL) {
         struct object *object = dead;
         dead = object->next_dead;
         switch ((enum object_kind)object->kind) {
-        case OBJECT_STRING:
+        case OBJECT_STRING: {
+            struct buffer_storage *storage = ((struct string *)object)->storage;
+            if (storage != NULL && --storage->references == 0) {
+                istle_free(storage);
+            }
             break;
+        }
         case OBJECT_NODE: {
             struct node *node = (struct node *)object;
             drop(core_counted_object(node->first), &dead);
@@ -182,7 +189,9 @@ void core_release_object(void *pointer) {
             break;
         case OBJECT_FRAME: {
             struct frame *frame = (struct frame *)object;
-            drop(core_counted_object(frame->value), &dead);
+            for (size_t i = 0; i < frame->count; i++) {
+                drop(core_counted_object(frame->slots[i]), &dead);
+            }
             drop(frame->parent, &dead);
             break;
         }
@@ -423,8 +432,8 @@ static void append_atom(struct text *text, struct value value) {
         append_words(text, value.as.boolean ? "true" : "false");
         break;
     case ISTLE_INTEGER: {
-        char digits[24];
-        snprintf(digits, sizeof digits, "%" PRId64, value.as.integer);
+        char digits[CORE_INTEGER_TEXT_SIZE];
+        core_format_integer(value.as.integer, digits);
         append_words(text, digits);
         break;
     }

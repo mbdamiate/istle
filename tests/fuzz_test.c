@@ -4,12 +4,12 @@
 #include "internal.h"
 
 #include <dirent.h>
-#include <ftw.h>
 #include <math.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -965,11 +965,30 @@ static const char *const system_arguments[] = {
     "nil",
 };
 
-static int remove_entry(const char *path, const struct stat *status, int flag, struct FTW *where) {
-    (void)status;
-    (void)flag;
-    (void)where;
-    return remove(path);
+/* Removes a directory and all that it holds, without following links. */
+static bool remove_tree(const char *path) {
+    struct stat status;
+    if (lstat(path, &status) != 0) {
+        return false;
+    }
+    if (S_ISDIR(status.st_mode)) {
+        DIR *directory = opendir(path);
+        if (directory == NULL) {
+            return false;
+        }
+        const struct dirent *entry;
+        bool removed = true;
+        while ((entry = readdir(directory)) != NULL) {
+            if (strcmp(entry->d_name, ".") != 0 && strcmp(entry->d_name, "..") != 0) {
+                char inside[1024];
+                snprintf(inside, sizeof inside, "%s/%s", path, entry->d_name);
+                removed = remove_tree(inside) && removed;
+            }
+        }
+        closedir(directory);
+        return removed && rmdir(path) == 0;
+    }
+    return unlink(path) == 0;
 }
 
 /*
@@ -1019,8 +1038,7 @@ static void run_system(void) {
         istle_scope_close(context, scope);
     }
     istle_context_destroy(context);
-    require(chdir("/") == 0 && nftw(directory, remove_entry, 16, FTW_DEPTH | FTW_PHYS) == 0,
-            "cannot remove the directory");
+    require(chdir("/") == 0 && remove_tree(directory), "cannot remove the directory");
 }
 
 /* --- The runs --- */

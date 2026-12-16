@@ -567,6 +567,10 @@ bool core_parse_float(const char *bytes, size_t length, double *result);
 /* Writes the shortest text that reads back as the same float, and never as an integer. */
 void core_format_float(double number, char text[CORE_FLOAT_TEXT_SIZE]);
 
+/* Writes the integer in decimal, followed by a null byte, and gives its length. */
+#define CORE_INTEGER_TEXT_SIZE 21
+int core_format_integer(int64_t integer, char text[CORE_INTEGER_TEXT_SIZE]);
+
 double core_to_float(struct value number);      /* rounds large integers */
 bool core_less(struct value a, struct value b); /* compares two numbers exactly */
 

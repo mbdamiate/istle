@@ -423,8 +423,8 @@ static void append_atom(struct text *text, struct value value) {
         append_words(text, value.as.boolean ? "true" : "false");
         break;
     case ISTLE_INTEGER: {
-        char digits[24];
-        snprintf(digits, sizeof digits, "%" PRId64, value.as.integer);
+        char digits[CORE_INTEGER_TEXT_SIZE];
+        core_format_integer(value.as.integer, digits);
         append_words(text, digits);
         break;
     }

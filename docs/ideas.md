@@ -4,10 +4,6 @@ Ideas for later that no phase holds yet. Each one says what it solves and, when 
 
 An idea that another document already describes is only pointed to here.
 
-## Windows
-
-Running Istle on Windows. *Istle Tech Stack* describes it under *Open items*: it needs OpenSSL (ADR-029) and a plugin of processes of its own (ADR-030).
-
 ## Optional typing
 
 Types that a program may declare, checked by a future plugin. *Istle ADRs* lists it under *Open questions*.

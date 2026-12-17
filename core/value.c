@@ -10,8 +10,8 @@ struct object core_object(enum object_kind kind) {
     return (struct object){.references = 1, .kind = (uint8_t)kind};
 }
 
-struct string *core_string_new(size_t length) {
-    struct string *string = istle_allocate(sizeof *string + length + 1);
+struct string *core_string_new(istle_context *context, size_t length) {
+    struct string *string = core_allocate_object(context, sizeof *string + length + 1);
     string->object = core_object(OBJECT_STRING);
     string->length = length;
     string->storage = NULL;
@@ -22,7 +22,7 @@ struct string *core_string_new(size_t length) {
 
 enum { BUFFER_STORAGE_MINIMUM = 64 };
 
-struct string *core_buffer_extend(const struct string *first, size_t more) {
+struct string *core_buffer_extend(istle_context *context, const struct string *first, size_t more) {
     struct buffer_storage *storage = first->storage;
     size_t end = storage == NULL ? 0 : (size_t)(first->bytes - storage->bytes) + first->length;
     if (storage == NULL || end != storage->used || storage->capacity - end < more) {
@@ -37,7 +37,7 @@ struct string *core_buffer_extend(const struct string *first, size_t more) {
     }
     storage->used = end + more;
     storage->references++;
-    struct string *buffer = istle_allocate(sizeof *buffer);
+    struct string *buffer = core_allocate_object(context, sizeof *buffer);
     buffer->object = core_object(OBJECT_STRING);
     buffer->length = first->length + more;
     buffer->storage = storage;
@@ -45,14 +45,15 @@ struct string *core_buffer_extend(const struct string *first, size_t more) {
     return buffer;
 }
 
-struct node *core_node_new(struct value first, struct node *rest) {
-    struct node *node = istle_allocate(sizeof *node);
+struct node *core_node_new(istle_context *context, struct value first, struct node *rest) {
+    struct node *node = core_allocate_object(context, sizeof *node);
     *node = (struct node){.object = core_object(OBJECT_NODE), .first = first, .rest = rest};
     return node;
 }
 
-struct frame *core_frame_new(struct frame *parent, size_t count) {
-    struct frame *frame = istle_allocate(sizeof *frame + count * sizeof frame->slots[0]);
+struct frame *core_frame_new(istle_context *context, struct frame *parent, size_t count) {
+    struct frame *frame =
+        core_allocate_object(context, sizeof *frame + count * sizeof frame->slots[0]);
     frame->object = core_object(OBJECT_FRAME);
     frame->parent = parent;
     frame->count = count;
@@ -62,8 +63,10 @@ struct frame *core_frame_new(struct frame *parent, size_t count) {
     return frame;
 }
 
-struct frame *core_frame_from(struct frame *parent, size_t count, const struct value *values) {
-    struct frame *frame = istle_allocate(sizeof *frame + count * sizeof frame->slots[0]);
+struct frame *core_frame_from(istle_context *context, struct frame *parent, size_t count,
+                              const struct value *values) {
+    struct frame *frame =
+        core_allocate_object(context, sizeof *frame + count * sizeof frame->slots[0]);
     frame->object = core_object(OBJECT_FRAME);
     frame->parent = parent;
     frame->count = count;
@@ -73,9 +76,10 @@ struct frame *core_frame_from(struct frame *parent, size_t count, const struct v
     return frame;
 }
 
-struct function *core_function_new(istle_function *native, struct node *parameters,
-                                   struct node *body, struct frame *scope) {
-    struct function *function = istle_allocate(sizeof *function);
+struct function *core_function_new(istle_context *context, istle_function *native,
+                                   struct node *parameters, struct node *body,
+                                   struct frame *scope) {
+    struct function *function = core_allocate_object(context, sizeof *function);
     *function = (struct function){.object = core_object(OBJECT_FUNCTION),
                                   .native = native,
                                   .parameters = parameters,
@@ -100,30 +104,35 @@ static void drop(void *pointer, void *list) {
 }
 
 /* Works through a list of dead objects rather than recursing, so depth is no concern. */
-void core_release_last(void *pointer) {
+void core_release_last(istle_context *context, void *pointer) {
     struct object *dead = NULL;
     drop(pointer, &dead);
     while (dead != NULL) {
         struct object *object = dead;
         dead = object->next_dead;
+        size_t size = 0; /* of the memory of a pooled object, or at most that */
         switch ((enum object_kind)object->kind) {
         case OBJECT_STRING: {
-            struct buffer_storage *storage = ((struct string *)object)->storage;
+            struct string *string = (struct string *)object;
+            struct buffer_storage *storage = string->storage;
             if (storage != NULL && --storage->references == 0) {
                 istle_free(storage);
             }
+            size = storage != NULL ? sizeof *string : sizeof *string + string->length + 1;
             break;
         }
         case OBJECT_NODE: {
             struct node *node = (struct node *)object;
             drop(core_counted_object(node->first), &dead);
             drop(node->rest, &dead);
+            size = sizeof *node;
             break;
         }
         case OBJECT_VECTOR: {
             struct vector *vector = (struct vector *)object;
             drop(vector->root, &dead);
             istle_free(vector->positions);
+            size = sizeof *vector;
             break;
         }
         case OBJECT_VECTOR_NODE: {
@@ -132,13 +141,16 @@ void core_release_last(void *pointer) {
                 union vector_slot slot = node->slots[i];
                 drop(node->leaf ? core_counted_object(slot.item) : (void *)slot.child, &dead);
             }
+            size = core_vector_node_size(node);
             break;
         }
         case OBJECT_TABLE:
             drop(((struct table *)object)->root, &dead);
+            size = sizeof(struct table);
             break;
         case OBJECT_TABLE_NODE:
             core_table_node_visit(object, drop, &dead);
+            size = core_table_node_size(object);
             break;
         case OBJECT_FRAME: {
             struct frame *frame = (struct frame *)object;
@@ -146,6 +158,7 @@ void core_release_last(void *pointer) {
                 drop(core_counted_object(frame->slots[i]), &dead);
             }
             drop(frame->parent, &dead);
+            size = sizeof *frame + frame->count * sizeof frame->slots[0];
             break;
         }
         case OBJECT_FUNCTION: {
@@ -154,6 +167,7 @@ void core_release_last(void *pointer) {
             drop(function->body, &dead);
             drop(function->scope, &dead);
             drop(function->code, &dead);
+            size = sizeof *function;
             break;
         }
         case OBJECT_CODE: {
@@ -189,7 +203,11 @@ void core_release_last(void *pointer) {
             core_channel_free((struct channel *)object, drop, &dead);
             break;
         }
-        istle_free(object);
+        if (size > 0) {
+            core_free_object(context, object, size);
+        } else {
+            istle_free(object);
+        }
     }
 }
 
@@ -268,11 +286,11 @@ bool core_is_rest_parameter(const istle_context *context, struct value parameter
            list->rest != NULL && list->rest->rest == NULL;
 }
 
-struct node *core_list_copy(const struct node *list) {
+struct node *core_list_copy(istle_context *context, const struct node *list) {
     struct node *first = NULL;
     struct node **tail = &first;
     for (; list != NULL; list = list->rest) {
-        *tail = core_node_new(core_retain(list->first), NULL);
+        *tail = core_node_new(context, core_retain(list->first), NULL);
         (*tail)->position = list->position;
         tail = &(*tail)->rest;
     }
@@ -499,7 +517,7 @@ struct value core_to_text(struct value value) {
     } else {
         append_atom(&text, value);
     }
-    struct string *string = core_string_new(text.length);
+    struct string *string = core_string_new(NULL, text.length);
     if (text.length > 0) {
         memcpy(string->bytes, text.bytes, text.length);
     }

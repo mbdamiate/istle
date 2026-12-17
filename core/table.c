@@ -37,18 +37,18 @@ static size_t size_for(uint32_t count) {
     return sizeof(struct table_node) + count * sizeof(struct entry);
 }
 
-static struct table_node *new_node(void) {
-    struct table_node *node = istle_allocate(size_for(0));
+static struct table_node *new_node(istle_context *context) {
+    struct table_node *node = core_allocate_object(context, size_for(0));
     *node = (struct table_node){.object = core_object(OBJECT_TABLE_NODE)};
     return node;
 }
 
 /* Takes over a node and returns one with the same entries that nothing else refers to. */
-static struct table_node *own_node(struct table_node *node) {
+static struct table_node *own_node(istle_context *context, struct table_node *node) {
     if (node->object.references == 1) {
         return node;
     }
-    struct table_node *copy = istle_allocate(size_for(node->count));
+    struct table_node *copy = core_allocate_object(context, size_for(node->count));
     memcpy(copy, node, size_for(node->count));
     copy->object = core_object(OBJECT_TABLE_NODE);
     for (uint32_t i = 0; i < copy->count; i++) {
@@ -56,7 +56,7 @@ static struct table_node *own_node(struct table_node *node) {
         core_retain(copy->entries[i].key);
         core_retain(copy->entries[i].value);
     }
-    core_release_object(node);
+    core_release_object(context, node);
     return copy;
 }
 
@@ -77,6 +77,10 @@ static struct table_node *delete_entry(struct table_node *node, uint32_t index) 
     return istle_reallocate(node, size_for(node->count));
 }
 
+size_t core_table_node_size(const struct object *node) {
+    return size_for(((const struct table_node *)node)->count);
+}
+
 void core_table_node_visit(struct object *object, void (*visit)(void *object, void *data),
                            void *data) {
     struct table_node *node = (struct table_node *)object;
@@ -89,22 +93,24 @@ void core_table_node_visit(struct object *object, void (*visit)(void *object, vo
 
 /* --- Updates --- */
 
-static void replace_value(struct entry *entry, struct value key, struct value value) {
+static void replace_value(istle_context *context, struct entry *entry, struct value key,
+                          struct value value) {
     struct value previous = entry->value;
     entry->value = value;
-    core_release(previous);
-    core_release(key);
+    core_release(context, previous);
+    core_release(context, key);
 }
 
 /* Takes over the node, which may be NULL, the key and the value. */
-static struct table_node *put(const struct hash_seed *seed, struct table_node *node, uint32_t shift,
-                              uint32_t hash, struct value key, struct value value, bool *added) {
+static struct table_node *put(istle_context *context, const struct hash_seed *seed,
+                              struct table_node *node, uint32_t shift, uint32_t hash,
+                              struct value key, struct value value, bool *added) {
     struct entry pair = {.key = key, .value = value};
-    node = node == NULL ? new_node() : own_node(node);
+    node = node == NULL ? new_node(context) : own_node(context, node);
     if (shift >= HASH_BITS) {
         for (uint32_t i = 0; i < node->count; i++) {
             if (core_equal(node->entries[i].key, key)) {
-                replace_value(&node->entries[i], key, value);
+                replace_value(context, &node->entries[i], key, value);
                 return node;
             }
         }
@@ -122,23 +128,23 @@ static struct table_node *put(const struct hash_seed *seed, struct table_node *n
     if (entry->child == NULL) {
         uint32_t other = core_hash(seed, entry->key);
         if (other == hash && core_equal(entry->key, key)) {
-            replace_value(entry, key, value);
+            replace_value(context, entry, key, value);
             return node;
         }
         /* Two keys share the group, so the pair moves down to a child. */
         bool ignored;
         struct table_node *child =
-            put(seed, NULL, shift + BITS, other, entry->key, entry->value, &ignored);
+            put(context, seed, NULL, shift + BITS, other, entry->key, entry->value, &ignored);
         *entry = (struct entry){.child = child};
     }
-    entry->child = put(seed, entry->child, shift + BITS, hash, key, value, added);
+    entry->child = put(context, seed, entry->child, shift + BITS, hash, key, value, added);
     return node;
 }
 
 /* Takes over the node, which has the key. */
-static struct table_node *delete(struct table_node *node, uint32_t shift, uint32_t hash,
-                                 struct value key) {
-    node = own_node(node);
+static struct table_node *delete(istle_context *context, struct table_node *node, uint32_t shift,
+                                 uint32_t hash, struct value key) {
+    node = own_node(context, node);
     uint32_t index = 0;
     if (shift >= HASH_BITS) {
         while (!core_equal(node->entries[index].key, key)) {
@@ -149,12 +155,12 @@ static struct table_node *delete(struct table_node *node, uint32_t shift, uint32
     }
     struct entry *entry = &node->entries[index];
     if (entry->child != NULL) {
-        struct table_node *child = delete(entry->child, shift + BITS, hash, key);
+        struct table_node *child = delete(context, entry->child, shift + BITS, hash, key);
         entry->child = child;
         if (child->count == 1 && child->entries[0].child == NULL) { /* a pair alone moves up */
             *entry = child->entries[0];
             child->count = 0;
-            core_release_object(child);
+            core_release_object(context, child);
         }
         return node;
     }
@@ -163,49 +169,50 @@ static struct table_node *delete(struct table_node *node, uint32_t shift, uint32
         node->groups &= ~group_bit(hash, shift);
     }
     node = delete_entry(node, index);
-    core_release(deleted.key);
-    core_release(deleted.value);
+    core_release(context, deleted.key);
+    core_release(context, deleted.value);
     return node;
 }
 
 /* --- Tables --- */
 
-struct table *core_table_new(const struct hash_seed *seed) {
-    struct table *table = istle_allocate(sizeof *table);
+struct table *core_table_new(istle_context *context, const struct hash_seed *seed) {
+    struct table *table = core_allocate_object(context, sizeof *table);
     *table = (struct table){.object = core_object(OBJECT_TABLE), .seed = seed};
     return table;
 }
 
 /* Like own_node. The result forgets its hash, since it is about to change. */
-static struct table *own_table(struct table *table) {
+static struct table *own_table(istle_context *context, struct table *table) {
     if (table->object.references > 1) {
-        struct table *copy = core_table_new(table->seed);
+        struct table *copy = core_table_new(context, table->seed);
         copy->length = table->length;
         copy->root = table->root;
         core_retain_object(copy->root);
-        core_release_object(table);
+        core_release_object(context, table);
         return copy;
     }
     table->hashed = false;
     return table;
 }
 
-struct table *core_table_put(struct table *table, struct value key, struct value value) {
+struct table *core_table_put(istle_context *context, struct table *table, struct value key,
+                             struct value value) {
     uint32_t hash = core_hash(table->seed, key);
     bool added = false;
-    table = own_table(table);
-    table->root = put(table->seed, table->root, 0, hash, key, value, &added);
+    table = own_table(context, table);
+    table->root = put(context, table->seed, table->root, 0, hash, key, value, &added);
     table->length += added ? 1 : 0;
     return table;
 }
 
-struct table *core_table_remove(struct table *table, struct value key) {
+struct table *core_table_remove(istle_context *context, struct table *table, struct value key) {
     if (core_table_get(table, key) == NULL) {
         return table;
     }
     uint32_t hash = core_hash(table->seed, key);
-    table = own_table(table);
-    table->root = delete(table->root, 0, hash, key);
+    table = own_table(context, table);
+    table->root = delete(context, table->root, 0, hash, key);
     table->length--;
     return table;
 }

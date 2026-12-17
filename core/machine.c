@@ -55,7 +55,7 @@ static enum called call_native(istle_context *context, struct fiber *fiber, istl
     for (size_t i = 0; i < count; i++) {
         arguments[i] = core_handle(context, fiber->values[base + 1 + i]);
     }
-    core_release(fiber->values[base]);
+    core_release(context, fiber->values[base]);
     fiber->value_count = base;
     istle_value handle = istle_nil(context);
     core_clear_fault(context);
@@ -91,7 +91,7 @@ static enum called call_core(istle_context *context, struct fiber *fiber, core_n
     struct value result = core_nil();
     istle_status status = function(context, end - base - 1, fiber->values + base + 1, &result);
     for (size_t i = base; i < end; i++) {
-        core_release(fiber->values[i]);
+        core_release(context, fiber->values[i]);
     }
     size_t left = fiber->value_count - end;
     if (left > 0) {
@@ -99,7 +99,7 @@ static enum called call_core(istle_context *context, struct fiber *fiber, core_n
     }
     fiber->value_count = base + left;
     if (status != ISTLE_OK) {
-        core_release(result);
+        core_release(context, result);
         if (context->fault == NULL) {
             core_fault(context, "function faulted without a message");
         }
@@ -109,7 +109,7 @@ static enum called call_core(istle_context *context, struct fiber *fiber, core_n
         return FAULTED;
     }
     if (fiber->state != FIBER_RUNNING) {
-        core_release(result);
+        core_release(context, result);
         return PAUSED;
     }
     core_keep_value(fiber, result);
@@ -122,12 +122,12 @@ static void replace_call(struct fiber *fiber, struct function *function, struct 
     frame->call = core_fiber_position(fiber);
     frame->caller = core_position_of(frame);
     frame->called_below = false;
-    core_release_object(frame->scope);
+    core_release_object(fiber->context, frame->scope);
     frame->scope = scope;
-    core_release_object(frame->running);
+    core_release_object(fiber->context, frame->running);
     frame->running = function;
     core_retain_object(function->code);
-    core_release_object(frame->code);
+    core_release_object(fiber->context, frame->code);
     frame->code = function->code;
     frame->place_in_code = 0;
     frame->work = WORK_BODY;
@@ -162,17 +162,19 @@ static struct frame *bind(struct fiber *fiber, const struct function *function, 
         return core_bind_arguments(fiber, function, base, NULL);
     }
     core_retain_object(function->scope);
-    struct frame *scope =
-        core_frame_from(function->scope, function->parameter_count, fiber->values + base);
+    struct frame *scope = core_frame_from(fiber->context, function->scope,
+                                          function->parameter_count, fiber->values + base);
     fiber->value_count = base;
     return scope;
 }
 
-static struct function *make_function(const struct code *code, struct frame *scope) {
+static struct function *make_function(istle_context *context, const struct code *code,
+                                      struct frame *scope) {
     core_retain_object(code->parameters);
     core_retain_object(code->body);
     core_retain_object(scope);
-    struct function *function = core_function_new(NULL, code->parameters, code->body, scope);
+    struct function *function =
+        core_function_new(context, NULL, code->parameters, code->body, scope);
     function->rest_parameter = code->rest_parameter;
     core_retain_object((void *)code);
     function->code = (struct code *)code;
@@ -319,7 +321,7 @@ static void run(istle_context *context, struct fiber *fiber) {
             if (instruction->b == 0) {
                 fiber->value_count--;
                 core_fault_uncaught(context, value);
-                core_release(value);
+                core_release(context, value);
                 frame->place_in_code = place;
                 fault(context, fiber);
                 return;
@@ -337,9 +339,9 @@ static void run(istle_context *context, struct fiber *fiber) {
                 core_drop_values(fiber, frame->base);
             }
             fiber->activation_count--; /* the machine leaves no loop_scope */
-            core_release_object(frame->scope);
-            core_release_object(frame->running);
-            core_release_object(frame->code);
+            core_release_object(context, frame->scope);
+            core_release_object(context, frame->running);
+            core_release_object(context, frame->code);
             if (fiber->activation_count == 0) {
                 fiber->result = value;
                 fiber->state = FIBER_ENDED;
@@ -359,7 +361,7 @@ static void run(istle_context *context, struct fiber *fiber) {
         case OPERATION_JUMP_IF_FALSE: {
             struct value condition = fiber->values[--fiber->value_count];
             bool is_true = core_is_true(condition);
-            core_release(condition);
+            core_release(context, condition);
             place = is_true ? place + 1 : instruction->a;
             break;
         }
@@ -367,18 +369,18 @@ static void run(istle_context *context, struct fiber *fiber) {
             struct value value = fiber->values[--fiber->value_count];
             if (value.type == ISTLE_ERROR && instruction->b == 0) {
                 core_fault_uncaught(context, value);
-                core_release(value);
+                core_release(context, value);
                 frame->place_in_code = place;
                 fault(context, fiber);
                 return;
             }
-            core_release(value);
+            core_release(context, value);
             place++;
             break;
         }
         case OPERATION_BIND: {
             /* A frame of its own, made after the value, which cannot keep it (ADR-032). */
-            struct frame *scope = core_frame_new(frame->scope, 1);
+            struct frame *scope = core_frame_new(context, frame->scope, 1);
             scope->slots[0] = fiber->values[--fiber->value_count];
             frame->scope = scope;
             place++;
@@ -389,7 +391,7 @@ static void run(istle_context *context, struct fiber *fiber) {
                 struct frame *scope = frame->scope;
                 frame->scope = scope->parent;
                 core_retain_object(frame->scope);
-                core_release_object(scope);
+                core_release_object(context, scope);
             }
             place++;
             break;
@@ -400,12 +402,12 @@ static void run(istle_context *context, struct fiber *fiber) {
                 outer = outer->parent;
             }
             core_retain_object(outer);
-            struct frame *joined = core_frame_new(outer, count);
+            struct frame *joined = core_frame_new(context, outer, count);
             const struct frame *bound = frame->scope;
             for (uint32_t i = count; i > 0; i--, bound = bound->parent) {
                 joined->slots[i - 1] = core_retain(bound->slots[0]);
             }
-            core_release_object(frame->scope);
+            core_release_object(context, frame->scope);
             frame->scope = joined;
             place++;
             break;
@@ -417,20 +419,20 @@ static void run(istle_context *context, struct fiber *fiber) {
                 outer = outer->parent;
             }
             core_retain_object(outer);
-            struct frame *scope = core_frame_new(outer, count);
+            struct frame *scope = core_frame_new(context, outer, count);
             fiber->value_count -= count;
             memcpy(scope->slots, fiber->values + fiber->value_count,
                    count * sizeof scope->slots[0]);
-            core_release_object(frame->scope);
+            core_release_object(context, frame->scope);
             frame->scope = scope;
             place = instruction->a;
             break;
         }
         case OPERATION_VECTOR: {
             size_t first = fiber->value_count - instruction->a;
-            struct vector *vector = core_vector_new();
+            struct vector *vector = core_vector_new(context);
             for (size_t i = first; i < fiber->value_count; i++) {
-                vector = core_vector_append(vector, fiber->values[i]);
+                vector = core_vector_append(context, vector, fiber->values[i]);
             }
             fiber->value_count = first;
             keep(fiber, core_vector(vector));
@@ -453,14 +455,14 @@ static void run(istle_context *context, struct fiber *fiber) {
             break;
         }
         case OPERATION_FUNCTION:
-            core_keep_value(
-                fiber, core_function(make_function(code->functions[instruction->a], frame->scope)));
+            core_keep_value(fiber, core_function(make_function(
+                                       context, code->functions[instruction->a], frame->scope)));
             place++;
             break;
         case OPERATION_MACRO:
-            core_define_macro(
-                constants[instruction->a].as.symbol,
-                core_function(make_function(code->functions[instruction->c], frame->scope)));
+            core_define_macro(constants[instruction->a].as.symbol,
+                              core_function(make_function(context, code->functions[instruction->c],
+                                                          frame->scope)));
             keep(fiber, core_nil());
             place++;
             break;

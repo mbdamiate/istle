@@ -46,12 +46,12 @@ static struct node *empty_state(struct object *owner) {
     struct node *taken = NULL;
     if (owner->kind == OBJECT_CELL) {
         struct cell *cell = (struct cell *)owner;
-        taken = core_node_new(cell->value, NULL);
+        taken = core_node_new(NULL, cell->value, NULL);
         cell->value = core_nil();
     } else {
         struct channel *channel = (struct channel *)owner;
         while (channel->count > 0) {
-            taken = core_node_new(take_last_item(channel), taken);
+            taken = core_node_new(NULL, take_last_item(channel), taken);
         }
     }
     return taken;
@@ -66,9 +66,9 @@ void core_states_destroy(istle_context *context) {
     while (entry != NULL) {
         struct object *owner = entry->owner;
         core_retain_object(owner);
-        core_release_object(empty_state(owner));
+        core_release_object(context, empty_state(owner));
         entry = entry->next;
-        core_release_object(owner);
+        core_release_object(context, owner);
     }
 }
 
@@ -106,7 +106,7 @@ static istle_status set_cell(istle_context *context, size_t count, const istle_v
     struct cell *cell = arguments[0]->value.as.cell;
     struct value old = cell->value;
     cell->value = core_retain(arguments[1]->value);
-    core_release(old);
+    core_release(context, old);
     *result = core_handle(context, core_retain(cell->value));
     return ISTLE_OK;
 }
@@ -148,7 +148,7 @@ static istle_status wait_in(istle_context *context, struct fiber_queue *queue, c
     if (current == NULL || current->state != FIBER_RUNNING) {
         return core_fault(context, "there is no running fiber to pause");
     }
-    struct function *function = core_function_new(NULL, NULL, NULL, NULL);
+    struct function *function = core_function_new(context, NULL, NULL, NULL, NULL);
     function->core = next;
     core_prepare_call(current, core_function(function));
     core_prepare_argument(current, core_retain(channel));
@@ -215,7 +215,7 @@ static istle_status send(istle_context *context, size_t count, struct value *arg
         return ISTLE_OK;
     }
     if (wait_in(context, &channel->senders, finish_send, arguments[0]) != ISTLE_OK) {
-        core_release(take_last_item(channel));
+        core_release(context, take_last_item(channel));
         return ISTLE_FAULT;
     }
     context->current->sending_to = channel;
@@ -242,11 +242,11 @@ static istle_status receive(istle_context *context, size_t count, struct value *
     }
     if (channel->closed) {
         static const char message[] = "the channel is closed";
-        struct string *text = core_string_new(sizeof message - 1);
+        struct string *text = core_string_new(context, sizeof message - 1);
         memcpy(text->bytes, message, sizeof message - 1);
         struct value kind = core_keyword(core_intern(context, "closed", 6));
         *result = core_error(kind, core_string(text), NULL);
-        core_release_object(text);
+        core_release_object(context, text);
         return ISTLE_OK;
     }
     return wait_in(context, &channel->receivers, receive, arguments[0]);
@@ -269,7 +269,7 @@ void core_channel_withdraw(struct fiber *fiber) {
             channel->items[(channel->start + i + 1) % channel->room];
     }
     channel->count--;
-    core_release(item);
+    core_release(fiber->context, item);
 }
 
 istle_status core_channel_close(istle_context *context, struct channel *channel) {
@@ -280,7 +280,7 @@ istle_status core_channel_close(istle_context *context, struct channel *channel)
     channel->closed = true;
     /* The values of the senders that wait are never received; each sender faults. */
     while (channel->count > channel->capacity) {
-        core_release(take_last_item(channel));
+        core_release(context, take_last_item(channel));
     }
     while (channel->senders.first != NULL) {
         core_fiber_wake(channel->senders.first);

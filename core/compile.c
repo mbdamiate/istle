@@ -132,7 +132,7 @@ static void emit_constant(struct compiler *compiler, struct value value, struct 
 static void emit_fault(struct compiler *compiler, struct position position) {
     istle_context *context = compiler->context;
     size_t length = strlen(context->fault);
-    struct string *message = core_string_new(length);
+    struct string *message = core_string_new(context, length);
     memcpy(message->bytes, context->fault, length);
     bool located = context->fault_located;
     core_clear_fault(context);
@@ -361,7 +361,7 @@ static void compile_template(struct compiler *compiler, const struct node *opera
     for (const struct node *gap = gaps; gap != NULL; gap = gap->rest, count++) {
         compile(compiler, gap, inner(where));
     }
-    core_release_object(gaps);
+    core_release_object(NULL, gaps);
     emit(compiler, OPERATION_FILL, add_constant(compiler, core_retain(operands->first)), 0,
          (uint32_t)count, where.around);
 }
@@ -460,11 +460,11 @@ static void compile(struct compiler *compiler, const struct node *at, struct whe
     } else if (form.type == ISTLE_SYMBOL) {
         emit(compiler, OPERATION_GLOBAL, add_symbol(compiler, form), 0, 0, where.around);
     } else if (form.type == ISTLE_VECTOR) {
-        struct node *items = core_vector_to_list(form.as.vector);
+        struct node *items = core_vector_to_list(NULL, form.as.vector);
         for (const struct node *item = items; item != NULL; item = item->rest) {
             compile(compiler, item, inner(where));
         }
-        core_release_object(items);
+        core_release_object(NULL, items);
         emit(compiler, OPERATION_VECTOR, (uint32_t)form.as.vector->length, 0, 0, where.around);
     } else if (form.type == ISTLE_LIST && form.as.list != NULL) {
         compile_list(compiler, form.as.list, where);

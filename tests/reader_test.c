@@ -15,8 +15,8 @@ static bool reads_bytes(const char *source, size_t length, const char *expected)
         if (!same) {
             fprintf(stderr, "read: %s\n", text.as.string->bytes);
         }
-        core_release(text);
-        core_release_object(program);
+        core_release(context, text);
+        core_release_object(context, program);
     } else {
         same = strcmp(istle_fault_message(context), expected) == 0;
         if (!same) {
@@ -85,7 +85,7 @@ static istle_status status_of(const char *source) {
     struct node *program = NULL;
     istle_status status = core_read(context, NULL, source, strlen(source), &program);
     if (status == ISTLE_OK) {
-        core_release_object(program);
+        core_release_object(context, program);
     }
     istle_context_destroy(context);
     return status;
@@ -163,7 +163,7 @@ static void test_depth(void) {
     istle_context *context = istle_context_create(NULL);
     struct node *program;
     CHECK(core_read(context, NULL, source, strlen(source), &program) == ISTLE_OK);
-    core_release_object(program);
+    core_release_object(NULL, program);
     istle_context_destroy(context);
 
     memset(source, '[', CORE_MAX_READ_DEPTH + 1);

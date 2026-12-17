@@ -98,11 +98,19 @@ Channels (ADR-025) that reach fibers in other processes or on other machines, in
 
 ### Compiling to C
 
-Writing C from the bytecode or from the intermediate tree of ADR-034, for programs that need more speed than the machine gives.
+Writing C from the bytecode or from the intermediate tree of ADR-034, for programs that need more speed than the machine gives. Only the modules marked for it could be compiled, while the rest of the program, the REPL, macros and `eval` stay with the machine, so that a compiler of C is needed only where speed matters.
 
 ### Cycle detector
 
 Finding and freeing the rare cycles that reference counting never frees, such as those that plugins make. ADR-005 leaves it as an option, to decide with real measurements.
+
+### Instructions that do more
+
+Single instructions for sequences that come often, such as calling a function of the core with arguments held by local names, so that the machine chooses fewer instructions (ADR-033). *Istle Benchmarks* names it among the next targets.
+
+### Inferring types
+
+The compiler finding that a value is always an integer or a float, and then giving arithmetic on it without checking its type each time, and without boxing the number. It would help the machine (ADR-033) and *Compiling to C* alike, and loops of arithmetic most.
 
 ### Caches at calls
 

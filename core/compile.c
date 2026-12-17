@@ -902,7 +902,7 @@ static void write_define(struct writer *writer, struct ir *node) {
 }
 
 static void write(struct writer *writer, struct ir *node) {
-    switch (node->kind) {
+    switch ((enum ir_kind)node->kind) {
     case IR_CONSTANT:
         emit(writer, OPERATION_CONSTANT, take_constant(writer, node), 0, 0, node->position);
         return;

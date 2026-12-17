@@ -25,7 +25,7 @@ static bool takes(struct value function, size_t count) {
 }
 
 /* Makes room for this many more values, so that keeping them needs no check. */
-static void reserve(struct fiber *fiber, size_t count) {
+static inline void reserve(struct fiber *fiber, size_t count) {
     while (fiber->value_capacity - fiber->value_count < count) {
         fiber->values = core_make_room(fiber->values, fiber->value_capacity, &fiber->value_capacity,
                                        sizeof fiber->values[0]);
@@ -84,12 +84,8 @@ static enum called call_native(istle_context *context, struct fiber *fiber, istl
  * that pauses the fiber leaves the call that goes on after them, and it takes their place. Room is
  * made first, so that leaving it does not move the stack under the function.
  */
-static enum called call_core(istle_context *context, struct fiber *fiber, core_native *function,
-                             size_t base) {
-    reserve(fiber, 8); /* more than a pause leaves: a function and its arguments */
-    size_t end = fiber->value_count;
-    struct value result = core_nil();
-    istle_status status = function(context, end - base - 1, fiber->values + base + 1, &result);
+static enum called finish_core(istle_context *context, struct fiber *fiber, size_t base, size_t end,
+                               istle_status status, struct value result) {
     for (size_t i = base; i < end; i++) {
         core_release(context, fiber->values[i]);
     }
@@ -114,6 +110,15 @@ static enum called call_core(istle_context *context, struct fiber *fiber, core_n
     }
     core_keep_value(fiber, result);
     return CALLED;
+}
+
+static enum called call_core(istle_context *context, struct fiber *fiber, core_native *function,
+                             size_t base) {
+    reserve(fiber, 8); /* more than a pause leaves: a function and its arguments */
+    size_t end = fiber->value_count;
+    struct value result = core_nil();
+    istle_status status = function(context, end - base - 1, fiber->values + base + 1, &result);
+    return finish_core(context, fiber, base, end, status, result);
 }
 
 /* Gives the code of a function, whose reference the stack held, to the current call (ADR-012). */
@@ -295,8 +300,25 @@ static void run(istle_context *context, struct fiber *fiber) {
                 goto call; /* the name holds another function now */
             }
             frame->place_in_code = place;
-            enum called called =
-                call_core(context, fiber, constants[instruction->c].as.function->core, base);
+            reserve(fiber, 8); /* as call_core does */
+            size_t end = fiber->value_count;
+            struct value result = core_nil();
+            istle_status status = constants[instruction->c].as.function->core(
+                context, instruction->a, fiber->values + base + 1, &result);
+            if (status == ISTLE_OK && fiber->state == FIBER_RUNNING && fiber->value_count == end) {
+                /* The usual case, which needs neither the place of the function nor a move. */
+                for (size_t i = base + 1; i < end; i++) {
+                    core_release(context, fiber->values[i]);
+                }
+                fiber->values[base] = result;
+                fiber->value_count = base + 1;
+                place++;
+                if (instruction->b != 0) {
+                    goto leave;
+                }
+                break;
+            }
+            enum called called = finish_core(context, fiber, base, end, status, result);
             if (called == FAULTED) {
                 fault(context, fiber);
                 return;

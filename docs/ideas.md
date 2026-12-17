@@ -63,3 +63,87 @@ A `match` form that picks a branch by the shape of a value, such as a list, a ve
 ## Contracts
 
 Checks of the arguments and results of a function, written in Istle, that fault when broken. A lighter alternative to typing.
+
+## Compiling to C
+
+Writing C from the bytecode or from the intermediate tree of ADR-034, for programs that need more speed than the machine gives.
+
+## Cycle detector
+
+Finding and freeing the rare cycles that reference counting never frees, such as those that plugins make. ADR-005 leaves it as an option, to decide with real measurements.
+
+## Limits of resources
+
+A limit of memory, of instructions and of time for each context, so that an embedder can run code it does not trust.
+
+## Sandbox of capabilities
+
+A context that only has the plugins it is given, such as one without files or networking, so that code can only do what it was allowed to.
+
+## Reloading while running
+
+Replacing a module while the program runs, for the editor and for servers that should not stop. It depends on modules (ADR-027).
+
+## Bindings for other languages
+
+Using Istle from Python, Go or Rust, over the API of `include/istle.h` (ADR-010), as Lua is embedded.
+
+## WebAssembly
+
+Compiling the core to WebAssembly, so that Istle runs in a browser, with plugins for what the browser offers.
+
+## A single executable
+
+Putting a program, its modules and its plugins into one file that runs by itself.
+
+## Snapshots
+
+Saving the state of a context and resuming it later, so that a program with a large prelude starts at once.
+
+## Terminal
+
+Colors, keys and the whole screen of a terminal, as a plugin. The editor would draw with it.
+
+## Time zones
+
+Dates in the time zones of the system, beyond UTC with fixed offsets (ADR-031).
+
+## Big numbers and decimals
+
+Integers without a limit, beyond 64 bits, and exact decimals, for money.
+
+## Full Unicode
+
+Case, normalization and graphemes for all of Unicode, beyond the ASCII of ADR-031.
+
+## CSV and TOML
+
+Reading and writing CSV and TOML, as JSON is (ADR-026).
+
+## More networking
+
+DNS queries, UDP and Unix sockets, which the `networking` plugin does not have.
+
+## Records
+
+Tables with a fixed set of fields and the name of a type, for data with a known shape.
+
+## Documentation in code
+
+Strings that document a definition, which the REPL and the language server show.
+
+## Optional hygienic macros
+
+Macros that cannot capture names by accident, besides the unhygienic macros of ADR-009, for when automatic unique names are not enough.
+
+## Lazy sequences
+
+Sequences whose elements are computed when they are read, for large or endless data.
+
+## Playground on the web
+
+A page where people try Istle without installing it. It depends on WebAssembly.
+
+## Cookbook
+
+Short examples for common tasks, besides *Istle Tutorial* and *Istle Reference*.

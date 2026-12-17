@@ -1,6 +1,6 @@
 #!/bin/sh
 # ci/runner.sh [run | once | list | install | uninstall]: the local runner of CI (see
-# docs/tech-stack.md). It watches the repository on GitHub through gh and runs the targets of CI of
+# docs/tech-stack.md). It watches the repository on GitHub through ci/github.sh and runs the targets of CI of
 # this machine on each commit that has no status for them yet: the head of each open pull request
 # whose branch is in the repository itself, never in a fork, and the head of main.
 #
@@ -54,8 +54,8 @@ else
     fi
 fi
 
-command -v gh >/dev/null 2>&1 || fail "needs gh, the command line of GitHub"
 command -v git >/dev/null 2>&1 || fail "needs git"
+. "$(cd "$(dirname "$0")" && pwd)/github.sh"
 
 # The clone of the runner, made once from the repository this script lives in.
 prepare_clone() {
@@ -76,23 +76,17 @@ fetch() {
 # The commits to test, "<commit> <what>" on each line: main first, then the open pull requests.
 candidates() {
     echo "$(git -C "$clone" rev-parse origin/main) main"
-    (cd "$clone" && gh pr list --state open --limit 100 \
-        --json number,headRefOid,isCrossRepository \
-        --jq '.[] | select(.isCrossRepository | not) | "\(.headRefOid) #\(.number)"')
+    (cd "$clone" && github_pull_requests)
 }
 
 # The state of the latest status of $2 on commit $1, or nothing; a "pending" older than the timeout
 # counts as none.
 state_of() {
-    (cd "$clone" && gh api "repos/{owner}/{repo}/commits/$1/statuses" --paginate \
-        --jq "[.[] | select(.context == \"$2\")] | first // empty |
-              if .state == \"pending\" and (now - (.updated_at | fromdateiso8601)) > $timeout
-              then empty else .state end" 2>/dev/null) | head -n 1
+    (cd "$clone" && github_state "$1" "$2" "$timeout" 2>/dev/null)
 }
 
 set_status() {
-    (cd "$clone" && gh api --silent "repos/{owner}/{repo}/statuses/$1" -f state="$2" \
-        -f context="$3" -f description="make $3 on $machine: $4")
+    (cd "$clone" && github_set_status "$1" "$2" "$3" "make $3 on $machine: $4")
 }
 
 # Whether $1 can run now: the Linux targets need the engine of containers up.
@@ -129,6 +123,10 @@ run_one() {
 }
 
 pass() {
+    if ! reason=$(github_ready 2>&1); then
+        say "cannot ask GitHub: $reason; trying again later"
+        return 0
+    fi
     fetch || {
         say "could not fetch; trying again later"
         return 0
@@ -161,7 +159,7 @@ take_lock() {
         mkdir -p "$lock"
     fi
     echo $$ >"$lock/pid"
-    trap 'rm -rf "$lock"' EXIT
+    trap 'rm -rf "$lock"; kill ${sleeper:-} 2>/dev/null' EXIT
     trap 'exit 1' INT TERM
 }
 
@@ -182,6 +180,17 @@ follow_main() {
 label=local.istle.runner
 service=istle-runner
 
+# Waits up to 90 seconds for the service of launchd to be gone: bootout only asks it to stop, and a
+# bootstrap before it has gone fails.
+wait_for_launchd() {
+    i=0
+    while launchctl print "gui/$(id -u)/$label" >/dev/null 2>&1 && [ $i -lt 90 ]; do
+        sleep 1
+        i=$((i + 1))
+    done
+    ! launchctl print "gui/$(id -u)/$label" >/dev/null 2>&1
+}
+
 install() {
     prepare_clone
     fetch
@@ -195,6 +204,7 @@ install() {
         sed -e "s|@RUNNER@|$clone/ci/runner.sh|g" -e "s|@HOME@|$home|g" -e "s|@PATH@|$PATH|g" \
             "$templates/$label.plist" >"$file"
         launchctl bootout "gui/$(id -u)/$label" 2>/dev/null
+        wait_for_launchd || fail "the runner that runs now did not stop in 90 seconds"
         launchctl bootstrap "gui/$(id -u)" "$file" || fail "launchctl could not start $file"
         say "installed $file; its log is $home/runner.log"
     else
@@ -203,8 +213,9 @@ install() {
         mkdir -p "$(dirname "$file")"
         sed -e "s|@RUNNER@|$clone/ci/runner.sh|g" -e "s|@HOME@|$home|g" -e "s|@PATH@|$PATH|g" \
             "$templates/$service.service" >"$file"
-        systemctl --user daemon-reload &&
-            systemctl --user enable --now "$service" || fail "systemctl could not start $service"
+        # restart waits for the runner that runs now to stop, then starts the new one.
+        systemctl --user daemon-reload && systemctl --user enable "$service" &&
+            systemctl --user restart "$service" || fail "systemctl could not start $service"
         say "installed $file; journalctl --user -u $service shows its log"
         if [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)" != yes ]; then
             say "to keep it running without a session: loginctl enable-linger $(id -un)"
@@ -216,6 +227,7 @@ uninstall() {
     if [ "$host_system" = macos ]; then
         file=$HOME/Library/LaunchAgents/$label.plist
         launchctl bootout "gui/$(id -u)/$label" 2>/dev/null
+        wait_for_launchd || say "the runner had not stopped after 90 seconds"
     else
         file=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$service.service
         systemctl --user disable --now "$service" 2>/dev/null
@@ -233,7 +245,11 @@ run)
     while :; do
         pass run
         follow_main
-        sleep "$interval"
+        # In the background, so that a signal to stop is handled at once, not after the sleep.
+        sleep "$interval" &
+        sleeper=$!
+        wait $sleeper
+        sleeper=""
     done
     ;;
 once)

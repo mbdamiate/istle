@@ -2,7 +2,7 @@
 
 **Current phase:** none in progress. P28 Memory is done and merged.
 
-**Next step:** start P29 Plugin gaps, drafted in *Istle Roadmap*: ask the user about its decisions, and record them in an ADR and in the Roadmap. Once pull request #34 is merged, ideas not yet decided go into *Istle Ideas*, among them what P28 left out and no phase drafts: folding constants, a linear intermediate representation, and pools for what plugins allocate (*Istle Benchmarks*, *What comes next*).
+**Next step:** start P29 Plugin gaps, drafted in *Istle Roadmap*: ask the user about its decisions, and record them in an ADR and in the Roadmap.
 
 **Pending decisions:**
 

@@ -134,7 +134,7 @@ Names given to fibers, shown in faults and in tracing.
 
 ### Cleaning up when cancelled
 
-Code that runs when a fiber ends or is cancelled, to close what it holds. It depends on cancelling fibers, which P30 drafts.
+Code that runs when a fiber ends or is cancelled, to close what it holds. It depends on cancelling fibers, which P29 drafts.
 
 ### Better messages of faults
 
@@ -155,6 +155,18 @@ Replacing a module while the program runs, for the editor and for servers that s
 ### Escape analysis
 
 Frames and values that never leave a call kept on the stack of the fiber, without allocating them.
+
+### Folding constants
+
+Computing at compile time the calls of functions of the core whose arguments are all constants, which P28 left out (ADR-034).
+
+### A linear intermediate representation
+
+Instructions in a flat list, after the intermediate tree of ADR-034, so that optimizations across a whole function become possible. P28 left it out.
+
+### Pools for plugins
+
+Allocations of plugins that come from the pools of the context too (ADR-034), as the values that the JSON plugin makes, which P28 left out. *Istle Benchmarks* shows them as most of the time of `json.ist`.
 
 ### Giving back the pools
 

@@ -98,7 +98,7 @@ Channels (ADR-025) that reach fibers in other processes or on other machines, in
 
 ### Compiling to C
 
-Writing C from the bytecode or from the intermediate tree of ADR-034, for programs that need more speed than the machine gives.
+Writing C from the bytecode or from the intermediate tree of ADR-034, for programs that need more speed than the machine gives. Only the modules marked for it could be compiled, while the rest of the program, the REPL, macros and `eval` stay with the machine, so that a compiler of C is needed only where speed matters.
 
 ### Cycle detector
 

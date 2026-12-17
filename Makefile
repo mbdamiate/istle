@@ -68,7 +68,7 @@ FUZZ_SECONDS ?= 60
 FUZZ_SEED ?= 1
 
 .PHONY: all test stress fuzz bench tidy coverage format format-check check-clang-format \
-	check-clang-tidy
+	check-clang-tidy ci-macos-arm64 ci-macos-x86_64 ci-linux-arm64 ci-linux-x86_64 ci-logs
 .SECONDARY:
 
 all: $(TARGETS)
@@ -210,6 +210,15 @@ check-clang-format:
 	@test -n "$(CLANG_FORMAT)" || { echo "clang-format $(CLANG_FORMAT_MAJOR) not found" >&2; exit 1; }
 	@$(CLANG_FORMAT) --version | grep -q "version $(CLANG_FORMAT_MAJOR)\." || \
 		{ echo "clang-format $(CLANG_FORMAT_MAJOR) required" >&2; exit 1; }
+
+# CI: each target names the system and the architecture it tests, and refuses to run elsewhere. Linux
+# runs in the container of ci/Dockerfile. See docs/tech-stack.md.
+ci-macos-arm64 ci-macos-x86_64 ci-linux-arm64 ci-linux-x86_64:
+	@sh ci/run.sh $(word 2,$(subst -, ,$@)) $(subst ci-$(word 2,$(subst -, ,$@))-,,$@)
+
+# The logs of CI in build/ci/; ARGS="<run>" or ARGS="--compare <run> <run>" for more.
+ci-logs:
+	@sh ci/logs.sh $(ARGS)
 
 -include $(CORE_OBJS:.o=.d) $(PLUGIN_OBJS:.o=.d) $(CLI_OBJS:.o=.d) $(TEST_LIB_OBJS:.o=.d) \
 	$(TEST_CLI_OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(BUILD)/test/obj/tests/stress.d

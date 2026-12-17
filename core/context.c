@@ -195,6 +195,7 @@ static char *format_message(const char *format, va_list arguments) {
     va_list copy;
     va_copy(copy, arguments);
     int length = vsnprintf(NULL, 0, format, copy);
+    /* NOLINTNEXTLINE(clang-analyzer-security.VAList): on arm64 it loses track of va_copy */
     va_end(copy);
     size_t size = length < 0 ? 1 : (size_t)length + 1;
     char *message = istle_allocate(size);

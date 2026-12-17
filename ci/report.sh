@@ -20,7 +20,10 @@ fi
 
 case $(uname -s) in
 Darwin) machine="a Mac" ;;
-Linux) machine="a Linux machine" ;;
+Linux)
+    machine="a Linux machine"
+    if grep -qi microsoft /proc/version 2>/dev/null; then machine="WSL on Windows"; fi
+    ;;
 *) machine="a $(uname -s) machine" ;;
 esac
 if [ "$status" -eq 0 ]; then state=success; else state=failure; fi

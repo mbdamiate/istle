@@ -68,7 +68,7 @@ FUZZ_SECONDS ?= 60
 FUZZ_SEED ?= 1
 
 .PHONY: all test stress fuzz bench tidy coverage format format-check check-clang-format \
-	check-clang-tidy ci-macos-arm64 ci-macos-x86_64 ci-linux-arm64 ci-linux-x86_64 ci-logs
+	check-clang-tidy ci-macos-arm64 ci-macos-x86_64 ci-linux-arm64 ci-linux-x86_64 ci-logs ci-runner
 .SECONDARY:
 
 all: $(TARGETS)
@@ -219,6 +219,11 @@ ci-macos-arm64 ci-macos-x86_64 ci-linux-arm64 ci-linux-x86_64:
 # The logs of CI in build/ci/; ARGS="<run>" or ARGS="--compare <run> <run>" for more.
 ci-logs:
 	@sh ci/logs.sh $(ARGS)
+
+# The local runner of CI, which runs the targets above on new commits; ARGS="once", "list",
+# "install" or "uninstall" for the others.
+ci-runner:
+	@sh ci/runner.sh $(ARGS)
 
 -include $(CORE_OBJS:.o=.d) $(PLUGIN_OBJS:.o=.d) $(CLI_OBJS:.o=.d) $(TEST_LIB_OBJS:.o=.d) \
 	$(TEST_CLI_OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(BUILD)/test/obj/tests/stress.d

@@ -359,3 +359,75 @@ A site with the documents, the playground and examples.
 ## Versioned releases
 
 Tags, notes of each release and built programs for each system.
+
+## Assertions
+
+An `assert` form that faults with the form that was false, so that a program states what it expects.
+
+## Persistent queues and deques
+
+Adding and taking at both ends without copying, besides vectors, which only grow at the end (ADR-013).
+
+## Reading data only
+
+Reading Istle values from text without evaluating them, for files of configuration that cannot run code.
+
+## Identifiers and fast hashes
+
+UUIDs, and hashes that are fast but not for cryptography, as a plugin.
+
+## Arguments and the environment
+
+Parsing the options and arguments of a command line, with help and defaults, besides reading the environment (ADR-030).
+
+## Structured logging
+
+Logging with levels, fields and destinations, written as text or as JSON (ADR-026).
+
+## A scheduler
+
+Running tasks at times written as cron writes them, over the clock plugin.
+
+## Sending email
+
+Sending email with SMTP, over the networking and TLS plugins (ADR-029).
+
+## Watching files
+
+Knowing when a file or a directory changes, with kqueue and inotify, as a stream that a fiber waits on (ADR-007).
+
+## A limit of nesting chosen by the embedder
+
+Letting the program that embeds Istle choose the limit of 100,000 nested calls (ADR-033).
+
+## Priorities of fibers
+
+Fibers that run before others in the queue of the ready ones (ADR-008).
+
+## Names of fibers
+
+Names given to fibers, shown in faults and in tracing.
+
+## Cleaning up when cancelled
+
+Code that runs when a fiber ends or is cancelled, to close what it holds. It depends on cancelling fibers, which P30 drafts.
+
+## A static file server
+
+Serving the files of a directory over HTTP, as `python -m http.server` does.
+
+## A URL shortener
+
+A small web service that keeps its links in a file.
+
+## A small Git reader
+
+Reading the history and the files of a Git repository without running `git`.
+
+## A personal wiki
+
+Pages in Markdown, served and edited on the web.
+
+## A calculator with units
+
+A REPL of calculations that converts between units.

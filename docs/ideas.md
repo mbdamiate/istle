@@ -431,3 +431,7 @@ Pages in Markdown, served and edited on the web.
 ## A calculator with units
 
 A REPL of calculations that converts between units.
+
+## Programs of the Benchmarks Game
+
+Versions in Istle of the programs of the Computer Language Benchmarks Game, written from their descriptions, so that `make bench` can compare Istle with many languages. They reach what `tests/bench/` does not: binary-trees allocates and frees many objects (ADR-034), n-body, spectral-norm and mandelbrot are arithmetic of floats, fannkuch-redux changes vectors (ADR-013), and fasta, k-nucleotide and reverse-complement read and write large text. pidigits depends on big numbers, and regex-redux on regular expressions. As with Lua and Janet in *Istle Benchmarks*, the versions in Istle build new values where others change them in place, which the results would say.

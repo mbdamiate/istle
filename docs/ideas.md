@@ -147,3 +147,67 @@ A page where people try Istle without installing it. It depends on WebAssembly.
 ## Cookbook
 
 Short examples for common tasks, besides *Istle Tutorial* and *Istle Reference*.
+
+## Parts of buffers
+
+Taking part of a buffer, which P05 left out until something needed it.
+
+## Lists and vectors from plugins
+
+Reading lists and vectors through the API of plugins, which P05 left out. It changes the ABI (ADR-010).
+
+## More arithmetic
+
+Minimum, maximum, absolute value, powers and the like, which P16 left out.
+
+## More from channels and cells
+
+Waiting for several channels at once, a limit of time for `send` and `receive`, and updating a cell with a function, which P17 left out (ADR-025).
+
+## More from modules
+
+A search path, names with a prefix or another name, exporting again a name brought in, bringing in every name, and reloading a module in the REPL, which P19 left out (ADR-027).
+
+## Taking out the oracle
+
+Removing the tree walker once the machine no longer needs it as a reference, so that each special form exists once (ADR-033).
+
+## More from files
+
+Directories, renaming, permissions, metadata and moving the position in a file, which P10 left out.
+
+## More from processes
+
+Changing the environment of the process, creating parent directories, deleting whole trees, links, sending signals and a terminal for a child, which P22 left out (ADR-030).
+
+## More from HTTP
+
+Bodies as streams and chunked bodies, following redirects, a pool of client connections, `Upgrade`, multipart bodies, ranges, proxies, and decoding paths and queries, which P20 left out (ADR-028).
+
+## More from TLS
+
+Certificates of clients, ALPN, resuming sessions, several certificates chosen by name in a server, and reloading a certificate, which P21 left out (ADR-029).
+
+## More from JSON
+
+Indented output, reading a document from a stream in pieces, and keys as keywords, which P18 left out (ADR-026).
+
+## More from text and dates
+
+Trimming and replacing text, which P15 left out, and the format of dates of HTTP and email and durations, which P23 left out.
+
+## Repeating timers
+
+Timers that fire again and again, which P11 left out.
+
+## A guide to embedding
+
+A guide to the C API and to embedding Istle in a program, which P25 left out.
+
+## Networking in the tutorial
+
+Chapters of *Istle Tutorial* on networking, HTTP and TLS, which P25 left out.
+
+## Checking plugins
+
+Finding a plugin that keeps a value beyond its call without pinning it (ADR-010).

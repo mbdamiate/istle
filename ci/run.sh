@@ -1,0 +1,93 @@
+#!/bin/sh
+# ci/run.sh <system> <architecture>: the CI of Istle (see docs/tech-stack.md), run by the targets
+# ci-macos-arm64, ci-macos-x86_64, ci-linux-arm64 and ci-linux-x86_64 of the Makefile.
+#
+# It tests the commit at HEAD, copied out of the working tree, so that what passes is exactly what
+# was committed. Linux runs in the container of ci/Dockerfile, with Docker or Podman. Each compiler
+# leaves a log and a summary in build/ci/, named after the date, the commit, the system, the
+# architecture and the compiler; ci/logs.sh reads them. A run on a machine of a developer then
+# reports to the pull request with ci/report.sh, unless CI_REPORT=no.
+set -u
+system=$1
+architecture=$2
+target="ci-$system-$architecture"
+
+fail() {
+    echo "$target: $*" >&2
+    exit 2
+}
+
+case $(uname -s) in
+Darwin) host_system=macos ;;
+Linux) host_system=linux ;;
+*) host_system=$(uname -s) ;;
+esac
+case $(uname -m) in
+arm64 | aarch64) host_architecture=arm64 ;;
+x86_64 | amd64) host_architecture=x86_64 ;;
+*) host_architecture=$(uname -m) ;;
+esac
+
+# Linux runs in a container on any system; macOS only on itself. Neither is ever emulated.
+if [ "$architecture" != "$host_architecture" ]; then
+    fail "this machine is $host_architecture; run ci-$system-$host_architecture instead"
+fi
+if [ "$system" = macos ] && [ "$host_system" != macos ]; then
+    fail "this machine runs $host_system, not macOS"
+fi
+
+top=$(git rev-parse --show-toplevel) || fail "not in a git repository"
+cd "$top" || exit 2
+commit=$(git rev-parse --short=7 HEAD)
+if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+    echo "$target: the working tree has changes that are not committed; testing $commit without them" >&2
+fi
+stamp=$(date -u +%Y-%m-%dT%H%M)
+mkdir -p build/ci
+
+case $system in
+macos) compilers="clang" ;;
+*) compilers="gcc clang" ;;
+esac
+
+if [ "$system" = linux ]; then
+    engine=$(command -v docker || command -v podman) || fail "needs Docker or Podman"
+    "$engine" build -q -t istle-ci ci >/dev/null || fail "could not build the image of ci/Dockerfile"
+fi
+
+status=0
+names=""
+for compiler in $compilers; do
+    name="$stamp-$commit-$system-$architecture-$compiler"
+    names="$names $name"
+    echo "$target: $compiler on $commit, logging to build/ci/$name.log"
+    if [ "$system" = linux ]; then
+        # As the user of this machine, so that the logs belong to it. On arm64, the fake stacks with
+        # which AddressSanitizer finds uses of a stack after return make some tests of gcc take
+        # minutes instead of a second, so that check stays for x86_64.
+        options=""
+        if [ "$architecture" = arm64 ]; then
+            options="detect_stack_use_after_return=0"
+        fi
+        git archive HEAD | "$engine" run --rm -i -u "$(id -u):$(id -g)" -e HOME=/tmp \
+            -e ASAN_OPTIONS="$options" \
+            -v "$top/build/ci:/logs" istle-ci sh -c "mkdir /tmp/work && cd /tmp/work && tar -x &&
+                sh ci/steps.sh linux $compiler /logs/$name.log /logs/$name.summary $target" || status=1
+    else
+        work="build/ci/work-$name"
+        rm -rf "$work" && mkdir -p "$work" && git archive HEAD | tar -x -C "$work"
+        (cd "$work" && sh ci/steps.sh macos "$compiler" "$top/build/ci/$name.log" \
+            "$top/build/ci/$name.summary" "$target") || status=1
+        rm -rf "$work"
+    fi
+done
+
+echo
+for name in $names; do
+    sh ci/logs.sh "$name"
+done
+
+if [ "${CI_REPORT:-yes}" != no ] && [ -z "${CI:-}" ]; then
+    sh ci/report.sh "$target" "$status" $names
+fi
+exit $status

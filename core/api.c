@@ -120,7 +120,7 @@ istle_status core_evaluate_source(istle_context *context, const struct symbol *n
         struct node *renamed = context->module == NULL ? NULL : core_rename(context, node);
         struct node *expanded;
         status = core_expand(context, renamed == NULL ? node : renamed, true, &expanded);
-        core_release_object(renamed);
+        core_release_object(context, renamed);
         if (status != ISTLE_OK) {
             break;
         }
@@ -129,19 +129,19 @@ istle_status core_evaluate_source(istle_context *context, const struct symbol *n
             status = core_discard(context, expanded, value);
             value = core_nil();
         }
-        core_release_object(expanded);
+        core_release_object(context, expanded);
         if (status != ISTLE_OK) {
             break;
         }
     }
-    core_release_object(program);
+    core_release_object(context, program);
     if (status == ISTLE_OK) {
         status = core_check_lost_errors(context);
     }
     if (status == ISTLE_OK && last != NULL) {
         *last = value;
     } else {
-        core_release(value);
+        core_release(context, value);
     }
     return status;
 }
@@ -199,7 +199,7 @@ istle_status istle_float(istle_context *context, double value, istle_value *resu
 }
 
 static struct string *copy_bytes(const char *bytes, size_t length) {
-    struct string *copy = core_string_new(length);
+    struct string *copy = core_string_new(NULL, length);
     if (length > 0) { /* bytes may be NULL when there are none */
         memcpy(copy->bytes, bytes, length);
     }
@@ -228,17 +228,17 @@ istle_status istle_keyword(istle_context *context, const char *name, istle_value
 }
 
 istle_value istle_vector(istle_context *context, size_t count, const istle_value *elements) {
-    struct vector *vector = core_vector_new();
+    struct vector *vector = core_vector_new(context);
     for (size_t i = 0; i < count; i++) {
-        vector = core_vector_append(vector, core_retain(elements[i]->value));
+        vector = core_vector_append(context, vector, core_retain(elements[i]->value));
     }
     return core_handle(context, core_vector(vector));
 }
 
 istle_value istle_table(istle_context *context, size_t pair_count, const istle_value *pairs) {
-    struct table *table = core_table_new(&context->seed);
+    struct table *table = core_table_new(context, &context->seed);
     for (size_t i = 0; i < pair_count; i++) {
-        table = core_table_put(table, core_retain(pairs[2 * i]->value),
+        table = core_table_put(context, table, core_retain(pairs[2 * i]->value),
                                core_retain(pairs[2 * i + 1]->value));
     }
     return core_handle(context, core_table(table));

@@ -77,7 +77,7 @@ static struct value rename_symbol(istle_context *context, struct symbol *name, b
 
 /* A new node with the position of another. Takes over the references. */
 static struct node *copy_node(const struct node *element, struct value first, struct node *rest) {
-    struct node *copy = core_node_new(first, rest);
+    struct node *copy = core_node_new(NULL, first, rest);
     copy->position = element->position;
     return copy;
 }
@@ -149,11 +149,11 @@ static struct value rename_form(istle_context *context, struct value form) {
     case ISTLE_LIST:
         return form.as.list == NULL ? form : core_list(rename_list(context, form.as.list));
     case ISTLE_VECTOR: {
-        struct node *items = core_vector_to_list(form.as.vector);
+        struct node *items = core_vector_to_list(context, form.as.vector);
         struct node *renamed = rename_elements(context, items);
-        core_release_object(items);
-        struct value result = core_vector(core_vector_from_list(renamed));
-        core_release_object(renamed);
+        core_release_object(context, items);
+        struct value result = core_vector(core_vector_from_list(context, renamed));
+        core_release_object(context, renamed);
         return result;
     }
     default:

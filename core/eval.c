@@ -129,9 +129,9 @@ static istle_status check_again(istle_context *context, const struct node *at, b
                                 size_t count) {
     struct value form = at->first;
     if (form.type == ISTLE_VECTOR) {
-        struct node *items = core_vector_to_list(form.as.vector);
+        struct node *items = core_vector_to_list(context, form.as.vector);
         istle_status status = check_again_in_body(context, items, false, count);
-        core_release_object(items);
+        core_release_object(context, items);
         return status;
     }
     if (form.type != ISTLE_LIST || form.as.list == NULL) {
@@ -202,7 +202,7 @@ static istle_status check_again(istle_context *context, const struct node *at, b
 
 void core_drop_values(struct fiber *fiber, size_t base) {
     while (fiber->value_count > base) {
-        core_release(fiber->values[--fiber->value_count]);
+        core_release(fiber->context, fiber->values[--fiber->value_count]);
     }
 }
 
@@ -219,10 +219,10 @@ void core_push(struct fiber *fiber, enum work work, enum place place, const stru
 
 void core_pop(struct fiber *fiber) {
     struct activation activation = fiber->activations[--fiber->activation_count];
-    core_release_object(activation.scope);
-    core_release_object(activation.running);
-    core_release_object(activation.loop_scope);
-    core_release_object(activation.code);
+    core_release_object(fiber->context, activation.scope);
+    core_release_object(fiber->context, activation.running);
+    core_release_object(fiber->context, activation.loop_scope);
+    core_release_object(fiber->context, activation.code);
 }
 
 void core_prepare_expression(struct fiber *fiber, const struct node *at) {
@@ -353,7 +353,8 @@ istle_status core_check_call(istle_context *context, struct value function,
 struct frame *core_bind_arguments(struct fiber *fiber, const struct function *function, size_t base,
                                   const struct node *code) {
     core_retain_object(function->scope);
-    struct frame *scope = core_frame_new(function->scope, function->parameter_count);
+    struct frame *scope =
+        core_frame_new(fiber->context, function->scope, function->parameter_count);
     size_t next = base;
     size_t slot = 0;
     size_t last = function->parameter_count - 1;
@@ -368,7 +369,7 @@ struct frame *core_bind_arguments(struct fiber *fiber, const struct function *fu
         } else {
             struct node *others = NULL;
             while (fiber->value_count > next) {
-                others = core_node_new(fiber->values[--fiber->value_count], others);
+                others = core_node_new(fiber->context, fiber->values[--fiber->value_count], others);
             }
             argument = core_list(others);
         }
@@ -412,6 +413,6 @@ istle_status core_discard(istle_context *context, const struct node *at, struct 
         status = core_fault_uncaught(context, value);
         core_locate_fault(context, at->position);
     }
-    core_release(value);
+    core_release(context, value);
     return status;
 }

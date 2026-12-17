@@ -35,7 +35,7 @@ static struct activation *innermost(const struct evaluator *evaluator) {
 
 /* The activation no longer runs the body of a loop in tail position. */
 static void leave_loop(struct activation *activation) {
-    core_release_object(activation->loop_scope);
+    core_release_object(NULL, activation->loop_scope);
     activation->loop = NULL;
     activation->loop_scope = NULL;
 }
@@ -104,7 +104,7 @@ static istle_status make_function(istle_context *context, const char *form,
     core_retain_object(parameters);
     core_retain_object(operands->rest);
     core_retain_object(scope);
-    struct function *function = core_function_new(NULL, parameters, operands->rest, scope);
+    struct function *function = core_function_new(context, NULL, parameters, operands->rest, scope);
     for (const struct node *node = parameters; node != NULL; node = node->rest) {
         function->rest_parameter = core_is_rest_parameter(context, node->first);
     }
@@ -156,12 +156,12 @@ static enum step start_define(struct evaluator *evaluator, const struct node *op
 static void join_loop_names(struct activation *activation) {
     size_t count = core_list_length(activation->at->first.as.list->rest->first.as.list) / 2;
     core_retain_object(activation->loop_scope);
-    struct frame *joined = core_frame_new(activation->loop_scope, count);
+    struct frame *joined = core_frame_new(NULL, activation->loop_scope, count);
     const struct frame *bound = activation->scope;
     for (size_t i = count; i > 0; i--, bound = bound->parent) {
         joined->slots[i - 1] = core_retain(bound->slots[0]);
     }
-    core_release_object(activation->scope);
+    core_release_object(NULL, activation->scope);
     activation->scope = joined;
 }
 
@@ -251,9 +251,9 @@ static enum step start_try(struct evaluator *evaluator, const struct node *opera
 static enum step finish_vector(struct evaluator *evaluator) {
     struct fiber *fiber = evaluator->fiber;
     size_t first = innermost(evaluator)->base + 1;
-    struct vector *vector = core_vector_new();
+    struct vector *vector = core_vector_new(fiber->context);
     for (size_t i = first; i < fiber->value_count; i++) {
-        vector = core_vector_append(vector, fiber->values[i]);
+        vector = core_vector_append(fiber->context, vector, fiber->values[i]);
     }
     fiber->value_count = first;
     core_drop_values(fiber, first - 1);
@@ -277,10 +277,10 @@ static enum step finish_again(struct evaluator *evaluator) {
     const struct node *loop = activation->loop->first.as.list;
     core_retain_object(activation->loop_scope);
     size_t count = fiber->value_count - activation->base;
-    struct frame *scope = core_frame_new(activation->loop_scope, count);
+    struct frame *scope = core_frame_new(fiber->context, activation->loop_scope, count);
     memcpy(scope->slots, fiber->values + activation->base, count * sizeof scope->slots[0]);
     fiber->value_count = activation->base;
-    core_release_object(activation->scope);
+    core_release_object(fiber->context, activation->scope);
     activation->scope = scope;
     replace(activation, activation->loop);
     return start_body(evaluator, loop->rest->rest);
@@ -310,7 +310,7 @@ static enum step start_all(struct evaluator *evaluator, enum work work,
 
 /* The items of a vector become a list, which gives them positions and is the first value. */
 static enum step start_vector(struct evaluator *evaluator, const struct vector *form) {
-    struct node *items = core_vector_to_list(form);
+    struct node *items = core_vector_to_list(NULL, form);
     core_keep_value(evaluator->fiber, core_list(items));
     return start_all(evaluator, WORK_VECTOR, items);
 }
@@ -356,7 +356,7 @@ static enum step call_native(struct evaluator *evaluator, istle_function *native
     for (size_t i = 0; i < count; i++) {
         arguments[i] = core_handle(context, fiber->values[base + 1 + i]);
     }
-    core_release(fiber->values[base]);
+    core_release(context, fiber->values[base]);
     fiber->value_count = base;
     istle_value handle = istle_nil(context);
     core_clear_fault(context);
@@ -393,18 +393,18 @@ static enum step call_core(struct evaluator *evaluator, core_native *function, s
     for (size_t i = 0; i < count; i++) { /* few, so a loop is cheaper than memcpy */
         arguments[i] = fiber->values[base + 1 + i];
     }
-    core_release(fiber->values[base]);
+    core_release(context, fiber->values[base]);
     fiber->value_count = base;
     struct value result = core_nil();
     istle_status status = function(context, count, arguments, &result);
     for (size_t i = 0; i < count; i++) {
-        core_release(arguments[i]);
+        core_release(context, arguments[i]);
     }
     if (arguments != few) {
         istle_free(arguments);
     }
     if (status != ISTLE_OK) {
-        core_release(result);
+        core_release(context, result);
         if (context->fault == NULL) {
             core_fault(context, "function faulted without a message");
         }
@@ -414,7 +414,7 @@ static enum step call_core(struct evaluator *evaluator, core_native *function, s
         return STEP_FAULT;
     }
     if (fiber->state != FIBER_RUNNING) {
-        core_release(result);
+        core_release(context, result);
         return STEP_PAUSE;
     }
     return give(evaluator, result);
@@ -442,8 +442,8 @@ static enum step call(struct evaluator *evaluator) {
     activation->running = function;
     activation->place = INSIDE_FUNCTION;
     enum step step = start_body(evaluator, function->body);
-    core_release_object(previous_scope);
-    core_release_object(previous_running);
+    core_release_object(fiber->context, previous_scope);
+    core_release_object(fiber->context, previous_running);
     return step;
 }
 
@@ -467,7 +467,7 @@ static enum step finish_try(struct evaluator *evaluator, struct value value) {
         return leave_function(evaluator, value);
     }
     core_fault_uncaught(evaluator->context, value);
-    core_release(value);
+    core_release(NULL, value);
     return STEP_FAULT;
 }
 
@@ -475,7 +475,7 @@ static enum step choose(struct evaluator *evaluator, struct value condition) {
     struct activation *activation = innermost(evaluator);
     const struct node *branches = activation->at->first.as.list->rest->rest;
     const struct node *branch = core_is_true(condition) ? branches : branches->rest;
-    core_release(condition);
+    core_release(NULL, condition);
     if (branch == NULL) {
         return give(evaluator, core_nil());
     }
@@ -519,7 +519,7 @@ static enum step receive(struct evaluator *evaluator) {
         return give(evaluator, value);
     case WORK_LET:
         /* Each name has a frame of its own, made after its value, which cannot keep it. */
-        activation->scope = core_frame_new(activation->scope, 1);
+        activation->scope = core_frame_new(NULL, activation->scope, 1);
         activation->scope->slots[0] = value;
         activation->next = activation->next->rest->rest;
         return bind_names(evaluator);

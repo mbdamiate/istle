@@ -277,7 +277,7 @@ static struct string *join_tokens(const struct tokens *tokens) {
     for (size_t i = 0; i < tokens->count; i++) {
         length += tokens->items[i].length;
     }
-    struct string *joined = core_string_new(length);
+    struct string *joined = core_string_new(NULL, length);
     char *end = joined->bytes;
     for (size_t i = 0; i < tokens->count; i++) {
         memcpy(end, tokens->items[i].bytes, tokens->items[i].length);
@@ -358,7 +358,7 @@ static istle_status read_any_module(istle_context *context, const char *path, vo
     }
     struct string *text = make_program();
     *source = istle_buffer(context, text->bytes, text->length);
-    core_release_object(text);
+    core_release_object(context, text);
     return ISTLE_OK;
 }
 
@@ -545,7 +545,7 @@ static void keep(istle_context *context, size_t index, istle_value value, struct
     char name[8];
     snprintf(name, sizeof name, "v%zu", index);
     require(istle_global_define(context, name, value) == ISTLE_OK, "cannot define a name");
-    core_release(*text);
+    core_release(context, *text);
     *text = core_to_text(value->value);
 }
 
@@ -579,12 +579,12 @@ static void run_calls(bool verbose) {
             require(istle_global_get(context, name, &value) == ISTLE_OK, "a name is gone");
             struct value text = core_to_text(value->value);
             require(core_equal(text, texts[i]), "a value has changed");
-            core_release(text);
+            core_release(context, text);
         }
         istle_scope_close(context, scope);
     }
     for (size_t i = 0; i < VALUES; i++) {
-        core_release(texts[i]);
+        core_release(context, texts[i]);
     }
     istle_context_destroy(context);
 }
@@ -594,7 +594,7 @@ static void run_calls(bool verbose) {
 static struct value random_text(istle_type type) {
     struct value text = {.type = type};
     if (type == ISTLE_BUFFER) {
-        text.as.string = core_string_new(below(20));
+        text.as.string = core_string_new(NULL, below(20));
         for (size_t i = 0; i < text.as.string->length; i++) {
             text.as.string->bytes[i] = (char)next_random();
         }
@@ -619,7 +619,7 @@ static struct value random_text(istle_type type) {
             length += size;
         }
     }
-    text.as.string = core_string_new(length);
+    text.as.string = core_string_new(NULL, length);
     memcpy(text.as.string->bytes, bytes, length);
     return text;
 }
@@ -648,35 +648,36 @@ static struct value random_collection(istle_context *context, bool quoted, size_
     if (quoted && choice == 0) {
         struct node *list = NULL;
         for (; count > 0; count--) {
-            list = core_node_new(random_value(context, quoted, depth - 1), list);
+            list = core_node_new(context, random_value(context, quoted, depth - 1), list);
         }
         return core_list(list);
     }
     if (choice == 1) {
-        struct table *table = core_table_new(&context->seed);
+        struct table *table = core_table_new(context, &context->seed);
         for (; !quoted && count > 0; count--) {
             struct value key = random_value(context, quoted, depth - 1);
-            table = core_table_put(table, key, random_value(context, quoted, depth - 1));
+            table = core_table_put(context, table, key, random_value(context, quoted, depth - 1));
         }
         if (!quoted) {
             return core_table(table);
         }
-        core_release_object(table);
+        core_release_object(context, table);
     }
     if (choice == 2 && below(2) == 0) {
         struct value kind = random_name(context, ISTLE_KEYWORD);
         struct value message = random_text(ISTLE_STRING);
-        struct table *table = core_table_new(&context->seed);
-        struct value details = core_table(core_table_put(table, random_name(context, ISTLE_KEYWORD),
-                                                         random_value(context, quoted, depth - 1)));
+        struct table *table = core_table_new(context, &context->seed);
+        struct value details =
+            core_table(core_table_put(context, table, random_name(context, ISTLE_KEYWORD),
+                                      random_value(context, quoted, depth - 1)));
         struct value error = core_error(kind, message, below(2) == 0 ? &details : NULL);
-        core_release(message);
-        core_release(details);
+        core_release(context, message);
+        core_release(context, details);
         return error;
     }
-    struct vector *vector = core_vector_new();
+    struct vector *vector = core_vector_new(context);
     for (; count > 0; count--) {
-        vector = core_vector_append(vector, random_value(context, quoted, depth - 1));
+        vector = core_vector_append(context, vector, random_value(context, quoted, depth - 1));
     }
     return core_vector(vector);
 }
@@ -714,7 +715,7 @@ static struct string *run_value(void) {
     bool quoted = below(2) == 0;
     struct value value = random_value(context, quoted, 5);
     struct value text = core_to_text(value);
-    struct string *source = core_string_new(text.as.string->length + (quoted ? 1 : 0));
+    struct string *source = core_string_new(context, text.as.string->length + (quoted ? 1 : 0));
     source->bytes[0] = '\'';
     memcpy(source->bytes + (quoted ? 1 : 0), text.as.string->bytes, text.as.string->length);
     istle_value result;
@@ -725,8 +726,8 @@ static struct string *run_value(void) {
     require(core_equal(value, result->value), "a value was read back as another one");
     require(core_hash(&context->seed, value) == core_hash(&context->seed, result->value),
             "equal values have different hashes");
-    core_release(value);
-    core_release(text);
+    core_release(context, value);
+    core_release(context, text);
     istle_context_destroy(context);
     return source;
 }
@@ -1190,7 +1191,7 @@ static void run_seed(uint64_t seed, bool verbose) {
     alarm(is_program(seed) ? LONGEST_PROGRAM : LONGEST);
     if (seed % 4 == 0) {
         for (int i = 0; i < 10; i++) {
-            core_release_object(run_value());
+            core_release_object(NULL, run_value());
             run_json();
         }
         run_http();
@@ -1204,7 +1205,7 @@ static void run_seed(uint64_t seed, bool verbose) {
     }
     struct string *source = make_program();
     run_program(source);
-    core_release_object(source);
+    core_release_object(NULL, source);
 }
 
 static void report(const char *executable, uint64_t seed, int status) {
@@ -1224,7 +1225,7 @@ static void report(const char *executable, uint64_t seed, int status) {
         fclose(file);
         fprintf(stderr, "fuzz: the program is in %s\n", path);
     }
-    core_release_object(source);
+    core_release_object(NULL, source);
     istle_free(path);
 }
 

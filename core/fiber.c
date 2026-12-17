@@ -141,7 +141,7 @@ struct value core_fiber_free(struct fiber *fiber) {
         while (*tail != NULL) {
             tail = &(*tail)->rest;
         }
-        *tail = core_node_new(result, NULL);
+        *tail = core_node_new(fiber->context, result, NULL);
         (*tail)->position = fiber->origin.position;
         result = core_nil();
     }
@@ -163,11 +163,11 @@ void core_fibers_destroy(istle_context *context) {
         core_unwind(context, fiber);
         fiber->state = FIBER_FAULTED;
         fiber->result = core_nil();
-        core_release(result);
+        core_release(context, result);
         if (unfinished) {
-            core_release_object(fiber);
+            core_release_object(context, fiber);
         }
-        core_release_object(fiber);
+        core_release_object(context, fiber);
     }
     for (size_t i = 0; i < context->watch_capacity; i++) {
         istle_free(context->watches[i]);
@@ -188,7 +188,7 @@ istle_status core_check_lost_errors(istle_context *context) {
     lost->rest = NULL;
     core_fault_uncaught(context, lost->first);
     core_locate_fault(context, lost->position);
-    core_release_object(lost);
+    core_release_object(context, lost);
     return ISTLE_FAULT;
 }
 
@@ -302,7 +302,7 @@ static istle_status pause_call(istle_context *context, struct resource *stream,
     if (pause_for(context, fiber, stream, wait) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    core_prepare_call(fiber, core_function(core_function_new(next, NULL, NULL, NULL)));
+    core_prepare_call(fiber, core_function(core_function_new(context, next, NULL, NULL, NULL)));
     for (size_t i = 0; i < count; i++) {
         core_prepare_argument(fiber, core_retain(arguments[i]->value));
     }
@@ -433,7 +433,7 @@ static void finish(struct fiber *fiber) {
     while (fiber->waiters.first != NULL) {
         core_fiber_wake(fiber->waiters.first);
     }
-    core_release_object(fiber);
+    core_release_object(fiber->context, fiber);
 }
 
 /* The current fault comes before any that the event loop may give. */
@@ -537,7 +537,7 @@ istle_status core_fiber_run(istle_context *context, struct fiber *fiber, const c
         *result = fiber->result;
         fiber->result = core_nil();
     }
-    core_release_object(fiber);
+    core_release_object(context, fiber);
     return status;
 }
 
@@ -558,7 +558,7 @@ istle_status istle_wait_for(istle_context *context, const istle_wait *wait) {
     istle_status status = pause_for(context, fiber, NULL, wait);
     core_retain_object(fiber);
     status = run_until_end(context, fiber, status);
-    core_release_object(fiber);
+    core_release_object(context, fiber);
     context->depth--;
     return status;
 }
@@ -657,7 +657,8 @@ istle_status core_wait(istle_context *context, size_t count, const istle_value *
     }
     /* Calls this again when the fiber has ended. */
     struct fiber *current = context->current;
-    core_prepare_call(current, core_function(core_function_new(core_wait, NULL, NULL, NULL)));
+    core_prepare_call(current,
+                      core_function(core_function_new(context, core_wait, NULL, NULL, NULL)));
     core_prepare_argument(current, core_retain(awaited));
     current->state = FIBER_WAITING;
     core_fiber_enqueue(&fiber->waiters, current);
@@ -681,7 +682,8 @@ istle_status core_pause(istle_context *context, size_t count, const istle_value 
         return core_fault(context, "pause: expected no arguments, got %zu", count);
     }
     struct fiber *fiber = context->current;
-    core_prepare_call(fiber, core_function(core_function_new(finish_pause, NULL, NULL, NULL)));
+    core_prepare_call(fiber,
+                      core_function(core_function_new(context, finish_pause, NULL, NULL, NULL)));
     core_fiber_start(fiber);
     return ISTLE_OK;
 }

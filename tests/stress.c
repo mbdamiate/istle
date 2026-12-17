@@ -502,11 +502,11 @@ enum { KEYS = 40000, TABLE_STEPS = 3000000, SNAPSHOTS = 4 };
 static struct value make_key(uint32_t key) {
     char text[32];
     int length = snprintf(text, sizeof text, "key %u", key);
-    struct string *string = core_string_new((size_t)length);
+    struct string *string = core_string_new(NULL, (size_t)length);
     memcpy(string->bytes, text, (size_t)length);
     switch (key % 4) {
     case 0:
-        core_release_object(string);
+        core_release_object(NULL, string);
         return core_integer((int64_t)key << 30);
     case 1:
         return core_string(string);
@@ -514,7 +514,8 @@ static struct value make_key(uint32_t key) {
         return core_buffer(string);
     default:
         return core_vector(core_vector_append(
-            core_vector_append(core_vector_new(), core_string(string)), core_integer(key)));
+            NULL, core_vector_append(NULL, core_vector_new(NULL), core_string(string)),
+            core_integer(key)));
     }
 }
 
@@ -523,7 +524,7 @@ static bool table_matches(const struct table *table, const int64_t *model) {
     for (uint32_t i = 0; i < KEYS; i++) {
         struct value key = make_key(i);
         const struct value *value = core_table_get(table, key);
-        core_release(key);
+        core_release(NULL, key);
         expected += model[i] >= 0 ? 1 : 0;
         if (value == NULL ? model[i] >= 0 : value->as.vector->length != (size_t)model[i]) {
             return false;
@@ -543,7 +544,7 @@ static void test_table(void) {
     struct table *tables[SNAPSHOTS];
     int64_t *model = models[SNAPSHOTS];
     const struct hash_seed seed = {.first = 1, .second = 2};
-    struct table *table = core_table_new(&seed);
+    struct table *table = core_table_new(NULL, &seed);
     for (size_t i = 0; i < KEYS; i++) {
         model[i] = -1;
     }
@@ -558,24 +559,24 @@ static void test_table(void) {
         struct value key = make_key(index);
         /* Grows in the first half and shrinks in the second. */
         if (below(4) < (step < TABLE_STEPS / 2 ? 3u : 1u)) {
-            struct vector *value = core_vector_new();
+            struct vector *value = core_vector_new(NULL);
             int64_t length = below(3);
             for (int64_t i = 0; i < length; i++) {
-                value = core_vector_append(value, core_retain(key));
+                value = core_vector_append(NULL, value, core_retain(key));
             }
-            table = core_table_put(table, key, core_vector(value));
+            table = core_table_put(NULL, table, key, core_vector(value));
             model[index] = length;
         } else {
-            table = core_table_remove(table, key);
+            table = core_table_remove(NULL, table, key);
             model[index] = -1;
-            core_release(key);
+            core_release(NULL, key);
         }
     }
     CHECK(table_matches(table, model));
-    core_release_object(table);
+    core_release_object(NULL, table);
     for (size_t i = 0; i < SNAPSHOTS; i++) { /* the later changes did not touch them */
         CHECK(table_matches(tables[i], models[i]));
-        core_release_object(tables[i]);
+        core_release_object(NULL, tables[i]);
     }
 }
 
@@ -607,7 +608,7 @@ static bool vector_matches(const struct vector_model *model) {
 
 static void test_vector(void) {
     const size_t size = VECTOR_STEPS * sizeof(int64_t);
-    struct vector_model model = {.vector = core_vector_new(), .items = istle_allocate(size)};
+    struct vector_model model = {.vector = core_vector_new(NULL), .items = istle_allocate(size)};
     struct vector_model snapshots[SNAPSHOTS];
     for (int step = 0; step < VECTOR_STEPS; step++) {
         if (step % (VECTOR_STEPS / SNAPSHOTS) == VECTOR_STEPS / SNAPSHOTS / 2) {
@@ -621,24 +622,24 @@ static void test_vector(void) {
         size_t length = model.end - model.start;
         if (choice < 4 || length == 0) {
             model.items[model.end++] = step;
-            model.vector = core_vector_append(model.vector, core_integer(step));
+            model.vector = core_vector_append(NULL, model.vector, core_integer(step));
         } else if (choice < 7) {
             size_t index = below((uint32_t)length);
             model.items[model.start + index] = step;
-            model.vector = core_vector_put(model.vector, index, core_integer(step));
+            model.vector = core_vector_put(NULL, model.vector, index, core_integer(step));
         } else {
-            struct vector *rest = core_vector_rest(model.vector);
-            core_release_object(model.vector);
+            struct vector *rest = core_vector_rest(NULL, model.vector);
+            core_release_object(NULL, model.vector);
             model.vector = rest;
             model.start++;
         }
     }
     CHECK(vector_matches(&model));
-    core_release_object(model.vector);
+    core_release_object(NULL, model.vector);
     istle_free(model.items);
     for (size_t i = 0; i < SNAPSHOTS; i++) {
         CHECK(vector_matches(&snapshots[i]));
-        core_release_object(snapshots[i].vector);
+        core_release_object(NULL, snapshots[i].vector);
         istle_free(snapshots[i].items);
     }
 }

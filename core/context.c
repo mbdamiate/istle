@@ -73,7 +73,7 @@ void core_define(struct symbol *symbol, struct value value) {
     symbol->global = value;
     symbol->defined = true;
     symbol->macro = false;
-    core_release(previous);
+    core_release(NULL, previous);
 }
 
 void core_define_macro(struct symbol *symbol, struct value function) {
@@ -83,13 +83,13 @@ void core_define_macro(struct symbol *symbol, struct value function) {
 
 void core_define_native(istle_context *context, const char *name, istle_function *function) {
     struct symbol *symbol = core_intern(context, name, strlen(name));
-    core_define(symbol, core_function(core_function_new(function, NULL, NULL, NULL)));
+    core_define(symbol, core_function(core_function_new(context, function, NULL, NULL, NULL)));
     symbol->shared = true;
 }
 
 void core_define_core(istle_context *context, const char *name, core_native *function) {
     struct symbol *symbol = core_intern(context, name, strlen(name));
-    struct function *made = core_function_new(NULL, NULL, NULL, NULL);
+    struct function *made = core_function_new(context, NULL, NULL, NULL, NULL);
     made->core = function;
     core_define(symbol, core_function(made));
     symbol->shared = true;
@@ -129,7 +129,7 @@ void istle_scope_close(istle_context *context, istle_scope scope) {
     for (;;) {
         struct slot_chunk *chunk = context->slots;
         while (chunk->used > 0 && chunk->before + chunk->used > scope) {
-            core_release(chunk->slots[--chunk->used].value);
+            core_release(context, chunk->slots[--chunk->used].value);
         }
         if (chunk->before <= scope || chunk->previous == NULL) {
             return;
@@ -171,7 +171,7 @@ void istle_unpin(istle_value pinned) {
     struct value value = pin->slot.value;
     unlink_pin(pin);
     istle_free(pin);
-    core_release(value); /* last, as it may release a resource that unpins others */
+    core_release(NULL, value); /* last, as it may release a resource that unpins others */
 }
 
 /*
@@ -185,7 +185,7 @@ static void empty_pins(istle_context *context, struct pin **emptied) {
         pin->slot.value = core_nil();
         unlink_pin(pin);
         link_pin(emptied, pin);
-        core_release(value);
+        core_release(context, value);
     }
 }
 
@@ -310,7 +310,7 @@ void istle_context_destroy(istle_context *context) {
         while (symbol != NULL) {
             struct symbol *next = symbol->next;
             if (symbol->defined) {
-                core_release(symbol->global);
+                core_release(context, symbol->global);
             }
             istle_free(symbol);
             symbol = next;
@@ -319,7 +319,7 @@ void istle_context_destroy(istle_context *context) {
     while (emptied != NULL) {
         istle_unpin(&emptied->slot);
     }
-    core_release_object(context->lost_errors); /* after everything that may end a fiber */
+    core_release_object(context, context->lost_errors); /* after everything that may end a fiber */
     core_modules_destroy(context);
     while (context->plugins != NULL) {
         struct plugin *next = context->plugins->next;
@@ -328,5 +328,6 @@ void istle_context_destroy(istle_context *context) {
     }
     istle_free(context->buckets);
     istle_free(context->fault);
+    core_pools_destroy(context); /* last, as everything before may give objects back */
     istle_free(context);
 }

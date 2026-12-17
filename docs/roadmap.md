@@ -36,6 +36,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P25 Documentation | P24 | **Done (2026-12-16)** |
 | P26 Performance | P25, ADR-032 | **Done (2026-12-16)** |
 | P27 Execution | P26, ADR-033 | **Done (2026-12-16)** |
+| P28 Memory | P27, ADR-034 | **Done (2026-12-16)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -480,14 +481,51 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 - `make test` passes on both evaluators, and a minute of `make fuzz` finds no difference between them.
 - *Istle Benchmarks* records the new results, where the time goes now, and the next targets.
 
+## P28 Memory
+
+**Goal:** cut the time that allocation and reference counting take, from what *Istle Benchmarks* found after P27 (ADR-034).
+
+**Scope,** in this order, one commit each, with `make bench` after each:
+
+1. Pools for the small objects of the core, kept by the context, which releasing a value reaches.
+2. An intermediate tree between the resolved copy and the bytecode, from which the instructions are written, with nothing else changed.
+3. Taking a local value out of its frame at its last use, so that an update in a loop finds a single reference and reuses its nodes in place (ADR-005).
+4. Direct calls to the functions of the core, which check that the global still holds the function.
+
+- Nothing visible changes, and `include/istle.h` does not change. The oracle checks the machine, as in P27 (ADR-033).
+- `make bench` also shows the peak of memory of each program.
+- Left out: folding constants, a linear intermediate representation, and pools for what plugins allocate.
+
+**Done when:**
+
+- `calls.ist` is at least 2.4 times and `loop.ist` at least 2.5 times as fast as after P26; `collections.ist` is at least 1.5 times and `json.ist` at least 10% faster than after P27. Each is measured side by side on the same machine, and no benchmark is slower than after P27.
+- The peak of memory of each benchmark is at most 10% above that after P27.
+- `make test` passes on both evaluators, and a minute of `make fuzz` finds no difference between them.
+- *Istle Benchmarks* records the new results, where the time goes now, and the next targets.
+
+`json.ist` was to be 15% faster, and was 13%: what is left of its time is mostly the JSON plugin and the handles of the plugin API, not the allocation of the core.
+
 ## Draft phases
 
-### P28 Memory
+### P29 SQLite
 
-**Goal:** cut the time that allocation and reference counting take, from what *Istle Benchmarks* found after P27.
+**Goal:** a `sqlite` plugin that opens databases and runs statements from fibers, without blocking the event loop (ADR-007).
 
-- An intermediate representation between the resolved copy and the bytecode, with optimizations from the start: moving a local value at its last use, so that an update in a loop finds a single reference and reuses its nodes in place (ADR-005); constants; and direct calls to the functions of the core.
-- Pools for the small objects of the core, kept by the context, frames of calls among them. A prototype that reused frames during P27 made `calls.ist` 2.4 times and `loop.ist` 2.5 times as fast as after P26.
-- The oracle checks it, as in P27 (ADR-033).
+- A database is a resource (ADR-015) that `database-open` gives and `close` ends. `query` gives a vector of rows, each a table from column names to values, and `execute` gives the count of rows changed. Statements take parameters bound to values, never text joined into them.
+- INTEGER, REAL, TEXT, BLOB and NULL become integers, floats, strings, buffers and nil, and back.
+- Each connection runs its statements on a thread of its own, and the fiber waits on a pipe that the thread writes when a statement ends, as name lookups do in the `networking` plugin. A fiber that waits never holds the event loop.
+- Failures of SQLite, such as a broken constraint or a busy database, are errors (ADR-006); using the plugin wrongly is a fault.
+- SQLite allocates through the core allocator, with `SQLITE_CONFIG_MALLOC`.
+- A new dependency: the SQLite of the system, linked with `-lsqlite3`, recorded in *Istle Tech Stack* as OpenSSL is (ADR-029). An ADR records the thread of each connection and the dependency.
+- Tests in a temporary directory, a case of the fuzzer that runs random statements, and every function in *Istle Reference*.
+
+### P30 Plugin gaps
+
+**Goal:** close the gaps that earlier phases left out of the bundled plugins and that real programs run into.
+
+- **Limits of time and cancelling fibers:** a limit for `wait`, so that a fiber stops waiting on a stalled stream or channel, and cancelling a fiber, which ends its waits and frees what it holds. P11 left both out. They change how fibers wait (ADR-008), so an ADR records them.
+- **Connections:** ending only the writing side of a connection, so that the other side reads the end while it can still answer, and the address of who connected. P14 left both out.
+- **Randomness:** shuffling a sequence, and repeating a sequence of random values from a seed, for tests and simulations. P12 left both out.
+- Each new function goes into *Istle Reference*, with tests, and with a case of the fuzzer where it can fail.
 
 Windows, an open item of *Istle Tech Stack*, can be taken up at any time.

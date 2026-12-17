@@ -281,6 +281,7 @@ struct cell {
 enum instruction_operation {
     OPERATION_CONSTANT,      /* gives constant a */
     OPERATION_LOCAL,         /* gives the local name a frames out, plus one, in slot b */
+    OPERATION_MOVE,          /* the same, at its last use: takes it out of the frame, leaving nil */
     OPERATION_GLOBAL,        /* gives the global name, the symbol in constant a */
     OPERATION_CALLEE,        /* the same for the function of a call of c arguments, checked */
     OPERATION_POSITION,      /* never runs: holds the position of the name of the one before */
@@ -288,6 +289,10 @@ enum instruction_operation {
                                 by the symbol in constant a, unless a is CORE_NO_NAME */
     OPERATION_CALL,          /* calls the function below a arguments */
     OPERATION_TAIL_CALL,     /* the same, in place of the current call (ADR-012) */
+    OPERATION_CORE_CALLEE,   /* as callee, but if the symbol in constant a still holds the function
+                                of the core in constant a + 1, gives nil, unchecked (ADR-034) */
+    OPERATION_CORE_CALL,     /* calls that function directly below a arguments if nil is there, or
+                                else as call; the same as a tail call if b */
     OPERATION_RETURN,        /* ends the current call with the value */
     OPERATION_JUMP,          /* goes on at instruction a */
     OPERATION_JUMP_IF_FALSE, /* takes the value, and goes on at a if it is false or nil */
@@ -469,6 +474,23 @@ struct module {
 
 /* --- Context --- */
 
+/*
+ * Pools of small objects of the core (ADR-034): one for each size, in steps of CORE_POOL_STEP
+ * bytes, each a list of freed objects of at least that size.
+ */
+#define CORE_POOL_STEP 16
+#define CORE_POOL_COUNT 16 /* up to 256 bytes */
+#define CORE_POOL_LIMIT 256
+
+struct pooled {
+    struct pooled *next;
+};
+
+struct pool {
+    struct pooled *first;
+    uint32_t count;
+};
+
 struct istle_slot {
     struct value value;
 };
@@ -536,6 +558,7 @@ struct istle_context {
     struct node *lost_errors;
 
     struct state_link *states; /* every cell and channel that still exists */
+    struct pool pools[CORE_POOL_COUNT];
 
     istle_module_reader *module_reader; /* NULL when there is none */
     void *module_reader_data;
@@ -606,23 +629,44 @@ static inline struct value core_channel(struct channel *channel) {
 }
 
 /* The constructors below take over the references they are given. */
-struct string *core_string_new(size_t length); /* the caller fills in the bytes */
+struct string *core_string_new(istle_context *context,
+                               size_t length); /* the caller fills in the bytes */
 
 /*
  * A buffer of the bytes of the first one followed by more, which the caller writes at the end. When
  * the first ends where its storage ends and there is room, the new one shares the storage.
  */
-struct string *core_buffer_extend(const struct string *first, size_t more);
-struct node *core_node_new(struct value first, struct node *rest);
-struct frame *core_frame_new(struct frame *parent, size_t count); /* takes over the parent */
+struct string *core_buffer_extend(istle_context *context, const struct string *first, size_t more);
+struct node *core_node_new(istle_context *context, struct value first, struct node *rest);
+struct frame *core_frame_new(istle_context *context, struct frame *parent,
+                             size_t count); /* takes over the parent */
 
 /* The same, with the values given, which it takes over. */
-struct frame *core_frame_from(struct frame *parent, size_t count, const struct value *values);
-struct function *core_function_new(istle_function *native, struct node *parameters,
-                                   struct node *body, struct frame *scope);
+struct frame *core_frame_from(istle_context *context, struct frame *parent, size_t count,
+                              const struct value *values);
+struct function *core_function_new(istle_context *context, istle_function *native,
+                                   struct node *parameters, struct node *body, struct frame *scope);
 
-/* Frees the object, whose last reference this was, and releases what it refers to. */
-void core_release_last(void *object);
+/*
+ * Memory for an object of the core of this size, from a pool of the context when there is one. The
+ * context may be NULL, and so may the memory given back.
+ */
+void *core_allocate_object(istle_context *context, size_t size);
+
+/* Moves an object of the core to memory of another size, as istle_reallocate does. */
+void *core_resize_object(istle_context *context, void *memory, size_t size, size_t new_size);
+
+/* Gives back memory of at least this size, to a pool of the context if it has room. */
+void core_free_object(istle_context *context, void *memory, size_t size);
+
+/* Frees every object in the pools of the context. */
+void core_pools_destroy(istle_context *context);
+
+/*
+ * Frees the object, whose last reference this was, and releases what it refers to. Releasing takes
+ * the context of the value, so that what it frees goes back to the pools; NULL frees it at once.
+ */
+void core_release_last(istle_context *context, void *object);
 
 /* Both ignore NULL. Inline, as the evaluator retains and releases at every step. */
 static inline void core_retain_object(void *object) {
@@ -631,7 +675,7 @@ static inline void core_retain_object(void *object) {
     }
 }
 
-static inline void core_release_object(void *object) {
+static inline void core_release_object(istle_context *context, void *object) {
     struct object *counted = object;
     if (counted == NULL) {
         return;
@@ -640,7 +684,7 @@ static inline void core_release_object(void *object) {
         counted->references--;
         return;
     }
-    core_release_last(counted);
+    core_release_last(context, counted);
 }
 
 /* The types whose values have an object, which the empty list does not. */
@@ -664,10 +708,10 @@ static inline struct value core_retain(struct value value) {
     return value;
 }
 
-static inline void core_release(struct value value) {
+static inline void core_release(istle_context *context, struct value value) {
     struct object *object = core_counted_object(value);
     if (object != NULL) {
-        core_release_object(object);
+        core_release_object(context, object);
     }
 }
 
@@ -688,7 +732,8 @@ enum special_form core_special(struct value form);
 /* Whether the parameter is (rest name), which takes the remaining arguments. */
 bool core_is_rest_parameter(const istle_context *context, struct value parameter);
 
-struct node *core_list_copy(const struct node *list); /* with the positions */
+struct node *core_list_copy(istle_context *context,
+                            const struct node *list); /* with the positions */
 
 /* Takes the next element, without a reference to it. Returns whether there was one. */
 bool core_cursor_next(struct cursor *cursor, struct value *element);
@@ -703,27 +748,30 @@ size_t core_utf8_prefix(const char *bytes, size_t length);
  * vector.c: updates take over the vector and the item, and return the new vector. They reuse
  * whatever nothing else refers to.
  */
-struct vector *core_vector_new(void);
-struct vector *core_vector_append(struct vector *vector, struct value item);
-struct vector *core_vector_put(struct vector *vector, size_t index, struct value item);
+struct vector *core_vector_new(istle_context *context);
+struct vector *core_vector_append(istle_context *context, struct vector *vector, struct value item);
+struct vector *core_vector_put(istle_context *context, struct vector *vector, size_t index,
+                               struct value item);
 
 /* The index must exist. Gives no reference to the item. */
 struct value core_vector_get(const struct vector *vector, size_t index);
 
 /* A new vector with all but the first item, if any, which shares the tree of this one. */
-struct vector *core_vector_rest(const struct vector *vector);
+struct vector *core_vector_rest(istle_context *context, const struct vector *vector);
 
 /* These copy the positions too. */
-struct vector *core_vector_from_list(const struct node *list);
-struct node *core_vector_to_list(const struct vector *vector);
+struct vector *core_vector_from_list(istle_context *context, const struct node *list);
+struct node *core_vector_to_list(istle_context *context, const struct vector *vector);
 
 struct vector_cursor core_vector_cursor(const struct vector *vector);
 const struct value *core_vector_next(struct vector_cursor *cursor); /* NULL at the end */
 
 /* table.c: updates work like those of vectors, except that core_table_remove only reads the key. */
-struct table *core_table_new(const struct hash_seed *seed); /* which must outlive it */
-struct table *core_table_put(struct table *table, struct value key, struct value value);
-struct table *core_table_remove(struct table *table, struct value key);
+struct table *core_table_new(istle_context *context,
+                             const struct hash_seed *seed); /* which must outlive it */
+struct table *core_table_put(istle_context *context, struct table *table, struct value key,
+                             struct value value);
+struct table *core_table_remove(istle_context *context, struct table *table, struct value key);
 
 /* NULL when the table does not have the key. */
 const struct value *core_table_get(const struct table *table, struct value key);
@@ -736,6 +784,10 @@ bool core_table_candidate(const struct table *table, struct value key, struct pa
 
 struct table_cursor core_table_cursor(const struct table *table);
 bool core_table_next(struct table_cursor *cursor, struct pair *pair); /* false at the end */
+
+/* The memory of a node, as release gives it back. */
+size_t core_vector_node_size(const struct vector_node *node);
+size_t core_table_node_size(const struct object *node);
 
 /* Visits every object that a node refers to, and NULL where there is none. */
 void core_table_node_visit(struct object *node, void (*visit)(void *object, void *data),

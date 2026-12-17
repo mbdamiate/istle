@@ -97,7 +97,7 @@ static istle_status rest(istle_context *context, size_t count, struct value *arg
     }
     struct value sequence = arguments[0];
     if (sequence.type == ISTLE_VECTOR) {
-        *result = core_vector(core_vector_rest(sequence.as.vector));
+        *result = core_vector(core_vector_rest(context, sequence.as.vector));
         return ISTLE_OK;
     }
     const struct node *list = sequence.as.list;
@@ -106,11 +106,12 @@ static istle_status rest(istle_context *context, size_t count, struct value *arg
 }
 
 /* A tree that grows to the right has no room at the front, so this copies the vector. */
-static struct vector *prepend_to_vector(struct value element, struct value sequence) {
+static struct vector *prepend_to_vector(istle_context *context, struct value element,
+                                        struct value sequence) {
     struct cursor cursor = core_cursor(sequence);
-    struct vector *vector = core_vector_new();
+    struct vector *vector = core_vector_new(context);
     do {
-        vector = core_vector_append(vector, core_retain(element));
+        vector = core_vector_append(context, vector, core_retain(element));
     } while (core_cursor_next(&cursor, &element));
     return vector;
 }
@@ -124,23 +125,24 @@ static istle_status prepend(istle_context *context, size_t count, struct value *
     struct value element = arguments[0];
     struct value sequence = arguments[1];
     if (sequence.type == ISTLE_VECTOR) {
-        *result = core_vector(prepend_to_vector(element, sequence));
+        *result = core_vector(prepend_to_vector(context, element, sequence));
         return ISTLE_OK;
     }
     core_retain(element);
     core_retain(sequence);
-    *result = core_list(core_node_new(element, sequence.as.list));
+    *result = core_list(core_node_new(context, element, sequence.as.list));
     return ISTLE_OK;
 }
 
 /* A list that also has the element at the end, which takes a copy. */
-static struct node *append_to_list(const struct node *list, struct value element) {
-    struct node *first = core_list_copy(list);
+static struct node *append_to_list(istle_context *context, const struct node *list,
+                                   struct value element) {
+    struct node *first = core_list_copy(context, list);
     struct node **tail = &first;
     while (*tail != NULL) {
         tail = &(*tail)->rest;
     }
-    *tail = core_node_new(core_retain(element), NULL);
+    *tail = core_node_new(context, core_retain(element), NULL);
     return first;
 }
 
@@ -152,12 +154,12 @@ static istle_status append(istle_context *context, size_t count, struct value *a
     }
     struct value element = arguments[1];
     if (arguments[0].type == ISTLE_LIST) {
-        struct node *list = append_to_list(arguments[0].as.list, element);
+        struct node *list = append_to_list(context, arguments[0].as.list, element);
         *result = core_list(list);
         return ISTLE_OK;
     }
     struct vector *vector = take(&arguments[0]).as.vector;
-    *result = core_vector(core_vector_append(vector, core_retain(element)));
+    *result = core_vector(core_vector_append(context, vector, core_retain(element)));
     return ISTLE_OK;
 }
 
@@ -166,7 +168,7 @@ static istle_status list(istle_context *context, size_t count, struct value *arg
     (void)context;
     struct node *node = NULL;
     while (count > 0) {
-        node = core_node_new(core_retain(arguments[--count]), node);
+        node = core_node_new(context, core_retain(arguments[--count]), node);
     }
     *result = core_list(node);
     return ISTLE_OK;
@@ -175,9 +177,9 @@ static istle_status list(istle_context *context, size_t count, struct value *arg
 static istle_status vector(istle_context *context, size_t count, struct value *arguments,
                            struct value *result) {
     (void)context;
-    struct vector *vector = core_vector_new();
+    struct vector *vector = core_vector_new(context);
     for (size_t i = 0; i < count; i++) {
-        vector = core_vector_append(vector, core_retain(arguments[i]));
+        vector = core_vector_append(context, vector, core_retain(arguments[i]));
     }
     *result = core_vector(vector);
     return ISTLE_OK;
@@ -200,9 +202,10 @@ static istle_status table(istle_context *context, size_t count, struct value *ar
         return core_fault(context, "table: expected each key with its value, got %zu argument%s",
                           count, count == 1 ? "" : "s");
     }
-    struct table *table = core_table_new(&context->seed);
+    struct table *table = core_table_new(context, &context->seed);
     for (size_t i = 0; i < count; i += 2) {
-        table = core_table_put(table, core_retain(arguments[i]), core_retain(arguments[i + 1]));
+        table = core_table_put(context, table, core_retain(arguments[i]),
+                               core_retain(arguments[i + 1]));
     }
     *result = core_table(table);
     return ISTLE_OK;
@@ -214,7 +217,7 @@ static istle_status remove_key(istle_context *context, size_t count, struct valu
         return ISTLE_FAULT;
     }
     struct table *table = take(&arguments[0]).as.table;
-    *result = core_table(core_table_remove(table, arguments[1]));
+    *result = core_table(core_table_remove(context, table, arguments[1]));
     return ISTLE_OK;
 }
 
@@ -234,10 +237,10 @@ static istle_status keys(istle_context *context, size_t count, struct value *arg
         return ISTLE_FAULT;
     }
     struct table_cursor cursor = core_table_cursor(arguments[0].as.table);
-    struct vector *vector = core_vector_new();
+    struct vector *vector = core_vector_new(context);
     struct pair pair;
     while (core_table_next(&cursor, &pair)) {
-        vector = core_vector_append(vector, core_retain(*pair.key));
+        vector = core_vector_append(context, vector, core_retain(*pair.key));
     }
     *result = core_vector(vector);
     return ISTLE_OK;
@@ -249,10 +252,10 @@ static istle_status values(istle_context *context, size_t count, struct value *a
         return ISTLE_FAULT;
     }
     struct table_cursor cursor = core_table_cursor(arguments[0].as.table);
-    struct vector *vector = core_vector_new();
+    struct vector *vector = core_vector_new(context);
     struct pair pair;
     while (core_table_next(&cursor, &pair)) {
-        vector = core_vector_append(vector, core_retain(*pair.value));
+        vector = core_vector_append(context, vector, core_retain(*pair.value));
     }
     *result = core_vector(vector);
     return ISTLE_OK;
@@ -386,7 +389,7 @@ static istle_status put(istle_context *context, size_t count, struct value *argu
     struct value value = arguments[2];
     if (collection.type == ISTLE_TABLE) {
         struct table *table = take(&arguments[0]).as.table;
-        table = core_table_put(table, core_retain(key), core_retain(value));
+        table = core_table_put(context, table, core_retain(key), core_retain(value));
         *result = core_table(table);
         return ISTLE_OK;
     }
@@ -402,7 +405,7 @@ static istle_status put(istle_context *context, size_t count, struct value *argu
                           key.as.integer, collection.as.vector->length);
     }
     struct vector *vector = take(&arguments[0]).as.vector;
-    vector = core_vector_put(vector, (size_t)key.as.integer, core_retain(value));
+    vector = core_vector_put(context, vector, (size_t)key.as.integer, core_retain(value));
     *result = core_vector(vector);
     return ISTLE_OK;
 }
@@ -450,7 +453,8 @@ static istle_status error_data(istle_context *context, size_t count, struct valu
  * Joins strings, buffers and integers, each of which stands for one byte. A buffer built from a
  * buffer goes on in its storage, so that building one a piece at a time is not quadratic.
  */
-static struct string *join(size_t count, const struct value *parts, bool buffer) {
+static struct string *join(istle_context *context, size_t count, const struct value *parts,
+                           bool buffer) {
     size_t length = 0;
     for (size_t i = 0; i < count; i++) {
         length += has_bytes(parts[i]) ? parts[i].as.string->length : 1;
@@ -458,10 +462,11 @@ static struct string *join(size_t count, const struct value *parts, bool buffer)
     size_t first = 0;
     struct string *joined;
     if (buffer && count > 0 && parts[0].type == ISTLE_BUFFER) {
-        joined = core_buffer_extend(parts[0].as.string, length - parts[0].as.string->length);
+        joined =
+            core_buffer_extend(context, parts[0].as.string, length - parts[0].as.string->length);
         first = 1;
     } else {
-        joined = core_string_new(length);
+        joined = core_string_new(context, length);
     }
     char *end = joined->bytes + (first == 1 ? parts[0].as.string->length : 0);
     for (size_t i = first; i < count; i++) {
@@ -489,7 +494,7 @@ static istle_status buffer(istle_context *context, size_t count, struct value *a
                               part.as.integer);
         }
     }
-    *result = core_buffer(join(count, arguments, true));
+    *result = core_buffer(join(context, count, arguments, true));
     return ISTLE_OK;
 }
 
@@ -501,15 +506,15 @@ static istle_status string(istle_context *context, size_t count, struct value *a
                               core_type_name(arguments[i].type));
         }
     }
-    struct string *joined = join(count, arguments, false);
+    struct string *joined = join(context, count, arguments, false);
     if (core_utf8_prefix(joined->bytes, joined->length) < joined->length) {
-        core_release_object(joined);
+        core_release_object(context, joined);
         static const char message[] = "the bytes are not valid UTF-8";
-        struct string *text = core_string_new(sizeof message - 1);
+        struct string *text = core_string_new(context, sizeof message - 1);
         memcpy(text->bytes, message, sizeof message - 1);
         struct value kind = core_keyword(core_intern(context, "invalid-text", 12));
         *result = core_error(kind, core_string(text), NULL);
-        core_release_object(text);
+        core_release_object(context, text);
         return ISTLE_OK;
     }
     *result = core_string(joined);
@@ -617,7 +622,7 @@ static char *make_line(size_t count, const istle_value *values, size_t *length) 
         memcpy(line + *length, text.as.string->bytes, added);
         *length += added;
         line[(*length)++] = '\n';
-        core_release(text);
+        core_release(NULL, text);
     }
     return line;
 }
@@ -990,7 +995,7 @@ static istle_status expand(istle_context *context, size_t count, const istle_val
         return ISTLE_FAULT;
     }
     *result = core_handle(context, core_retain(expanded->first));
-    core_release_object(expanded);
+    core_release_object(context, expanded);
     return ISTLE_OK;
 }
 

@@ -251,14 +251,14 @@ A function does not count a reference to the global environment, which would cre
 - **Vectors** follow the position of the element. They grow at the end, and leaving out the first element copies nothing.
 - **Tables** follow a 32-bit hash of the key, five bits at a time. ADR-021 says which hash. Keys with the same hash share a list at the last level.
 
-A node with a single reference is changed in place (ADR-005). In practice that reaches temporary values, which no name refers to.
+A node with a single reference is changed in place (ADR-005). In practice that reaches temporary values, which no name refers to, and, since ADR-034, the value of a local name at its last use.
 
 **Consequences.**
 
 - Reading, replacing, and adding at the end of a vector take a handful of steps even with millions of elements.
 - Adding at the front of a vector copies all of it. Avoiding that takes a much more complex tree.
 - The pairs of a table have no guaranteed order.
-- A value held by a name is copied along the path even when that was the last use of the name. Reusing it too needs an analysis of last uses.
+- A value held by a name is copied along the path even when that was the last use of the name. Reusing it too needs an analysis of last uses, which ADR-034 adds for local names.
 
 ## ADR-014 — Errors, faults and `try`
 
@@ -743,6 +743,29 @@ The evaluator could instead cache the position in each node of the code, but cod
 - The compiler separates looking at a form from writing its instructions, so that an intermediate representation with optimizations, such as moving a local value at its last use, can go between them in the phase on memory, which the oracle checks too.
 - Each special form exists twice, in the compiler and in the tree walker, as long as the oracle stays. A later ADR can take the oracle out.
 - The environment is read by the core only in the builds with the oracle.
+
+## ADR-034 — Memory: an intermediate tree with last uses, and pools kept by the context
+
+**Status:** Accepted
+
+**Context.** After P27, allocation is the largest part of the time that the machine does not take, in every benchmark, and in `calls`, `loop` and `fibers` most of it is the frame of each call and each turn of a loop (*Istle Benchmarks*). In `collections`, an update in a loop never finds a single reference, since the name still holds the value while the update runs, so ADR-005 and ADR-013 copy the path every time. ADR-033 left room for an intermediate representation between looking at a form and writing its instructions. Freeing an object does not reach the context, so nothing that the context keeps can take it back.
+
+**Decision.**
+
+- **An intermediate tree.** The compiler looks at each top-level form, expanded and resolved (ADR-032), and makes a tree with a node for each expression, whose special forms are already recognised and whose local names already know which binding they refer to. Passes go through the tree, and only then are the instructions written. Each `fn` and `macro` is written as soon as it has been looked at, and its tree freed, so only the trees of the codes around the one being looked at are kept. A linear form, or one of single assignments, is left out: the tree is the least change from the compiler of P27, and enough for what this phase does.
+- **Last uses.** A pass finds, for each local name, the uses after which nothing in the same call reads its binding again, and there the machine takes the value out of its frame instead of copying it, leaving nil. A name read by a `fn` made in its scope is never taken, since the function may read it later; nor is a name bound outside a `loop` and read in its body, which runs again. An update in a loop then finds a single reference, and reuses its nodes in place (ADR-005).
+- **Direct calls to the functions of the core.** A call whose name was, when the form was compiled, a global that holds a function of the core keeps that function in its code. Each time it runs, it checks that the global still holds it, and then calls it without putting it on the stack or checking its arguments. A program that defines the name again is called the usual way, so nothing changes for it. Folding constants is left out: no benchmark gains from it, and names can be defined again.
+- **Pools.** Each context keeps a pool for each size of small object of the core, in steps of 16 bytes up to 256: frames, nodes of lists, functions, strings, vectors, tables and their nodes. An object freed in that context goes back to its pool, and one of its size comes from there first. Each pool keeps at most 256 objects, and frees the others, so that the pools add little to the peak of memory. Ending the context frees them all. What plugins allocate through `istle_allocate` is not pooled.
+- **The context reaches release.** Releasing a value takes the context, so that the object goes back to the pool of the context it lives in. Code that has no context at hand gives none, and the object is freed as before. `include/istle.h` does not change.
+- **Nothing visible changes.** Taking a value at its last use, the direct calls and the pools give the same output, messages and positions as before. The tree walker does none of them, and stays the oracle (ADR-033).
+
+**Consequences.**
+
+- A frame, a function or a node of a list that a call or a turn of a loop makes usually comes from a pool, without `malloc`.
+- Updating a vector or a table held by a name in a loop no longer copies the path to the element.
+- A context keeps up to 256 freed objects of each size until it ends.
+- With AddressSanitizer, an object in a pool is marked as unusable, so that using it after it was freed is still found.
+- The compiler is two steps instead of one, and the tree is one more representation of code, which only the compiler sees.
 
 ## Open questions
 

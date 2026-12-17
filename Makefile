@@ -140,8 +140,9 @@ stress: $(BUILD)/test/stress
 fuzz: $(BUILD)/test/fuzz_test
 	./$< $(FUZZ_SEED) $(FUZZ_SECONDS)s
 
-# Benchmarks: each one runs five times, without the sanitizers, and shows its median time. The
-# same programs in Lua and Janet run too, when those are installed, for comparison.
+# Benchmarks: each one runs five times, without the sanitizers, and shows its median time and its
+# peak of memory. The same programs in Lua and Janet run too, when those are installed, for
+# comparison.
 BENCH_RUNS ?= 5
 LUA ?= $(shell command -v lua 2>/dev/null)
 JANET ?= $(shell command -v janet 2>/dev/null)

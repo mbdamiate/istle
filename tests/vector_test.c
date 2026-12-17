@@ -2,9 +2,9 @@
 #include "test.h"
 
 static struct vector *filled(size_t length) {
-    struct vector *vector = core_vector_new();
+    struct vector *vector = core_vector_new(NULL);
     for (size_t i = 0; i < length; i++) {
-        vector = core_vector_append(vector, core_integer((int64_t)i));
+        vector = core_vector_append(NULL, vector, core_integer((int64_t)i));
     }
     return vector;
 }
@@ -28,7 +28,7 @@ static void test_sizes(void) {
     for (size_t i = 0; i < sizeof sizes / sizeof sizes[0]; i++) {
         struct vector *vector = filled(sizes[i]);
         CHECK(counts_from(vector, 0, sizes[i]));
-        core_release_object(vector);
+        core_release_object(NULL, vector);
     }
 }
 
@@ -36,40 +36,40 @@ static void test_updates_keep_the_original(void) {
     struct vector *original = filled(1100);
     for (size_t i = 0; i < 1100; i += 7) {
         core_retain_object(original);
-        struct vector *updated = core_vector_put(original, i, core_integer(-1));
+        struct vector *updated = core_vector_put(NULL, original, i, core_integer(-1));
         CHECK(updated != original);
         CHECK(core_vector_get(updated, i).as.integer == -1);
         CHECK(core_vector_get(updated, (i + 1) % 1100).as.integer == (int64_t)(i + 1) % 1100);
-        core_release_object(updated);
+        core_release_object(NULL, updated);
     }
     core_retain_object(original);
-    struct vector *longer = core_vector_append(original, core_integer(1100));
+    struct vector *longer = core_vector_append(NULL, original, core_integer(1100));
     CHECK(counts_from(longer, 0, 1101));
     CHECK(counts_from(original, 0, 1100));
-    core_release_object(longer);
+    core_release_object(NULL, longer);
     CHECK(original->object.references == 1);
-    core_release_object(original);
+    core_release_object(NULL, original);
 }
 
 static void test_reuse(void) {
     struct vector *vector = filled(1100);
     const struct vector_node *root = vector->root;
     const struct vector_node *leaf = root->slots[1].child->slots[2].child;
-    struct vector *updated = core_vector_put(vector, 1024 + 64, core_integer(-1));
+    struct vector *updated = core_vector_put(NULL, vector, 1024 + 64, core_integer(-1));
     CHECK(updated == vector && updated->root == root);
     CHECK(updated->root->slots[1].child->slots[2].child == leaf);
     CHECK(leaf->slots[0].item.as.integer == -1);
 
     /* With another reference, only the path to the item is copied. */
     core_retain_object(vector);
-    updated = core_vector_put(vector, 1024 + 64, core_integer(-2));
+    updated = core_vector_put(NULL, vector, 1024 + 64, core_integer(-2));
     CHECK(updated != vector && updated->root != root);
     CHECK(updated->root->slots[0].child == root->slots[0].child);
     CHECK(updated->root->slots[1].child->slots[1].child == root->slots[1].child->slots[1].child);
     CHECK(updated->root->slots[1].child->slots[2].child != leaf);
     CHECK(leaf->slots[0].item.as.integer == -1);
-    core_release_object(updated);
-    core_release_object(vector);
+    core_release_object(NULL, updated);
+    core_release_object(NULL, vector);
 }
 
 static void test_rest(void) {
@@ -77,23 +77,23 @@ static void test_rest(void) {
     struct vector *rest = vector;
     core_retain_object(rest);
     for (size_t i = 1; i <= 100; i++) {
-        struct vector *next = core_vector_rest(rest);
+        struct vector *next = core_vector_rest(NULL, rest);
         CHECK(counts_from(next, (int64_t)i, 100 - i));
-        core_release_object(rest);
+        core_release_object(NULL, rest);
         rest = next;
     }
     CHECK(rest->root == NULL);
-    core_release_object(rest);
+    core_release_object(NULL, rest);
     CHECK(counts_from(vector, 0, 100));
 
-    rest = core_vector_rest(vector);
-    rest = core_vector_put(rest, 0, core_integer(-1));
-    rest = core_vector_append(rest, core_integer(100));
+    rest = core_vector_rest(NULL, vector);
+    rest = core_vector_put(NULL, rest, 0, core_integer(-1));
+    rest = core_vector_append(NULL, rest, core_integer(100));
     CHECK(rest->length == 100 && core_vector_get(rest, 0).as.integer == -1);
     CHECK(core_vector_get(rest, 99).as.integer == 100);
     CHECK(counts_from(vector, 0, 100));
-    core_release_object(rest);
-    core_release_object(vector);
+    core_release_object(NULL, rest);
+    core_release_object(NULL, vector);
 }
 
 /* A queue does not keep what already left it. */
@@ -101,29 +101,29 @@ static void test_queue(void) {
     struct vector *queue = filled(10);
     size_t largest = 0;
     for (int64_t i = 10; i < 10000; i++) {
-        queue = core_vector_append(queue, core_integer(i));
-        struct vector *rest = core_vector_rest(queue);
-        core_release_object(queue);
+        queue = core_vector_append(NULL, queue, core_integer(i));
+        struct vector *rest = core_vector_rest(NULL, queue);
+        core_release_object(NULL, queue);
         queue = rest;
         largest = queue->offset > largest ? queue->offset : largest;
     }
     CHECK(counts_from(queue, 9990, 10));
     CHECK(largest <= 33);
-    core_release_object(queue);
+    core_release_object(NULL, queue);
 }
 
 static void test_deep_vectors(void) {
     struct value deep[2] = {core_integer(1), core_integer(1)};
     for (int i = 0; i < 200000; i++) {
         for (int j = 0; j < 2; j++) {
-            deep[j] = core_vector(core_vector_append(core_vector_new(), deep[j]));
+            deep[j] = core_vector(core_vector_append(NULL, core_vector_new(NULL), deep[j]));
         }
     }
     CHECK(core_equal(deep[0], deep[1]));
     static const struct hash_seed seed = {0};
     CHECK(core_hash(&seed, deep[0]) == core_hash(&seed, deep[1]));
-    core_release(deep[0]);
-    core_release(deep[1]);
+    core_release(NULL, deep[0]);
+    core_release(NULL, deep[1]);
 }
 
 int main(void) {

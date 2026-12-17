@@ -62,8 +62,15 @@ for compiler in $compilers; do
     names="$names $name"
     echo "$target: $compiler on $commit, logging to build/ci/$name.log"
     if [ "$system" = linux ]; then
-        # As the user of this machine, so that the logs belong to it.
+        # As the user of this machine, so that the logs belong to it. On arm64, the fake stacks with
+        # which AddressSanitizer finds uses of a stack after return make some tests of gcc take
+        # minutes instead of a second, so that check stays for x86_64.
+        options=""
+        if [ "$architecture" = arm64 ]; then
+            options="detect_stack_use_after_return=0"
+        fi
         git archive HEAD | "$engine" run --rm -i -u "$(id -u):$(id -g)" -e HOME=/tmp \
+            -e ASAN_OPTIONS="$options" \
             -v "$top/build/ci:/logs" istle-ci sh -c "mkdir /tmp/work && cd /tmp/work && tar -x &&
                 sh ci/steps.sh linux $compiler /logs/$name.log /logs/$name.summary" || status=1
     else

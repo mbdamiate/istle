@@ -50,7 +50,20 @@ macos) compilers="clang" ;;
 *) compilers="gcc clang" ;;
 esac
 
-if [ "$system" = linux ]; then
+# Changes of text alone skip the steps that do not read them, unless CI_FULL=yes.
+if [ "${CI_FULL:-no}" = yes ]; then
+    mode=full
+    changes=""
+else
+    changes=$(sh ci/changes.sh)
+    mode=$(echo "$changes" | head -n 1)
+    changes=$(echo "$changes" | sed 1d)
+fi
+if [ "$mode" != full ]; then
+    echo "$target: only text changed ($mode); CI_FULL=yes runs every step"
+fi
+
+if [ "$system" = linux ] && [ "$mode" != text ]; then
     engine=$(command -v docker || command -v podman) || fail "needs Docker or Podman"
     "$engine" build -q -t istle-ci ci >/dev/null || fail "could not build the image of ci/Dockerfile"
 fi
@@ -61,7 +74,13 @@ for compiler in $compilers; do
     name="$stamp-$commit-$system-$architecture-$compiler"
     names="$names $name"
     echo "$target: $compiler on $commit, logging to build/ci/$name.log"
-    if [ "$system" = linux ]; then
+    if [ "$mode" != full ]; then
+        echo "$changes" >"build/ci/$name.changes"
+    fi
+    if [ "$mode" = text ]; then
+        CI_MODE=text sh ci/steps.sh "$system" "$compiler" "build/ci/$name.log" \
+            "build/ci/$name.summary" "$target" || status=1
+    elif [ "$system" = linux ]; then
         # As the user of this machine, so that the logs belong to it. On arm64, the fake stacks with
         # which AddressSanitizer finds uses of a stack after return make some tests of gcc take
         # minutes instead of a second, so that check stays for x86_64.
@@ -70,13 +89,13 @@ for compiler in $compilers; do
             options="detect_stack_use_after_return=0"
         fi
         git archive HEAD | "$engine" run --rm -i -u "$(id -u):$(id -g)" -e HOME=/tmp \
-            -e ASAN_OPTIONS="$options" \
+            -e ASAN_OPTIONS="$options" -e CI_MODE="$mode" \
             -v "$top/build/ci:/logs" istle-ci sh -c "mkdir /tmp/work && cd /tmp/work && tar -x &&
                 sh ci/steps.sh linux $compiler /logs/$name.log /logs/$name.summary $target" || status=1
     else
         work="build/ci/work-$name"
         rm -rf "$work" && mkdir -p "$work" && git archive HEAD | tar -x -C "$work"
-        (cd "$work" && sh ci/steps.sh macos "$compiler" "$top/build/ci/$name.log" \
+        (cd "$work" && CI_MODE=$mode sh ci/steps.sh macos "$compiler" "$top/build/ci/$name.log" \
             "$top/build/ci/$name.summary" "$target") || status=1
         rm -rf "$work"
     fi

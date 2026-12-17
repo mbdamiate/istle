@@ -17,7 +17,13 @@ matching() {
 }
 
 result_of() {
-    if grep -q "	failed	" "$1"; then echo failed; else echo ok; fi
+    if grep -q "	failed	" "$1"; then
+        echo failed
+    elif [ -f "${1%.summary}.changes" ]; then
+        echo "ok (text only)"
+    else
+        echo ok
+    fi
 }
 
 seconds_of() {
@@ -61,8 +67,12 @@ show() {
     name=$(basename "$summary" .summary)
     echo "$name: $(result_of "$summary"), $(seconds_of "$summary") s, log in build/ci/$name.log"
     while IFS='	' read -r step result seconds; do
-        printf '  %-8s %-20s %s s\n' "$result" "$step" "$seconds"
+        printf '  %-20s %-20s %s s\n' "$result" "$step" "$seconds"
     done <"$summary"
+    if [ -f "${summary%.summary}.changes" ]; then
+        echo "  only text changed:"
+        sed 's/^/    /' "${summary%.summary}.changes"
+    fi
     grep "	failed	" "$summary" | cut -f 1 | while IFS= read -r step; do
         echo "  why $step failed:"
         explain "${summary%.summary}.log" "$step" | sed 's/^/    /'
@@ -79,6 +89,10 @@ markdown() {
     while IFS='	' read -r step result seconds; do
         echo "| \`$step\` | $result | $seconds |"
     done <"$summary"
+    if [ -f "${summary%.summary}.changes" ]; then
+        echo
+        echo "Only text changed: $(sed 's/.*/`&`/' "${summary%.summary}.changes" | paste -s -d ' ' - | sed 's/ /, /g')."
+    fi
     grep "	failed	" "$summary" | cut -f 1 | while IFS= read -r step; do
         echo
         echo "Why \`$step\` failed:"

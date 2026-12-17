@@ -61,20 +61,21 @@ static struct table_node *own_node(istle_context *context, struct table_node *no
 }
 
 /* Both take over an owned node. */
-static struct table_node *insert_entry(struct table_node *node, uint32_t index,
-                                       struct entry entry) {
-    node = istle_reallocate(node, size_for(node->count + 1));
+static struct table_node *insert_entry(istle_context *context, struct table_node *node,
+                                       uint32_t index, struct entry entry) {
+    node = core_resize_object(context, node, size_for(node->count), size_for(node->count + 1));
     memmove(&node->entries[index + 1], &node->entries[index], (node->count - index) * sizeof entry);
     node->entries[index] = entry;
     node->count++;
     return node;
 }
 
-static struct table_node *delete_entry(struct table_node *node, uint32_t index) {
+static struct table_node *delete_entry(istle_context *context, struct table_node *node,
+                                       uint32_t index) {
     node->count--;
     memmove(&node->entries[index], &node->entries[index + 1],
             (node->count - index) * sizeof node->entries[0]);
-    return istle_reallocate(node, size_for(node->count));
+    return core_resize_object(context, node, size_for(node->count + 1), size_for(node->count));
 }
 
 size_t core_table_node_size(const struct object *node) {
@@ -115,14 +116,14 @@ static struct table_node *put(istle_context *context, const struct hash_seed *se
             }
         }
         *added = true;
-        return insert_entry(node, node->count, pair);
+        return insert_entry(context, node, node->count, pair);
     }
     uint32_t bit = group_bit(hash, shift);
     uint32_t index = entry_index(node, bit);
     if ((node->groups & bit) == 0) {
         *added = true;
         node->groups |= bit;
-        return insert_entry(node, index, pair);
+        return insert_entry(context, node, index, pair);
     }
     struct entry *entry = &node->entries[index];
     if (entry->child == NULL) {
@@ -168,7 +169,7 @@ static struct table_node *delete(istle_context *context, struct table_node *node
     if (shift < HASH_BITS) {
         node->groups &= ~group_bit(hash, shift);
     }
-    node = delete_entry(node, index);
+    node = delete_entry(context, node, index);
     core_release(context, deleted.key);
     core_release(context, deleted.value);
     return node;

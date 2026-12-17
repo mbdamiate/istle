@@ -653,6 +653,9 @@ struct function *core_function_new(istle_context *context, istle_function *nativ
  */
 void *core_allocate_object(istle_context *context, size_t size);
 
+/* Moves an object of the core to memory of another size, as istle_reallocate does. */
+void *core_resize_object(istle_context *context, void *memory, size_t size, size_t new_size);
+
 /* Gives back memory of at least this size, to a pool of the context if it has room. */
 void core_free_object(istle_context *context, void *memory, size_t size);
 

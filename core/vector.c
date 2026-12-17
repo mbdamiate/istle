@@ -51,9 +51,9 @@ static struct vector_node *own_node(istle_context *context, struct vector_node *
 }
 
 /* The node must be owned and have room in its path. */
-static struct vector_node *add_slot(struct vector_node *node) {
+static struct vector_node *add_slot(istle_context *context, struct vector_node *node) {
     if (room_for(node->count + 1) != room_for(node->count)) {
-        node = istle_reallocate(node, size_for(node->count + 1));
+        node = core_resize_object(context, node, size_for(node->count), size_for(node->count + 1));
     }
     union vector_slot *slot = &node->slots[node->count++];
     if (node->leaf) {
@@ -70,7 +70,7 @@ static struct vector_node *put(istle_context *context, struct vector_node *node,
     uint32_t index = (position >> shift) & MASK;
     node = node == NULL ? new_node(context, shift == 0) : own_node(context, node);
     if (index == node->count) {
-        node = add_slot(node);
+        node = add_slot(context, node);
     }
     union vector_slot *slot = &node->slots[index];
     if (shift == 0) {
@@ -143,7 +143,7 @@ struct vector *core_vector_append(istle_context *context, struct vector *vector,
     vector = own_vector(context, vector);
     size_t position = vector->offset + vector->length;
     if (position >> vector->shift > MASK) { /* the tree is full, so it grows a level */
-        struct vector_node *root = add_slot(new_node(context, false));
+        struct vector_node *root = add_slot(context, new_node(context, false));
         root->slots[0].child = vector->root;
         vector->root = root;
         vector->shift += BITS;

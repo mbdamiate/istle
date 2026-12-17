@@ -207,3 +207,99 @@ Chapters of *Istle Tutorial* on networking, HTTP and TLS, which P25 left out.
 ## Checking plugins
 
 Finding a plugin that keeps a value beyond its call without pinning it (ADR-010).
+
+## A web framework
+
+Routes, middleware and templates of HTML over the HTTP plugin (ADR-028), which would show how fibers hold up under load.
+
+## A static site generator
+
+Turning Markdown into HTML, which could publish the documents of Istle.
+
+## A shell
+
+An interactive shell in Istle, with pipes and jobs, over the plugin of processes (ADR-030).
+
+## A build tool
+
+A tool like Make written in Istle, whose rules are data and whose dependencies are computed.
+
+## A chat client and bots
+
+Clients and bots for IRC or Matrix, with a fiber for each connection.
+
+## A key-value server
+
+A server in the spirit of Redis, with fibers and channels, to measure Istle on a real load.
+
+## A queue of jobs
+
+Workers in fibers that take jobs from a queue, with retries and deadlines.
+
+## Small interpreters
+
+Interpreters of Brainfuck, Forth or a small Lisp written in Istle, as examples of a language over a language.
+
+## Games in the terminal
+
+Games such as Snake and falling blocks, over the plugin of the terminal.
+
+## A log processor
+
+Reading, filtering and adding up large logs as streams, like `awk` in Istle.
+
+## A notebook
+
+A REPL in a web page, with cells whose results are kept.
+
+## Parts of Istle in Istle
+
+The reader or the expansion of macros written in Istle, to test how much the language can say.
+
+## Modes for editors
+
+Highlighting and indentation for VS Code, Vim and Emacs, less than a language server and before it.
+
+## A formatter
+
+`istle format`, which formats `.ist` files.
+
+## A linter
+
+Warnings for names that are never used, a `try` that does nothing and other suspicious forms.
+
+## A documentation generator
+
+Pages made from the documentation in code.
+
+## A library in Istle
+
+Utilities written in Istle itself and loaded as modules (ADR-027).
+
+## A collection of examples
+
+Small programs, such as an echo server and a crawler, which `make test` runs.
+
+## Tracing
+
+Recording calls and switches between fibers, to see what a concurrent program did.
+
+## Tail calls from plugins
+
+Letting a function in C go on in a function in Istle without growing the stack (ADR-012).
+
+## Transient collections
+
+Building a vector or a table in a batch, changing it in place where no program can see it (ADR-004, ADR-005), like the transients of Clojure.
+
+## Sets
+
+A persistent set, besides vectors and tables (ADR-013).
+
+## Better messages of faults
+
+Suggesting the right name when a name is not defined, and similar help in other faults.
+
+## Benchmarks in CI
+
+Running `make bench` in CI and warning when a program gets slower.

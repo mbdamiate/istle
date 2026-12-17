@@ -34,7 +34,9 @@ CLANG_TIDY ?= $(shell command -v clang-tidy 2>/dev/null || \
 	/usr/local/opt/llvm@$(CLANG_TIDY_MAJOR)/bin/clang-tidy 2>/dev/null | head -n 1)
 
 # OpenSSL, for the tls plugin: from pkg-config, or else from Homebrew, unless the command line gives
-# both. See docs/tech-stack.md.
+# both. The targets of CI do not need it here: they build in a container or with a make of their own.
+# See docs/tech-stack.md.
+ifneq ($(if $(MAKECMDGOALS),$(filter-out ci-%,$(MAKECMDGOALS)),all),)
 ifeq ($(origin OPENSSL_LIBS),undefined)
 ifneq ($(shell pkg-config --atleast-version=3.0 openssl 2>/dev/null && echo yes),)
 OPENSSL_CFLAGS := $(shell pkg-config --cflags openssl)
@@ -49,6 +51,7 @@ OPENSSL_LIBS := -L$(OPENSSL_PREFIX)/lib -lssl -lcrypto
 else
 $(error OpenSSL 3.0 or later not found: install libssl-dev or brew install openssl, or give \
 OPENSSL_CFLAGS and OPENSSL_LIBS to make)
+endif
 endif
 endif
 endif

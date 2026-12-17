@@ -9,6 +9,6 @@
 - Making the repository public, now that *Istle Tutorial* and *Istle Reference* exist. The user changes the visibility.
 - *Open items* in *Istle Tech Stack*: Windows, which needs OpenSSL (ADR-029) and a plugin of processes of its own (ADR-030). It has no phase yet.
 
-**GitHub Actions:** off since December 17, 2026, when GitHub refused to start jobs over the billing of the account. CI runs on the user's machines with the local runner, `ci/runner.sh` (*Istle Tech Stack*): `ci-linux-arm64` and `ci-macos-arm64` on the Mac, `ci-linux-x86_64` on WSL2, each reporting to the pull request; `make ci-linux-*` by hand still works. Once the user settles the billing, turn the workflow back on with `gh workflow enable CI`, and remove this note.
+**GitHub Actions:** off since December 17, 2026, when GitHub refused to start jobs over the billing of the account. CI runs on the user's machines with the local runner, `ci/runner.sh` (*Istle Tech Stack*): `ci-macos-arm64` on the Mac and `ci-linux-x86_64` on a Linux server, each reporting to the pull request. `ci-linux-arm64` is paused in the runner of the Mac, to come back later; `make ci-linux-arm64` by hand still works there, with Podman. Once the user settles the billing, turn the workflow back on with `gh workflow enable CI`, and remove this note.
 
 **Blockers:** none

@@ -3,7 +3,7 @@
 # ci-macos-arm64, ci-macos-x86_64, ci-linux-arm64 and ci-linux-x86_64 of the Makefile.
 #
 # It tests the commit at HEAD, copied out of the working tree, so that what passes is exactly what
-# was committed. Linux runs in the container of ci/Dockerfile, with Docker or Podman. Each compiler
+# was committed. Linux runs in the container of ci/Dockerfile, with Podman. Each compiler
 # leaves a log and a summary in build/ci/, named after the date, the commit, the system, the
 # architecture and the compiler; ci/logs.sh reads them. A run on a machine of a developer then
 # reports to the pull request with ci/report.sh, unless CI_REPORT=no.
@@ -64,8 +64,8 @@ if [ "$mode" != full ]; then
 fi
 
 if [ "$system" = linux ] && [ "$mode" != text ]; then
-    engine=$(command -v docker || command -v podman) || fail "needs Docker or Podman"
-    "$engine" build -q -t istle-ci ci >/dev/null || fail "could not build the image of ci/Dockerfile"
+    command -v podman >/dev/null 2>&1 || fail "needs Podman"
+    podman build -q -t istle-ci ci >/dev/null || fail "could not build the image of ci/Dockerfile"
 fi
 
 # Runs the steps of one compiler; gives their status.
@@ -80,14 +80,16 @@ run_compiler() {
         CI_MODE=text sh ci/steps.sh "$system" "$compiler" "build/ci/$name.log" \
             "build/ci/$name.summary" "$target"
     elif [ "$system" = linux ]; then
-        # As the user of this machine, so that the logs belong to it. On arm64, the fake stacks with
+        # As the user of this machine, whom keep-id gives the same number in the container, so that
+        # it can write the logs and they belong to it. On arm64, the fake stacks with
         # which AddressSanitizer finds uses of a stack after return make some tests of gcc take
         # minutes instead of a second, so that check stays for x86_64.
         options=""
         if [ "$architecture" = arm64 ]; then
             options="detect_stack_use_after_return=0"
         fi
-        git archive HEAD | "$engine" run --rm -i -u "$(id -u):$(id -g)" -e HOME=/tmp \
+        git archive HEAD | podman run --rm -i --userns=keep-id -u "$(id -u):$(id -g)" \
+            -e HOME=/tmp \
             -e ASAN_OPTIONS="$options" -e CI_MODE="$mode" -e CI_JOBS="${CI_JOBS:-}" \
             -v "$top/build/ci:/logs" istle-ci sh -c "mkdir /tmp/work && cd /tmp/work && tar -x &&
                 sh ci/steps.sh linux $compiler /logs/$name.log /logs/$name.summary $target"

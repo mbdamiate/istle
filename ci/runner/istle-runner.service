@@ -1,7 +1,7 @@
 # The local runner of CI as a systemd service of the user; ci/runner.sh install fills it in.
 [Unit]
 Description=Istle CI runner
-After=network-online.target docker.service
+After=network-online.target
 
 [Service]
 Environment=PATH=@PATH@

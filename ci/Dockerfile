@@ -1,6 +1,6 @@
 # The Linux environment of the ci-linux-* targets (see docs/tech-stack.md). It holds only tools:
 # ci/run.sh copies the commit under test into the container.
-FROM ubuntu:24.04
+FROM docker.io/library/ubuntu:24.04
 
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \

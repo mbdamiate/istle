@@ -44,7 +44,7 @@ x86_64 | amd64) host_architecture=x86_64 ;;
 *) fail "no target of CI for the architecture $(uname -m)" ;;
 esac
 if [ "$host_system" = macos ]; then
-    targets=${CI_RUNNER_TARGETS:-"ci-linux-$host_architecture ci-macos-$host_architecture"}
+    targets=${CI_RUNNER_TARGETS:-"ci-macos-$host_architecture"}
     machine="a Mac"
 else
     targets=${CI_RUNNER_TARGETS:-"ci-linux-$host_architecture"}
@@ -99,13 +99,7 @@ set_status() {
 can_run() {
     case $1 in
     ci-linux-*)
-        if command -v docker >/dev/null 2>&1; then
-            docker info >/dev/null 2>&1
-        elif command -v podman >/dev/null 2>&1; then
-            podman info >/dev/null 2>&1
-        else
-            return 1
-        fi
+        podman info >/dev/null 2>&1
         ;;
     esac
 }
@@ -150,7 +144,7 @@ pass() {
             elif can_run "$target" </dev/null; then
                 run_one "$commit" "$target" "$what" </dev/null
             else
-                say "skipping $target, since Docker or Podman is not running"
+                say "skipping $target, since Podman is not installed or not running"
             fi
         done
     done

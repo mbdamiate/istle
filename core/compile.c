@@ -3,29 +3,529 @@
 #include <string.h>
 
 /*
- * The compiler (ADR-033). It turns a top-level form, expanded and resolved (ADR-032), into the
- * bytecode that the machine runs, with every fn and macro inside it, once.
+ * The compiler (ADR-033, ADR-034). It turns a top-level form, expanded and resolved (ADR-032), into
+ * the bytecode that the machine runs, with every fn and macro inside it, once.
  *
- * The functions named after the special forms look at a form and decide what it does; those named
- * emit write the instructions. A form that the tree walker would fault on when it ran becomes an
- * instruction that faults with the same message, so that code that never runs never faults.
+ * It works in two steps. The first looks at the forms and makes an intermediate tree, with a node
+ * for each expression, whose special forms are recognised and whose local names know their
+ * bindings. A form that the tree walker would fault on when it ran becomes a node that faults with
+ * the same message, so that code that never runs never faults. Passes then go through the tree, and
+ * the second step writes the instructions from it. The tree lives only while the form is compiled.
  *
- * Each instruction has the position of its form, or else that of the nearest form around it with
- * one, which is where the tree walker locates its faults. The code of a function starts without
- * one, as its call gives it at run time.
+ * Each node has the position of its form, or else that of the nearest form around it with one,
+ * which is where the tree walker locates its faults. The code of a function starts without one, as
+ * its call gives it at run time.
  */
+
+/* --- The intermediate tree --- */
+
+enum ir_kind {
+    IR_CONSTANT, /* the value */
+    IR_LOCAL,    /* the local name at depth and slot */
+    IR_GLOBAL,   /* the global name, the symbol in value */
+    IR_FAULT,    /* faults with the message in value, located already if flag */
+    IR_SEQUENCE, /* the items in order, each but the last a discard; nil if there are none */
+    IR_DISCARD, /* the child, whose value is dropped, and faults if an error unless flag (define) */
+    IR_DEFINE,  /* names the symbol in value as the child; with flag, the child is a macro */
+    IR_MACRO,   /* the code, as the macro of the define around it */
+    IR_FUNCTION, /* makes a function of the code */
+    IR_LET,      /* the items are values, a frame each, then the child is the body */
+    IR_LOOP,     /* the same, then the values share one frame in the body */
+    IR_AGAIN,    /* the items are the next values of the loop, frames out */
+    IR_IF,       /* the child is the condition */
+    IR_TRY,      /* the child; with an error, leaves the function if flag, or else faults */
+    IR_TEMPLATE, /* fills the gaps of the form in value with the items */
+    IR_VECTOR,   /* a vector of the items */
+    IR_CALL      /* of the child, or of the global name in value; the items are the arguments */
+};
+
+struct ir_list {
+    struct ir **items;
+    uint32_t count;
+    uint32_t capacity;
+};
+
+/* A local name bound by a function, a let or a loop. */
+struct ir_binding {
+    struct ir_binding *next_made;
+    uint32_t id;   /* among those of the code it belongs to */
+    bool captured; /* read by a fn made in its scope, which may read it later */
+};
+
+/* What becomes a code: a top-level form, or a fn or a macro in it. */
+struct ir_code {
+    struct node *parameters; /* of a fn or a macro */
+    struct node *body;
+    bool rest_parameter;
+    struct ir *root;
+    uint32_t binding_count;
+};
+
+struct ir {
+    enum ir_kind kind;
+    struct ir *next_made;
+    struct position position;
+    struct position name_position; /* of the name of the function of a call */
+    struct value value;            /* owned by a constant, a fault and a template */
+    bool flag;
+    bool tail;      /* whether its value ends the call */
+    bool failed;    /* of a let or a loop whose last item faults instead of being bound */
+    bool move;      /* of a local name: whether this use takes the value out of its frame */
+    uint16_t depth; /* of a local name */
+    uint16_t slot;
+    struct ir_binding *binding; /* of a local name of the same code, if known */
+    uint32_t frames;            /* of again: those out to the frame of its loop, plus one */
+    struct ir *loop;            /* of again */
+    uint32_t start;             /* of a loop: the first instruction of its body, once written */
+    struct ir *child;
+    struct ir *then;
+    struct ir *otherwise; /* NULL when nil */
+    struct ir_list items;
+    struct ir_code *code; /* of a fn or a macro */
+};
+
+/* The names that the code being looked at sees: a frame for each, as the machine has them. */
+struct ir_frame {
+    struct ir_binding **bindings;
+    uint32_t count;
+    struct ir_code *code; /* the one that binds them */
+};
 
 /* Where a form is, which decides what its instructions do. */
 struct where {
     enum place place;
     bool tail;              /* whether its value ends the call, so that a call can take its place */
-    bool loop;              /* whether it is in tail position of a loop, where again can be */
-    uint32_t loop_start;    /* the first instruction of the body of that loop */
+    struct ir *loop;        /* the loop in whose tail position it is, where again can be */
     uint32_t loop_frames;   /* the frames of names between it and the frame of that loop */
     struct position around; /* of the nearest form around it with a position */
 };
 
-struct compiler {
+struct builder {
+    istle_context *context;
+    struct ir *made;             /* every node, to free them */
+    struct ir_binding *bindings; /* every binding, to free them */
+    struct ir_code **codes;      /* every code of a fn or a macro, to free them */
+    size_t code_count;
+    size_t code_capacity;
+    struct ir_code *code; /* the one being looked at */
+    struct ir_frame *frames;
+    size_t frame_count;
+    size_t frame_capacity;
+};
+
+static struct ir *make(struct builder *builder, enum ir_kind kind, struct position position) {
+    struct ir *node = istle_allocate(sizeof *node);
+    *node = (struct ir){.kind = kind, .next_made = builder->made, .position = position};
+    builder->made = node;
+    return node;
+}
+
+static void add(struct ir_list *list, struct ir *item) {
+    if (list->count == list->capacity) {
+        size_t capacity = list->capacity;
+        list->items = core_make_room(list->items, list->count, &capacity, sizeof list->items[0]);
+        list->capacity = (uint32_t)capacity;
+    }
+    list->items[list->count++] = item;
+}
+
+static struct ir *constant(struct builder *builder, struct value value, struct position position) {
+    struct ir *node = make(builder, IR_CONSTANT, position);
+    node->value = core_retain(value);
+    return node;
+}
+
+/* Faults where the form is, with the message of the fault that a check just made. */
+static struct ir *fault(struct builder *builder, struct position position) {
+    istle_context *context = builder->context;
+    size_t length = strlen(context->fault);
+    struct string *message = core_string_new(context, length);
+    memcpy(message->bytes, context->fault, length);
+    struct ir *node = make(builder, IR_FAULT, position);
+    node->value = core_string(message);
+    node->flag = context->fault_located;
+    core_clear_fault(context);
+    return node;
+}
+
+/* --- Names --- */
+
+static void push_frame(struct builder *builder, struct ir_binding **bindings, uint32_t count) {
+    if (builder->frame_count == builder->frame_capacity) {
+        builder->frames = core_make_room(builder->frames, builder->frame_count,
+                                         &builder->frame_capacity, sizeof builder->frames[0]);
+    }
+    builder->frames[builder->frame_count++] =
+        (struct ir_frame){.bindings = bindings, .count = count, .code = builder->code};
+}
+
+/* A frame of this many new bindings. */
+static void open_frame(struct builder *builder, uint32_t count) {
+    struct ir_binding **bindings = count == 0 ? NULL : istle_allocate(count * sizeof *bindings);
+    for (uint32_t i = 0; i < count; i++) {
+        struct ir_binding *binding = istle_allocate(sizeof *binding);
+        *binding = (struct ir_binding){.next_made = builder->bindings,
+                                       .id = builder->code->binding_count++};
+        builder->bindings = binding;
+        bindings[i] = binding;
+    }
+    push_frame(builder, bindings, count);
+}
+
+static void close_frames(struct builder *builder, uint32_t count) {
+    for (uint32_t i = 0; i < count; i++) {
+        istle_free(builder->frames[--builder->frame_count].bindings);
+    }
+}
+
+/* The names of a loop, a frame each while they are bound, then all in one frame (ADR-032). */
+static void join_frames(struct builder *builder, uint32_t count) {
+    struct ir_binding **bindings = count == 0 ? NULL : istle_allocate(count * sizeof *bindings);
+    for (uint32_t i = 0; i < count; i++) {
+        bindings[i] = builder->frames[builder->frame_count - count + i].bindings[0];
+    }
+    close_frames(builder, count);
+    push_frame(builder, bindings, count);
+}
+
+static struct ir *local(struct builder *builder, struct value name, struct position position) {
+    struct ir *node = make(builder, IR_LOCAL, position);
+    node->depth = name.depth;
+    node->slot = name.slot;
+    if (name.depth <= builder->frame_count) {
+        const struct ir_frame *frame = &builder->frames[builder->frame_count - name.depth];
+        if (name.slot < frame->count) {
+            struct ir_binding *binding = frame->bindings[name.slot];
+            if (frame->code == builder->code) {
+                node->binding = binding;
+            } else {
+                binding->captured = true;
+            }
+        }
+    }
+    return node;
+}
+
+/* --- Looking at forms --- */
+
+static struct ir *look(struct builder *builder, const struct node *at, struct where where);
+
+/* A form whose value goes to another one, which goes on after it. */
+static struct where inner(struct where where) {
+    where.tail = false;
+    where.loop = NULL;
+    return where;
+}
+
+/* Each value but the last is dropped, and faults if an error, unless define gave it a name. */
+static struct ir *look_body(struct builder *builder, const struct node *body, struct where where) {
+    struct ir *sequence = make(builder, IR_SEQUENCE, where.around);
+    for (; body != NULL; body = body->rest) {
+        if (body->rest == NULL) {
+            add(&sequence->items, look(builder, body, where));
+            break;
+        }
+        struct position position = body->position.source != NULL ? body->position : where.around;
+        struct ir *discard = make(builder, IR_DISCARD, position);
+        discard->child = look(builder, body, inner(where));
+        discard->flag = core_special(body->first) == SPECIAL_DEFINE;
+        add(&sequence->items, discard);
+    }
+    return sequence;
+}
+
+/* Looks at the body of a fn or a macro, whose parameters have been checked, as a code of its own.
+ */
+static struct ir_code *look_function(struct builder *builder, const struct node *operands) {
+    struct ir_code *code = istle_allocate(sizeof *code);
+    *code = (struct ir_code){.parameters = operands->first.as.list, .body = operands->rest};
+    builder->codes = core_make_room(builder->codes, builder->code_count, &builder->code_capacity,
+                                    sizeof builder->codes[0]);
+    builder->codes[builder->code_count++] = code;
+    uint32_t count = 0;
+    for (const struct node *node = code->parameters; node != NULL; node = node->rest, count++) {
+        code->rest_parameter = core_is_rest_parameter(builder->context, node->first);
+    }
+    struct ir_code *outer = builder->code;
+    builder->code = code;
+    open_frame(builder, count);
+    struct where where = {.place = INSIDE_FUNCTION, .tail = true};
+    code->root = look_body(builder, code->body, where);
+    close_frames(builder, 1);
+    builder->code = outer;
+    return code;
+}
+
+/* Checks the parameters of a fn or a macro as it is made. Gives NULL if they are right. */
+static struct ir *check_function(struct builder *builder, const char *form,
+                                 const struct node *operands, struct position position) {
+    istle_context *context = builder->context;
+    if (operands == NULL || operands->first.type != ISTLE_LIST) {
+        core_fault(context, "%s: expected a list of parameters", form);
+    } else if (core_check_parameters(context, form, operands->first.as.list) == ISTLE_OK) {
+        return NULL;
+    }
+    return fault(builder, position);
+}
+
+static struct ir *look_define(struct builder *builder, const struct node *operands,
+                              struct where where) {
+    istle_context *context = builder->context;
+    if (core_list_length(operands) != 2) {
+        core_fault(context, "define: expected a name and a value");
+    } else if (where.place != TOP_LEVEL) {
+        core_fault(context, "define: only allowed outside fn and let");
+    } else if (core_check_name(context, operands->first) == ISTLE_OK) {
+        struct ir *define = make(builder, IR_DEFINE, where.around);
+        define->value = operands->first;
+        struct value value = operands->rest->first;
+        if (core_special(value) == SPECIAL_MACRO) {
+            define->flag = true;
+            define->child = check_function(builder, "macro", value.as.list->rest, where.around);
+            if (define->child == NULL) {
+                define->child = make(builder, IR_MACRO, where.around);
+                define->child->code = look_function(builder, value.as.list->rest);
+            }
+            return define;
+        }
+        define->child = look(builder, operands->rest, inner(where));
+        return define;
+    }
+    return fault(builder, where.around);
+}
+
+/*
+ * Looks at the values of a let or a loop, each followed by a frame for its name. Gives how many
+ * frames it opened; after a fault, the last item faults instead of being bound.
+ */
+static uint32_t look_bindings(struct builder *builder, struct ir *form, const struct node *bindings,
+                              struct where where) {
+    uint32_t count = 0;
+    for (; bindings != NULL; bindings = bindings->rest->rest) {
+        if (core_check_name(builder->context, bindings->first) != ISTLE_OK) {
+            add(&form->items, fault(builder, where.around));
+            form->failed = true;
+            return count;
+        }
+        add(&form->items, look(builder, bindings->rest, inner(where)));
+        open_frame(builder, 1);
+        count++;
+    }
+    return count;
+}
+
+static struct ir *look_let(struct builder *builder, const struct node *operands,
+                           struct where where) {
+    if (!core_has_bindings(operands)) {
+        core_fault(builder->context, "let: expected a list of names and values");
+        return fault(builder, where.around);
+    }
+    if (where.place == TOP_LEVEL) {
+        where.place = INSIDE_LET;
+    }
+    struct ir *let = make(builder, IR_LET, where.around);
+    let->tail = where.tail;
+    uint32_t count = look_bindings(builder, let, operands->first.as.list, where);
+    if (!let->failed) {
+        struct where body = where;
+        body.loop_frames += count;
+        let->child = look_body(builder, operands->rest, body);
+    }
+    close_frames(builder, count);
+    return let;
+}
+
+/* The names of a loop share one frame in its body, which again replaces (ADR-032). */
+static struct ir *look_loop(struct builder *builder, const struct node *operands,
+                            struct where where) {
+    if (core_check_loop(builder->context, operands) != ISTLE_OK) {
+        return fault(builder, where.around);
+    }
+    if (where.place == TOP_LEVEL) {
+        where.place = INSIDE_LET;
+    }
+    struct ir *loop = make(builder, IR_LOOP, where.around);
+    loop->tail = where.tail;
+    uint32_t count = look_bindings(builder, loop, operands->first.as.list, where);
+    if (loop->failed) {
+        close_frames(builder, count);
+        return loop;
+    }
+    join_frames(builder, count);
+    struct where body = where;
+    body.loop = loop;
+    body.loop_frames = 0;
+    loop->child = look_body(builder, operands->rest, body);
+    close_frames(builder, 1);
+    return loop;
+}
+
+/* The loop has checked that again is in tail position and has a value for each name. */
+static struct ir *look_again(struct builder *builder, const struct node *operands,
+                             struct where where) {
+    if (where.loop == NULL) {
+        core_fault(builder->context, "again: only allowed in tail position of loop");
+        return fault(builder, where.around);
+    }
+    struct ir *again = make(builder, IR_AGAIN, where.around);
+    again->loop = where.loop;
+    again->frames = where.loop_frames + 1;
+    for (const struct node *node = operands; node != NULL; node = node->rest) {
+        add(&again->items, look(builder, node, inner(where)));
+    }
+    return again;
+}
+
+static struct ir *look_if(struct builder *builder, const struct node *operands,
+                          struct where where) {
+    size_t count = core_list_length(operands);
+    if (count != 2 && count != 3) {
+        core_fault(builder->context, "if: expected a condition and one or two expressions");
+        return fault(builder, where.around);
+    }
+    struct ir *node = make(builder, IR_IF, where.around);
+    node->tail = where.tail;
+    node->child = look(builder, operands, inner(where));
+    node->then = look(builder, operands->rest, where);
+    if (operands->rest->rest != NULL) {
+        node->otherwise = look(builder, operands->rest->rest, where);
+    }
+    return node;
+}
+
+/* Faults unless a form has a single operand. */
+static bool check_single(struct builder *builder, const struct node *operands,
+                         const char *message) {
+    if (core_list_length(operands) == 1) {
+        return true;
+    }
+    core_fault(builder->context, "%s", message);
+    return false;
+}
+
+static struct ir *look_template(struct builder *builder, const struct node *operands,
+                                struct where where) {
+    struct node *gaps;
+    if (!check_single(builder, operands, "template: expected one form") ||
+        core_template_gaps(builder->context, operands->first, &gaps) != ISTLE_OK) {
+        return fault(builder, where.around);
+    }
+    struct ir *template = make(builder, IR_TEMPLATE, where.around);
+    for (const struct node *gap = gaps; gap != NULL; gap = gap->rest) {
+        add(&template->items, look(builder, gap, inner(where)));
+    }
+    core_release_object(builder->context, gaps);
+    template->value = core_retain(operands->first);
+    return template;
+}
+
+/* The function is checked before the arguments are evaluated. */
+static struct ir *look_call(struct builder *builder, const struct node *call, struct where where) {
+    struct ir *node = make(builder, IR_CALL, where.around);
+    node->tail = where.tail;
+    struct value function = call->first;
+    node->value = function.type == ISTLE_SYMBOL ? function : core_nil();
+    if (function.type == ISTLE_SYMBOL && function.depth == 0) {
+        node->name_position = call->position.source != NULL ? call->position : where.around;
+    } else {
+        node->child = look(builder, call, inner(where));
+    }
+    for (const struct node *argument = call->rest; argument != NULL; argument = argument->rest) {
+        add(&node->items, look(builder, argument, inner(where)));
+    }
+    return node;
+}
+
+static struct ir *look_list(struct builder *builder, const struct node *list, struct where where) {
+    istle_context *context = builder->context;
+    const struct node *operands = list->rest;
+    enum special_form special =
+        list->first.type == ISTLE_SYMBOL ? list->first.as.symbol->special : NOT_SPECIAL;
+    switch (special) {
+    case SPECIAL_DEFINE:
+        return look_define(builder, operands, where);
+    case SPECIAL_FN: {
+        struct ir *checked = check_function(builder, "fn", operands, where.around);
+        if (checked != NULL) {
+            return checked;
+        }
+        struct ir *function = make(builder, IR_FUNCTION, where.around);
+        function->code = look_function(builder, operands);
+        return function;
+    }
+    case SPECIAL_LET:
+        return look_let(builder, operands, where);
+    case SPECIAL_LOOP:
+        return look_loop(builder, operands, where);
+    case SPECIAL_AGAIN:
+        return look_again(builder, operands, where);
+    case SPECIAL_IF:
+        return look_if(builder, operands, where);
+    case SPECIAL_DO:
+        return look_body(builder, operands, where);
+    case SPECIAL_QUOTE:
+        if (check_single(builder, operands, "quote: expected one form")) {
+            return constant(builder, operands->first, where.around);
+        }
+        break;
+    case SPECIAL_TRY:
+        if (check_single(builder, operands, "try: expected one expression")) {
+            struct ir *try = make(builder, IR_TRY, where.around);
+            try->child = look(builder, operands, inner(where));
+            try->flag = where.place == INSIDE_FUNCTION;
+            return try;
+        }
+        break;
+    case SPECIAL_MACRO:
+        core_fault(context, "macro: only allowed as the value of define");
+        break;
+    case SPECIAL_TEMPLATE:
+        return look_template(builder, operands, where);
+    case SPECIAL_FILL:
+    case SPECIAL_FILL_ALL:
+        core_fault(context, "%s: only allowed inside template", list->first.as.symbol->name);
+        break;
+    case SPECIAL_USE:
+    case SPECIAL_EXPORT:
+        core_fault(context, "%s: only allowed at the top level", list->first.as.symbol->name);
+        break;
+    case NOT_SPECIAL:
+        return look_call(builder, list, where);
+    }
+    return fault(builder, where.around);
+}
+
+static struct ir *look(struct builder *builder, const struct node *at, struct where where) {
+    if (at->position.source != NULL) {
+        where.around = at->position;
+    }
+    struct value form = at->first;
+    if (form.type == ISTLE_SYMBOL && form.depth != 0) {
+        return local(builder, form, where.around);
+    }
+    if (form.type == ISTLE_SYMBOL) {
+        struct ir *global = make(builder, IR_GLOBAL, where.around);
+        global->value = form;
+        return global;
+    }
+    if (form.type == ISTLE_VECTOR) {
+        struct ir *vector = make(builder, IR_VECTOR, where.around);
+        struct node *items = core_vector_to_list(builder->context, form.as.vector);
+        for (const struct node *item = items; item != NULL; item = item->rest) {
+            add(&vector->items, look(builder, item, inner(where)));
+        }
+        core_release_object(builder->context, items);
+        return vector;
+    }
+    if (form.type == ISTLE_LIST && form.as.list != NULL) {
+        return look_list(builder, form.as.list, where);
+    }
+    return constant(builder, form, where.around);
+}
+
+/* --- Writing --- */
+
+struct writer {
     istle_context *context;
     struct code *code;
     int64_t depth; /* of the values kept at this point, which instructions change */
@@ -39,8 +539,6 @@ static struct code *code_new(void) {
     *code = (struct code){.object = core_object(OBJECT_CODE)};
     return code;
 }
-
-/* --- Writing --- */
 
 /* How many values an instruction leaves on the stack, less those it takes. */
 static int64_t effect(enum instruction_operation operation, uint32_t a, uint16_t b, uint32_t c) {
@@ -80,404 +578,266 @@ static int64_t effect(enum instruction_operation operation, uint32_t a, uint16_t
     return 0;
 }
 
-static uint32_t emit(struct compiler *compiler, enum instruction_operation operation, uint32_t a,
+static uint32_t emit(struct writer *writer, enum instruction_operation operation, uint32_t a,
                      uint16_t b, uint32_t c, struct position position) {
-    struct code *code = compiler->code;
-    if (code->count == compiler->instruction_capacity) {
-        size_t capacity = compiler->instruction_capacity;
+    struct code *code = writer->code;
+    if (code->count == writer->instruction_capacity) {
+        size_t capacity = writer->instruction_capacity;
         code->instructions = core_make_room(code->instructions, code->count, &capacity,
                                             sizeof code->instructions[0]);
-        code->positions =
-            core_make_room(code->positions, code->count, &compiler->instruction_capacity,
-                           sizeof code->positions[0]);
+        code->positions = core_make_room(code->positions, code->count,
+                                         &writer->instruction_capacity, sizeof code->positions[0]);
     }
     code->instructions[code->count] =
         (struct instruction){.operation = (uint8_t)operation, .a = a, .b = b, .c = c};
     code->positions[code->count] = position;
-    compiler->depth += effect(operation, a, b, c);
-    if (compiler->depth > (int64_t)code->stack_size) {
-        code->stack_size = (uint32_t)compiler->depth;
+    writer->depth += effect(operation, a, b, c);
+    if (writer->depth > (int64_t)code->stack_size) {
+        code->stack_size = (uint32_t)writer->depth;
     }
     return code->count++;
 }
 
 /* Makes a jump that was written before go to the next instruction. */
-static void land(struct compiler *compiler, uint32_t jump) {
-    compiler->code->instructions[jump].a = compiler->code->count;
+static void land(struct writer *writer, uint32_t jump) {
+    writer->code->instructions[jump].a = writer->code->count;
 }
 
 /* Takes over the value. */
-static uint32_t add_constant(struct compiler *compiler, struct value value) {
-    struct code *code = compiler->code;
-    if (code->constant_count == compiler->constant_capacity) {
+static uint32_t add_constant(struct writer *writer, struct value value) {
+    struct code *code = writer->code;
+    if (code->constant_count == writer->constant_capacity) {
         code->constants = core_make_room(code->constants, code->constant_count,
-                                         &compiler->constant_capacity, sizeof code->constants[0]);
+                                         &writer->constant_capacity, sizeof code->constants[0]);
     }
     code->constants[code->constant_count] = value;
     return code->constant_count++;
 }
 
 /* A symbol, which is not counted. */
-static uint32_t add_symbol(struct compiler *compiler, struct value name) {
+static uint32_t add_symbol(struct writer *writer, struct value name) {
     name.depth = 0;
     name.slot = 0;
-    return add_constant(compiler, name);
+    return add_constant(writer, name);
 }
 
-static void emit_constant(struct compiler *compiler, struct value value, struct position position) {
-    emit(compiler, OPERATION_CONSTANT, add_constant(compiler, core_retain(value)), 0, 0, position);
+/* Gives the value of a node to the code, which keeps it. */
+static uint32_t take_constant(struct writer *writer, struct ir *node) {
+    uint32_t index = add_constant(writer, node->value);
+    node->value = core_nil();
+    return index;
 }
 
-/* Faults where the form is, with the message of the fault that a check just made. */
-static void emit_fault(struct compiler *compiler, struct position position) {
-    istle_context *context = compiler->context;
-    size_t length = strlen(context->fault);
-    struct string *message = core_string_new(context, length);
-    memcpy(message->bytes, context->fault, length);
-    bool located = context->fault_located;
-    core_clear_fault(context);
-    emit(compiler, OPERATION_FAULT, add_constant(compiler, core_string(message)), located, 0,
-         position);
-}
+static void write(struct writer *writer, struct ir *node);
 
-/* --- Forms --- */
-
-static void compile(struct compiler *compiler, const struct node *at, struct where where);
-
-/* A form whose value goes to another one, which goes on after it. */
-static struct where inner(struct where where) {
-    where.tail = false;
-    where.loop = false;
-    return where;
-}
-
-/* Each value but the last is dropped, and faults if an error, unless define gave it a name. */
-static void compile_body(struct compiler *compiler, const struct node *body, struct where where) {
-    if (body == NULL) {
-        emit_constant(compiler, core_nil(), where.around);
-        return;
-    }
-    for (; body->rest != NULL; body = body->rest) {
-        compile(compiler, body, inner(where));
-        struct position position = body->position.source != NULL ? body->position : where.around;
-        emit(compiler, OPERATION_DISCARD, 0, core_special(body->first) == SPECIAL_DEFINE, 0,
-             position);
-    }
-    compile(compiler, body, where);
-}
-
-/* Compiles the body of a fn or a macro, whose parameters have been checked, as a code of its own.
- */
-static uint32_t compile_function(struct compiler *compiler, const struct node *operands) {
+/* Writes a code of its own, and gives its index among the functions of this one. */
+static uint32_t write_function(struct writer *writer, const struct ir_code *ir) {
     struct code *function = code_new();
-    function->parameters = operands->first.as.list;
-    function->body = operands->rest;
+    function->parameters = ir->parameters;
+    function->body = ir->body;
+    function->rest_parameter = ir->rest_parameter;
     core_retain_object(function->parameters);
     core_retain_object(function->body);
-    for (const struct node *node = function->parameters; node != NULL; node = node->rest) {
-        function->rest_parameter = core_is_rest_parameter(compiler->context, node->first);
-    }
-    struct compiler body = {.context = compiler->context, .code = function};
-    struct where where = {.place = INSIDE_FUNCTION, .tail = true};
-    compile_body(&body, function->body, where);
-    emit(&body, OPERATION_RETURN, 0, 0, 0, where.around);
+    struct writer body = {.context = writer->context, .code = function};
+    write(&body, ir->root);
+    emit(&body, OPERATION_RETURN, 0, 0, 0, (struct position){0});
 
-    struct code *code = compiler->code;
-    if (code->function_count == compiler->function_capacity) {
+    struct code *code = writer->code;
+    if (code->function_count == writer->function_capacity) {
         code->functions = core_make_room(code->functions, code->function_count,
-                                         &compiler->function_capacity, sizeof code->functions[0]);
+                                         &writer->function_capacity, sizeof code->functions[0]);
     }
     code->functions[code->function_count] = function;
     return code->function_count++;
 }
 
-/* Checks the parameters of a fn or a macro as it is made, and faults there if they are wrong. */
-static bool check_function(struct compiler *compiler, const char *form, const struct node *operands,
-                           struct position position) {
-    istle_context *context = compiler->context;
-    if (operands == NULL || operands->first.type != ISTLE_LIST) {
-        core_fault(context, "%s: expected a list of parameters", form);
-    } else if (core_check_parameters(context, form, operands->first.as.list) == ISTLE_OK) {
-        return true;
-    }
-    emit_fault(compiler, position);
-    return false;
-}
-
-static void compile_define(struct compiler *compiler, const struct node *operands,
-                           struct where where) {
-    istle_context *context = compiler->context;
-    if (core_list_length(operands) != 2) {
-        core_fault(context, "define: expected a name and a value");
-    } else if (where.place != TOP_LEVEL) {
-        core_fault(context, "define: only allowed outside fn and let");
-    } else if (core_check_name(context, operands->first) == ISTLE_OK) {
-        uint32_t name = add_symbol(compiler, operands->first);
-        emit(compiler, OPERATION_DEFINE_START, name, 0, 0, where.around);
-        struct value value = operands->rest->first;
-        if (core_special(value) == SPECIAL_MACRO) {
-            if (check_function(compiler, "macro", value.as.list->rest, where.around)) {
-                emit(compiler, OPERATION_MACRO, name, 0,
-                     compile_function(compiler, value.as.list->rest), where.around);
-            }
-            return;
+/* Gives how many names were bound; after a fault, the last item is not. */
+static uint32_t write_bindings(struct writer *writer, struct ir *form) {
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < form->items.count; i++) {
+        write(writer, form->items.items[i]);
+        if (form->failed && i == form->items.count - 1) {
+            break;
         }
-        compile(compiler, operands->rest, inner(where));
-        emit(compiler, OPERATION_DEFINE, name, 0, 0, where.around);
-        return;
-    }
-    emit_fault(compiler, where.around);
-}
-
-/*
- * Binds the names of a let or a loop, a frame each, after its value. Gives the number of names, or
- * SIZE_MAX after a fault.
- */
-static size_t compile_bindings(struct compiler *compiler, const struct node *bindings,
-                               struct where where) {
-    size_t count = 0;
-    for (; bindings != NULL; bindings = bindings->rest->rest, count++) {
-        if (core_check_name(compiler->context, bindings->first) != ISTLE_OK) {
-            emit_fault(compiler, where.around);
-            return SIZE_MAX;
-        }
-        compile(compiler, bindings->rest, inner(where));
-        emit(compiler, OPERATION_BIND, 0, 0, 0, where.around);
+        emit(writer, OPERATION_BIND, 0, 0, 0, form->position);
+        count++;
     }
     return count;
 }
 
-static void compile_let(struct compiler *compiler, const struct node *operands,
-                        struct where where) {
-    if (!core_has_bindings(operands)) {
-        core_fault(compiler->context, "let: expected a list of names and values");
-        emit_fault(compiler, where.around);
-        return;
-    }
-    if (where.place == TOP_LEVEL) {
-        where.place = INSIDE_LET;
-    }
-    size_t count = compile_bindings(compiler, operands->first.as.list, where);
-    if (count == SIZE_MAX) {
-        return;
-    }
-    struct where body = where;
-    body.loop_frames += (uint32_t)count;
-    compile_body(compiler, operands->rest, body);
-    if (!where.tail && count > 0) {
-        emit(compiler, OPERATION_UNSCOPE, (uint32_t)count, 0, 0, where.around);
+static void write_items(struct writer *writer, const struct ir_list *items) {
+    for (uint32_t i = 0; i < items->count; i++) {
+        write(writer, items->items[i]);
     }
 }
 
-/* The names of a loop share one frame in its body, which again replaces (ADR-032). */
-static void compile_loop(struct compiler *compiler, const struct node *operands,
-                         struct where where) {
-    if (core_check_loop(compiler->context, operands) != ISTLE_OK) {
-        emit_fault(compiler, where.around);
-        return;
+static void write_call(struct writer *writer, struct ir *call) {
+    uint32_t count = call->items.count;
+    if (call->child == NULL) {
+        emit(writer, OPERATION_CALLEE, add_symbol(writer, call->value), 0, count, call->position);
+        emit(writer, OPERATION_POSITION, 0, 0, 0, call->name_position);
+    } else {
+        write(writer, call->child);
+        uint32_t name =
+            call->value.type == ISTLE_SYMBOL ? add_symbol(writer, call->value) : CORE_NO_NAME;
+        emit(writer, OPERATION_CHECK_CALL, name, 0, count, call->position);
     }
-    if (where.place == TOP_LEVEL) {
-        where.place = INSIDE_LET;
-    }
-    size_t count = compile_bindings(compiler, operands->first.as.list, where);
-    if (count == SIZE_MAX) {
-        return;
-    }
-    emit(compiler, OPERATION_JOIN, (uint32_t)count, 0, 0, where.around);
-    struct where body = where;
-    body.loop = true;
-    body.loop_start = compiler->code->count;
-    body.loop_frames = 0;
-    compile_body(compiler, operands->rest, body);
-    if (!where.tail) {
-        emit(compiler, OPERATION_UNSCOPE, 1, 0, 0, where.around);
-    }
+    write_items(writer, &call->items);
+    emit(writer, call->tail ? OPERATION_TAIL_CALL : OPERATION_CALL, count, 0, 0, call->position);
 }
 
-/* The loop has checked that again is in tail position and has a value for each name. */
-static void compile_again(struct compiler *compiler, const struct node *operands,
-                          struct where where) {
-    if (!where.loop) {
-        core_fault(compiler->context, "again: only allowed in tail position of loop");
-        emit_fault(compiler, where.around);
-        return;
-    }
-    size_t count = 0;
-    for (const struct node *node = operands; node != NULL; node = node->rest, count++) {
-        compile(compiler, node, inner(where));
-    }
-    emit(compiler, OPERATION_AGAIN, where.loop_start, (uint16_t)count, where.loop_frames + 1,
-         where.around);
-}
-
-static void compile_if(struct compiler *compiler, const struct node *operands, struct where where) {
-    size_t count = core_list_length(operands);
-    if (count != 2 && count != 3) {
-        core_fault(compiler->context, "if: expected a condition and one or two expressions");
-        emit_fault(compiler, where.around);
-        return;
-    }
-    compile(compiler, operands, inner(where));
-    uint32_t otherwise = emit(compiler, OPERATION_JUMP_IF_FALSE, 0, 0, 0, where.around);
-    int64_t depth = compiler->depth; /* where each branch starts */
-    compile(compiler, operands->rest, where);
+static void write_if(struct writer *writer, struct ir *node) {
+    write(writer, node->child);
+    uint32_t otherwise = emit(writer, OPERATION_JUMP_IF_FALSE, 0, 0, 0, node->position);
+    int64_t depth = writer->depth; /* where each branch starts */
+    write(writer, node->then);
     /* In tail position, nothing comes after the if but the end of the call. */
     uint32_t end =
-        emit(compiler, where.tail ? OPERATION_RETURN : OPERATION_JUMP, 0, 0, 0, where.around);
-    land(compiler, otherwise);
-    compiler->depth = depth;
-    if (operands->rest->rest != NULL) {
-        compile(compiler, operands->rest->rest, where);
+        emit(writer, node->tail ? OPERATION_RETURN : OPERATION_JUMP, 0, 0, 0, node->position);
+    land(writer, otherwise);
+    writer->depth = depth;
+    if (node->otherwise != NULL) {
+        write(writer, node->otherwise);
     } else {
-        emit_constant(compiler, core_nil(), where.around);
+        emit(writer, OPERATION_CONSTANT, add_constant(writer, core_nil()), 0, 0, node->position);
     }
-    if (!where.tail) {
-        land(compiler, end);
+    if (!node->tail) {
+        land(writer, end);
     }
 }
 
-/* Faults unless a form has a single operand. */
-static bool check_single(struct compiler *compiler, const struct node *operands,
-                         const char *message, struct where where) {
-    if (core_list_length(operands) == 1) {
-        return true;
-    }
-    core_fault(compiler->context, "%s", message);
-    emit_fault(compiler, where.around);
-    return false;
-}
-
-static void compile_template(struct compiler *compiler, const struct node *operands,
-                             struct where where) {
-    if (!check_single(compiler, operands, "template: expected one form", where)) {
+static void write_define(struct writer *writer, struct ir *node) {
+    uint32_t name = add_symbol(writer, node->value);
+    emit(writer, OPERATION_DEFINE_START, name, 0, 0, node->position);
+    if (node->child->kind == IR_MACRO) {
+        emit(writer, OPERATION_MACRO, name, 0, write_function(writer, node->child->code),
+             node->position);
         return;
     }
-    struct node *gaps;
-    if (core_template_gaps(compiler->context, operands->first, &gaps) != ISTLE_OK) {
-        emit_fault(compiler, where.around);
-        return;
+    write(writer, node->child);
+    if (!node->flag) {
+        emit(writer, OPERATION_DEFINE, name, 0, 0, node->position);
     }
-    size_t count = 0;
-    for (const struct node *gap = gaps; gap != NULL; gap = gap->rest, count++) {
-        compile(compiler, gap, inner(where));
-    }
-    core_release_object(NULL, gaps);
-    emit(compiler, OPERATION_FILL, add_constant(compiler, core_retain(operands->first)), 0,
-         (uint32_t)count, where.around);
 }
 
-/* The function is checked before the arguments are evaluated. */
-static void compile_call(struct compiler *compiler, const struct node *call, struct where where) {
-    size_t count = core_list_length(call->rest);
-    struct value function = call->first;
-    if (function.type == ISTLE_SYMBOL && function.depth == 0) {
-        emit(compiler, OPERATION_CALLEE, add_symbol(compiler, function), 0, (uint32_t)count,
-             where.around);
-        struct position name = call->position.source != NULL ? call->position : where.around;
-        emit(compiler, OPERATION_POSITION, 0, 0, 0, name);
-    } else {
-        compile(compiler, call, inner(where));
-        uint32_t name =
-            function.type == ISTLE_SYMBOL ? add_symbol(compiler, function) : CORE_NO_NAME;
-        emit(compiler, OPERATION_CHECK_CALL, name, 0, (uint32_t)count, where.around);
-    }
-    for (const struct node *argument = call->rest; argument != NULL; argument = argument->rest) {
-        compile(compiler, argument, inner(where));
-    }
-    emit(compiler, where.tail ? OPERATION_TAIL_CALL : OPERATION_CALL, (uint32_t)count, 0, 0,
-         where.around);
-}
-
-static void compile_list(struct compiler *compiler, const struct node *list, struct where where) {
-    istle_context *context = compiler->context;
-    const struct node *operands = list->rest;
-    enum special_form special =
-        list->first.type == ISTLE_SYMBOL ? list->first.as.symbol->special : NOT_SPECIAL;
-    switch (special) {
-    case SPECIAL_DEFINE:
-        compile_define(compiler, operands, where);
+static void write(struct writer *writer, struct ir *node) {
+    switch (node->kind) {
+    case IR_CONSTANT:
+        emit(writer, OPERATION_CONSTANT, take_constant(writer, node), 0, 0, node->position);
         return;
-    case SPECIAL_FN:
-        if (check_function(compiler, "fn", operands, where.around)) {
-            emit(compiler, OPERATION_FUNCTION, compile_function(compiler, operands), 0, 0,
-                 where.around);
+    case IR_LOCAL:
+        emit(writer, OPERATION_LOCAL, node->depth, node->slot, 0, node->position);
+        return;
+    case IR_GLOBAL:
+        emit(writer, OPERATION_GLOBAL, add_symbol(writer, node->value), 0, 0, node->position);
+        return;
+    case IR_FAULT:
+        emit(writer, OPERATION_FAULT, take_constant(writer, node), node->flag, 0, node->position);
+        return;
+    case IR_SEQUENCE:
+        if (node->items.count == 0) {
+            emit(writer, OPERATION_CONSTANT, add_constant(writer, core_nil()), 0, 0,
+                 node->position);
+        }
+        write_items(writer, &node->items);
+        return;
+    case IR_DISCARD:
+        write(writer, node->child);
+        emit(writer, OPERATION_DISCARD, 0, node->flag, 0, node->position);
+        return;
+    case IR_DEFINE:
+        write_define(writer, node);
+        return;
+    case IR_MACRO: /* written by its define */
+        return;
+    case IR_FUNCTION:
+        emit(writer, OPERATION_FUNCTION, write_function(writer, node->code), 0, 0, node->position);
+        return;
+    case IR_LET: {
+        uint32_t count = write_bindings(writer, node);
+        if (node->failed) {
+            return;
+        }
+        write(writer, node->child);
+        if (!node->tail && count > 0) {
+            emit(writer, OPERATION_UNSCOPE, count, 0, 0, node->position);
         }
         return;
-    case SPECIAL_LET:
-        compile_let(compiler, operands, where);
-        return;
-    case SPECIAL_LOOP:
-        compile_loop(compiler, operands, where);
-        return;
-    case SPECIAL_AGAIN:
-        compile_again(compiler, operands, where);
-        return;
-    case SPECIAL_IF:
-        compile_if(compiler, operands, where);
-        return;
-    case SPECIAL_DO:
-        compile_body(compiler, operands, where);
-        return;
-    case SPECIAL_QUOTE:
-        if (check_single(compiler, operands, "quote: expected one form", where)) {
-            emit_constant(compiler, operands->first, where.around);
+    }
+    case IR_LOOP: {
+        uint32_t count = write_bindings(writer, node);
+        if (node->failed) {
+            return;
         }
-        return;
-    case SPECIAL_TRY:
-        if (check_single(compiler, operands, "try: expected one expression", where)) {
-            compile(compiler, operands, inner(where));
-            emit(compiler, OPERATION_TRY, 0, where.place == INSIDE_FUNCTION, 0, where.around);
+        emit(writer, OPERATION_JOIN, count, 0, 0, node->position);
+        node->start = writer->code->count;
+        write(writer, node->child);
+        if (!node->tail) {
+            emit(writer, OPERATION_UNSCOPE, 1, 0, 0, node->position);
         }
-        return;
-    case SPECIAL_MACRO:
-        core_fault(context, "macro: only allowed as the value of define");
-        break;
-    case SPECIAL_TEMPLATE:
-        compile_template(compiler, operands, where);
-        return;
-    case SPECIAL_FILL:
-    case SPECIAL_FILL_ALL:
-        core_fault(context, "%s: only allowed inside template", list->first.as.symbol->name);
-        break;
-    case SPECIAL_USE:
-    case SPECIAL_EXPORT:
-        core_fault(context, "%s: only allowed at the top level", list->first.as.symbol->name);
-        break;
-    case NOT_SPECIAL:
-        compile_call(compiler, list, where);
         return;
     }
-    emit_fault(compiler, where.around);
+    case IR_AGAIN:
+        write_items(writer, &node->items);
+        emit(writer, OPERATION_AGAIN, node->loop->start, (uint16_t)node->items.count, node->frames,
+             node->position);
+        return;
+    case IR_IF:
+        write_if(writer, node);
+        return;
+    case IR_TRY:
+        write(writer, node->child);
+        emit(writer, OPERATION_TRY, 0, node->flag, 0, node->position);
+        return;
+    case IR_TEMPLATE: {
+        write_items(writer, &node->items);
+        uint32_t count = node->items.count;
+        emit(writer, OPERATION_FILL, take_constant(writer, node), 0, count, node->position);
+        return;
+    }
+    case IR_VECTOR:
+        write_items(writer, &node->items);
+        emit(writer, OPERATION_VECTOR, node->items.count, 0, 0, node->position);
+        return;
+    case IR_CALL:
+        write_call(writer, node);
+        return;
+    }
 }
 
-static void compile(struct compiler *compiler, const struct node *at, struct where where) {
-    if (at->position.source != NULL) {
-        where.around = at->position;
-    }
-    struct value form = at->first;
-    if (form.type == ISTLE_SYMBOL && form.depth != 0) {
-        emit(compiler, OPERATION_LOCAL, form.depth, form.slot, 0, where.around);
-    } else if (form.type == ISTLE_SYMBOL) {
-        emit(compiler, OPERATION_GLOBAL, add_symbol(compiler, form), 0, 0, where.around);
-    } else if (form.type == ISTLE_VECTOR) {
-        struct node *items = core_vector_to_list(NULL, form.as.vector);
-        for (const struct node *item = items; item != NULL; item = item->rest) {
-            compile(compiler, item, inner(where));
+/* --- Compiling --- */
+
+static void free_tree(struct builder *builder) {
+    while (builder->made != NULL) {
+        struct ir *node = builder->made;
+        builder->made = node->next_made;
+        if (node->kind == IR_CONSTANT || node->kind == IR_FAULT || node->kind == IR_TEMPLATE) {
+            core_release(builder->context, node->value);
         }
-        core_release_object(NULL, items);
-        emit(compiler, OPERATION_VECTOR, (uint32_t)form.as.vector->length, 0, 0, where.around);
-    } else if (form.type == ISTLE_LIST && form.as.list != NULL) {
-        compile_list(compiler, form.as.list, where);
-    } else {
-        emit_constant(compiler, form, where.around);
+        istle_free(node->items.items);
+        istle_free(node);
     }
+    while (builder->bindings != NULL) {
+        struct ir_binding *binding = builder->bindings;
+        builder->bindings = binding->next_made;
+        istle_free(binding);
+    }
+    for (size_t i = 0; i < builder->code_count; i++) {
+        istle_free(builder->codes[i]);
+    }
+    istle_free(builder->codes);
+    istle_free(builder->frames);
 }
 
 struct code *core_compile(istle_context *context, const struct node *at) {
+    struct ir_code top = {0};
+    struct builder builder = {.context = context, .code = &top};
+    top.root = look(&builder, at, (struct where){.place = TOP_LEVEL, .tail = true});
+
     struct code *code = code_new();
-    struct compiler compiler = {.context = context, .code = code};
-    struct where where = {.place = TOP_LEVEL, .tail = true};
-    compile(&compiler, at, where);
-    emit(&compiler, OPERATION_RETURN, 0, 0, 0, where.around);
+    struct writer writer = {.context = context, .code = code};
+    write(&writer, top.root);
+    emit(&writer, OPERATION_RETURN, 0, 0, 0, (struct position){0});
+    free_tree(&builder);
     return code;
 }

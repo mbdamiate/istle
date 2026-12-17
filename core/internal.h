@@ -281,6 +281,7 @@ struct cell {
 enum instruction_operation {
     OPERATION_CONSTANT,      /* gives constant a */
     OPERATION_LOCAL,         /* gives the local name a frames out, plus one, in slot b */
+    OPERATION_MOVE,          /* the same, at its last use: takes it out of the frame, leaving nil */
     OPERATION_GLOBAL,        /* gives the global name, the symbol in constant a */
     OPERATION_CALLEE,        /* the same for the function of a call of c arguments, checked */
     OPERATION_POSITION,      /* never runs: holds the position of the name of the one before */

@@ -215,6 +215,16 @@ static void run(istle_context *context, struct fiber *fiber) {
             place++;
             break;
         }
+        case OPERATION_MOVE: {
+            struct frame *scope = frame->scope;
+            for (uint32_t depth = instruction->a; depth > 1; depth--) {
+                scope = scope->parent;
+            }
+            keep(fiber, scope->slots[instruction->b]);
+            scope->slots[instruction->b] = core_nil();
+            place++;
+            break;
+        }
         case OPERATION_GLOBAL: {
             const struct symbol *symbol = constants[instruction->a].as.symbol;
             struct value value = symbol->global;

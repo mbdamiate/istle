@@ -251,14 +251,14 @@ A function does not count a reference to the global environment, which would cre
 - **Vectors** follow the position of the element. They grow at the end, and leaving out the first element copies nothing.
 - **Tables** follow a 32-bit hash of the key, five bits at a time. ADR-021 says which hash. Keys with the same hash share a list at the last level.
 
-A node with a single reference is changed in place (ADR-005). In practice that reaches temporary values, which no name refers to.
+A node with a single reference is changed in place (ADR-005). In practice that reaches temporary values, which no name refers to, and, since ADR-034, the value of a local name at its last use.
 
 **Consequences.**
 
 - Reading, replacing, and adding at the end of a vector take a handful of steps even with millions of elements.
 - Adding at the front of a vector copies all of it. Avoiding that takes a much more complex tree.
 - The pairs of a table have no guaranteed order.
-- A value held by a name is copied along the path even when that was the last use of the name. Reusing it too needs an analysis of last uses.
+- A value held by a name is copied along the path even when that was the last use of the name. Reusing it too needs an analysis of last uses, which ADR-034 adds for local names.
 
 ## ADR-014 — Errors, faults and `try`
 

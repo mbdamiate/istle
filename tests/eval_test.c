@@ -204,8 +204,11 @@ static istle_status see(istle_context *context, size_t count, const istle_value 
     return ISTLE_OK;
 }
 
+static bool tree_walker; /* whether the last context ran on the oracle, which never moves names */
+
 static bool reuses(const char *source) {
     istle_context *context = istle_context_create(NULL);
+    tree_walker = context->tree_walker;
     core_define_native(context, "see", see);
     seen_count = 0;
     CHECK(istle_evaluate(context, "t", source, strlen(source), NULL) == ISTLE_OK);
@@ -214,13 +217,25 @@ static bool reuses(const char *source) {
     return seen_references[0] == 1 && seen[0] == seen[1];
 }
 
-/* An update reuses a temporary value, but never one that the program can still see. */
+/*
+ * An update reuses a temporary value, or a local one at its last use on the machine (ADR-034), but
+ * never one that the program can still see.
+ */
 static void test_reuse(void) {
     CHECK(reuses("(see (put (see (table :a 1)) :b 2))"));
     CHECK(reuses("(see (remove (see (table :a 1)) :a))"));
     CHECK(reuses("(see (put (see [1 2]) 0 2))"));
     CHECK(reuses("(see (append (see [1 2]) 3))"));
-    CHECK(!reuses("(let (t (table :a 1)) (see (put (see t) :b 2)))"));
+    CHECK(reuses("(let (t (table :a 1)) (see (put (see t) :b 2)))") == !tree_walker);
+    CHECK(reuses("((fn (v) (see (append (see v) 3))) [1 2])") == !tree_walker);
+    CHECK(reuses("(loop (v [1 2] i 0) (if (= i 1) v (again (see (append (see v) 3)) 1)))") ==
+          !tree_walker);
+    CHECK(!reuses("(let (t (table :a 1)) (see (put (see t) :b 2)) t)"));
+    CHECK(!reuses("(let (t (table :a 1)) (if (see (put (see t) :b 2)) t))"));
+    CHECK(!reuses("(let (t (table :a 1) f (fn () t)) (see (put (see t) :b 2)))"));
+    CHECK(!reuses("(let (t (table :a 1)) (loop (i 0) (if (= i 1) nil (do (see (put (see t) :b 2)) "
+                  "(again 1)))))"));
+    CHECK(!reuses("(loop (v [1 2] w 0) (do (see (append (see v) 3)) v))"));
     CHECK(!reuses("(define v [1 2]) (see (append (see v) 3))"));
     CHECK(!reuses("(see (append (see '[1 2]) 3))"));
 }

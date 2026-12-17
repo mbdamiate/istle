@@ -78,8 +78,9 @@ struct ir {
     bool move;      /* of a local name: whether this use takes the value out of its frame */
     uint16_t depth; /* of a local name */
     uint16_t slot;
-    uint32_t index; /* of again: the frames out to that of its loop, plus one; of a loop: its first
-                       instruction, once written; of a fn or a macro: its function */
+    uint32_t index; /* of again: the frames out to that of its loop, plus one; of a loop: the id of
+                       its first binding, then its first instruction, once written; of a fn or a
+                       macro: its function */
     struct ir *next_made;
     struct position position;
     struct value value; /* owned by a constant, a fault and a template */
@@ -94,6 +95,7 @@ struct ir {
             struct ir *otherwise; /* NULL when nil */
         } branches;
         struct position name_position; /* of the name of the function of a call */
+        uint64_t *live; /* of a loop: the bindings that again may find read in the next turn */
     } more;
     struct ir_list items;
 };
@@ -250,6 +252,7 @@ static struct code *code_new(void);
 static uint32_t emit(struct writer *writer, enum instruction_operation operation, uint32_t a,
                      uint16_t b, uint32_t c, struct position position);
 static void free_made(struct builder *builder, struct ir *made, struct ir_binding *bindings);
+static void find_last_uses(const struct ir_code *code, struct ir *root);
 
 /*
  * Looks at the body of a fn or a macro, whose parameters have been checked, and writes it as a code
@@ -276,6 +279,7 @@ static uint32_t look_function(struct builder *builder, const struct node *operan
         look_body(builder, function->body, (struct where){.place = INSIDE_FUNCTION, .tail = true});
     close_frames(builder, 1);
     builder->code = outer;
+    find_last_uses(&code, root);
     write(&writer, root);
     emit(&writer, OPERATION_RETURN, 0, 0, 0, (struct position){0});
     free_made(builder, made, bindings);
@@ -386,6 +390,7 @@ static struct ir *look_loop(struct builder *builder, const struct node *operands
         close_frames(builder, count);
         return loop;
     }
+    loop->index = builder->code->binding_count - count;
     join_frames(builder, count);
     struct where body = where;
     body.loop = loop;
@@ -558,6 +563,159 @@ static struct ir *look(struct builder *builder, const struct node *at, struct wh
     return constant(builder, form, where.around);
 }
 
+/* --- Last uses (ADR-034) --- */
+
+/*
+ * Going backwards from the end of a code, a set holds the bindings that something after the current
+ * point may still read. A use of a binding that is not in it is the last one, which takes the value
+ * out of its frame, so that what it gives finds a single reference. A binding read by a fn made in
+ * its scope is never taken, as the function may read it later.
+ */
+
+struct live_set {
+    uint64_t *words;
+    size_t count;
+};
+
+static bool live_has(const struct live_set *set, uint32_t id) {
+    return (set->words[id / 64] >> (id % 64) & 1u) != 0;
+}
+
+static void live_add(struct live_set *set, uint32_t id) {
+    set->words[id / 64] |= (uint64_t)1 << (id % 64);
+}
+
+static uint64_t *live_copy(const struct live_set *set) {
+    uint64_t *words = istle_allocate(set->count * sizeof *words);
+    memcpy(words, set->words, set->count * sizeof *words);
+    return words;
+}
+
+/* Adds the bindings read in a node from before the binding with this id. */
+static void add_reads_before(struct live_set *set, const struct ir *node, uint32_t first) {
+    if (node == NULL) {
+        return;
+    }
+    if (node->kind == IR_LOCAL) {
+        if (node->of.binding != NULL && node->of.binding->id < first) {
+            live_add(set, node->of.binding->id);
+        }
+        return;
+    }
+    add_reads_before(set, node->child, first);
+    if (node->kind == IR_IF) {
+        add_reads_before(set, node->more.branches.then, first);
+        add_reads_before(set, node->more.branches.otherwise, first);
+    }
+    for (uint32_t i = 0; i < node->items.count; i++) {
+        add_reads_before(set, node->items.items[i], first);
+    }
+}
+
+static void mark(struct live_set *live, struct ir *node);
+
+static void mark_items(struct live_set *live, const struct ir_list *items) {
+    for (uint32_t i = items->count; i > 0; i--) {
+        mark(live, items->items[i - 1]);
+    }
+}
+
+/*
+ * The body of a loop runs again after each again, which therefore finds the bindings from before
+ * the loop that its body reads, as well as those read after the loop. Before the body, the joining
+ * of the frames of the names reads them all.
+ */
+static void mark_loop(struct live_set *live, struct ir *loop) {
+    if (!loop->failed) {
+        struct live_set again = {.words = live_copy(live), .count = live->count};
+        uint32_t first = loop->index;
+        add_reads_before(&again, loop->child, first);
+        loop->more.live = again.words;
+        mark(live, loop->child);
+        loop->more.live = NULL;
+        istle_free(again.words);
+        for (uint32_t i = 0; i < loop->items.count; i++) {
+            live_add(live, first + i);
+        }
+    }
+    mark_items(live, &loop->items);
+}
+
+/* Takes what is read after a node, and leaves what is read from its start. */
+static void mark(struct live_set *live, struct ir *node) {
+    switch ((enum ir_kind)node->kind) {
+    case IR_LOCAL: {
+        struct ir_binding *binding = node->of.binding;
+        if (binding != NULL && !binding->captured) {
+            node->move = !live_has(live, binding->id);
+            live_add(live, binding->id);
+        }
+        return;
+    }
+    case IR_SEQUENCE:
+    case IR_VECTOR:
+    case IR_TEMPLATE:
+        mark_items(live, &node->items);
+        return;
+    case IR_DISCARD:
+    case IR_TRY:
+    case IR_DEFINE:
+        mark(live, node->child);
+        return;
+    case IR_CALL:
+        mark_items(live, &node->items);
+        if (node->child != NULL) {
+            mark(live, node->child);
+        }
+        return;
+    case IR_IF: {
+        uint64_t *after = live_copy(live);
+        mark(live, node->more.branches.then);
+        uint64_t *then = live->words;
+        live->words = after;
+        if (node->more.branches.otherwise != NULL) {
+            mark(live, node->more.branches.otherwise);
+        }
+        for (size_t i = 0; i < live->count; i++) {
+            live->words[i] |= then[i];
+        }
+        istle_free(then);
+        mark(live, node->child);
+        return;
+    }
+    case IR_LET:
+        if (!node->failed) {
+            mark(live, node->child);
+        }
+        mark_items(live, &node->items);
+        return;
+    case IR_LOOP:
+        mark_loop(live, node);
+        return;
+    case IR_AGAIN:
+        memcpy(live->words, node->of.loop->more.live, live->count * sizeof live->words[0]);
+        mark_items(live, &node->items);
+        return;
+    case IR_CONSTANT:
+    case IR_GLOBAL:
+    case IR_FAULT:
+    case IR_MACRO:
+    case IR_FUNCTION:
+        return;
+    }
+}
+
+static void find_last_uses(const struct ir_code *code, struct ir *root) {
+    if (code->binding_count == 0) {
+        return;
+    }
+    struct live_set live = {.count = (code->binding_count + 63) / 64};
+    live.words = istle_allocate(live.count * sizeof live.words[0]);
+    memset(live.words, 0, live.count * sizeof live.words[0]);
+    mark(&live, root);
+    istle_free(live.words);
+}
+
 /* --- Writing --- */
 
 static struct code *code_new(void) {
@@ -571,6 +729,7 @@ static int64_t effect(enum instruction_operation operation, uint32_t a, uint16_t
     switch (operation) {
     case OPERATION_CONSTANT:
     case OPERATION_LOCAL:
+    case OPERATION_MOVE:
     case OPERATION_GLOBAL:
     case OPERATION_CALLEE:
     case OPERATION_FUNCTION:
@@ -728,7 +887,8 @@ static void write(struct writer *writer, struct ir *node) {
         emit(writer, OPERATION_CONSTANT, take_constant(writer, node), 0, 0, node->position);
         return;
     case IR_LOCAL:
-        emit(writer, OPERATION_LOCAL, node->depth, node->slot, 0, node->position);
+        emit(writer, node->move ? OPERATION_MOVE : OPERATION_LOCAL, node->depth, node->slot, 0,
+             node->position);
         return;
     case IR_GLOBAL:
         emit(writer, OPERATION_GLOBAL, add_symbol(writer, node->value), 0, 0, node->position);
@@ -833,6 +993,7 @@ struct code *core_compile(istle_context *context, const struct node *at) {
     struct ir_code top = {.writer = &writer};
     struct builder builder = {.context = context, .code = &top};
     struct ir *root = look(&builder, at, (struct where){.place = TOP_LEVEL, .tail = true});
+    find_last_uses(&top, root);
     write(&writer, root);
     emit(&writer, OPERATION_RETURN, 0, 0, 0, (struct position){0});
     free_made(&builder, NULL, NULL);

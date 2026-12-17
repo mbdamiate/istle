@@ -507,19 +507,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 
 ## Draft phases
 
-### P29 SQLite
-
-**Goal:** a `sqlite` plugin that opens databases and runs statements from fibers, without blocking the event loop (ADR-007).
-
-- A database is a resource (ADR-015) that `database-open` gives and `close` ends. `query` gives a vector of rows, each a table from column names to values, and `execute` gives the count of rows changed. Statements take parameters bound to values, never text joined into them.
-- INTEGER, REAL, TEXT, BLOB and NULL become integers, floats, strings, buffers and nil, and back.
-- Each connection runs its statements on a thread of its own, and the fiber waits on a pipe that the thread writes when a statement ends, as name lookups do in the `networking` plugin. A fiber that waits never holds the event loop.
-- Failures of SQLite, such as a broken constraint or a busy database, are errors (ADR-006); using the plugin wrongly is a fault.
-- SQLite allocates through the core allocator, with `SQLITE_CONFIG_MALLOC`.
-- A new dependency: the SQLite of the system, linked with `-lsqlite3`, recorded in *Istle Tech Stack* as OpenSSL is (ADR-029). An ADR records the thread of each connection and the dependency.
-- Tests in a temporary directory, a case of the fuzzer that runs random statements, and every function in *Istle Reference*.
-
-### P30 Plugin gaps
+### P29 Plugin gaps
 
 **Goal:** close the gaps that earlier phases left out of the bundled plugins and that real programs run into.
 

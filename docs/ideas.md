@@ -208,21 +208,29 @@ Letting the program that embeds Istle choose the limit of 100,000 nested calls (
 
 ## Plugins
 
+### Libraries for plugins
+
+The core depends on nothing but the C standard library (ADR-001), but a plugin may use a library that does a job better than code of its own, as TLS uses OpenSSL (ADR-029). A library fits when it takes the core allocator, never blocks the event loop or runs on a thread of its own that wakes a fiber through a pipe (ADR-007), reports failures without `longjmp` (ADR-006), is small, and comes from the package managers of Linux and macOS. Each one would need an ADR and a line in *Istle Tech Stack*. The ideas below name the libraries that fit. Others that would not fit: libuv, whose loop and streams repeat those of Istle (ADR-008); interpreters of other languages, too large to embed; and libcurl, whose loop is hard to join to that of Istle, unless a client of HTTP needs more than *More from HTTP* gives.
+
+### Faster JSON
+
+Reading and writing JSON with yyjson, which takes an allocator of its own, instead of the parser of ADR-026. Most of the time of `json.ist` is the values that the plugin makes, so it would help most together with pools for plugins.
+
 ### SQLite
 
 A `sqlite` plugin that opens databases and runs statements from fibers, without blocking the event loop (ADR-007). A database would be a resource (ADR-015), with `database-open`, `query`, which gives a vector of tables, and `execute`, which gives the count of rows changed. Parameters would be bound to values, never joined into the text. Each connection would run its statements on a thread of its own, waking the fiber through a pipe, as name lookups do in the `networking` plugin. Failures of SQLite would be errors (ADR-006), and SQLite would allocate through the core allocator. It adds a dependency on the SQLite of the system, which an ADR and *Istle Tech Stack* would record, as with OpenSSL (ADR-029).
 
 ### Regular expressions
 
-Matching, searching and replacing text with patterns, as a plugin, with positions in bytes as ADR-023 has them.
+Matching, searching and replacing text with patterns, as a plugin, with positions in bytes as ADR-023 has them. PCRE2 fits: it takes an allocator and limits of matching, and knows UTF-8.
 
 ### Compression
 
-Compressing and decompressing, such as gzip and zstd, as streams over streams, the way TLS is (ADR-029).
+Compressing and decompressing, such as gzip and zstd, as streams over streams, the way TLS is (ADR-029). zlib and zstd both take an allocator and work in pieces.
 
 ### Cryptography
 
-Hashes, message authentication, signatures and encryption, as a plugin. It could use OpenSSL, which TLS already depends on (ADR-029).
+Hashes, message authentication, signatures and encryption, as a plugin. It could use OpenSSL, which TLS already depends on (ADR-029), or libsodium, whose interface is much simpler, for hashing passwords and signatures.
 
 ### WebSockets
 
@@ -242,11 +250,11 @@ Integers without a limit, beyond 64 bits, and exact decimals, for money.
 
 ### Full Unicode
 
-Case, normalization and graphemes for all of Unicode, beyond the ASCII of ADR-031.
+Case, normalization and graphemes for all of Unicode, beyond the ASCII of ADR-031. utf8proc fits: it is small and does no I/O.
 
-### CSV and TOML
+### CSV, TOML and YAML
 
-Reading and writing CSV and TOML, as JSON is (ADR-026).
+Reading and writing CSV, TOML and YAML, as JSON is (ADR-026), for files of configuration. tomlc99 and libyaml would spare writing the parsers.
 
 ### More networking
 
@@ -402,7 +410,7 @@ Fetching modules and plugins by name and version, and keeping the versions that 
 
 ### A better REPL
 
-History, editing of lines, completing names and showing the documentation of a name.
+History, editing of lines, completing names and showing the documentation of a name. linenoise, small enough to copy into the project, would give the first two.
 
 ### A remote REPL
 

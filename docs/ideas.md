@@ -303,3 +303,59 @@ Suggesting the right name when a name is not defined, and similar help in other 
 ## Benchmarks in CI
 
 Running `make bench` in CI and warning when a program gets slower.
+
+## Destructuring
+
+Giving names to the parts of a vector or a table at once, in `let`, `fn` and `loop`, instead of one `get` at a time. It needs syntax, decided with words over punctuation.
+
+## Templates as patterns
+
+Templates (ADR-009) that also recognise forms, so that a macro can take apart the code it is given as it builds code.
+
+## Hooks for embedders
+
+Letting the program that embeds Istle know of each fault, allocation or switch between fibers, through the API of `include/istle.h` (ADR-010).
+
+## Statistics of memory
+
+A function that shows the objects alive by type, and what the pools hold (ADR-034), to find what a program keeps.
+
+## Property tests
+
+Generating random inputs for functions in Istle and shrinking the ones that fail, as QuickCheck does, with what the fuzzer already has.
+
+## Coverage of programs
+
+Showing which lines of a `.ist` program its tests reach, as `make coverage` does for the core.
+
+## A better REPL
+
+History, editing of lines, completing names and showing the documentation of a name.
+
+## A remote REPL
+
+Connecting to a program that runs and evaluating code in it, as nREPL does.
+
+## A server of MCP
+
+A server of the Model Context Protocol whose tools are written in Istle, over the HTTP plugin.
+
+## A reverse proxy
+
+A proxy of HTTP that balances requests between servers, with a fiber for each connection.
+
+## A system monitor
+
+The processor, the memory and the processes of the system, shown in the terminal.
+
+## A reader of feeds
+
+Fetching RSS and Atom feeds now and then, and joining them.
+
+## A site for Istle
+
+A site with the documents, the playground and examples.
+
+## Versioned releases
+
+Tags, notes of each release and built programs for each system.

@@ -13,10 +13,16 @@
 #endif
 
 #ifdef CORE_ADDRESS_SANITIZER
-/* An object in a pool is unusable, so that using it after it was freed is still found. */
+/*
+ * An object in a pool is unusable but for its link, so that using it after it was freed is still
+ * found. The link stays visible, because LeakSanitizer does not follow pointers in hidden memory,
+ * and the pools are still in use when a program ends with exit.
+ */
 #include <sanitizer/asan_interface.h>
-#define HIDE(memory, size) ASAN_POISON_MEMORY_REGION(memory, size)
-#define SHOW(memory, size) ASAN_UNPOISON_MEMORY_REGION(memory, size)
+#define HIDE(memory, size)                                                                         \
+    ASAN_POISON_MEMORY_REGION((struct pooled *)(memory) + 1, (size) - sizeof(struct pooled))
+#define SHOW(memory, size)                                                                         \
+    ASAN_UNPOISON_MEMORY_REGION((struct pooled *)(memory) + 1, (size) - sizeof(struct pooled))
 #else
 #define HIDE(memory, size) ((void)(memory), (void)(size))
 #define SHOW(memory, size) ((void)(memory), (void)(size))

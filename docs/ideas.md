@@ -435,3 +435,91 @@ A REPL of calculations that converts between units.
 ## Programs of the Benchmarks Game
 
 Versions in Istle of the programs of the Computer Language Benchmarks Game, written from their descriptions, so that `make bench` can compare Istle with many languages. They reach what `tests/bench/` does not: binary-trees allocates and frees many objects (ADR-034), n-body, spectral-norm and mandelbrot are arithmetic of floats, fannkuch-redux changes vectors (ADR-013), and fasta, k-nucleotide and reverse-complement read and write large text. pidigits depends on big numbers, and regex-redux on regular expressions. As with Lua and Janet in *Istle Benchmarks*, the versions in Istle build new values where others change them in place, which the results would say.
+
+## A corpus for the fuzzer
+
+Keeping the inputs that found bugs, for the reader and the plugins, and running them in CI every time.
+
+## Long runs for leaks
+
+A server that runs for hours while its memory is measured, to find what grows.
+
+## Sanitizers on both systems
+
+Running the sanitizers in CI on Linux and macOS, and ThreadSanitizer for the threads of plugins.
+
+## Both evaluators in a program
+
+A mode of `istle` that runs a program on the machine and on the tree walker and stops at the first difference, so that users can report bugs (ADR-033).
+
+## Caches at calls
+
+Remembering the function that each place of a call found, so that the next call checks less.
+
+## Faster dispatch
+
+Choosing the next instruction with computed goto where the compiler offers it, as Lua and CPython do, with plain C11 as the fallback.
+
+## Short strings in the value
+
+Keeping small strings inside the value itself, without allocating.
+
+## Hashes kept by strings
+
+Keeping the hash of a string as a key, so that tables do not compute it again (ADR-021).
+
+## Limits of size in parsers
+
+The reader, JSON and HTTP refusing documents that are too large with an error, not a fault (ADR-006).
+
+## Watching dependencies
+
+Following the advisories of security of OpenSSL and of any later dependency.
+
+## A security policy
+
+A `SECURITY.md` that says how to report a vulnerability.
+
+## Functions over tables
+
+`map`, `filter` and `reduce` over the pairs of a table, besides sequences.
+
+## Sorting by a key
+
+Sorting by a function that gives the key of each element, in a stable order.
+
+## Grouping and counting
+
+Grouping the elements of a sequence by a key, and counting how often each one appears.
+
+## Code points and bytes as sequences
+
+Walking the code points of a string and the bytes of a buffer as sequences (ADR-023).
+
+## A caching DNS server
+
+A server that answers DNS queries and keeps the answers. It depends on more networking.
+
+## A diff tool
+
+Comparing two files line by line.
+
+## QR codes
+
+Making a QR code as SVG from text.
+
+## Reading PDF files
+
+Taking the text out of simple PDF files, to test reading binary formats.
+
+## An emulator
+
+An emulator of CHIP-8 in the terminal.
+
+## Istle for people from other languages
+
+Pages for people who know Clojure, Janet or Lua, which say what is the same and what differs.
+
+## Notes on the design
+
+A text that explains why Istle is as it is, from the ADRs, for people new to the project.

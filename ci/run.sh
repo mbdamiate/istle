@@ -88,7 +88,7 @@ run_compiler() {
             options="detect_stack_use_after_return=0"
         fi
         git archive HEAD | "$engine" run --rm -i -u "$(id -u):$(id -g)" -e HOME=/tmp \
-            -e ASAN_OPTIONS="$options" -e CI_MODE="$mode" \
+            -e ASAN_OPTIONS="$options" -e CI_MODE="$mode" -e CI_JOBS="${CI_JOBS:-}" \
             -v "$top/build/ci:/logs" istle-ci sh -c "mkdir /tmp/work && cd /tmp/work && tar -x &&
                 sh ci/steps.sh linux $compiler /logs/$name.log /logs/$name.summary $target"
     else
@@ -102,24 +102,12 @@ run_compiler() {
     fi
 }
 
-# The compilers run at the same time, each in a container of its own on Linux; the lines of progress
-# of each show once all have ended, so that they do not mix.
 status=0
 names=""
 for compiler in $compilers; do
     name="$stamp-$commit-$system-$architecture-$compiler"
     names="$names $name"
-    (
-        run_compiler "$compiler" "$name"
-        echo $? >"build/ci/$name.status"
-    ) >"build/ci/$name.progress" 2>&1 &
-done
-echo "$target: running $(echo $compilers | sed 's/ / and /g') on $commit"
-wait
-for name in $names; do
-    cat "build/ci/$name.progress"
-    [ "$(cat "build/ci/$name.status" 2>/dev/null)" = 0 ] || status=1
-    rm -f "build/ci/$name.progress" "build/ci/$name.status"
+    run_compiler "$compiler" "$name" || status=1
 done
 
 echo

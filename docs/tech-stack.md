@@ -14,7 +14,7 @@
 | Names of hosts | `getaddrinfo` in POSIX threads, only in the `networking` plugin |
 | Random bytes | `getentropy`, only in the `randomness` plugin and in `cli/` |
 | TLS | OpenSSL 3.0 or later, only in the `tls` plugin |
-| CI | GitHub Actions |
+| CI | `make ci-<system>-<architecture>`, Linux in a container of Docker or Podman; GitHub Actions runs it on GitHub |
 
 ## Compiler flags
 
@@ -24,8 +24,6 @@
 - For the `tls` plugin and when linking: the flags of OpenSSL, from `pkg-config openssl`, or else `-I` and `-L` of Homebrew's `openssl`, then `-lssl -lcrypto`
 - `make`: `-O2 -g`
 - `make test`: `-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -g -O1 -DCORE_ORACLE`, which also builds the tree walker that checks the machine (ADR-033). `make tidy` defines `CORE_ORACLE` too, so that it reads the tree walker as well.
-
-Apple clang's AddressSanitizer does not detect leaks, so leaks are caught only by the Linux jobs in CI.
 
 `make test` also builds linenoise with the sanitizers. Both builds silence its warnings with `-w`.
 
@@ -127,9 +125,29 @@ The analyzer cannot see what a function of another file gives, so it may believe
 
 ## CI
 
-On each pull request and each push to `main`, after installing OpenSSL, one Linux job with clang and one with gcc run `make`, `make test` and `make format-check`. The one with clang also runs `make tidy`, `make stress` and `make fuzz`.
+CI is a command of the project, not of a service. Four targets of the `Makefile` run it, each named after the system and the architecture it tests, on the commit at `HEAD`, copied out of the working tree so that uncommitted changes never count:
 
-On each push to `main`, a macOS job with clang runs `make` and `make test` on `macos-15-intel`. It does not run on pull requests, because macOS runners can stay in the queue for long and cost more, but it can be started by hand on any branch with `gh workflow run CI --ref <branch>`. Development happens on macOS with Apple silicon, where `make test` runs before each pull request, so CI covers Intel. The job ran on `macos-latest`, Apple silicon, until December 2026, when GitHub found no runner for it four times in a row.
+| Target | Where | Compilers | Steps |
+| --- | --- | --- | --- |
+| `make ci-linux-x86_64` | the container of `ci/Dockerfile`, on an x86_64 machine | gcc and clang | `make`, `make test` and `make format-check`; with clang, also `make tidy`, `make stress` and `make fuzz` |
+| `make ci-linux-arm64` | the same container, on an arm64 machine, such as a Mac with Apple silicon | gcc and clang | the same |
+| `make ci-macos-arm64` | macOS with Apple silicon | clang | `make` and `make test` |
+| `make ci-macos-x86_64` | macOS on Intel | clang | `make` and `make test` |
+
+- **Linux environment:** `ci/Dockerfile` holds Ubuntu 24.04 with gcc, clang, OpenSSL, `pkg-config`, and clang-format and clang-tidy 22.1.8 from PyPI. `ci/run.sh` builds it with Docker or Podman, whichever is installed, and copies the commit into it. They are tools for development, not dependencies of Istle.
+- **arm64:** the Linux targets on arm64 turn off `detect_stack_use_after_return` of AddressSanitizer, whose fake stacks make some tests built by gcc take minutes there instead of a second. `make ci-linux-x86_64` keeps it.
+- **No emulation:** a target refuses to run on another architecture, and the macOS ones on another system, so that a slow emulated run never passes for the real one.
+- **Logs:** each compiler leaves `build/ci/<date>-<commit>-<system>-<architecture>-<compiler>.log`, with every line of output, and a `.summary` beside it with the result and the seconds of each step; the date is in UTC, to the minute. A step that fails skips the rest. `make ci-logs`, or `ci/logs.sh`, lists the latest runs; `ci/logs.sh <run>` shows the steps of a run and the lines that explain a failure, such as a report of a sanitizer, a difference of expected output or a seed of the fuzzer; `ci/logs.sh --compare <run> <run>` shows the steps whose results differ, such as between gcc and clang. Any part of the name picks a run.
+- **Reporting:** a run on a machine of a developer reports to the host of the repository with `ci/report.sh`, unless `CI_REPORT=no`: a status named after the target on the commit, and a comment with the summary on its open pull request. A service of CI, which sets `CI`, reports by itself.
+- **Merging:** a pull request is merged only when `make ci-linux-x86_64` or `make ci-linux-arm64` passed on its last commit, in a service or on a machine of a developer. Development happens on macOS with Apple silicon, where `make test` also runs before each pull request.
+
+Apple clang's AddressSanitizer does not detect leaks, so only the Linux targets find them.
+
+### The host: GitHub
+
+GitHub hosts the repository and reviews, and `ci/report.sh` reports to it through `gh`. Its Actions run CI in `.github/workflows/ci.yml`, which only calls the targets above and keeps `build/ci/` as an artifact: `make ci-linux-x86_64` on each pull request and each push to `main`, and `make ci-macos-x86_64` on `macos-15-intel` on each push to `main`. The macOS job does not run on pull requests, because macOS runners can stay in the queue for long and cost more, but it can be started by hand on any branch with `gh workflow run CI --ref <branch>`. It ran on `macos-latest`, Apple silicon, until December 2026, when GitHub found no runner for it four times in a row.
+
+Another host needs only its own version of the workflow and of `ci/report.sh`.
 
 ## Open items
 

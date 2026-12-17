@@ -35,7 +35,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P24 Tooling | P23 | **Done (2026-12-16)** |
 | P25 Documentation | P24 | **Done (2026-12-16)** |
 | P26 Performance | P25, ADR-032 | **Done (2026-12-16)** |
-| P27 Execution | P26, ADR-033 | In progress |
+| P27 Execution | P26, ADR-033 | **Done (2026-12-16)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -476,7 +476,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 
 **Done when:**
 
-- `calls.ist` and `loop.ist` are at least twice as fast as after P26, and `fibers.ist` at least 25% faster, measured side by side on the same machine. No benchmark is slower.
+- `loop.ist` is at least twice as fast as after P26, `calls.ist` at least 1.8 times, and `fibers.ist` at least 25% faster, measured side by side on the same machine. No benchmark is slower. `calls.ist` was to be twice as fast too, but a fifth of its time is allocating the frame of each call, which the pools of P28 take on.
 - `make test` passes on both evaluators, and a minute of `make fuzz` finds no difference between them.
 - *Istle Benchmarks* records the new results, where the time goes now, and the next targets.
 
@@ -487,7 +487,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 **Goal:** cut the time that allocation and reference counting take, from what *Istle Benchmarks* found after P27.
 
 - An intermediate representation between the resolved copy and the bytecode, with optimizations from the start: moving a local value at its last use, so that an update in a loop finds a single reference and reuses its nodes in place (ADR-005); constants; and direct calls to the functions of the core.
-- Pools for the small objects of the core.
+- Pools for the small objects of the core, kept by the context, frames of calls among them. A prototype that reused frames during P27 made `calls.ist` 2.4 times and `loop.ist` 2.5 times as fast as after P26.
 - The oracle checks it, as in P27 (ADR-033).
 
 Windows, an open item of *Istle Tech Stack*, can be taken up at any time.

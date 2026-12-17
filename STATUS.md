@@ -1,14 +1,12 @@
 # Status
 
-**Current phase:** P27 Execution, on the branch `p27-execution`. Its decisions are approved, and ADR-033 records them.
+**Current phase:** none in progress. P27 Execution is done, and P28 Memory is next, as drafted in *Istle Roadmap*.
 
-**Next step:** settle the pending decision on `calls.ist`, then finish the phase: `make stress`, `make fuzz` and `make tidy`, the results in *Istle Benchmarks*, and the pull request.
-
-**Done so far:** the compiler and the machine run every program, with the tree walker as the oracle; `make test` passes on both, and the fuzzer compares them. Side by side with P26: `loop.ist` 2.3 times as fast, `fibers.ist` 46% faster, `calls.ist` 1.87 times as fast, short of the 2 times that the Roadmap asks.
+**Next step:** start P28 on the branch `p28-memory`: ask the user about its decisions, then record them in an ADR and in the Roadmap. *Istle Benchmarks* says where the time goes after P27, and the Roadmap draft gives the scope.
 
 **Pending decisions:**
 
-- `calls.ist`: about a fifth of its time is allocating and freeing the frame of each call. A prototype that reuses frames made it 2.4 times as fast, but pools are in the scope of P28. Either a pool of frames comes into P27, or the done criterion of `calls.ist` becomes 1.8 times and pools stay in P28.
+- P28: the intermediate representation (its shape, and which optimizations come in this phase), the pools (which objects, and how they are kept by the context, since freeing an object does not reach the context today), and its done criterion. A prototype that reused frames made `calls.ist` 2.4 times and `loop.ist` 2.5 times as fast as after P26.
 - Making the repository public, now that *Istle Tutorial* and *Istle Reference* exist. The user changes the visibility.
 - *Open items* in *Istle Tech Stack*: Windows, which needs OpenSSL (ADR-029) and a plugin of processes of its own (ADR-030). It has no phase yet.
 

@@ -23,7 +23,7 @@
 - Always when linking: `-lm`, for the rounding functions of the core, which Linux keeps in a library of its own
 - For the `tls` plugin and when linking: the flags of OpenSSL, from `pkg-config openssl`, or else `-I` and `-L` of Homebrew's `openssl`, then `-lssl -lcrypto`
 - `make`: `-O2 -g`
-- `make test`: `-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -g -O1`
+- `make test`: `-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -g -O1 -DCORE_ORACLE`, which also builds the tree walker that checks the machine (ADR-033). `make tidy` defines `CORE_ORACLE` too, so that it reads the tree walker as well.
 
 Apple clang's AddressSanitizer does not detect leaks, so leaks are caught only by the Linux jobs in CI.
 
@@ -59,6 +59,8 @@ The Makefile turns the source of `prelude`, `sequences` and `http`, such as `plu
 
 ## Tests
 
+`make test` runs every test below on the machine, then again with `ISTLE_EVALUATOR=tree` on the tree walker, its oracle (ADR-033), with the same expected output. Only the fuzzer runs once, as it compares the two itself.
+
 - **C unit tests:** each `tests/*_test.c` is its own executable, built with the sanitizers and linked against the core and the plugins.
 - **Language tests:** `tests/lang.sh` runs each `tests/lang/*.ist` with a sanitized `istle` and compares the output with the `.expected` file next to it: stdout, then stderr, then the exit status when it is not zero. Each `tests/lang/*.input` goes to the standard input of the REPL in the same way. The files in `tests/lang/command-line/` run with the arguments that `tests/lang.sh` gives them.
 - **Examples in documents:** `tests/docs.sh` takes from `README.md`, *Istle Reference* and *Istle Tutorial* each block marked `lisp` that a block marked `output` follows, runs it alone in an empty directory and compares the output in the same way. `tests/reference_test.c` checks that *Istle Reference* names every global of the core and of the bundled plugins.
@@ -77,6 +79,7 @@ The Makefile turns the source of `prelude`, `sequences` and `http`, such as `plu
 
 `tests/fuzz_test.c` runs code that nobody wrote, with the sanitizers: the programs of `tests/lang/` with random changes, random calls that share their values, random values that are written and read back, and random documents read as JSON, and random bytes received by a TLS server. Besides crashes and leaks, it checks that:
 
+- a changed program does the same on the machine and on the tree walker: it writes the same, and gives the same value or the same fault, from the same random numbers. Programs that reach the limit of nesting are left out, as the two count it differently (ADR-033)
 - a value never changes, whatever is made from it
 - a value read back is equal to the one written, with the same hash
 - a context goes on working after any fault
@@ -97,7 +100,7 @@ It was preferred over libFuzzer, which Apple clang does not ship.
 
 ## Stack limits
 
-The evaluator keeps its stack on the heap (ADR-016), where up to 100,000 expressions nest in each fiber. The C stack limits the rest: code nests up to 1,000 levels in the reader, and macro expansions, templates and evaluations started from C up to 5,000 together. All three limits are in `core/internal.h`.
+The machine keeps its stack on the heap (ADR-016, ADR-033), where up to 100,000 calls nest in each fiber; the tree walker counts expressions toward the same limit. The C stack limits the rest: code nests up to 1,000 levels in the reader, and macro expansions, templates and evaluations started from C up to 5,000 together. All three limits are in `core/internal.h`.
 
 On macOS, macros that expand each other up to the limit take up to 1.8 MiB of C stack in the `make` build and 4.2 MiB in the sanitized one, out of the 8 MiB a main thread usually has. An embedder that evaluates on a smaller thread stack can overflow it.
 

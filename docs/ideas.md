@@ -168,10 +168,6 @@ Waiting for several channels at once, a limit of time for `send` and `receive`, 
 
 A search path, names with a prefix or another name, exporting again a name brought in, bringing in every name, and reloading a module in the REPL, which P19 left out (ADR-027).
 
-## Taking out the oracle
-
-Removing the tree walker once the machine no longer needs it as a reference, so that each special form exists once (ADR-033).
-
 ## More from files
 
 Directories, renaming, permissions, metadata and moving the position in a file, which P10 left out.

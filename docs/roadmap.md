@@ -36,6 +36,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P25 Documentation | P24 | **Done (2026-12-16)** |
 | P26 Performance | P25, ADR-032 | **Done (2026-12-16)** |
 | P27 Execution | P26, ADR-033 | **Done (2026-12-16)** |
+| P28 Memory | P27, ADR-034 | In progress |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -480,15 +481,29 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 - `make test` passes on both evaluators, and a minute of `make fuzz` finds no difference between them.
 - *Istle Benchmarks* records the new results, where the time goes now, and the next targets.
 
+## P28 Memory
+
+**Goal:** cut the time that allocation and reference counting take, from what *Istle Benchmarks* found after P27 (ADR-034).
+
+**Scope,** in this order, one commit each, with `make bench` after each:
+
+1. Pools for the small objects of the core, kept by the context, which releasing a value reaches.
+2. An intermediate tree between the resolved copy and the bytecode, from which the instructions are written, with nothing else changed.
+3. Taking a local value out of its frame at its last use, so that an update in a loop finds a single reference and reuses its nodes in place (ADR-005).
+4. Direct calls to the functions of the core, which check that the global still holds the function.
+
+- Nothing visible changes, and `include/istle.h` does not change. The oracle checks the machine, as in P27 (ADR-033).
+- `make bench` also shows the peak of memory of each program.
+- Left out: folding constants, a linear intermediate representation, and pools for what plugins allocate.
+
+**Done when:**
+
+- `calls.ist` is at least 2.4 times and `loop.ist` at least 2.5 times as fast as after P26; `collections.ist` is at least 1.5 times and `json.ist` at least 15% faster than after P27. Each is measured side by side on the same machine, and no benchmark is slower than after P27.
+- The peak of memory of each benchmark is at most 10% above that after P27.
+- `make test` passes on both evaluators, and a minute of `make fuzz` finds no difference between them.
+- *Istle Benchmarks* records the new results, where the time goes now, and the next targets.
+
 ## Draft phases
-
-### P28 Memory
-
-**Goal:** cut the time that allocation and reference counting take, from what *Istle Benchmarks* found after P27.
-
-- An intermediate representation between the resolved copy and the bytecode, with optimizations from the start: moving a local value at its last use, so that an update in a loop finds a single reference and reuses its nodes in place (ADR-005); constants; and direct calls to the functions of the core.
-- Pools for the small objects of the core, kept by the context, frames of calls among them. A prototype that reused frames during P27 made `calls.ist` 2.4 times and `loop.ist` 2.5 times as fast as after P26.
-- The oracle checks it, as in P27 (ADR-033).
 
 ### P29 SQLite
 

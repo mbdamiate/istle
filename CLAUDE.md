@@ -15,6 +15,7 @@ Scope rule: keep it as small as possible and ship something runnable early. The 
 | `docs/reference.md` (*Istle Reference*) | The rules of names (ADR-002), then every special form and built-in function. Its examples run in `make test`. |
 | `docs/tutorial.md` (*Istle Tutorial*) | Teaches the language, chapter by chapter. Its examples run in `make test`. |
 | `docs/benchmarks.md` (*Istle Benchmarks*) | Results of `make bench`, where the time goes, and what they mean for ADR-016. |
+| `docs/ideas.md` (*Istle Ideas*) | Ideas for later that no phase holds yet: what each solves, and what it depends on. |
 | `GLOSSARY.md` | Language and runtime terms (fiber, stream, pin, opaque value). No implementation details. |
 | `include/istle.h` | The public plugin API. It is the only header plugins may include. |
 
@@ -34,12 +35,12 @@ File names: convention files at the root in capitals (`README.md`, `CLAUDE.md`, 
   1. Check that CI on `main` is green.
   2. Delete the phase branch (local and remote) and its worktrees. List any others and ask; never delete one with uncommitted changes without asking.
   3. End with a prompt, in the chat, that starts the next phase in a new session. It points to `STATUS.md` and repeats nothing from it; anything else the next session needs goes into `STATUS.md` first.
-- A decision that is hard to reverse goes into an ADR; a tool choice goes into the Tech Stack. Ideas not yet decided stay out of the ADRs until the user asks for one.
+- A decision that is hard to reverse goes into an ADR; a tool choice goes into the Tech Stack. Ideas not yet decided stay out of the ADRs until the user asks for one; they go into *Istle Ideas*, and leave it in the same commit that drafts them as a phase in the Roadmap.
 
 ## Conventions
 
 - Documents and code are written in English; conversation with the user may be in Portuguese.
-- One branch and one pull request per phase: branch `p01-hello-world`, PR title `P01: Hello world`. GitHub issues are for bugs and ideas only, never a second list of phases.
+- One branch and one pull request per phase: branch `p01-hello-world`, PR title `P01: Hello world`. GitHub issues are for bugs only, never ideas or a second list of phases.
 - No pull request is merged while CI is red or pending.
 
 ## Commands

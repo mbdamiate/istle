@@ -238,6 +238,17 @@ static void run(istle_context *context, struct fiber *fiber) {
             place++;
             break;
         }
+        case OPERATION_CORE_CALLEE: {
+            const struct symbol *symbol = constants[instruction->a].as.symbol;
+            if (symbol->global.type == ISTLE_FUNCTION &&
+                symbol->global.as.function == constants[instruction->a + 1].as.function &&
+                !symbol->macro) {
+                keep(fiber, core_nil()); /* in place of the function, which the code keeps */
+                place += 2;
+                break;
+            }
+        }
+            /* fall through */
         case OPERATION_CALLEE: {
             const struct symbol *symbol = constants[instruction->a].as.symbol;
             frame->place_in_code = place;
@@ -278,8 +289,34 @@ static void run(istle_context *context, struct fiber *fiber) {
             place++;
             break;
         }
+        case OPERATION_CORE_CALL: {
+            size_t base = fiber->value_count - instruction->a - 1;
+            if (fiber->values[base].type != ISTLE_NIL) {
+                goto call; /* the name holds another function now */
+            }
+            frame->place_in_code = place;
+            enum called called =
+                call_core(context, fiber, constants[instruction->c].as.function->core, base);
+            if (called == FAULTED) {
+                fault(context, fiber);
+                return;
+            }
+            if (called == PAUSED) {
+                frame->work = WORK_CALL;
+                frame->call_base = base;
+                return;
+            }
+            place++;
+            if (instruction->b != 0) {
+                goto leave;
+            }
+            break;
+        }
         case OPERATION_CALL:
-        case OPERATION_TAIL_CALL: {
+        case OPERATION_TAIL_CALL:
+        call: {
+            bool tail = instruction->operation == OPERATION_TAIL_CALL ||
+                        (instruction->operation == OPERATION_CORE_CALL && instruction->b != 0);
             size_t base = fiber->value_count - instruction->a - 1;
             struct function *function = fiber->values[base].as.function;
             frame->place_in_code = place;
@@ -297,20 +334,19 @@ static void run(istle_context *context, struct fiber *fiber) {
                     return;
                 }
                 place++;
-                if (instruction->operation == OPERATION_TAIL_CALL) {
+                if (tail) {
                     goto leave; /* the return that follows, without going through it */
                 }
                 break;
             }
-            if (instruction->operation == OPERATION_CALL &&
-                fiber->activation_count == CORE_MAX_EVALUATION_DEPTH) {
+            if (!tail && fiber->activation_count == CORE_MAX_EVALUATION_DEPTH) {
                 core_fault(context, "evaluation is nested too deeply");
                 fault(context, fiber);
                 return;
             }
             struct frame *scope = bind(fiber, function, base + 1);
             fiber->value_count = base;
-            if (instruction->operation == OPERATION_CALL) {
+            if (!tail) {
                 push_call(fiber, function, scope);
             } else {
                 replace_call(fiber, function, scope);

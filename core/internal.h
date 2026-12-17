@@ -289,6 +289,10 @@ enum instruction_operation {
                                 by the symbol in constant a, unless a is CORE_NO_NAME */
     OPERATION_CALL,          /* calls the function below a arguments */
     OPERATION_TAIL_CALL,     /* the same, in place of the current call (ADR-012) */
+    OPERATION_CORE_CALLEE,   /* as callee, but if the symbol in constant a still holds the function
+                                of the core in constant a + 1, gives nil, unchecked (ADR-034) */
+    OPERATION_CORE_CALL,     /* calls that function directly below a arguments if nil is there, or
+                                else as call; the same as a tail call if b */
     OPERATION_RETURN,        /* ends the current call with the value */
     OPERATION_JUMP,          /* goes on at instruction a */
     OPERATION_JUMP_IF_FALSE, /* takes the value, and goes on at a if it is false or nil */

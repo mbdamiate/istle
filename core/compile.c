@@ -38,7 +38,8 @@ enum ir_kind {
     IR_TRY,      /* the child; with an error, leaves the function if flag, or else faults */
     IR_TEMPLATE, /* fills the gaps of the form in value with the items */
     IR_VECTOR,   /* a vector of the items */
-    IR_CALL      /* of the child, or of the global name in value; the items are the arguments */
+    IR_CALL      /* of the child, or of the global name in value; the items are the arguments; with
+                    flag, directly of a function of the core */
 };
 
 struct ir_list {
@@ -87,6 +88,7 @@ struct ir {
     union {
         struct ir_binding *binding; /* of a local name of the same code, if known */
         struct ir *loop;            /* of again */
+        struct function *core;      /* of a direct call: the function of the core called */
     } of;
     struct ir *child;
     union {
@@ -467,6 +469,13 @@ static struct ir *look_call(struct builder *builder, const struct node *call, st
     node->value = function.type == ISTLE_SYMBOL ? function : core_nil();
     if (function.type == ISTLE_SYMBOL && function.depth == 0) {
         node->more.name_position = call->position.source != NULL ? call->position : where.around;
+        /* A direct call, which checks when it runs that the name still holds the function. */
+        const struct symbol *symbol = function.as.symbol;
+        if (symbol->defined && !symbol->macro && symbol->special == NOT_SPECIAL &&
+            symbol->global.type == ISTLE_FUNCTION && symbol->global.as.function->core != NULL) {
+            node->flag = true;
+            node->of.core = symbol->global.as.function;
+        }
     } else {
         node->child = look(builder, call, inner(where));
     }
@@ -732,12 +741,14 @@ static int64_t effect(enum instruction_operation operation, uint32_t a, uint16_t
     case OPERATION_MOVE:
     case OPERATION_GLOBAL:
     case OPERATION_CALLEE:
+    case OPERATION_CORE_CALLEE:
     case OPERATION_FUNCTION:
     case OPERATION_MACRO:
     case OPERATION_FAULT: /* in place of the value of the form */
         return 1;
     case OPERATION_CALL:
     case OPERATION_TAIL_CALL:
+    case OPERATION_CORE_CALL:
         return -(int64_t)a;
     case OPERATION_RETURN:
     case OPERATION_JUMP_IF_FALSE:
@@ -835,6 +846,15 @@ static void write_items(struct writer *writer, const struct ir_list *items) {
 
 static void write_call(struct writer *writer, struct ir *call) {
     uint32_t count = call->items.count;
+    if (call->flag) {
+        uint32_t name = add_symbol(writer, call->value);
+        uint32_t core = add_constant(writer, core_retain(core_function(call->of.core)));
+        emit(writer, OPERATION_CORE_CALLEE, name, 0, count, call->position);
+        emit(writer, OPERATION_POSITION, 0, 0, 0, call->more.name_position);
+        write_items(writer, &call->items);
+        emit(writer, OPERATION_CORE_CALL, count, call->tail, core, call->position);
+        return;
+    }
     if (call->child == NULL) {
         emit(writer, OPERATION_CALLEE, add_symbol(writer, call->value), 0, count, call->position);
         emit(writer, OPERATION_POSITION, 0, 0, 0, call->more.name_position);

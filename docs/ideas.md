@@ -4,10 +4,6 @@ Ideas for later that no phase holds yet. Each one says what it solves and, when 
 
 An idea that another document already describes is only pointed to here.
 
-## Optional typing
-
-Types that a program may declare, checked by a future plugin. *Istle ADRs* lists it under *Open questions*.
-
 ## Parallelism across CPU cores
 
 Running code on more than one core, beyond the cooperative fibers of a single thread (ADR-008). *Istle ADRs* lists it under *Open questions*.

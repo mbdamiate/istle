@@ -74,6 +74,18 @@ Grouping the elements of a sequence by a key, and counting how often each one ap
 
 Walking the code points of a string and the bytes of a buffer as sequences (ADR-023).
 
+### Zippers
+
+Moving through a persistent tree and changing it at one place, as zippers do, for code and nested data.
+
+### Equality and hashes of records
+
+Comparing and hashing records by the fields that matter, instead of by all of them.
+
+### Updating nested paths
+
+Changing a value inside nested tables and vectors with one call, as `update-in` does in Clojure.
+
 ## Runtime and performance
 
 ### Parallelism across CPU cores
@@ -139,6 +151,18 @@ Saving the state of a context and resuming it later, so that a program with a la
 ### Reloading while running
 
 Replacing a module while the program runs, for the editor and for servers that should not stop. It depends on modules (ADR-027).
+
+### Escape analysis
+
+Frames and values that never leave a call kept on the stack of the fiber, without allocating them.
+
+### Giving back the pools
+
+Returning to the system the memory of pools that stay unused after a peak (ADR-034).
+
+### Measuring the plugin API
+
+How long each call through the API of plugins takes (ADR-010), to know which paths to make faster.
 
 ## Embedding
 
@@ -239,6 +263,26 @@ Sending email with SMTP, over the networking and TLS plugins (ADR-029).
 ### Watching files
 
 Knowing when a file or a directory changes, with kqueue and inotify, as a stream that a fiber waits on (ADR-007).
+
+### Archives
+
+Reading and writing tar and zip files.
+
+### Binary formats
+
+Reading and writing binary structures described in Istle, for protocols and file formats.
+
+### Clients of databases
+
+Clients of PostgreSQL or Redis, over the networking plugin.
+
+### Windows and graphics
+
+A window with simple drawing in 2D.
+
+### Sound
+
+Playing and making sound.
 
 ## Gaps left by earlier phases
 
@@ -356,6 +400,22 @@ Connecting to a program that runs and evaluating code in it, as nREPL does.
 
 Utilities written in Istle itself and loaded as modules (ADR-027).
 
+### A bytecode viewer
+
+Showing the intermediate tree and the bytecode of a function (ADR-033, ADR-034), to study and debug them.
+
+### A macro explorer
+
+Showing how a form expands, one step at a time (ADR-009).
+
+### Templates of projects
+
+`istle new`, which makes a project with modules and tests.
+
+### Dependencies between modules
+
+A graph of which modules use which (ADR-027).
+
 ## Quality, benchmarks and security
 
 ### Benchmarks in CI
@@ -393,6 +453,14 @@ Following the advisories of security of OpenSSL and of any later dependency.
 ### A security policy
 
 A `SECURITY.md` that says how to report a vulnerability.
+
+### Tests of the ABI
+
+Checking that a plugin built against an earlier version of the ABI still works (ADR-010).
+
+### Load tests of HTTP
+
+Measuring requests per second and latency under many connections (ADR-028).
 
 ## Projects in Istle
 
@@ -508,6 +576,14 @@ An emulator of CHIP-8 in the terminal.
 
 Small programs, such as an echo server and a crawler, which `make test` runs.
 
+### A generator of test data
+
+Making realistic data to fill databases and tests.
+
+### Migrations of databases
+
+Applying changes to a database in order, over SQLite.
+
 ## Documentation and community
 
 ### A guide to embedding
@@ -541,3 +617,7 @@ A site with the documents, the playground and examples.
 ### Versioned releases
 
 Tags, notes of each release and built programs for each system.
+
+### Lessons
+
+Videos or written lessons that build something in Istle from the start, step by step.

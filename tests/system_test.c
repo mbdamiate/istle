@@ -6,6 +6,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -61,8 +62,21 @@ static int next_descriptor(void) {
     return descriptor;
 }
 
-/* Whether this process has no child left, ended or not. */
-static bool no_children(void) { return waitpid(-1, NULL, WNOHANG) < 0 && errno == ECHILD; }
+/*
+ * Whether this process has no child left, ended or not. A start that fails on macOS can leave for a
+ * moment a child that the system removes by itself, later on a busy machine, so this waits up to
+ * 30 seconds for it; a child left behind and never reaped stays.
+ */
+static bool no_children(void) {
+    for (int i = 0; i < 3000; i++) {
+        siginfo_t information;
+        if (waitid(P_ALL, 0, &information, WEXITED | WNOHANG | WNOWAIT) < 0 && errno == ECHILD) {
+            return true;
+        }
+        poll(NULL, 0, 10);
+    }
+    return false;
+}
 
 static const char run_definition[] =
     "(define run (fn (program arguments options input)"

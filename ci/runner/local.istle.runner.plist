@@ -26,8 +26,9 @@
     <true/>
     <key>ThrottleInterval</key>
     <integer>60</integer>
+    <!-- Not Background, which macOS keeps on the cores for efficiency, at a low priority. -->
     <key>ProcessType</key>
-    <string>Background</string>
+    <string>Standard</string>
     <key>StandardOutPath</key>
     <string>@HOME@/runner.log</string>
     <key>StandardErrorPath</key>

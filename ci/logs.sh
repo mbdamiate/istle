@@ -31,7 +31,8 @@ seconds_of() {
 }
 
 # The lines of the log of a failed step that explain it: what the sanitizers, the compiler, the
-# differences of expected output and the fuzzer say, or else the last lines of the step.
+# differences of expected output and the fuzzer say, a process that the system killed, or else the
+# last lines of the step.
 explain() {
     log=$1
     step=$2
@@ -40,7 +41,7 @@ explain() {
         /^=== (step|failed): / { inside = 0 }
         inside { print }
     ' "$log" >"$directory/.step"
-    pattern='ERROR: (Address|Leak|Undefined)Sanitizer|^SUMMARY:|runtime error|error:|warning:|^--- |^\+\+\+ |^@@|^[-+]|fuzz: seed|failed|FAIL|differ'
+    pattern='ERROR: (Address|Leak|Undefined)Sanitizer|^SUMMARY:|runtime error|error:|warning:|^--- |^\+\+\+ |^@@|^[-+]|fuzz: seed|failed|FAIL|differ|^Killed|^Terminated'
     if grep -E -q "$pattern" "$directory/.step"; then
         grep -E "$pattern" "$directory/.step" | head -n 40
     else

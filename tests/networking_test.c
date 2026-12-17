@@ -10,6 +10,7 @@
 #include <string.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 /*
@@ -65,6 +66,35 @@ static int next_descriptor(void) {
     int descriptor = dup(0);
     close(descriptor);
     return descriptor;
+}
+
+/*
+ * How many pipes are open, below a bound that no test reaches. A lookup keeps one end of a pipe;
+ * the resolver of the system may keep sockets of its own open for good.
+ */
+static int open_pipes(void) {
+    int count = 0;
+    for (int descriptor = 0; descriptor < 1024; descriptor++) {
+        struct stat status;
+        if (fstat(descriptor, &status) == 0 && S_ISFIFO(status.st_mode)) {
+            count++;
+        }
+    }
+    return count;
+}
+
+static int pipes_at_start;
+
+/*
+ * A thread that looks a name up outlives the context that started it until the lookup ends, which
+ * takes longer on a busy machine. Waits up to 30 seconds for those of the earlier tests to end, so
+ * that only the pipes open when the tests started are left.
+ */
+static bool settle(void) {
+    for (int i = 0; i < 3000 && open_pipes() != pipes_at_start; i++) {
+        poll(NULL, 0, 10);
+    }
+    return open_pipes() == pipes_at_start;
 }
 
 /* --- The other side, with the functions of the system --- */
@@ -374,6 +404,7 @@ static void test_faults(void) {
 
 /* Whatever nothing refers to anymore is closed, and so is all that is left in the end. */
 static void test_release(void) {
+    CHECK(settle());
     int before = next_descriptor();
     istle_context *context = start();
     int used = next_descriptor();
@@ -386,14 +417,13 @@ static void test_release(void) {
                 "(pause) 1",
                 "1"));
     istle_context_destroy(context);
-    /* A thread that looks a name up may take a moment longer to close its end. */
-    for (int i = 0; i < 500 && next_descriptor() != before; i++) {
-        poll(NULL, 0, 10);
-    }
+    CHECK(settle());
     CHECK(next_descriptor() == before);
 }
 
+/* A lookup of an earlier test that ended now would free a descriptor below the limit. */
 static void test_descriptor_limit(void) {
+    CHECK(settle());
     istle_context *context = start();
     int client = connect_outside(context);
     struct rlimit previous;
@@ -414,6 +444,7 @@ static void test_descriptor_limit(void) {
 }
 
 int main(void) {
+    pipes_at_start = open_pipes();
     RUN(test_with_event_loop);
     RUN(test_without_event_loop);
     RUN(test_both_directions);

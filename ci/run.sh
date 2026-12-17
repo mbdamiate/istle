@@ -68,18 +68,17 @@ if [ "$system" = linux ] && [ "$mode" != text ]; then
     "$engine" build -q -t istle-ci ci >/dev/null || fail "could not build the image of ci/Dockerfile"
 fi
 
-status=0
-names=""
-for compiler in $compilers; do
-    name="$stamp-$commit-$system-$architecture-$compiler"
-    names="$names $name"
+# Runs the steps of one compiler; gives their status.
+run_compiler() {
+    compiler=$1
+    name=$2
     echo "$target: $compiler on $commit, logging to build/ci/$name.log"
     if [ "$mode" != full ]; then
         echo "$changes" >"build/ci/$name.changes"
     fi
     if [ "$mode" = text ]; then
         CI_MODE=text sh ci/steps.sh "$system" "$compiler" "build/ci/$name.log" \
-            "build/ci/$name.summary" "$target" || status=1
+            "build/ci/$name.summary" "$target"
     elif [ "$system" = linux ]; then
         # As the user of this machine, so that the logs belong to it. On arm64, the fake stacks with
         # which AddressSanitizer finds uses of a stack after return make some tests of gcc take
@@ -89,16 +88,26 @@ for compiler in $compilers; do
             options="detect_stack_use_after_return=0"
         fi
         git archive HEAD | "$engine" run --rm -i -u "$(id -u):$(id -g)" -e HOME=/tmp \
-            -e ASAN_OPTIONS="$options" -e CI_MODE="$mode" \
+            -e ASAN_OPTIONS="$options" -e CI_MODE="$mode" -e CI_JOBS="${CI_JOBS:-}" \
             -v "$top/build/ci:/logs" istle-ci sh -c "mkdir /tmp/work && cd /tmp/work && tar -x &&
-                sh ci/steps.sh linux $compiler /logs/$name.log /logs/$name.summary $target" || status=1
+                sh ci/steps.sh linux $compiler /logs/$name.log /logs/$name.summary $target"
     else
         work="build/ci/work-$name"
         rm -rf "$work" && mkdir -p "$work" && git archive HEAD | tar -x -C "$work"
         (cd "$work" && CI_MODE=$mode sh ci/steps.sh macos "$compiler" "$top/build/ci/$name.log" \
-            "$top/build/ci/$name.summary" "$target") || status=1
+            "$top/build/ci/$name.summary" "$target")
+        result=$?
         rm -rf "$work"
+        return $result
     fi
+}
+
+status=0
+names=""
+for compiler in $compilers; do
+    name="$stamp-$commit-$system-$architecture-$compiler"
+    names="$names $name"
+    run_compiler "$compiler" "$name" || status=1
 done
 
 echo

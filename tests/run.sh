@@ -1,0 +1,69 @@
+#!/bin/sh
+# Runs every test: sh tests/run.sh <jobs> <output directory> <istle executable> <test binary> ...
+#
+# Each test binary runs on the machine, then on the tree walker that is its oracle (ADR-033); the
+# fuzzer compares the two itself, so it runs once. The language tests and the examples of the
+# documents run on both as well. Up to <jobs> runs go at the same time, each with its output and its
+# exit status in <output directory>; the outputs show in a fixed order once all of them have ended,
+# so that the log reads the same whatever the number of jobs.
+set -u
+
+if [ "$1" = --one ]; then
+    # --one <output directory> <name> <evaluator> <command> ...: a single run, for xargs.
+    output=$2
+    name=$3
+    evaluator=$4
+    shift 4
+    if [ "$evaluator" = tree ]; then
+        ISTLE_EVALUATOR=tree
+        export ISTLE_EVALUATOR
+    fi
+    "$@" >"$output/$name.log" 2>&1
+    echo $? >"$output/$name.status"
+    exit 0
+fi
+
+jobs=$1
+output=$2
+istle=$3
+shift 3
+build=$(dirname "$output")
+# The descriptors that make gives its jobs belong to make, not to the tests.
+exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-
+mkdir -p "$output" || exit 1
+rm -f "$output"/*.log "$output"/*.status
+
+# One line for each run: its name, its evaluator and its command, in the order of the outputs.
+runs() {
+    for binary in "$@"; do
+        echo "$(basename "$binary").machine machine $binary"
+    done
+    echo "language.machine machine sh tests/lang.sh $istle $build/lang"
+    echo "documents.machine machine sh tests/docs.sh $istle $build/docs"
+    for binary in "$@"; do
+        case $binary in
+        */fuzz_test) ;;
+        *) echo "$(basename "$binary").tree tree $binary" ;;
+        esac
+    done
+    echo "language.tree tree sh tests/lang.sh $istle $build/lang-tree"
+    echo "documents.tree tree sh tests/docs.sh $istle $build/docs-tree"
+}
+
+runs "$@" | xargs -P "$jobs" -L 1 sh "$0" --one "$output"
+
+status=0
+heading=no
+for name in $(runs "$@" | cut -d ' ' -f 1); do
+    case $name in
+    *.tree)
+        if [ "$heading" = no ]; then
+            echo "On the tree walker:"
+            heading=yes
+        fi
+        ;;
+    esac
+    cat "$output/$name.log"
+    [ "$(cat "$output/$name.status" 2>/dev/null)" = 0 ] || status=1
+done
+exit $status

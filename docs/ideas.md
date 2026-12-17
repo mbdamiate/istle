@@ -4,522 +4,540 @@ Ideas for later that no phase holds yet. Each one says what it solves and, when 
 
 An idea that another document already describes is only pointed to here.
 
-## Parallelism across CPU cores
+## Language
 
-Running code on more than one core, beyond the cooperative fibers of a single thread (ADR-008). *Istle ADRs* lists it under *Open questions*.
-
-## SQLite
-
-A `sqlite` plugin that opens databases and runs statements from fibers, without blocking the event loop (ADR-007). A database would be a resource (ADR-015), with `database-open`, `query`, which gives a vector of tables, and `execute`, which gives the count of rows changed. Parameters would be bound to values, never joined into the text. Each connection would run its statements on a thread of its own, waking the fiber through a pipe, as name lookups do in the `networking` plugin. Failures of SQLite would be errors (ADR-006), and SQLite would allocate through the core allocator. It adds a dependency on the SQLite of the system, which an ADR and *Istle Tech Stack* would record, as with OpenSSL (ADR-029).
-
-## Language server
-
-A server of the Language Server Protocol for `.ist` files, so that editors can show faults as code is written, go to where a name is defined, complete names and format code. It could reuse the reader, macro expansion and the resolution of local names (ADR-032), and the tooling of P24.
-
-## An editor extended in Istle
-
-A text editor in the spirit of Emacs, whose commands, keys and modes are written in Istle and can be changed while it runs. A small core in C would draw text and read keys, as a plugin, and everything else would be code in Istle, with fibers for work that waits. It would show how Istle embeds in a program, and could use the language server above.
-
-## Debugger
-
-Stopping a program at a line or when a fault happens, going on one step at a time, and looking at the names of each frame and at each fiber. The machine already keeps the instruction in progress of each call and its position (ADR-033).
-
-## Profiler
-
-Showing where a program spends its time and what it allocates, by function and by line, the way *Istle Benchmarks* looks at the runtime, for programs of users.
-
-## Tests in the language
-
-A way to write tests in Istle, such as a `test` form or a module of tests, with a command that runs the tests of a project and reports what failed. Examples in documents already run in `make test`.
-
-## Package manager
-
-Fetching modules and plugins by name and version, and keeping the versions that a project uses. It depends on the open question of versions of interfaces between plugins and modules (*Istle ADRs*), and on modules (ADR-027).
-
-## Fibers across processes
-
-Channels (ADR-025) that reach fibers in other processes or on other machines, in the spirit of Erlang, so that a program can spread its work. Related to parallelism across CPU cores.
-
-## Regular expressions
-
-Matching, searching and replacing text with patterns, as a plugin, with positions in bytes as ADR-023 has them.
-
-## Compression
-
-Compressing and decompressing, such as gzip and zstd, as streams over streams, the way TLS is (ADR-029).
-
-## Cryptography
-
-Hashes, message authentication, signatures and encryption, as a plugin. It could use OpenSSL, which TLS already depends on (ADR-029).
-
-## WebSockets
-
-Connections that stay open for messages in both directions, over the HTTP (ADR-028) and TLS (ADR-029) plugins.
-
-## Pattern matching
+### Pattern matching
 
 A `match` form that picks a branch by the shape of a value, such as a list, a vector or a table, and gives names to its parts. It could be a macro (ADR-009), and needs syntax for patterns, decided with words over punctuation.
 
-## Contracts
+### Contracts
 
 Checks of the arguments and results of a function, written in Istle, that fault when broken. A lighter alternative to typing.
 
-## Compiling to C
-
-Writing C from the bytecode or from the intermediate tree of ADR-034, for programs that need more speed than the machine gives.
-
-## Cycle detector
-
-Finding and freeing the rare cycles that reference counting never frees, such as those that plugins make. ADR-005 leaves it as an option, to decide with real measurements.
-
-## Limits of resources
-
-A limit of memory, of instructions and of time for each context, so that an embedder can run code it does not trust.
-
-## Sandbox of capabilities
-
-A context that only has the plugins it is given, such as one without files or networking, so that code can only do what it was allowed to.
-
-## Reloading while running
-
-Replacing a module while the program runs, for the editor and for servers that should not stop. It depends on modules (ADR-027).
-
-## Bindings for other languages
-
-Using Istle from Python, Go or Rust, over the API of `include/istle.h` (ADR-010), as Lua is embedded.
-
-## WebAssembly
-
-Compiling the core to WebAssembly, so that Istle runs in a browser, with plugins for what the browser offers.
-
-## A single executable
-
-Putting a program, its modules and its plugins into one file that runs by itself.
-
-## Snapshots
-
-Saving the state of a context and resuming it later, so that a program with a large prelude starts at once.
-
-## Terminal
-
-Colors, keys and the whole screen of a terminal, as a plugin. The editor would draw with it.
-
-## Time zones
-
-Dates in the time zones of the system, beyond UTC with fixed offsets (ADR-031).
-
-## Big numbers and decimals
-
-Integers without a limit, beyond 64 bits, and exact decimals, for money.
-
-## Full Unicode
-
-Case, normalization and graphemes for all of Unicode, beyond the ASCII of ADR-031.
-
-## CSV and TOML
-
-Reading and writing CSV and TOML, as JSON is (ADR-026).
-
-## More networking
-
-DNS queries, UDP and Unix sockets, which the `networking` plugin does not have.
-
-## Records
-
-Tables with a fixed set of fields and the name of a type, for data with a known shape.
-
-## Documentation in code
-
-Strings that document a definition, which the REPL and the language server show.
-
-## Optional hygienic macros
-
-Macros that cannot capture names by accident, besides the unhygienic macros of ADR-009, for when automatic unique names are not enough.
-
-## Lazy sequences
-
-Sequences whose elements are computed when they are read, for large or endless data.
-
-## Playground on the web
-
-A page where people try Istle without installing it. It depends on WebAssembly.
-
-## Cookbook
-
-Short examples for common tasks, besides *Istle Tutorial* and *Istle Reference*.
-
-## Parts of buffers
-
-Taking part of a buffer, which P05 left out until something needed it.
-
-## Lists and vectors from plugins
-
-Reading lists and vectors through the API of plugins, which P05 left out. It changes the ABI (ADR-010).
-
-## More arithmetic
-
-Minimum, maximum, absolute value, powers and the like, which P16 left out.
-
-## More from channels and cells
-
-Waiting for several channels at once, a limit of time for `send` and `receive`, and updating a cell with a function, which P17 left out (ADR-025).
-
-## More from modules
-
-A search path, names with a prefix or another name, exporting again a name brought in, bringing in every name, and reloading a module in the REPL, which P19 left out (ADR-027).
-
-## More from files
-
-Directories, renaming, permissions, metadata and moving the position in a file, which P10 left out.
-
-## More from processes
-
-Changing the environment of the process, creating parent directories, deleting whole trees, links, sending signals and a terminal for a child, which P22 left out (ADR-030).
-
-## More from HTTP
-
-Bodies as streams and chunked bodies, following redirects, a pool of client connections, `Upgrade`, multipart bodies, ranges, proxies, and decoding paths and queries, which P20 left out (ADR-028).
-
-## More from TLS
-
-Certificates of clients, ALPN, resuming sessions, several certificates chosen by name in a server, and reloading a certificate, which P21 left out (ADR-029).
-
-## More from JSON
-
-Indented output, reading a document from a stream in pieces, and keys as keywords, which P18 left out (ADR-026).
-
-## More from text and dates
-
-Trimming and replacing text, which P15 left out, and the format of dates of HTTP and email and durations, which P23 left out.
-
-## Repeating timers
-
-Timers that fire again and again, which P11 left out.
-
-## A guide to embedding
-
-A guide to the C API and to embedding Istle in a program, which P25 left out.
-
-## Networking in the tutorial
-
-Chapters of *Istle Tutorial* on networking, HTTP and TLS, which P25 left out.
-
-## Checking plugins
-
-Finding a plugin that keeps a value beyond its call without pinning it (ADR-010).
-
-## A web framework
-
-Routes, middleware and templates of HTML over the HTTP plugin (ADR-028), which would show how fibers hold up under load.
-
-## A static site generator
-
-Turning Markdown into HTML, which could publish the documents of Istle.
-
-## A shell
-
-An interactive shell in Istle, with pipes and jobs, over the plugin of processes (ADR-030).
-
-## A build tool
-
-A tool like Make written in Istle, whose rules are data and whose dependencies are computed.
-
-## A chat client and bots
-
-Clients and bots for IRC or Matrix, with a fiber for each connection.
-
-## A key-value server
-
-A server in the spirit of Redis, with fibers and channels, to measure Istle on a real load.
-
-## A queue of jobs
-
-Workers in fibers that take jobs from a queue, with retries and deadlines.
-
-## Small interpreters
-
-Interpreters of Brainfuck, Forth or a small Lisp written in Istle, as examples of a language over a language.
-
-## Games in the terminal
-
-Games such as Snake and falling blocks, over the plugin of the terminal.
-
-## A log processor
-
-Reading, filtering and adding up large logs as streams, like `awk` in Istle.
-
-## A notebook
-
-A REPL in a web page, with cells whose results are kept.
-
-## Parts of Istle in Istle
-
-The reader or the expansion of macros written in Istle, to test how much the language can say.
-
-## Modes for editors
-
-Highlighting and indentation for VS Code, Vim and Emacs, less than a language server and before it.
-
-## A formatter
-
-`istle format`, which formats `.ist` files.
-
-## A linter
-
-Warnings for names that are never used, a `try` that does nothing and other suspicious forms.
-
-## A documentation generator
-
-Pages made from the documentation in code.
-
-## A library in Istle
-
-Utilities written in Istle itself and loaded as modules (ADR-027).
-
-## A collection of examples
-
-Small programs, such as an echo server and a crawler, which `make test` runs.
-
-## Tracing
-
-Recording calls and switches between fibers, to see what a concurrent program did.
-
-## Tail calls from plugins
-
-Letting a function in C go on in a function in Istle without growing the stack (ADR-012).
-
-## Transient collections
-
-Building a vector or a table in a batch, changing it in place where no program can see it (ADR-004, ADR-005), like the transients of Clojure.
-
-## Sets
-
-A persistent set, besides vectors and tables (ADR-013).
-
-## Better messages of faults
-
-Suggesting the right name when a name is not defined, and similar help in other faults.
-
-## Benchmarks in CI
-
-Running `make bench` in CI and warning when a program gets slower.
-
-## Destructuring
+### Destructuring
 
 Giving names to the parts of a vector or a table at once, in `let`, `fn` and `loop`, instead of one `get` at a time. It needs syntax, decided with words over punctuation.
 
-## Templates as patterns
+### Templates as patterns
 
 Templates (ADR-009) that also recognise forms, so that a macro can take apart the code it is given as it builds code.
 
-## Hooks for embedders
+### Optional hygienic macros
 
-Letting the program that embeds Istle know of each fault, allocation or switch between fibers, through the API of `include/istle.h` (ADR-010).
+Macros that cannot capture names by accident, besides the unhygienic macros of ADR-009, for when automatic unique names are not enough.
 
-## Statistics of memory
+### Records
 
-A function that shows the objects alive by type, and what the pools hold (ADR-034), to find what a program keeps.
+Tables with a fixed set of fields and the name of a type, for data with a known shape.
 
-## Property tests
+### Documentation in code
 
-Generating random inputs for functions in Istle and shrinking the ones that fail, as QuickCheck does, with what the fuzzer already has.
+Strings that document a definition, which the REPL and the language server show.
 
-## Coverage of programs
-
-Showing which lines of a `.ist` program its tests reach, as `make coverage` does for the core.
-
-## A better REPL
-
-History, editing of lines, completing names and showing the documentation of a name.
-
-## A remote REPL
-
-Connecting to a program that runs and evaluating code in it, as nREPL does.
-
-## A server of MCP
-
-A server of the Model Context Protocol whose tools are written in Istle, over the HTTP plugin.
-
-## A reverse proxy
-
-A proxy of HTTP that balances requests between servers, with a fiber for each connection.
-
-## A system monitor
-
-The processor, the memory and the processes of the system, shown in the terminal.
-
-## A reader of feeds
-
-Fetching RSS and Atom feeds now and then, and joining them.
-
-## A site for Istle
-
-A site with the documents, the playground and examples.
-
-## Versioned releases
-
-Tags, notes of each release and built programs for each system.
-
-## Assertions
+### Assertions
 
 An `assert` form that faults with the form that was false, so that a program states what it expects.
 
-## Persistent queues and deques
+### Lazy sequences
+
+Sequences whose elements are computed when they are read, for large or endless data.
+
+### Sets
+
+A persistent set, besides vectors and tables (ADR-013).
+
+### Persistent queues and deques
 
 Adding and taking at both ends without copying, besides vectors, which only grow at the end (ADR-013).
 
-## Reading data only
+### Transient collections
+
+Building a vector or a table in a batch, changing it in place where no program can see it (ADR-004, ADR-005), like the transients of Clojure.
+
+### Reading data only
 
 Reading Istle values from text without evaluating them, for files of configuration that cannot run code.
 
-## Identifiers and fast hashes
-
-UUIDs, and hashes that are fast but not for cryptography, as a plugin.
-
-## Arguments and the environment
-
-Parsing the options and arguments of a command line, with help and defaults, besides reading the environment (ADR-030).
-
-## Structured logging
-
-Logging with levels, fields and destinations, written as text or as JSON (ADR-026).
-
-## A scheduler
-
-Running tasks at times written as cron writes them, over the clock plugin.
-
-## Sending email
-
-Sending email with SMTP, over the networking and TLS plugins (ADR-029).
-
-## Watching files
-
-Knowing when a file or a directory changes, with kqueue and inotify, as a stream that a fiber waits on (ADR-007).
-
-## A limit of nesting chosen by the embedder
-
-Letting the program that embeds Istle choose the limit of 100,000 nested calls (ADR-033).
-
-## Priorities of fibers
-
-Fibers that run before others in the queue of the ready ones (ADR-008).
-
-## Names of fibers
-
-Names given to fibers, shown in faults and in tracing.
-
-## Cleaning up when cancelled
-
-Code that runs when a fiber ends or is cancelled, to close what it holds. It depends on cancelling fibers, which P30 drafts.
-
-## A static file server
-
-Serving the files of a directory over HTTP, as `python -m http.server` does.
-
-## A URL shortener
-
-A small web service that keeps its links in a file.
-
-## A small Git reader
-
-Reading the history and the files of a Git repository without running `git`.
-
-## A personal wiki
-
-Pages in Markdown, served and edited on the web.
-
-## A calculator with units
-
-A REPL of calculations that converts between units.
-
-## Programs of the Benchmarks Game
-
-Versions in Istle of the programs of the Computer Language Benchmarks Game, written from their descriptions, so that `make bench` can compare Istle with many languages. They reach what `tests/bench/` does not: binary-trees allocates and frees many objects (ADR-034), n-body, spectral-norm and mandelbrot are arithmetic of floats, fannkuch-redux changes vectors (ADR-013), and fasta, k-nucleotide and reverse-complement read and write large text. pidigits depends on big numbers, and regex-redux on regular expressions. As with Lua and Janet in *Istle Benchmarks*, the versions in Istle build new values where others change them in place, which the results would say.
-
-## A corpus for the fuzzer
-
-Keeping the inputs that found bugs, for the reader and the plugins, and running them in CI every time.
-
-## Long runs for leaks
-
-A server that runs for hours while its memory is measured, to find what grows.
-
-## Sanitizers on both systems
-
-Running the sanitizers in CI on Linux and macOS, and ThreadSanitizer for the threads of plugins.
-
-## Both evaluators in a program
-
-A mode of `istle` that runs a program on the machine and on the tree walker and stops at the first difference, so that users can report bugs (ADR-033).
-
-## Caches at calls
-
-Remembering the function that each place of a call found, so that the next call checks less.
-
-## Faster dispatch
-
-Choosing the next instruction with computed goto where the compiler offers it, as Lua and CPython do, with plain C11 as the fallback.
-
-## Short strings in the value
-
-Keeping small strings inside the value itself, without allocating.
-
-## Hashes kept by strings
-
-Keeping the hash of a string as a key, so that tables do not compute it again (ADR-021).
-
-## Limits of size in parsers
-
-The reader, JSON and HTTP refusing documents that are too large with an error, not a fault (ADR-006).
-
-## Watching dependencies
-
-Following the advisories of security of OpenSSL and of any later dependency.
-
-## A security policy
-
-A `SECURITY.md` that says how to report a vulnerability.
-
-## Functions over tables
+### Functions over tables
 
 `map`, `filter` and `reduce` over the pairs of a table, besides sequences.
 
-## Sorting by a key
+### Sorting by a key
 
 Sorting by a function that gives the key of each element, in a stable order.
 
-## Grouping and counting
+### Grouping and counting
 
 Grouping the elements of a sequence by a key, and counting how often each one appears.
 
-## Code points and bytes as sequences
+### Code points and bytes as sequences
 
 Walking the code points of a string and the bytes of a buffer as sequences (ADR-023).
 
-## A caching DNS server
+## Runtime and performance
+
+### Parallelism across CPU cores
+
+Running code on more than one core, beyond the cooperative fibers of a single thread (ADR-008). *Istle ADRs* lists it under *Open questions*.
+
+### Fibers across processes
+
+Channels (ADR-025) that reach fibers in other processes or on other machines, in the spirit of Erlang, so that a program can spread its work. Related to parallelism across CPU cores.
+
+### Compiling to C
+
+Writing C from the bytecode or from the intermediate tree of ADR-034, for programs that need more speed than the machine gives.
+
+### Cycle detector
+
+Finding and freeing the rare cycles that reference counting never frees, such as those that plugins make. ADR-005 leaves it as an option, to decide with real measurements.
+
+### Caches at calls
+
+Remembering the function that each place of a call found, so that the next call checks less.
+
+### Faster dispatch
+
+Choosing the next instruction with computed goto where the compiler offers it, as Lua and CPython do, with plain C11 as the fallback.
+
+### Short strings in the value
+
+Keeping small strings inside the value itself, without allocating.
+
+### Hashes kept by strings
+
+Keeping the hash of a string as a key, so that tables do not compute it again (ADR-021).
+
+### Tail calls from plugins
+
+Letting a function in C go on in a function in Istle without growing the stack (ADR-012).
+
+### Priorities of fibers
+
+Fibers that run before others in the queue of the ready ones (ADR-008).
+
+### Names of fibers
+
+Names given to fibers, shown in faults and in tracing.
+
+### Cleaning up when cancelled
+
+Code that runs when a fiber ends or is cancelled, to close what it holds. It depends on cancelling fibers, which P30 drafts.
+
+### Better messages of faults
+
+Suggesting the right name when a name is not defined, and similar help in other faults.
+
+### Statistics of memory
+
+A function that shows the objects alive by type, and what the pools hold (ADR-034), to find what a program keeps.
+
+### Snapshots
+
+Saving the state of a context and resuming it later, so that a program with a large prelude starts at once.
+
+### Reloading while running
+
+Replacing a module while the program runs, for the editor and for servers that should not stop. It depends on modules (ADR-027).
+
+## Embedding
+
+### Bindings for other languages
+
+Using Istle from Python, Go or Rust, over the API of `include/istle.h` (ADR-010), as Lua is embedded.
+
+### WebAssembly
+
+Compiling the core to WebAssembly, so that Istle runs in a browser, with plugins for what the browser offers.
+
+### A single executable
+
+Putting a program, its modules and its plugins into one file that runs by itself.
+
+### Limits of resources
+
+A limit of memory, of instructions and of time for each context, so that an embedder can run code it does not trust.
+
+### Sandbox of capabilities
+
+A context that only has the plugins it is given, such as one without files or networking, so that code can only do what it was allowed to.
+
+### Hooks for embedders
+
+Letting the program that embeds Istle know of each fault, allocation or switch between fibers, through the API of `include/istle.h` (ADR-010).
+
+### A limit of nesting chosen by the embedder
+
+Letting the program that embeds Istle choose the limit of 100,000 nested calls (ADR-033).
+
+## Plugins
+
+### SQLite
+
+A `sqlite` plugin that opens databases and runs statements from fibers, without blocking the event loop (ADR-007). A database would be a resource (ADR-015), with `database-open`, `query`, which gives a vector of tables, and `execute`, which gives the count of rows changed. Parameters would be bound to values, never joined into the text. Each connection would run its statements on a thread of its own, waking the fiber through a pipe, as name lookups do in the `networking` plugin. Failures of SQLite would be errors (ADR-006), and SQLite would allocate through the core allocator. It adds a dependency on the SQLite of the system, which an ADR and *Istle Tech Stack* would record, as with OpenSSL (ADR-029).
+
+### Regular expressions
+
+Matching, searching and replacing text with patterns, as a plugin, with positions in bytes as ADR-023 has them.
+
+### Compression
+
+Compressing and decompressing, such as gzip and zstd, as streams over streams, the way TLS is (ADR-029).
+
+### Cryptography
+
+Hashes, message authentication, signatures and encryption, as a plugin. It could use OpenSSL, which TLS already depends on (ADR-029).
+
+### WebSockets
+
+Connections that stay open for messages in both directions, over the HTTP (ADR-028) and TLS (ADR-029) plugins.
+
+### Terminal
+
+Colors, keys and the whole screen of a terminal, as a plugin. The editor would draw with it.
+
+### Time zones
+
+Dates in the time zones of the system, beyond UTC with fixed offsets (ADR-031).
+
+### Big numbers and decimals
+
+Integers without a limit, beyond 64 bits, and exact decimals, for money.
+
+### Full Unicode
+
+Case, normalization and graphemes for all of Unicode, beyond the ASCII of ADR-031.
+
+### CSV and TOML
+
+Reading and writing CSV and TOML, as JSON is (ADR-026).
+
+### More networking
+
+DNS queries, UDP and Unix sockets, which the `networking` plugin does not have.
+
+### Identifiers and fast hashes
+
+UUIDs, and hashes that are fast but not for cryptography, as a plugin.
+
+### Arguments and the environment
+
+Parsing the options and arguments of a command line, with help and defaults, besides reading the environment (ADR-030).
+
+### Structured logging
+
+Logging with levels, fields and destinations, written as text or as JSON (ADR-026).
+
+### A scheduler
+
+Running tasks at times written as cron writes them, over the clock plugin.
+
+### Sending email
+
+Sending email with SMTP, over the networking and TLS plugins (ADR-029).
+
+### Watching files
+
+Knowing when a file or a directory changes, with kqueue and inotify, as a stream that a fiber waits on (ADR-007).
+
+## Gaps left by earlier phases
+
+### Parts of buffers
+
+Taking part of a buffer, which P05 left out until something needed it.
+
+### Lists and vectors from plugins
+
+Reading lists and vectors through the API of plugins, which P05 left out. It changes the ABI (ADR-010).
+
+### More arithmetic
+
+Minimum, maximum, absolute value, powers and the like, which P16 left out.
+
+### More from channels and cells
+
+Waiting for several channels at once, a limit of time for `send` and `receive`, and updating a cell with a function, which P17 left out (ADR-025).
+
+### More from modules
+
+A search path, names with a prefix or another name, exporting again a name brought in, bringing in every name, and reloading a module in the REPL, which P19 left out (ADR-027).
+
+### More from files
+
+Directories, renaming, permissions, metadata and moving the position in a file, which P10 left out.
+
+### More from processes
+
+Changing the environment of the process, creating parent directories, deleting whole trees, links, sending signals and a terminal for a child, which P22 left out (ADR-030).
+
+### More from HTTP
+
+Bodies as streams and chunked bodies, following redirects, a pool of client connections, `Upgrade`, multipart bodies, ranges, proxies, and decoding paths and queries, which P20 left out (ADR-028).
+
+### More from TLS
+
+Certificates of clients, ALPN, resuming sessions, several certificates chosen by name in a server, and reloading a certificate, which P21 left out (ADR-029).
+
+### More from JSON
+
+Indented output, reading a document from a stream in pieces, and keys as keywords, which P18 left out (ADR-026).
+
+### More from text and dates
+
+Trimming and replacing text, which P15 left out, and the format of dates of HTTP and email and durations, which P23 left out.
+
+### Repeating timers
+
+Timers that fire again and again, which P11 left out.
+
+### Checking plugins
+
+Finding a plugin that keeps a value beyond its call without pinning it (ADR-010).
+
+## Tools
+
+### Language server
+
+A server of the Language Server Protocol for `.ist` files, so that editors can show faults as code is written, go to where a name is defined, complete names and format code. It could reuse the reader, macro expansion and the resolution of local names (ADR-032), and the tooling of P24.
+
+### Modes for editors
+
+Highlighting and indentation for VS Code, Vim and Emacs, less than a language server and before it.
+
+### Debugger
+
+Stopping a program at a line or when a fault happens, going on one step at a time, and looking at the names of each frame and at each fiber. The machine already keeps the instruction in progress of each call and its position (ADR-033).
+
+### Profiler
+
+Showing where a program spends its time and what it allocates, by function and by line, the way *Istle Benchmarks* looks at the runtime, for programs of users.
+
+### Tracing
+
+Recording calls and switches between fibers, to see what a concurrent program did.
+
+### Tests in the language
+
+A way to write tests in Istle, such as a `test` form or a module of tests, with a command that runs the tests of a project and reports what failed. Examples in documents already run in `make test`.
+
+### Property tests
+
+Generating random inputs for functions in Istle and shrinking the ones that fail, as QuickCheck does, with what the fuzzer already has.
+
+### Coverage of programs
+
+Showing which lines of a `.ist` program its tests reach, as `make coverage` does for the core.
+
+### A formatter
+
+`istle format`, which formats `.ist` files.
+
+### A linter
+
+Warnings for names that are never used, a `try` that does nothing and other suspicious forms.
+
+### A documentation generator
+
+Pages made from the documentation in code.
+
+### Package manager
+
+Fetching modules and plugins by name and version, and keeping the versions that a project uses. It depends on the open question of versions of interfaces between plugins and modules (*Istle ADRs*), and on modules (ADR-027).
+
+### A better REPL
+
+History, editing of lines, completing names and showing the documentation of a name.
+
+### A remote REPL
+
+Connecting to a program that runs and evaluating code in it, as nREPL does.
+
+### A library in Istle
+
+Utilities written in Istle itself and loaded as modules (ADR-027).
+
+## Quality, benchmarks and security
+
+### Benchmarks in CI
+
+Running `make bench` in CI and warning when a program gets slower.
+
+### Programs of the Benchmarks Game
+
+Versions in Istle of the programs of the Computer Language Benchmarks Game, written from their descriptions, so that `make bench` can compare Istle with many languages. They reach what `tests/bench/` does not: binary-trees allocates and frees many objects (ADR-034), n-body, spectral-norm and mandelbrot are arithmetic of floats, fannkuch-redux changes vectors (ADR-013), and fasta, k-nucleotide and reverse-complement read and write large text. pidigits depends on big numbers, and regex-redux on regular expressions. As with Lua and Janet in *Istle Benchmarks*, the versions in Istle build new values where others change them in place, which the results would say.
+
+### A corpus for the fuzzer
+
+Keeping the inputs that found bugs, for the reader and the plugins, and running them in CI every time.
+
+### Long runs for leaks
+
+A server that runs for hours while its memory is measured, to find what grows.
+
+### Sanitizers on both systems
+
+Running the sanitizers in CI on Linux and macOS, and ThreadSanitizer for the threads of plugins.
+
+### Both evaluators in a program
+
+A mode of `istle` that runs a program on the machine and on the tree walker and stops at the first difference, so that users can report bugs (ADR-033).
+
+### Limits of size in parsers
+
+The reader, JSON and HTTP refusing documents that are too large with an error, not a fault (ADR-006).
+
+### Watching dependencies
+
+Following the advisories of security of OpenSSL and of any later dependency.
+
+### A security policy
+
+A `SECURITY.md` that says how to report a vulnerability.
+
+## Projects in Istle
+
+### An editor extended in Istle
+
+A text editor in the spirit of Emacs, whose commands, keys and modes are written in Istle and can be changed while it runs. A small core in C would draw text and read keys, as a plugin, and everything else would be code in Istle, with fibers for work that waits. It would show how Istle embeds in a program, and could use the language server above.
+
+### A web framework
+
+Routes, middleware and templates of HTML over the HTTP plugin (ADR-028), which would show how fibers hold up under load.
+
+### A static site generator
+
+Turning Markdown into HTML, which could publish the documents of Istle.
+
+### A shell
+
+An interactive shell in Istle, with pipes and jobs, over the plugin of processes (ADR-030).
+
+### A build tool
+
+A tool like Make written in Istle, whose rules are data and whose dependencies are computed.
+
+### A chat client and bots
+
+Clients and bots for IRC or Matrix, with a fiber for each connection.
+
+### A key-value server
+
+A server in the spirit of Redis, with fibers and channels, to measure Istle on a real load.
+
+### A queue of jobs
+
+Workers in fibers that take jobs from a queue, with retries and deadlines.
+
+### Small interpreters
+
+Interpreters of Brainfuck, Forth or a small Lisp written in Istle, as examples of a language over a language.
+
+### Parts of Istle in Istle
+
+The reader or the expansion of macros written in Istle, to test how much the language can say.
+
+### Games in the terminal
+
+Games such as Snake and falling blocks, over the plugin of the terminal.
+
+### A log processor
+
+Reading, filtering and adding up large logs as streams, like `awk` in Istle.
+
+### A notebook
+
+A REPL in a web page, with cells whose results are kept.
+
+### A server of MCP
+
+A server of the Model Context Protocol whose tools are written in Istle, over the HTTP plugin.
+
+### A reverse proxy
+
+A proxy of HTTP that balances requests between servers, with a fiber for each connection.
+
+### A system monitor
+
+The processor, the memory and the processes of the system, shown in the terminal.
+
+### A reader of feeds
+
+Fetching RSS and Atom feeds now and then, and joining them.
+
+### A static file server
+
+Serving the files of a directory over HTTP, as `python -m http.server` does.
+
+### A URL shortener
+
+A small web service that keeps its links in a file.
+
+### A small Git reader
+
+Reading the history and the files of a Git repository without running `git`.
+
+### A personal wiki
+
+Pages in Markdown, served and edited on the web.
+
+### A calculator with units
+
+A REPL of calculations that converts between units.
+
+### A caching DNS server
 
 A server that answers DNS queries and keeps the answers. It depends on more networking.
 
-## A diff tool
+### A diff tool
 
 Comparing two files line by line.
 
-## QR codes
+### QR codes
 
 Making a QR code as SVG from text.
 
-## Reading PDF files
+### Reading PDF files
 
 Taking the text out of simple PDF files, to test reading binary formats.
 
-## An emulator
+### An emulator
 
 An emulator of CHIP-8 in the terminal.
 
-## Istle for people from other languages
+### A collection of examples
+
+Small programs, such as an echo server and a crawler, which `make test` runs.
+
+## Documentation and community
+
+### A guide to embedding
+
+A guide to the C API and to embedding Istle in a program, which P25 left out.
+
+### Networking in the tutorial
+
+Chapters of *Istle Tutorial* on networking, HTTP and TLS, which P25 left out.
+
+### Cookbook
+
+Short examples for common tasks, besides *Istle Tutorial* and *Istle Reference*.
+
+### Istle for people from other languages
 
 Pages for people who know Clojure, Janet or Lua, which say what is the same and what differs.
 
-## Notes on the design
+### Notes on the design
 
 A text that explains why Istle is as it is, from the ADRs, for people new to the project.
+
+### Playground on the web
+
+A page where people try Istle without installing it. It depends on WebAssembly.
+
+### A site for Istle
+
+A site with the documents, the playground and examples.
+
+### Versioned releases
+
+Tags, notes of each release and built programs for each system.

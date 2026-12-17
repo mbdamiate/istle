@@ -24,6 +24,19 @@ static bool takes(struct value function, size_t count) {
            (called->parameter_count == count && !called->rest_parameter);
 }
 
+/* Makes room for this many more values, so that keeping them needs no check. */
+static void reserve(struct fiber *fiber, size_t count) {
+    while (fiber->value_capacity - fiber->value_count < count) {
+        fiber->values = core_make_room(fiber->values, fiber->value_capacity, &fiber->value_capacity,
+                                       sizeof fiber->values[0]);
+    }
+}
+
+/* Keeps a value where the code of the call made room for it. */
+static inline void keep(struct fiber *fiber, struct value value) {
+    fiber->values[fiber->value_count++] = value;
+}
+
 static struct activation *innermost(const struct fiber *fiber) {
     return &fiber->activations[fiber->activation_count - 1];
 }
@@ -66,26 +79,25 @@ static enum called call_native(istle_context *context, struct fiber *fiber, istl
     return called;
 }
 
-/* Calls a function of the core on the values themselves, which leave the stack first. */
+/*
+ * Calls a function of the core on the values themselves, where they are on the stack. A function
+ * that pauses the fiber leaves the call that goes on after them, and it takes their place. Room is
+ * made first, so that leaving it does not move the stack under the function.
+ */
 static enum called call_core(istle_context *context, struct fiber *fiber, core_native *function,
                              size_t base) {
-    size_t count = fiber->value_count - base - 1;
-    struct value few[4];
-    struct value *arguments =
-        count <= sizeof few / sizeof few[0] ? few : istle_allocate(count * sizeof *arguments);
-    for (size_t i = 0; i < count; i++) { /* few, so a loop is cheaper than memcpy */
-        arguments[i] = fiber->values[base + 1 + i];
-    }
-    core_release(fiber->values[base]);
-    fiber->value_count = base;
+    reserve(fiber, 8); /* more than a pause leaves: a function and its arguments */
+    size_t end = fiber->value_count;
     struct value result = core_nil();
-    istle_status status = function(context, count, arguments, &result);
-    for (size_t i = 0; i < count; i++) {
-        core_release(arguments[i]);
+    istle_status status = function(context, end - base - 1, fiber->values + base + 1, &result);
+    for (size_t i = base; i < end; i++) {
+        core_release(fiber->values[i]);
     }
-    if (arguments != few) {
-        istle_free(arguments);
+    size_t left = fiber->value_count - end;
+    if (left > 0) {
+        memmove(fiber->values + base, fiber->values + end, left * sizeof fiber->values[0]);
     }
+    fiber->value_count = base + left;
     if (status != ISTLE_OK) {
         core_release(result);
         if (context->fault == NULL) {
@@ -109,6 +121,7 @@ static void replace_call(struct fiber *fiber, struct function *function, struct 
     struct activation *frame = innermost(fiber);
     frame->call = core_fiber_position(fiber);
     frame->caller = core_position_of(frame);
+    frame->called_below = false;
     core_release_object(frame->scope);
     frame->scope = scope;
     core_release_object(frame->running);
@@ -118,20 +131,41 @@ static void replace_call(struct fiber *fiber, struct function *function, struct 
     frame->code = function->code;
     frame->place_in_code = 0;
     frame->work = WORK_BODY;
+    reserve(fiber, function->code->stack_size);
 }
 
-/* Starts a call of a function in Istle, whose reference the stack held, in a frame of its own. */
+/*
+ * Starts a call of a function in Istle, whose reference the stack held, in a frame of its own. The
+ * call below stays at its instruction in progress, which is where this one was called, so the
+ * positions of the call are only found when a fault asks for them.
+ */
 static void push_call(struct fiber *fiber, struct function *function, struct frame *scope) {
-    const struct activation *caller = innermost(fiber);
-    struct position call = core_fiber_position(fiber);
-    struct position position = core_position_of(caller);
-    core_push(fiber, WORK_BODY, INSIDE_FUNCTION, NULL, scope);
-    struct activation *frame = innermost(fiber);
-    frame->running = function;
+    if (fiber->activation_count == fiber->activation_capacity) {
+        fiber->activations =
+            core_make_room(fiber->activations, fiber->activation_count, &fiber->activation_capacity,
+                           sizeof fiber->activations[0]);
+    }
     core_retain_object(function->code);
-    frame->code = function->code;
-    frame->call = call;
-    frame->caller = position;
+    fiber->activations[fiber->activation_count++] = (struct activation){.work = WORK_BODY,
+                                                                        .place = INSIDE_FUNCTION,
+                                                                        .scope = scope,
+                                                                        .running = function,
+                                                                        .base = fiber->value_count,
+                                                                        .code = function->code,
+                                                                        .called_below = true};
+    reserve(fiber, function->code->stack_size);
+}
+
+/* Gives names to the arguments, which are the last values from the base, and takes them over. */
+static struct frame *bind(struct fiber *fiber, const struct function *function, size_t base) {
+    if (function->rest_parameter) {
+        return core_bind_arguments(fiber, function, base, NULL);
+    }
+    core_retain_object(function->scope);
+    struct frame *scope =
+        core_frame_from(function->scope, function->parameter_count, fiber->values + base);
+    fiber->value_count = base;
+    return scope;
 }
 
 static struct function *make_function(const struct code *code, struct frame *scope) {
@@ -159,12 +193,15 @@ static void fault(istle_context *context, struct fiber *fiber) {
 static void run(istle_context *context, struct fiber *fiber) {
     struct activation *frame = innermost(fiber);
     const struct code *code = frame->code;
+    /* Kept apart, since stores to the stack could otherwise make the compiler read them again. */
+    const struct instruction *instructions = code->instructions;
+    const struct value *constants = code->constants;
     uint32_t place = frame->place_in_code;
     for (;;) {
-        const struct instruction *instruction = &code->instructions[place];
+        const struct instruction *instruction = &instructions[place];
         switch ((enum instruction_operation)instruction->operation) {
         case OPERATION_CONSTANT:
-            core_keep_value(fiber, core_retain(code->constants[instruction->a]));
+            keep(fiber, core_retain(constants[instruction->a]));
             place++;
             break;
         case OPERATION_LOCAL: {
@@ -172,25 +209,25 @@ static void run(istle_context *context, struct fiber *fiber) {
             for (uint32_t depth = instruction->a; depth > 1; depth--) {
                 scope = scope->parent;
             }
-            core_keep_value(fiber, core_retain(scope->slots[instruction->b]));
+            keep(fiber, core_retain(scope->slots[instruction->b]));
             place++;
             break;
         }
         case OPERATION_GLOBAL: {
-            const struct symbol *symbol = code->constants[instruction->a].as.symbol;
+            const struct symbol *symbol = constants[instruction->a].as.symbol;
             struct value value = symbol->global;
             if (!symbol->defined || symbol->macro || symbol->special != NOT_SPECIAL) {
-                core_look_up(context, code->constants[instruction->a], NULL, &value);
+                core_look_up(context, constants[instruction->a], NULL, &value);
                 frame->place_in_code = place;
                 fault(context, fiber);
                 return;
             }
-            core_keep_value(fiber, core_retain(value));
+            keep(fiber, core_retain(value));
             place++;
             break;
         }
         case OPERATION_CALLEE: {
-            const struct symbol *symbol = code->constants[instruction->a].as.symbol;
+            const struct symbol *symbol = constants[instruction->a].as.symbol;
             frame->place_in_code = place;
             if (symbol->macro) {
                 core_fault(context,
@@ -201,7 +238,7 @@ static void run(istle_context *context, struct fiber *fiber) {
             }
             struct value value = symbol->global;
             if (!symbol->defined || symbol->special != NOT_SPECIAL) {
-                core_look_up(context, code->constants[instruction->a], NULL, &value);
+                core_look_up(context, constants[instruction->a], NULL, &value);
                 frame->place_in_code = place + 1; /* where the name is */
                 fault(context, fiber);
                 return;
@@ -211,7 +248,7 @@ static void run(istle_context *context, struct fiber *fiber) {
                 fault(context, fiber);
                 return;
             }
-            core_keep_value(fiber, core_retain(value));
+            keep(fiber, core_retain(value));
             place += 2;
             break;
         }
@@ -220,7 +257,7 @@ static void run(istle_context *context, struct fiber *fiber) {
             struct value function = fiber->values[fiber->value_count - 1];
             if (!takes(function, instruction->c) &&
                 core_check_call(context, function,
-                                name == CORE_NO_NAME ? NULL : code->constants[name].as.symbol,
+                                name == CORE_NO_NAME ? NULL : constants[name].as.symbol,
                                 instruction->c) != ISTLE_OK) {
                 frame->place_in_code = place;
                 fault(context, fiber);
@@ -247,7 +284,10 @@ static void run(istle_context *context, struct fiber *fiber) {
                     frame->call_base = base;
                     return;
                 }
-                place++; /* after a tail call, a return */
+                place++;
+                if (instruction->operation == OPERATION_TAIL_CALL) {
+                    goto leave; /* the return that follows, without going through it */
+                }
                 break;
             }
             if (instruction->operation == OPERATION_CALL &&
@@ -256,7 +296,7 @@ static void run(istle_context *context, struct fiber *fiber) {
                 fault(context, fiber);
                 return;
             }
-            struct frame *scope = core_bind_arguments(fiber, function, base + 1, NULL);
+            struct frame *scope = bind(fiber, function, base + 1);
             fiber->value_count = base;
             if (instruction->operation == OPERATION_CALL) {
                 push_call(fiber, function, scope);
@@ -265,6 +305,8 @@ static void run(istle_context *context, struct fiber *fiber) {
             }
             frame = innermost(fiber);
             code = frame->code;
+            instructions = code->instructions;
+            constants = code->constants;
             place = 0;
             break;
         }
@@ -285,21 +327,29 @@ static void run(istle_context *context, struct fiber *fiber) {
             /* It leaves the function with the error, as a return does. */
             fiber->value_count--;
             core_drop_values(fiber, frame->base);
-            core_keep_value(fiber, value);
+            keep(fiber, value);
         }
             /* fall through */
-        case OPERATION_RETURN: {
+        case OPERATION_RETURN:
+        leave: {
             struct value value = fiber->values[--fiber->value_count];
-            core_drop_values(fiber, frame->base);
-            core_pop(fiber);
+            if (fiber->value_count != frame->base) {
+                core_drop_values(fiber, frame->base);
+            }
+            fiber->activation_count--; /* the machine leaves no loop_scope */
+            core_release_object(frame->scope);
+            core_release_object(frame->running);
+            core_release_object(frame->code);
             if (fiber->activation_count == 0) {
                 fiber->result = value;
                 fiber->state = FIBER_ENDED;
                 return;
             }
-            core_keep_value(fiber, value);
+            keep(fiber, value);
             frame = innermost(fiber);
             code = frame->code;
+            instructions = code->instructions;
+            constants = code->constants;
             place = frame->place_in_code + 1;
             break;
         }
@@ -383,14 +433,14 @@ static void run(istle_context *context, struct fiber *fiber) {
                 vector = core_vector_append(vector, fiber->values[i]);
             }
             fiber->value_count = first;
-            core_keep_value(fiber, core_vector(vector));
+            keep(fiber, core_vector(vector));
             place++;
             break;
         }
         case OPERATION_FILL: {
             size_t first = fiber->value_count - instruction->c;
             struct value result;
-            istle_status status = core_fill_template(context, code->constants[instruction->a],
+            istle_status status = core_fill_template(context, constants[instruction->a],
                                                      fiber->values + first, &result);
             core_drop_values(fiber, first);
             if (status != ISTLE_OK) {
@@ -398,7 +448,7 @@ static void run(istle_context *context, struct fiber *fiber) {
                 fault(context, fiber);
                 return;
             }
-            core_keep_value(fiber, result);
+            keep(fiber, result);
             place++;
             break;
         }
@@ -409,13 +459,13 @@ static void run(istle_context *context, struct fiber *fiber) {
             break;
         case OPERATION_MACRO:
             core_define_macro(
-                code->constants[instruction->a].as.symbol,
+                constants[instruction->a].as.symbol,
                 core_function(make_function(code->functions[instruction->c], frame->scope)));
-            core_keep_value(fiber, core_nil());
+            keep(fiber, core_nil());
             place++;
             break;
         case OPERATION_DEFINE_START: {
-            struct symbol *symbol = code->constants[instruction->a].as.symbol;
+            struct symbol *symbol = constants[instruction->a].as.symbol;
             if (context->module != NULL && symbol->module != context->module) {
                 core_fault(context, "define: a module can only define its own names, not %.*s",
                            core_shown_length(symbol), symbol->name);
@@ -430,7 +480,7 @@ static void run(istle_context *context, struct fiber *fiber) {
             break;
         }
         case OPERATION_DEFINE: {
-            struct symbol *symbol = code->constants[instruction->a].as.symbol;
+            struct symbol *symbol = constants[instruction->a].as.symbol;
             struct value value = fiber->values[fiber->value_count - 1];
             if (value.type == ISTLE_FUNCTION && value.as.function->name == NULL) {
                 value.as.function->name = symbol;
@@ -440,7 +490,7 @@ static void run(istle_context *context, struct fiber *fiber) {
             break;
         }
         case OPERATION_FAULT:
-            core_fault(context, "%s", code->constants[instruction->a].as.string->bytes);
+            core_fault(context, "%s", constants[instruction->a].as.string->bytes);
             context->fault_located = instruction->b != 0;
             frame->place_in_code = place;
             fault(context, fiber);
@@ -508,6 +558,7 @@ void core_machine_step(istle_context *context, struct fiber *fiber) {
         frame->code = core_compile(context, frame->at);
         frame->place_in_code = 0;
         frame->work = WORK_BODY;
+        reserve(fiber, frame->code->stack_size);
     }
     run(context, fiber);
 }

@@ -15,10 +15,6 @@ size_t core_list_length(const struct node *list) {
     return length;
 }
 
-bool core_is_true(struct value value) {
-    return value.type != ISTLE_NIL && !(value.type == ISTLE_BOOLEAN && !value.as.boolean);
-}
-
 int core_shown_length(const struct symbol *name) { return (int)strcspn(name->name, "."); }
 
 istle_status core_look_up(istle_context *context, struct value name, const struct frame *scope,
@@ -261,17 +257,27 @@ struct position core_fiber_position(const struct fiber *fiber) {
     return position;
 }
 
-/* Whether a fault lists the call of the function that an activation runs. */
-static bool is_traced(const struct activation *activation) {
-    const struct function *function = activation->running;
-    return function != NULL && function->body != NULL && function->body->position.source != NULL &&
-           activation->call.source != NULL;
+/* Of the call of the function that an activation runs. */
+static struct position call_of(const struct fiber *fiber, size_t index) {
+    const struct activation *activation = &fiber->activations[index];
+    struct position position = activation->call;
+    for (size_t i = index; activation->called_below && i > 0 && position.source == NULL; i--) {
+        position = core_position_of(&fiber->activations[i - 1]);
+    }
+    return position;
 }
 
-static void trace_caller(istle_context *context, const struct activation *activation) {
-    const struct symbol *name = activation->running->name;
+/* Whether a fault lists the call of the function that an activation runs. */
+static bool is_traced(const struct fiber *fiber, size_t index) {
+    const struct function *function = fiber->activations[index].running;
+    return function != NULL && function->body != NULL && function->body->position.source != NULL &&
+           call_of(fiber, index).source != NULL;
+}
+
+static void trace_caller(istle_context *context, const struct fiber *fiber, size_t index) {
+    const struct symbol *name = fiber->activations[index].running->name;
     const char *shown = name == NULL ? "fn" : name->name;
-    struct position call = activation->call;
+    struct position call = call_of(fiber, index);
     core_fault(context, "%s\n  in %.*s, called at %s:%lu:%lu", context->fault,
                (int)strcspn(shown, "."), /* without the number of a unique name */
                shown, call.source->name, (unsigned long)call.line, (unsigned long)call.column);
@@ -290,18 +296,17 @@ void core_trace_callers(istle_context *context, const struct fiber *fiber) {
     bool located = context->fault_located;
     size_t count = 0;
     for (size_t i = 0; i < fiber->activation_count; i++) {
-        count += is_traced(&fiber->activations[i]);
+        count += is_traced(fiber, i);
     }
     size_t seen = 0;
     for (size_t i = fiber->activation_count; i > 0; i--) {
-        const struct activation *activation = &fiber->activations[i - 1];
-        if (!is_traced(activation)) {
+        if (!is_traced(fiber, i - 1)) {
             continue;
         }
         seen++;
         if (count <= CORE_MAX_TRACED_CALLS || seen <= CORE_MAX_TRACED_CALLS / 2 ||
             seen > count - CORE_MAX_TRACED_CALLS / 2) {
-            trace_caller(context, activation);
+            trace_caller(context, fiber, i - 1);
         } else if (seen == CORE_MAX_TRACED_CALLS / 2 + 1) {
             core_fault(context, "%s\n  ... %zu more", context->fault,
                        count - CORE_MAX_TRACED_CALLS);

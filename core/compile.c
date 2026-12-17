@@ -28,6 +28,7 @@ struct where {
 struct compiler {
     istle_context *context;
     struct code *code;
+    int64_t depth; /* of the values kept at this point, which instructions change */
     size_t instruction_capacity;
     size_t constant_capacity;
     size_t function_capacity;
@@ -40,6 +41,44 @@ static struct code *code_new(void) {
 }
 
 /* --- Writing --- */
+
+/* How many values an instruction leaves on the stack, less those it takes. */
+static int64_t effect(enum instruction_operation operation, uint32_t a, uint16_t b, uint32_t c) {
+    switch (operation) {
+    case OPERATION_CONSTANT:
+    case OPERATION_LOCAL:
+    case OPERATION_GLOBAL:
+    case OPERATION_CALLEE:
+    case OPERATION_FUNCTION:
+    case OPERATION_MACRO:
+    case OPERATION_FAULT: /* in place of the value of the form */
+        return 1;
+    case OPERATION_CALL:
+    case OPERATION_TAIL_CALL:
+        return -(int64_t)a;
+    case OPERATION_RETURN:
+    case OPERATION_JUMP_IF_FALSE:
+    case OPERATION_DISCARD:
+    case OPERATION_BIND:
+        return -1;
+    case OPERATION_AGAIN: /* in place of the value of the form */
+        return 1 - (int64_t)b;
+    case OPERATION_VECTOR:
+        return 1 - (int64_t)a;
+    case OPERATION_FILL:
+        return 1 - (int64_t)c;
+    case OPERATION_POSITION:
+    case OPERATION_CHECK_CALL:
+    case OPERATION_JUMP:
+    case OPERATION_UNSCOPE:
+    case OPERATION_JOIN:
+    case OPERATION_DEFINE_START:
+    case OPERATION_DEFINE:
+    case OPERATION_TRY:
+        break;
+    }
+    return 0;
+}
 
 static uint32_t emit(struct compiler *compiler, enum instruction_operation operation, uint32_t a,
                      uint16_t b, uint32_t c, struct position position) {
@@ -55,6 +94,10 @@ static uint32_t emit(struct compiler *compiler, enum instruction_operation opera
     code->instructions[code->count] =
         (struct instruction){.operation = (uint8_t)operation, .a = a, .b = b, .c = c};
     code->positions[code->count] = position;
+    compiler->depth += effect(operation, a, b, c);
+    if (compiler->depth > (int64_t)code->stack_size) {
+        code->stack_size = (uint32_t)compiler->depth;
+    }
     return code->count++;
 }
 
@@ -276,11 +319,13 @@ static void compile_if(struct compiler *compiler, const struct node *operands, s
     }
     compile(compiler, operands, inner(where));
     uint32_t otherwise = emit(compiler, OPERATION_JUMP_IF_FALSE, 0, 0, 0, where.around);
+    int64_t depth = compiler->depth; /* where each branch starts */
     compile(compiler, operands->rest, where);
     /* In tail position, nothing comes after the if but the end of the call. */
     uint32_t end =
         emit(compiler, where.tail ? OPERATION_RETURN : OPERATION_JUMP, 0, 0, 0, where.around);
     land(compiler, otherwise);
+    compiler->depth = depth;
     if (operands->rest->rest != NULL) {
         compile(compiler, operands->rest->rest, where);
     } else {

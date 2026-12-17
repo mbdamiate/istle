@@ -325,6 +325,7 @@ struct code {
     uint32_t constant_count;
     struct code **functions; /* of the fn and macro forms inside */
     uint32_t function_count;
+    uint32_t stack_size;     /* the most values that a call of it keeps at once */
     struct node *parameters; /* of a fn or a macro */
     struct node *body;
     bool rest_parameter;
@@ -367,6 +368,7 @@ struct activation {
     struct frame *loop_scope; /* owned; the scope around that loop */
     size_t base;              /* where its values start, among those of the fiber */
     struct code *code;        /* owned; what the machine runs in this call (ADR-033), or NULL */
+    bool called_below;        /* whether call and caller are, when asked, where the one below is */
     uint32_t place_in_code;   /* the instruction in progress */
     size_t call_base;         /* with WORK_CALL in the machine: where the function to call is */
 };
@@ -544,22 +546,64 @@ struct istle_context {
 #endif
 };
 
-/* value.c */
-struct value core_nil(void);
-struct value core_boolean(bool boolean);
-struct value core_integer(int64_t integer);
-struct value core_float(double floating); /* must be finite */
-struct value core_list(struct node *list);
-struct value core_symbol_value(struct symbol *symbol);
-struct value core_keyword(struct symbol *name);
-struct value core_vector(struct vector *vector);
-struct value core_table(struct table *table);
-struct value core_string(struct string *string);
-struct value core_buffer(struct string *bytes);
-struct value core_function(struct function *function);
-struct value core_fiber(struct fiber *fiber);
-struct value core_cell(struct cell *cell);
-struct value core_channel(struct channel *channel);
+/* value.c, inline as they are everywhere. core_float must be given a finite number. */
+static inline struct value core_nil(void) { return (struct value){.type = ISTLE_NIL}; }
+
+static inline struct value core_boolean(bool boolean) {
+    return (struct value){.type = ISTLE_BOOLEAN, .as.boolean = boolean};
+}
+
+static inline struct value core_integer(int64_t integer) {
+    return (struct value){.type = ISTLE_INTEGER, .as.integer = integer};
+}
+
+static inline struct value core_float(double floating) {
+    return (struct value){.type = ISTLE_FLOAT, .as.floating = floating};
+}
+
+static inline struct value core_list(struct node *list) {
+    return (struct value){.type = ISTLE_LIST, .as.list = list};
+}
+
+static inline struct value core_symbol_value(struct symbol *symbol) {
+    return (struct value){.type = ISTLE_SYMBOL, .as.symbol = symbol};
+}
+
+static inline struct value core_keyword(struct symbol *name) {
+    return (struct value){.type = ISTLE_KEYWORD, .as.symbol = name};
+}
+
+static inline struct value core_vector(struct vector *vector) {
+    return (struct value){.type = ISTLE_VECTOR, .as.vector = vector};
+}
+
+static inline struct value core_table(struct table *table) {
+    return (struct value){.type = ISTLE_TABLE, .as.table = table};
+}
+
+static inline struct value core_string(struct string *string) {
+    return (struct value){.type = ISTLE_STRING, .as.string = string};
+}
+
+static inline struct value core_buffer(struct string *bytes) {
+    return (struct value){.type = ISTLE_BUFFER, .as.string = bytes};
+}
+
+static inline struct value core_function(struct function *function) {
+    return (struct value){.type = ISTLE_FUNCTION, .as.function = function};
+}
+
+static inline struct value core_fiber(struct fiber *fiber) {
+    return (struct value){.type = ISTLE_FIBER, .as.fiber = fiber};
+}
+
+static inline struct value core_cell(struct cell *cell) {
+    return (struct value){.type = ISTLE_CELL, .as.cell = cell};
+}
+
+static inline struct value core_channel(struct channel *channel) {
+    return (struct value){.type = ISTLE_CHANNEL, .as.channel = channel};
+}
 
 /* The constructors below take over the references they are given. */
 struct string *core_string_new(size_t length); /* the caller fills in the bytes */
@@ -571,6 +615,9 @@ struct string *core_string_new(size_t length); /* the caller fills in the bytes 
 struct string *core_buffer_extend(const struct string *first, size_t more);
 struct node *core_node_new(struct value first, struct node *rest);
 struct frame *core_frame_new(struct frame *parent, size_t count); /* takes over the parent */
+
+/* The same, with the values given, which it takes over. */
+struct frame *core_frame_from(struct frame *parent, size_t count, const struct value *values);
 struct function *core_function_new(istle_function *native, struct node *parameters,
                                    struct node *body, struct frame *scope);
 
@@ -763,7 +810,9 @@ bool core_is_symbol_name(const char *name); /* leaves out nil, true and false */
 /* eval.c: what the machine and the tree walker share */
 
 size_t core_list_length(const struct node *list);
-bool core_is_true(struct value value);
+static inline bool core_is_true(struct value value) {
+    return value.type != ISTLE_NIL && !(value.type == ISTLE_BOOLEAN && !value.as.boolean);
+}
 
 /* How much of a name to show in a message: a unique one without its number. */
 int core_shown_length(const struct symbol *name);

@@ -738,18 +738,38 @@ static istle_status combine(istle_context *context, const struct operation *oper
     return ISTLE_OK;
 }
 
+/* Two integers are the usual case, which takes no detour. */
+static bool both_integers(size_t count, const struct value *arguments) {
+    return count == 2 && arguments[0].type == ISTLE_INTEGER && arguments[1].type == ISTLE_INTEGER;
+}
+
 static istle_status add(istle_context *context, size_t count, struct value *arguments,
                         struct value *result) {
+    if (both_integers(count, arguments) &&
+        !add_integers(arguments[0].as.integer, arguments[1].as.integer, &result->as.integer)) {
+        result->type = ISTLE_INTEGER;
+        return ISTLE_OK;
+    }
     return combine(context, &addition, 0, count, arguments, result);
 }
 
 static istle_status multiply(istle_context *context, size_t count, struct value *arguments,
                              struct value *result) {
+    if (both_integers(count, arguments) &&
+        !multiply_integers(arguments[0].as.integer, arguments[1].as.integer, &result->as.integer)) {
+        result->type = ISTLE_INTEGER;
+        return ISTLE_OK;
+    }
     return combine(context, &multiplication, 1, count, arguments, result);
 }
 
 static istle_status subtract(istle_context *context, size_t count, struct value *arguments,
                              struct value *result) {
+    if (both_integers(count, arguments) &&
+        !subtract_integers(arguments[0].as.integer, arguments[1].as.integer, &result->as.integer)) {
+        result->type = ISTLE_INTEGER;
+        return ISTLE_OK;
+    }
     if (count == 0) {
         return core_fault(context, "-: expected at least 1 argument, got 0");
     }
@@ -896,6 +916,10 @@ static istle_status to_float(istle_context *context, size_t count, struct value 
 
 static istle_status equal(istle_context *context, size_t count, struct value *arguments,
                           struct value *result) {
+    if (both_integers(count, arguments)) {
+        *result = core_boolean(arguments[0].as.integer == arguments[1].as.integer);
+        return ISTLE_OK;
+    }
     if (core_check_count(context, "=", count, 2) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
@@ -905,6 +929,10 @@ static istle_status equal(istle_context *context, size_t count, struct value *ar
 
 static istle_status less(istle_context *context, size_t count, struct value *arguments,
                          struct value *result) {
+    if (both_integers(count, arguments)) {
+        *result = core_boolean(arguments[0].as.integer < arguments[1].as.integer);
+        return ISTLE_OK;
+    }
     if (core_check_count(context, "<", count, 2) != ISTLE_OK) {
         return ISTLE_FAULT;
     }

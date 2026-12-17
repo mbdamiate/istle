@@ -238,7 +238,7 @@ Compressing and decompressing, such as gzip and zstd, as streams over streams, t
 
 ### Cryptography
 
-Hashes, message authentication, signatures and encryption, as a plugin. It could use OpenSSL, which TLS already depends on (ADR-029), or libsodium, whose interface is much simpler, for hashing passwords and signatures.
+Hashes, message authentication, signatures and encryption, as a plugin. It could use OpenSSL, which TLS already depends on (ADR-029), or libsodium, whose interface is much simpler, for hashing passwords and signatures. Servers that keep secrets need authenticated encryption (AEAD), HMAC, hashing of passwords with Argon2 or scrypt, keys derived from a password or another key (HKDF), and comparisons that take the same time whatever the bytes; random keys and nonces come from the `randomness` plugin (ADR-021).
 
 ### WebSockets
 
@@ -623,6 +623,14 @@ Making realistic data to fill databases and tests.
 ### Migrations of databases
 
 Applying changes to a database in order, over SQLite.
+
+### A vault
+
+A server of secrets in the spirit of HashiCorp Vault, over the HTTP plugin (ADR-028), with a fiber for each connection. Secrets would be encrypted at rest under a master key, which an operator gives to unseal the vault after it starts, and which sealing forgets again. Each secret would keep its versions, could have a time to live after which it is gone, and every read and write would go to an audit log that only grows. It depends on *Cryptography*, *More from files* and *Durable writes*, and could keep its log in *An event store*.
+
+### A manager of scopes and credentials
+
+A server that gives tokens to programs, as the client credentials of OAuth 2 do: each client has an identifier and a secret, kept as a hash of a password, and asks for a token with the scopes it needs, which the server grants only within those the client was allowed. Tokens would be signed, would expire, and could be renewed, checked and revoked; other servers would ask it whether a token holds a scope. It would serve programs only, without users who log in or pages to show. It depends on *Cryptography* and on the HTTP plugin (ADR-028), and could keep the secrets of clients in *A vault*.
 
 ## Documentation and community
 

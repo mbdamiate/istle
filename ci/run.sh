@@ -72,12 +72,12 @@ for compiler in $compilers; do
         git archive HEAD | "$engine" run --rm -i -u "$(id -u):$(id -g)" -e HOME=/tmp \
             -e ASAN_OPTIONS="$options" \
             -v "$top/build/ci:/logs" istle-ci sh -c "mkdir /tmp/work && cd /tmp/work && tar -x &&
-                sh ci/steps.sh linux $compiler /logs/$name.log /logs/$name.summary" || status=1
+                sh ci/steps.sh linux $compiler /logs/$name.log /logs/$name.summary $target" || status=1
     else
         work="build/ci/work-$name"
         rm -rf "$work" && mkdir -p "$work" && git archive HEAD | tar -x -C "$work"
         (cd "$work" && sh ci/steps.sh macos "$compiler" "$top/build/ci/$name.log" \
-            "$top/build/ci/$name.summary") || status=1
+            "$top/build/ci/$name.summary" "$target") || status=1
         rm -rf "$work"
     fi
 done

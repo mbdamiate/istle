@@ -1,12 +1,12 @@
 # Status
 
-**Current phase:** none. P26 Performance is done, and no phase is drafted yet.
+**Current phase:** none in progress. P27 Execution is done, and P28 Memory is next, as drafted in *Istle Roadmap*.
 
-**Next step:** decide the next phase with the user. *Istle Benchmarks* recommends one on the execution of code, from the resolved copy of ADR-032 (bytecode, or a tree compiled into closures), with an ADR that replaces part of ADR-016; and names allocation and moving a local value at its last use as the targets for collections and JSON.
+**Next step:** start P28 on the branch `p28-memory`: ask the user about its decisions, then record them in an ADR and in the Roadmap. *Istle Benchmarks* says where the time goes after P27, and the Roadmap draft gives the scope.
 
 **Pending decisions:**
 
-- The next phase, and whether it follows the recommendation of *Istle Benchmarks*.
+- P28: the intermediate representation (its shape, and which optimizations come in this phase), the pools (which objects, and how they are kept by the context, since freeing an object does not reach the context today), and its done criterion. A prototype that reused frames made `calls.ist` 2.4 times and `loop.ist` 2.5 times as fast as after P26.
 - Making the repository public, now that *Istle Tutorial* and *Istle Reference* exist. The user changes the visibility.
 - *Open items* in *Istle Tech Stack*: Windows, which needs OpenSSL (ADR-029) and a plugin of processes of its own (ADR-030). It has no phase yet.
 

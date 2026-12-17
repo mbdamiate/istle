@@ -313,7 +313,7 @@ Discarding an error is a fault. That covers every expression whose value goes no
 
 ## ADR-016 — Execution model: the code tree, with a stack on the heap
 
-**Status:** Accepted
+**Status:** Superseded in part by ADR-033, which replaces walking the code tree with bytecode and keeps the rest
 
 **Context.** A fiber pauses in the middle of any expression (ADR-008). An interpreter that recurses on the C stack cannot do that, because its progress is spread over C calls. The options were to keep the tree-walking interpreter but hold its progress in memory, to compile to bytecode, and to give each fiber a C stack of its own.
 
@@ -719,6 +719,30 @@ The evaluator could instead cache the position in each node of the code, but cod
 - The resolved copy is a first step that bytecode could replace (ADR-016), as it already decides where each name lives.
 - The C stack is used by resolution as by expansion, with the same limit of nesting.
 - A name is at most 65,534 frames out, and a form binds at most 65,535 names: a `let` with more names than that is a fault, before it runs.
+
+## ADR-033 — Execution: bytecode from the resolved copy, with the code tree as the oracle
+
+**Status:** Accepted
+
+**Context.** After P26, the evaluator takes two thirds or more of the time of code that calls functions, and Istle is six to seven times slower than Janet there (*Istle Benchmarks*). What is left is the cost of walking the code tree itself: an activation pushed and popped for each expression, and the form looked at again each time it runs. ADR-016 left bytecode for when measurements asked for it, and the resolved copy of ADR-032 already decides where each name lives. A tree compiled into closures was the other option, but its closures call each other on the C stack, and a fiber could no longer pause in the middle of an expression.
+
+**Decision.**
+
+- **Bytecode.** After a top-level form is expanded and resolved (ADR-032), the core compiles it, with every `fn` and `macro` inside it, into bytecode, once. Code written in a REPL or read from a module is compiled the same way. A function made by `fn` shares the bytecode of its form, and keeps its parameters and body as before.
+- **The machine.** A virtual machine with a stack of operands runs it. Each fiber keeps, on the heap, a frame for each call in progress, with its place in the bytecode, and the values of the expressions in progress on one stack. Pausing a fiber is still not taking its next step. The frames of names are those of ADR-032.
+- **Internal.** Bytecode lives only in memory: there is no format in files and no cache on disk, and neither programs nor plugins see it, so `include/istle.h` does not change and the format can change freely. What `quote`, `template` and `expand` give, and the arguments of macros, are the forms as before.
+- **Nothing visible changes.** Faults have the same messages and positions. A form that the tree walker faulted on when it ran, such as an `if` with four operands, compiles into an instruction that faults with the same message when it runs, so code that never runs never faults.
+- **Depth.** Up to 100,000 calls nest in a fiber; going past that is a fault, as before. The expressions inside a call no longer count, since they take no frame.
+- **The oracle.** The tree walker of ADR-016 stays in the core as the reference for the machine. It is compiled only into the builds of `make test`, `make stress` and `make fuzz`, with `CORE_ORACLE`, and there `ISTLE_EVALUATOR=tree` makes a context use it. The `istle` of `make` has only the machine, and programs and plugins never choose. The tests run on both, and the fuzzer compares them.
+- **Kept from ADR-016.** The stack of each fiber is on the heap, tail calls replace the frame of the caller (ADR-012), and functions in C can only pause by naming the function that goes on.
+
+**Consequences.**
+
+- A call takes one frame instead of an activation for each expression, and a form is looked at once, when it is compiled.
+- The core has a compiler, and code has two representations: the forms, which programs see, and the bytecode, which only the machine sees.
+- The compiler separates looking at a form from writing its instructions, so that an intermediate representation with optimizations, such as moving a local value at its last use, can go between them in the phase on memory, which the oracle checks too.
+- Each special form exists twice, in the compiler and in the tree walker, as long as the oracle stays. A later ADR can take the oracle out.
+- The environment is read by the core only in the builds with the oracle.
 
 ## Open questions
 

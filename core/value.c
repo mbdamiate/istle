@@ -6,64 +6,6 @@
 
 /* --- Construction --- */
 
-struct value core_nil(void) { return (struct value){.type = ISTLE_NIL}; }
-
-struct value core_boolean(bool boolean) {
-    return (struct value){.type = ISTLE_BOOLEAN, .as.boolean = boolean};
-}
-
-struct value core_integer(int64_t integer) {
-    return (struct value){.type = ISTLE_INTEGER, .as.integer = integer};
-}
-
-struct value core_float(double floating) {
-    return (struct value){.type = ISTLE_FLOAT, .as.floating = floating};
-}
-
-struct value core_list(struct node *list) {
-    return (struct value){.type = ISTLE_LIST, .as.list = list};
-}
-
-struct value core_symbol_value(struct symbol *symbol) {
-    return (struct value){.type = ISTLE_SYMBOL, .as.symbol = symbol};
-}
-
-struct value core_keyword(struct symbol *name) {
-    return (struct value){.type = ISTLE_KEYWORD, .as.symbol = name};
-}
-
-struct value core_vector(struct vector *vector) {
-    return (struct value){.type = ISTLE_VECTOR, .as.vector = vector};
-}
-
-struct value core_table(struct table *table) {
-    return (struct value){.type = ISTLE_TABLE, .as.table = table};
-}
-
-struct value core_string(struct string *string) {
-    return (struct value){.type = ISTLE_STRING, .as.string = string};
-}
-
-struct value core_buffer(struct string *bytes) {
-    return (struct value){.type = ISTLE_BUFFER, .as.string = bytes};
-}
-
-struct value core_function(struct function *function) {
-    return (struct value){.type = ISTLE_FUNCTION, .as.function = function};
-}
-
-struct value core_fiber(struct fiber *fiber) {
-    return (struct value){.type = ISTLE_FIBER, .as.fiber = fiber};
-}
-
-struct value core_cell(struct cell *cell) {
-    return (struct value){.type = ISTLE_CELL, .as.cell = cell};
-}
-
-struct value core_channel(struct channel *channel) {
-    return (struct value){.type = ISTLE_CHANNEL, .as.channel = channel};
-}
-
 struct object core_object(enum object_kind kind) {
     return (struct object){.references = 1, .kind = (uint8_t)kind};
 }
@@ -116,6 +58,17 @@ struct frame *core_frame_new(struct frame *parent, size_t count) {
     frame->count = count;
     for (size_t i = 0; i < count; i++) {
         frame->slots[i] = core_nil();
+    }
+    return frame;
+}
+
+struct frame *core_frame_from(struct frame *parent, size_t count, const struct value *values) {
+    struct frame *frame = istle_allocate(sizeof *frame + count * sizeof frame->slots[0]);
+    frame->object = core_object(OBJECT_FRAME);
+    frame->parent = parent;
+    frame->count = count;
+    if (count > 0) {
+        memcpy(frame->slots, values, count * sizeof frame->slots[0]);
     }
     return frame;
 }
@@ -200,6 +153,23 @@ void core_release_last(void *pointer) {
             drop(function->parameters, &dead);
             drop(function->body, &dead);
             drop(function->scope, &dead);
+            drop(function->code, &dead);
+            break;
+        }
+        case OBJECT_CODE: {
+            struct code *code = (struct code *)object;
+            for (uint32_t i = 0; i < code->constant_count; i++) {
+                drop(core_counted_object(code->constants[i]), &dead);
+            }
+            for (uint32_t i = 0; i < code->function_count; i++) {
+                drop(code->functions[i], &dead);
+            }
+            drop(code->parameters, &dead);
+            drop(code->body, &dead);
+            istle_free(code->instructions);
+            istle_free(code->positions);
+            istle_free(code->constants);
+            istle_free(code->functions);
             break;
         }
         case OBJECT_RESOURCE: {

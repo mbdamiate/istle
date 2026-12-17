@@ -86,9 +86,10 @@ $(BUILD)/obj/%.o: %.c
 	@mkdir -p $(@D)
 	$(CC) $(ISTLE_CFLAGS) $(CFLAGS) -c $< -o $@
 
+# The builds of the tests have the tree walker too, as the oracle of the machine (ADR-033).
 $(BUILD)/test/obj/%.o: %.c
 	@mkdir -p $(@D)
-	$(CC) $(ISTLE_CFLAGS) $(SANITIZE) -c $< -o $@
+	$(CC) $(ISTLE_CFLAGS) $(SANITIZE) -DCORE_ORACLE -c $< -o $@
 
 # Warnings in third-party code are not ours to fix.
 $(BUILD)/obj/plugins/repl/line_editor.o $(BUILD)/test/obj/plugins/repl/line_editor.o: \
@@ -116,10 +117,19 @@ $(BUILD)/test/%_test: $(BUILD)/test/obj/tests/%_test.o $(TEST_LIB_OBJS)
 $(BUILD)/test/istle: $(TEST_CLI_OBJS) $(TEST_LIB_OBJS)
 	$(CC) $(SANITIZE) $(LDFLAGS) -pthread $^ $(LIBS) -o $@
 
+# Every test runs on the machine, then on the tree walker that is its oracle (ADR-033). The fuzzer
+# compares the two itself, so it runs once.
 test: $(TEST_BINS) $(BUILD)/test/istle
 	@status=0; for t in $(TEST_BINS); do ./$$t || status=1; done; \
 	sh tests/lang.sh $(BUILD)/test/istle $(BUILD)/test/lang || status=1; \
-	sh tests/docs.sh $(BUILD)/test/istle $(BUILD)/test/docs || status=1; exit $$status
+	sh tests/docs.sh $(BUILD)/test/istle $(BUILD)/test/docs || status=1; \
+	echo "On the tree walker:"; \
+	for t in $(filter-out $(BUILD)/test/fuzz_test,$(TEST_BINS)); do \
+		ISTLE_EVALUATOR=tree ./$$t || status=1; done; \
+	ISTLE_EVALUATOR=tree sh tests/lang.sh $(BUILD)/test/istle $(BUILD)/test/lang-tree || status=1; \
+	ISTLE_EVALUATOR=tree sh tests/docs.sh $(BUILD)/test/istle $(BUILD)/test/docs-tree || \
+		status=1; \
+	exit $$status
 
 $(BUILD)/test/stress: $(BUILD)/test/obj/tests/stress.o $(TEST_LIB_OBJS)
 	$(CC) $(SANITIZE) $(LDFLAGS) -pthread $^ $(LIBS) -o $@
@@ -154,7 +164,7 @@ endif
 TIDY_SRCS := $(CORE_SRCS) $(PLUGIN_SRCS) $(CLI_SRCS)
 TIDY_STAMPS := $(TIDY_SRCS:%.c=$(BUILD)/tidy/%.stamp)
 TIDY_SYSROOT := $(shell xcrun --show-sdk-path 2>/dev/null)
-TIDY_FLAGS := -std=c11 -Iinclude -Icore -I$(BUILD)/generated \
+TIDY_FLAGS := -std=c11 -DCORE_ORACLE -Iinclude -Icore -I$(BUILD)/generated \
 	$(patsubst -I%,-isystem %,$(OPENSSL_CFLAGS)) $(if $(TIDY_SYSROOT),-isysroot $(TIDY_SYSROOT))
 
 tidy: $(TIDY_STAMPS)

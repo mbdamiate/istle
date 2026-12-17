@@ -2,7 +2,8 @@
 # ci/steps.sh <system> <compiler> <log> <summary> <target>: runs the steps of CI for one compiler in
 # the current directory, a copy of the commit under test. Every line of output goes to <log>; each
 # step adds "name<TAB>ok|failed|skipped<TAB>seconds" to <summary>. A step that fails skips the rest.
-# Only a line of progress for each step goes to the terminal.
+# Only a line of progress for each step goes to the terminal. CI_MODE, from ci/changes.sh, runs only
+# the examples of the documents ("docs") or nothing ("text"); the steps not run are skipped.
 system=$1
 compiler=$2
 log=$3
@@ -17,6 +18,18 @@ linux)
     fi
     ;;
 *) steps="make|make test" ;;
+esac
+skipped=""
+case ${CI_MODE:-full} in
+text)
+    skipped=$steps
+    steps=""
+    ;;
+docs)
+    skipped=$(echo "$steps" | sed 's/^make|//')
+    steps="make|make build/test/istle|sh tests/docs.sh build/test/istle build/test/docs"
+    steps="$steps|ISTLE_EVALUATOR=tree sh tests/docs.sh build/test/istle build/test/docs-tree"
+    ;;
 esac
 
 : >"$log"
@@ -44,5 +57,9 @@ for step in $steps; do
         echo "FAILED ($seconds s), see build/ci/$(basename "$log")"
         status=1
     fi
+done
+for step in $skipped; do
+    printf '%s\tskipped (text only)\t0\n' "$step" >>"$summary"
+    echo "$target: $compiler: $step skipped (text only)"
 done
 exit $status

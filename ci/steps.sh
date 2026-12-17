@@ -32,6 +32,12 @@ docs)
     ;;
 esac
 
+# Every make runs as many jobs as the machine has processors, and so do the tests (tests/run.sh).
+jobs=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+MAKEFLAGS="-j$jobs"
+TEST_JOBS=$jobs
+export MAKEFLAGS TEST_JOBS
+
 : >"$log"
 : >"$summary"
 status=0

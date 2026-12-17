@@ -16,9 +16,10 @@
 
 /*
  * Runs code that nobody wrote, under the sanitizers: the programs of tests/lang/ with random
- * changes, random calls that share their values, random values that are written and read back,
- * random requests to an HTTP server and random calls to the functions of files and processes.
- * Runs from the root of the repository.
+ * changes, on the machine and on the tree walker that is its oracle, which must do the same, random
+ * calls that share their values, random values that are written and read back, random requests to
+ * an HTTP server and random calls to the functions of files and processes. Runs from the root of
+ * the repository.
  *
  *     fuzz_test                     a short run, as part of make test
  *     fuzz_test <seed> <count>      this many cases, from a seed on
@@ -304,18 +305,37 @@ static struct string *make_program(void) {
 
 /* --- Running programs --- */
 
+/*
+ * What a program did: what it wrote, then its value or its fault, and the faults of the fibers it
+ * left. The machine and the tree walker that is its oracle must do the same (ADR-033).
+ */
+static struct transcript {
+    char *bytes;
+    size_t length;
+    size_t capacity;
+} transcript;
+
+static size_t writes; /* of the program so far, which decide when the stream is not ready */
+
+static void note(const char *bytes, size_t length) {
+    for (size_t i = 0; i < length; i++) {
+        transcript.bytes =
+            core_make_room(transcript.bytes, transcript.length, &transcript.capacity, 1);
+        transcript.bytes[transcript.length++] = bytes[i];
+    }
+}
+
 /* Accepts everything, sometimes a little at a time and after a wait. */
 static istle_status write_nowhere(istle_context *context, void *data, const char *bytes,
                                   size_t length, istle_stream_answer *answer) {
     (void)context;
     (void)data;
-    (void)bytes;
-    static size_t calls;
-    if (calls++ % 3 == 0) {
+    if (writes++ % 3 == 0) {
         answer->state = ISTLE_STREAM_NOT_READY;
         answer->wait.descriptor = -1;
     } else {
         answer->count = length < 7 ? length : 7;
+        note(bytes, answer->count);
     }
     return ISTLE_OK;
 }
@@ -342,11 +362,12 @@ static istle_status read_any_module(istle_context *context, const char *path, vo
     return ISTLE_OK;
 }
 
-static istle_context *create_context(void) {
+static istle_context *create_context(bool tree_walker) {
     static const istle_stream_operations operations = {.write = write_nowhere};
     static const istle_resource_type type = {.name = "nowhere", .stream = &operations};
     static size_t module_reads;
     istle_context *context = istle_context_create(NULL);
+    context->tree_walker = tree_walker;
     module_reads = 0;
     istle_set_module_reader(context, read_any_module, &module_reads);
     require(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK &&
@@ -362,21 +383,35 @@ static istle_context *create_context(void) {
     return context;
 }
 
-static void run_program(const struct string *source) {
-    istle_context *context = create_context();
+static void note_fault(istle_context *context) {
+    const char *message = istle_fault_message(context);
+    require(message[0] != '\0', "a fault has no message");
+    note("\nfault: ", 8);
+    note(message, strlen(message));
+}
+
+/* Runs the program on one evaluator, and leaves in the transcript what it did. */
+static void run_on(const struct string *source, bool tree_walker) {
+    transcript.length = 0;
+    writes = 0;
+    istle_context *context = create_context(tree_walker);
     istle_value result;
     istle_status status = istle_evaluate(context, "fuzz", source->bytes, source->length, &result);
     if (status == ISTLE_OK) {
-        istle_to_text(context, result);
+        const char *text;
+        size_t length;
+        istle_get_string(context, istle_to_text(context, result), &text, &length);
+        note("\nvalue: ", 8);
+        note(text, length);
     } else {
-        require(istle_fault_message(context)[0] != '\0', "a fault has no message");
+        note_fault(context);
     }
     /* Half of the programs leave their fibers behind. */
     for (int faults = 0; source->length % 2 == 0 && faults < 100; faults++) {
         if (istle_run(context) == ISTLE_OK) {
             break;
         }
-        require(istle_fault_message(context)[0] != '\0', "a fault has no message");
+        note_fault(context);
     }
     /* Whatever happened, the context goes on working, once the errors lost by fibers are over. */
     require(context->depth == 0, "the depth is wrong");
@@ -389,6 +424,38 @@ static void run_program(const struct string *source) {
                 number == 42,
             "the context no longer works");
     istle_context_destroy(context);
+}
+
+/*
+ * The tree walker counts expressions toward the limit of nesting, and the machine only calls, so a
+ * program that reaches it may do different things on each (ADR-033).
+ */
+static bool reaches_depth(void) {
+    static const char limit[] = "evaluation is nested too deeply";
+    return transcript.length >= sizeof limit - 1 &&
+           memmem(transcript.bytes, transcript.length, limit, sizeof limit - 1) != NULL;
+}
+
+/* On the machine and then on the tree walker, from the same random numbers. */
+static void run_program(const struct string *source) {
+    uint64_t start = state;
+    run_on(source, false);
+    char *machine = istle_allocate(transcript.length + 1);
+    size_t machine_length = transcript.length;
+    memcpy(machine, transcript.bytes, transcript.length);
+    bool limited = reaches_depth();
+    state = start;
+    run_on(source, true);
+    if (!limited && !reaches_depth() &&
+        (machine_length != transcript.length ||
+         memcmp(machine, transcript.bytes, machine_length) != 0)) {
+        fprintf(stderr, "fuzz: on the machine:\n%.*s\nfuzz: on the tree walker:\n%.*s\n",
+                (int)machine_length, machine, (int)transcript.length, transcript.bytes);
+        require(false, "the machine and the tree walker differ");
+    }
+    istle_free(machine);
+    istle_free(transcript.bytes);
+    transcript = (struct transcript){0};
 }
 
 /* --- Calls that share values --- */
@@ -484,7 +551,7 @@ static void keep(istle_context *context, size_t index, istle_value value, struct
 
 /* A value never changes, whatever is made from it, so its text stays the same. */
 static void run_calls(bool verbose) {
-    istle_context *context = create_context();
+    istle_context *context = create_context(false);
     struct value texts[VALUES];
     for (size_t i = 0; i < VALUES; i++) {
         texts[i] = core_nil();

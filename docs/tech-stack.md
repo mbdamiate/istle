@@ -144,6 +144,22 @@ CI is a command of the project, not of a service. Four targets of the `Makefile`
 
 Apple clang's AddressSanitizer does not detect leaks, so only the Linux targets find them.
 
+### The local runner
+
+`ci/runner.sh`, or `make ci-runner`, runs the targets above by itself on the machines of developers, without a service of CI. It asks GitHub through `gh`, every 60 seconds, for the commits to test: the head of `main` and the head of each open pull request whose branch is in the repository itself; it never runs a branch of a fork, whose code would run on the machine. A commit is tested when it has no status for a target of the machine yet:
+
+| Machine | Targets |
+| --- | --- |
+| macOS with Apple silicon | `ci-linux-arm64` and `ci-macos-arm64` |
+| macOS on Intel | `ci-linux-x86_64` and `ci-macos-x86_64` |
+| Linux, WSL2 included, on x86_64 or arm64 | `ci-linux-<architecture>` |
+
+- **Runs:** one at a time on each machine. A run sets the status of its target on the commit to `pending`, then runs `make <target>` of that commit, which reports as any run does. A run that stops before it reports turns the status to `error`, and a `pending` older than three hours counts as none, so that the commit runs again. A Linux target waits while Docker or Podman is not running.
+- **Clone:** the runner tests in a clone of its own, in `~/.local/share/istle-runner/`, never in the working tree; `istle/` follows `main` and holds the runner, `work/` holds the commit under test and its logs in `work/build/ci/`. When `main` moves, the runner of the clone moves with it.
+- **Commands:** `ci/runner.sh` runs passes until stopped; `once` runs one pass; `list` shows what a pass would run, without running it; `install` starts it as a service of the user, and `uninstall` stops and removes it. `CI_RUNNER_TARGETS`, `CI_RUNNER_INTERVAL`, `CI_RUNNER_TIMEOUT` (seconds of a `pending`) and `CI_RUNNER_HOME` change the defaults.
+- **Service on macOS:** `ci/runner.sh install` writes `~/Library/LaunchAgents/local.istle.runner.plist` from `ci/runner/` and loads it with `launchctl`. It runs while the user is logged in, with the `PATH` of the shell that installed it, and logs to `~/.local/share/istle-runner/runner.log`. Docker Desktop must be running for the Linux target.
+- **Service on WSL2:** the runner needs systemd, `systemd=true` under `[boot]` in `/etc/wsl.conf`, and Docker Engine installed inside the distribution, with the user in the group `docker`; `gh auth login` must have been run there. `ci/runner.sh install` writes `~/.config/systemd/user/istle-runner.service` and starts it; `journalctl --user -u istle-runner` shows its log, and `loginctl enable-linger` keeps it running without a session. Windows stops an idle WSL distribution 15 seconds after its last terminal closes; `instanceIdleTimeout=-1` under `[general]` and `vmIdleTimeout=-1` under `[wsl2]` in `%UserProfile%\.wslconfig`, followed by `wsl --shutdown`, keep it running, and the distribution starts again with any `wsl` command after Windows starts.
+
 ### The host: GitHub
 
 GitHub hosts the repository and reviews, and `ci/report.sh` reports to it through `gh`. Its Actions run CI in `.github/workflows/ci.yml`, which only calls the targets above and keeps `build/ci/` as an artifact: `make ci-linux-x86_64` on each pull request and each push to `main`, and `make ci-macos-x86_64` on `macos-15-intel` on each push to `main`. The macOS job does not run on pull requests, because macOS runners can stay in the queue for long and cost more, but it can be started by hand on any branch with `gh workflow run CI --ref <branch>`. It ran on `macos-latest`, Apple silicon, until December 2026, when GitHub found no runner for it four times in a row.

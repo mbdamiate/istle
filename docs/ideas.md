@@ -262,7 +262,7 @@ DNS queries, UDP and Unix sockets, which the `networking` plugin does not have.
 
 ### Identifiers and fast hashes
 
-UUIDs, and hashes that are fast but not for cryptography, as a plugin.
+UUIDs, and hashes that are fast but not for cryptography, as a plugin, among them checksums such as CRC32 or xxHash that find a record cut short or corrupted in a file.
 
 ### Arguments and the environment
 
@@ -329,6 +329,14 @@ A search path, names with a prefix or another name, exporting again a name broug
 ### More from files
 
 Directories, renaming, permissions, metadata and moving the position in a file, which P10 left out.
+
+### Durable writes
+
+Waiting until what was written to a file reaches the disk, with `fsync`, so that what a program accepted survives a loss of power. It blocks, so it would run on a thread of its own that wakes the fiber through a pipe (ADR-007), and several writes could share one wait.
+
+### Files mapped in memory
+
+Reading a large file through `mmap`, as a buffer that the system fills when it is read, for logs and indexes that are read far more than written. A file that changes under the mapping must not break values that programs hold (ADR-004).
 
 ### More from processes
 
@@ -511,6 +519,10 @@ Clients and bots for IRC or Matrix, with a fiber for each connection.
 ### A key-value server
 
 A server in the spirit of Redis, with fibers and channels, to measure Istle on a real load.
+
+### An event store
+
+A database of events for applications with event sourcing and event-driven architecture: a log that only grows, kept in segments, with a stream of events for each entity, writes that check the version they expect, reads from a position, and subscriptions over channels (ADR-025). Projections and snapshots would build state from events, and keep the history of any moment. Later, followers would copy the log of a leader, and Raft would choose the leader and confirm each write on most nodes. Its logic would be written in Istle, and only what measurements show to be slow in C, such as writing the log, encoding events and the index. It depends on *More from files*, *Durable writes*, *Parts of buffers*, *Binary formats*, *Identifiers and fast hashes*, *Repeating timers* and the limits of time and cancelling of fibers that P29 drafts, and could use *Files mapped in memory*, *Compression* and *Fibers across processes*.
 
 ### A queue of jobs
 

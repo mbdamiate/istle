@@ -27,12 +27,12 @@ File names: convention files at the root in capitals (`README.md`, `CLAUDE.md`, 
 
 - At the start of a session, read `STATUS.md` and the Roadmap rows of the current phase.
 - Once the user has approved a phase's decisions ("pode aplicar"), carry the phase through to its pull request without asking between steps. Implementation choices that follow from approved decisions are made and reported, not asked. Stop and ask only for a choice that is hard to reverse (an ADR, the public API or ABI in `include/istle.h`, the value representation, the bytecode format once it exists), changes the phase's scope in the Roadmap, adds a dependency, or contradicts an approved decision; for a failure that cannot be fixed; and for the merge.
-- Commit, push to the phase branch and open the pull request without asking: none of it touches `main`. Then ask whether to merge once CI is green.
+- Commit, push to the phase branch and open the pull request without asking: none of it touches `main`. Then ask whether to merge once CI is green. When no service runs CI, run `make ci-linux-arm64` here (or `make ci-linux-x86_64` on an x86_64 machine): it reports its result to the pull request.
 - Update `STATUS.md` (rewrite, do not append) whenever the current phase, the next step, a blocker or a pending decision changes.
 - The change that completes a phase marks it **Done (YYYY-MM-DD)** in the Roadmap and moves `STATUS.md` to the next phase.
 - Check `STATUS.md` against the Roadmap and git at the start of a session, before opening the pull request and after the merge. Fix any difference on the phase branch or, after the merge, in a pull request of its own.
 - After the merge, finish the phase:
-  1. Check that CI on `main` is green.
+  1. Check that CI on `main` is green, or run a `ci-linux-*` target on it.
   2. Delete the phase branch (local and remote) and its worktrees. List any others and ask; never delete one with uncommitted changes without asking.
   3. End with a prompt, in the chat, that starts the next phase in a new session. It points to `STATUS.md` and repeats nothing from it; anything else the next session needs goes into `STATUS.md` first.
 - A decision that is hard to reverse goes into an ADR; a tool choice goes into the Tech Stack. Ideas not yet decided stay out of the ADRs until the user asks for one; they go into *Istle Ideas*, and leave it in the same commit that drafts them as a phase in the Roadmap.
@@ -41,7 +41,7 @@ File names: convention files at the root in capitals (`README.md`, `CLAUDE.md`, 
 
 - Documents and code are written in English; conversation with the user may be in Portuguese.
 - One branch and one pull request per phase: branch `p01-hello-world`, PR title `P01: Hello world`. GitHub issues are for bugs only, never ideas or a second list of phases.
-- No pull request is merged while CI is red or pending.
+- No pull request is merged until `make ci-linux-x86_64` or `make ci-linux-arm64` has passed on its last commit, in a service of CI or on a machine of the user's. CI is these commands, not a service: *Istle Tech Stack* describes them, and the host of the repository only runs and reports them.
 
 ## Commands
 
@@ -52,6 +52,7 @@ File names: convention files at the root in capitals (`README.md`, `CLAUDE.md`, 
 - `make tidy`: static analysis with clang-tidy. Run it before the pull request of a phase that changes C code.
 - `make bench`: time the benchmarks in `tests/bench/`, as *Istle Benchmarks* describes.
 - `make format-check`: check formatting with clang-format.
+- `make ci-linux-arm64`, `make ci-linux-x86_64`, `make ci-macos-arm64`, `make ci-macos-x86_64`: CI on the commit at `HEAD`, for the system and architecture in the name; Linux runs in the container of `ci/Dockerfile`. `make ci-logs` and `ci/logs.sh` read their logs in `build/ci/`.
 - `./build/istle file.ist [argument ...]`: run a program; `./build/istle` with no file starts the REPL.
 
 The build tool and flags are recorded in *Istle Tech Stack*; change them there first.

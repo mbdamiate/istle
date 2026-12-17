@@ -490,4 +490,25 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 - Pools for the small objects of the core, kept by the context, frames of calls among them. A prototype that reused frames during P27 made `calls.ist` 2.4 times and `loop.ist` 2.5 times as fast as after P26.
 - The oracle checks it, as in P27 (ADR-033).
 
+### P29 SQLite
+
+**Goal:** a `sqlite` plugin that opens databases and runs statements from fibers, without blocking the event loop (ADR-007).
+
+- A database is a resource (ADR-015) that `database-open` gives and `close` ends. `query` gives a vector of rows, each a table from column names to values, and `execute` gives the count of rows changed. Statements take parameters bound to values, never text joined into them.
+- INTEGER, REAL, TEXT, BLOB and NULL become integers, floats, strings, buffers and nil, and back.
+- Each connection runs its statements on a thread of its own, and the fiber waits on a pipe that the thread writes when a statement ends, as name lookups do in the `networking` plugin. A fiber that waits never holds the event loop.
+- Failures of SQLite, such as a broken constraint or a busy database, are errors (ADR-006); using the plugin wrongly is a fault.
+- SQLite allocates through the core allocator, with `SQLITE_CONFIG_MALLOC`.
+- A new dependency: the SQLite of the system, linked with `-lsqlite3`, recorded in *Istle Tech Stack* as OpenSSL is (ADR-029). An ADR records the thread of each connection and the dependency.
+- Tests in a temporary directory, a case of the fuzzer that runs random statements, and every function in *Istle Reference*.
+
+### P30 Plugin gaps
+
+**Goal:** close the gaps that earlier phases left out of the bundled plugins and that real programs run into.
+
+- **Limits of time and cancelling fibers:** a limit for `wait`, so that a fiber stops waiting on a stalled stream or channel, and cancelling a fiber, which ends its waits and frees what it holds. P11 left both out. They change how fibers wait (ADR-008), so an ADR records them.
+- **Connections:** ending only the writing side of a connection, so that the other side reads the end while it can still answer, and the address of who connected. P14 left both out.
+- **Randomness:** shuffling a sequence, and repeating a sequence of random values from a seed, for tests and simulations. P12 left both out.
+- Each new function goes into *Istle Reference*, with tests, and with a case of the fuzzer where it can fail.
+
 Windows, an open item of *Istle Tech Stack*, can be taken up at any time.

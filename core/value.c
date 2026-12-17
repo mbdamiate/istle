@@ -570,6 +570,15 @@ static size_t utf8_sequence(const unsigned char *bytes, size_t length) {
 size_t core_utf8_prefix(const char *bytes, size_t length) {
     size_t offset = 0;
     while (offset < length) {
+        /* Eight bytes of ASCII at a time, as most text is. */
+        uint64_t word;
+        if (length - offset >= sizeof word) {
+            memcpy(&word, bytes + offset, sizeof word);
+            if ((word & UINT64_C(0x8080808080808080)) == 0) {
+                offset += sizeof word;
+                continue;
+            }
+        }
         size_t size = utf8_sequence((const unsigned char *)bytes + offset, length - offset);
         if (size == 0) {
             break;

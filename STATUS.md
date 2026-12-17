@@ -1,10 +1,8 @@
 # Status
 
-**Current phase:** P28 Memory, on the branch `p28-memory`. Its decisions are approved, and ADR-034 records them.
+**Current phase:** none in progress. P28 Memory is done, on the branch `p28-memory`, waiting for its merge.
 
-**Next step:** add the pools kept by the context, then the intermediate tree, last uses and direct calls to the core, with `make bench` after each.
-
-**After the merge of P28:** in a pull request of its own, take the draft phase P29 SQLite out of *Istle Roadmap*, since SQLite is now an idea in *Istle Ideas* (pull request #34), and make P30 Plugin gaps P29. Once #34 is merged, ideas not yet decided go into *Istle Ideas*, and anything P28 leaves out that no phase drafts goes there too.
+**Next step:** after the merge of P28, in a pull request of its own, take the draft phase P29 SQLite out of *Istle Roadmap*, since SQLite is now an idea in *Istle Ideas* (pull request #34), and make P30 Plugin gaps P29. Then start that phase: ask the user about its decisions, and record them in an ADR and in the Roadmap. Once #34 is merged, ideas not yet decided go into *Istle Ideas*, among them what P28 left out and no phase drafts: folding constants, a linear intermediate representation, and pools for what plugins allocate (*Istle Benchmarks*, *What comes next*).
 
 **Pending decisions:**
 

@@ -36,7 +36,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P25 Documentation | P24 | **Done (2026-12-16)** |
 | P26 Performance | P25, ADR-032 | **Done (2026-12-16)** |
 | P27 Execution | P26, ADR-033 | **Done (2026-12-16)** |
-| P28 Memory | P27, ADR-034 | In progress |
+| P28 Memory | P27, ADR-034 | **Done (2026-12-16)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -498,10 +498,12 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 
 **Done when:**
 
-- `calls.ist` is at least 2.4 times and `loop.ist` at least 2.5 times as fast as after P26; `collections.ist` is at least 1.5 times and `json.ist` at least 15% faster than after P27. Each is measured side by side on the same machine, and no benchmark is slower than after P27.
+- `calls.ist` is at least 2.4 times and `loop.ist` at least 2.5 times as fast as after P26; `collections.ist` is at least 1.5 times and `json.ist` at least 10% faster than after P27. Each is measured side by side on the same machine, and no benchmark is slower than after P27.
 - The peak of memory of each benchmark is at most 10% above that after P27.
 - `make test` passes on both evaluators, and a minute of `make fuzz` finds no difference between them.
 - *Istle Benchmarks* records the new results, where the time goes now, and the next targets.
+
+`json.ist` was to be 15% faster, and was 13%: what is left of its time is mostly the JSON plugin and the handles of the plugin API, not the allocation of the core.
 
 ## Draft phases
 

@@ -17,36 +17,42 @@ Each program in `tests/bench/` exercises one part of the runtime and prints a re
 
 ## Results
 
-`make bench`, on December 16, 2026, after P27: Apple M2 with 16 GB, macOS 27.0, Apple clang 21, with `-O2`. Each time is the median of five runs, and it includes starting `istle` and loading its plugins.
+`make bench`, on December 16, 2026, after P28: Apple M2 with 16 GB, macOS 27.0, Apple clang 21, with `-O2`. Each time is the median of five runs, and it includes starting `istle` and loading its plugins. The memory is the largest peak of the five runs.
 
-| Program | Median | Fastest | Per unit of work |
-| --- | --- | --- | --- |
-| `calls.ist` | 0.284 s | 0.284 s | 0.11 µs per call |
-| `collections.ist` | 0.524 s | 0.523 s | 0.44 µs per element added, updated or read |
-| `fibers.ist` | 0.320 s | 0.318 s | 0.21 µs per value sent and received |
-| `json.ist` | 0.440 s | 0.439 s | 2.2 µs per table written and read |
-| `loop.ist` | 0.221 s | 0.221 s | 0.22 µs per repetition, which calls nine functions of the core |
-| `text.ist` | 0.064 s | 0.063 s | 1.3 µs per line joined, split and counted; it grows linearly |
+| Program | Median | Fastest | Memory | Per unit of work |
+| --- | --- | --- | --- | --- |
+| `calls.ist` | 0.154 s | 0.153 s | 3.3 MB | 0.06 µs per call |
+| `collections.ist` | 0.123 s | 0.123 s | 27.2 MB | 0.10 µs per element added, updated or read |
+| `fibers.ist` | 0.211 s | 0.210 s | 3.4 MB | 0.14 µs per value sent and received |
+| `json.ist` | 0.321 s | 0.301 s | 46.8 MB | 1.6 µs per table written and read |
+| `loop.ist` | 0.127 s | 0.126 s | 3.3 MB | 0.13 µs per repetition, which calls nine functions of the core |
+| `text.ist` | 0.045 s | 0.045 s | 10.3 MB | 0.9 µs per line joined, split and counted; it grows linearly |
 
-## What P27 changed
+The times vary by a fifth or more from one hour to the next on this machine, so the comparisons below run the versions one after the other, alternating at each run.
 
-The same machine ran the runtime of P26 and that of P27, one program after the other, so that both met the same load. Each time is the median of seven runs.
+## What P28 changed
 
-| Program | P26 | P27 | Faster by |
-| --- | --- | --- | --- |
-| `calls.ist` | 0.549 s | 0.286 s | 1.92 times |
-| `collections.ist` | 0.671 s | 0.540 s | 20% |
-| `fibers.ist` | 0.602 s | 0.329 s | 45% |
-| `json.ist` | 0.481 s | 0.451 s | 6% |
-| `loop.ist` | 0.520 s | 0.222 s | 2.34 times |
-| `text.ist` | 0.089 s | 0.064 s | 28% |
+The runtimes of P26, P27 and P28 ran on the same machine, alternating at each run. Each time is the median of fifteen runs. The peak of memory of each program is at most 6% above that after P27.
 
-- **Bytecode.** Each top-level form is compiled once, with the functions inside it, and a machine with a stack of operands runs it (ADR-033). A call takes one frame, where the tree walker took an activation for each expression.
-- **Calls.** The positions of a call are found only when a fault asks for them, each call makes room on the stack once for all the values that its code keeps, and a tail call to a function in C returns at once.
-- **Functions of the core** take their arguments where they are on the stack, and the usual arithmetic and comparison of two integers takes no detour.
-- **Small values,** such as integers and nil, are made without calling a function.
+| Program | P26 | P27 | P28 | Faster than P27 by | Faster than P26 by |
+| --- | --- | --- | --- | --- | --- |
+| `calls.ist` | 0.428 s | 0.225 s | 0.160 s | 1.41 times | 2.68 times |
+| `collections.ist` | 0.574 s | 0.457 s | 0.134 s | 3.41 times | 4.28 times |
+| `fibers.ist` | 0.524 s | 0.287 s | 0.240 s | 20% | 2.18 times |
+| `json.ist` | 0.415 s | 0.402 s | 0.357 s | 13% | 16% |
+| `loop.ist` | 0.445 s | 0.194 s | 0.143 s | 1.36 times | 3.11 times |
+| `text.ist` | 0.078 s | 0.057 s | 0.051 s | 12% | 54% |
 
-`calls.ist` was to be twice as fast. About a fifth of its time is allocating and freeing the frame of each call, and a prototype that reused frames made it 2.4 times as fast as P26, and `loop.ist` 2.5 times. Pools are for P28.
+- **Pools** (ADR-034). Frames, functions, nodes, strings, vectors, tables and their nodes go back to a pool of their size in the context, and come from it first. Nodes of tables and vectors grow from one pool to the next instead of being reallocated, which is most of what `json.ist` gained.
+- **Last uses** (ADR-034). An update of a vector or a table held by a local name, at its last use, finds a single reference and changes its nodes in place, which is what `collections.ist` gained.
+- **Direct calls** (ADR-034). A call of a function of the core by its name checks that the name still holds it, and calls it without putting it on the stack; the usual case stays in the loop of the machine.
+- **Text.** UTF-8 is checked eight bytes of ASCII at a time.
+
+`json.ist` was to be 15% faster than after P27. What is left of its time is mostly the plugin reading and writing text, and the handles of the plugin API, not the allocation of the core.
+
+## P27
+
+The changes of P27, measured the same way against the runtime of P26, made `calls.ist` 1.92 times as fast, `collections.ist` 20% faster, `fibers.ist` 45%, `json.ist` 6%, `loop.ist` 2.34 times and `text.ist` 28%: code runs as bytecode (ADR-033), a call takes one frame, the positions of a call are found only when a fault asks for them, and functions of the core take their arguments where they are on the stack.
 
 ## P26
 
@@ -69,40 +75,43 @@ The versions in the other languages are written as people write them in those la
 - In `loop`, Janet numbers are all floats.
 - `json` has no versions in the other languages, because neither has JSON in its standard library.
 
-`make bench`, on the same machine and day: Lua 5.5.1 and Janet 1.43.1 from Homebrew. A program that only prints a number takes 5 ms in Istle, 2 ms in Lua and 4 ms in Janet, so starting does not change the comparison.
+`make bench`, on the same machine and in the same run as the results above: Lua 5.5.1 and Janet 1.43.1 from Homebrew. A program that only prints a number takes 5 ms in Istle, 2 ms in Lua and 4 ms in Janet, so starting does not change the comparison.
 
 | Program | Istle | Lua | Janet | Istle against Lua | Istle against Janet |
 | --- | --- | --- | --- | --- | --- |
-| `calls` | 0.284 s | 0.048 s | 0.080 s | 6 times slower | 3.6 times slower |
-| `loop` | 0.221 s | 0.027 s | 0.082 s | 8 times slower | 2.7 times slower |
-| `fibers` | 0.320 s | 0.163 s | 0.205 s | 2 times slower | 1.6 times slower |
-| `collections` | 0.524 s | 0.013 s | 0.059 s | 40 times slower | 9 times slower |
-| `text` | 0.064 s | 0.058 s | 0.055 s | 1.1 times slower | 1.2 times slower |
+| `calls` | 0.154 s | 0.037 s | 0.062 s | 4.2 times slower | 2.5 times slower |
+| `loop` | 0.127 s | 0.022 s | 0.067 s | 5.8 times slower | 1.9 times slower |
+| `fibers` | 0.211 s | 0.134 s | 0.163 s | 1.6 times slower | 1.3 times slower |
+| `collections` | 0.123 s | 0.010 s | 0.048 s | 12 times slower | 2.6 times slower |
+| `text` | 0.045 s | 0.046 s | 0.043 s | about the same | about the same |
 
-- In `calls` and `loop`, Istle is now three to four times slower than Janet, where it was six to seven times after P26 and ten times before it.
-- In `collections`, most of the gap still comes from the persistent structures, which the other languages do not build.
+- In `calls` and `loop`, Istle is now two to two and a half times slower than Janet, where it was three to four times after P27 and ten times before P26.
+- In `collections`, updates in place at the last use of a name took most of the gap away; what is left comes from the persistent structures, which the other languages do not build.
 
 ## Where the time goes
 
-Instruments, on macOS, sampled each program, made long enough to run for more than a second. Each sample counts toward the function at the top of the stack, grouped like this:
+`sample`, on macOS, sampled each program after P28, made long enough to run for more than a second. Each sample counts toward the function at the top of the stack, grouped like this:
 
 - **Machine:** the loop of the machine and the calls that it makes, with their frames and stacks.
 - **Reference counts:** freeing objects whose last reference goes, and what they refer to.
-- **Allocation:** `malloc`, `free` and `realloc`, with what they call, and moving memory.
+- **Allocation:** the pools, `malloc`, `free` and `realloc`, with what they call, and moving memory.
 - **Handles:** the handles and scopes of the plugin API (ADR-010), which only plugins and a few functions of the core still use.
 
 | Program | Machine | Reference counts | Allocation | Handles | Other |
 | --- | --- | --- | --- | --- | --- |
-| `calls.ist` | 68% | 2% | 24% | – | 6% |
-| `loop.ist` | 63% | 3% | 15% | – | 19% |
-| `fibers.ist` | 55% | 4% | 27% | – | 14% |
-| `collections.ist` | 15% | 28% | 32% | – | 25% |
-| `json.ist` | 4% | 3% | 49% | 3% | 41% |
+| `calls.ist` | 78% | 6% | 8% | – | 8% |
+| `loop.ist` | 66% | 5% | 3% | – | 26% |
+| `fibers.ist` | 54% | 6% | 23% | – | 18% |
+| `collections.ist` | 53% | 5% | 12% | – | 30% |
+| `json.ist` | – | 4% | 54% | 6% | 36% |
 
-- In `calls`, `loop` and `fibers`, most of the time of the machine is choosing the next instruction, and most of the allocation is the frame of each call and each turn of a loop.
-- In `collections`, freeing the nodes that an update replaced and copying nodes take most of the time (ADR-013), as an update in a loop never finds a single reference.
-- In `json`, allocating the many small values of the document takes half of the time, and the rest is the plugin.
+- In `calls` and `loop`, allocation is no longer a large part: frames come from the pools. Most of the time is the machine choosing the next instruction and calling functions.
+- In `fibers`, allocation is still a fifth of the time, outside frames: what a fiber and a channel allocate when a fiber pauses and resumes.
+- In `json`, the plugin allocates the many small values of a document one at a time and frees them all at once, more than a pool keeps, so most of them still go through `malloc` and `free`.
 
 ## What comes next
 
-Allocation is now the largest part that the machine does not take, in every program. P28 is for it: pools for the small objects of the core, frames of calls among them, and moving a local value at its last use, so that an update in a loop finds a single reference and reuses its nodes in place (ADR-005). Both come from an intermediate representation between the resolved copy and the bytecode, which the oracle checks as it checks the machine (ADR-033).
+- **The machine** now takes most of the time of code that calls functions. Instructions that do more at once, such as a call of a function of the core with its arguments in local names, would choose fewer instructions.
+- **Fibers:** what pausing and resuming a fiber allocates.
+- **Plugins:** allocating the values that a plugin makes from the pools too, and making fewer handles, for `json`.
+- Left out of P28: folding constants, a linear intermediate representation, and pools for what plugins allocate.

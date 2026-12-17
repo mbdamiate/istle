@@ -475,7 +475,7 @@ struct module {
  */
 #define CORE_POOL_STEP 16
 #define CORE_POOL_COUNT 16 /* up to 256 bytes */
-#define CORE_POOL_LIMIT 4096
+#define CORE_POOL_LIMIT 256
 
 struct pooled {
     struct pooled *next;

@@ -6,11 +6,13 @@
  * The compiler (ADR-033, ADR-034). It turns a top-level form, expanded and resolved (ADR-032), into
  * the bytecode that the machine runs, with every fn and macro inside it, once.
  *
- * It works in two steps. The first looks at the forms and makes an intermediate tree, with a node
- * for each expression, whose special forms are recognised and whose local names know their
- * bindings. A form that the tree walker would fault on when it ran becomes a node that faults with
- * the same message, so that code that never runs never faults. Passes then go through the tree, and
- * the second step writes the instructions from it. The tree lives only while the form is compiled.
+ * It works in two steps for each code: the form, and each fn and macro in it. The first looks at
+ * the forms and makes an intermediate tree, with a node for each expression, whose special forms
+ * are recognised and whose local names know their bindings. A form that the tree walker would fault
+ * on when it ran becomes a node that faults with the same message, so that code that never runs
+ * never faults. Passes then go through the tree, and the second step writes the instructions from
+ * it. A fn is written as soon as it has been looked at, and its tree freed, so that only the trees
+ * of the codes around the one being looked at are kept.
  *
  * Each node has the position of its form, or else that of the nearest form around it with one,
  * which is where the tree walker locates its faults. The code of a function starts without one, as
@@ -27,8 +29,8 @@ enum ir_kind {
     IR_SEQUENCE, /* the items in order, each but the last a discard; nil if there are none */
     IR_DISCARD, /* the child, whose value is dropped, and faults if an error unless flag (define) */
     IR_DEFINE,  /* names the symbol in value as the child; with flag, the child is a macro */
-    IR_MACRO,   /* the code, as the macro of the define around it */
-    IR_FUNCTION, /* makes a function of the code */
+    IR_MACRO,   /* the function at index, as the macro of the define around it */
+    IR_FUNCTION, /* makes a function of the one at index */
     IR_LET,      /* the items are values, a frame each, then the child is the body */
     IR_LOOP,     /* the same, then the values share one frame in the body */
     IR_AGAIN,    /* the items are the next values of the loop, frames out */
@@ -52,36 +54,48 @@ struct ir_binding {
     bool captured; /* read by a fn made in its scope, which may read it later */
 };
 
+/* Writes the instructions of a code. */
+struct writer {
+    istle_context *context;
+    struct code *code;
+    int64_t depth; /* of the values kept at this point, which instructions change */
+    size_t instruction_capacity;
+    size_t constant_capacity;
+    size_t function_capacity;
+};
+
 /* What becomes a code: a top-level form, or a fn or a macro in it. */
 struct ir_code {
-    struct node *parameters; /* of a fn or a macro */
-    struct node *body;
-    bool rest_parameter;
-    struct ir *root;
     uint32_t binding_count;
+    struct writer *writer;
 };
 
 struct ir {
-    enum ir_kind kind;
-    struct ir *next_made;
-    struct position position;
-    struct position name_position; /* of the name of the function of a call */
-    struct value value;            /* owned by a constant, a fault and a template */
+    uint8_t kind;
     bool flag;
     bool tail;      /* whether its value ends the call */
     bool failed;    /* of a let or a loop whose last item faults instead of being bound */
     bool move;      /* of a local name: whether this use takes the value out of its frame */
     uint16_t depth; /* of a local name */
     uint16_t slot;
-    struct ir_binding *binding; /* of a local name of the same code, if known */
-    uint32_t frames;            /* of again: those out to the frame of its loop, plus one */
-    struct ir *loop;            /* of again */
-    uint32_t start;             /* of a loop: the first instruction of its body, once written */
+    uint32_t index; /* of again: the frames out to that of its loop, plus one; of a loop: its first
+                       instruction, once written; of a fn or a macro: its function */
+    struct ir *next_made;
+    struct position position;
+    struct value value; /* owned by a constant, a fault and a template */
+    union {
+        struct ir_binding *binding; /* of a local name of the same code, if known */
+        struct ir *loop;            /* of again */
+    } of;
     struct ir *child;
-    struct ir *then;
-    struct ir *otherwise; /* NULL when nil */
+    union {
+        struct {
+            struct ir *then;
+            struct ir *otherwise; /* NULL when nil */
+        } branches;
+        struct position name_position; /* of the name of the function of a call */
+    } more;
     struct ir_list items;
-    struct ir_code *code; /* of a fn or a macro */
 };
 
 /* The names that the code being looked at sees: a frame for each, as the machine has them. */
@@ -102,12 +116,9 @@ struct where {
 
 struct builder {
     istle_context *context;
-    struct ir *made;             /* every node, to free them */
-    struct ir_binding *bindings; /* every binding, to free them */
-    struct ir_code **codes;      /* every code of a fn or a macro, to free them */
-    size_t code_count;
-    size_t code_capacity;
-    struct ir_code *code; /* the one being looked at */
+    struct ir *made;             /* every node kept, to free them */
+    struct ir_binding *bindings; /* every binding kept, to free them */
+    struct ir_code *code;        /* the one being looked at */
     struct ir_frame *frames;
     size_t frame_count;
     size_t frame_capacity;
@@ -115,7 +126,7 @@ struct builder {
 
 static struct ir *make(struct builder *builder, enum ir_kind kind, struct position position) {
     struct ir *node = istle_allocate(sizeof *node);
-    *node = (struct ir){.kind = kind, .next_made = builder->made, .position = position};
+    *node = (struct ir){.kind = (uint8_t)kind, .next_made = builder->made, .position = position};
     builder->made = node;
     return node;
 }
@@ -197,7 +208,7 @@ static struct ir *local(struct builder *builder, struct value name, struct posit
         if (name.slot < frame->count) {
             struct ir_binding *binding = frame->bindings[name.slot];
             if (frame->code == builder->code) {
-                node->binding = binding;
+                node->of.binding = binding;
             } else {
                 binding->captured = true;
             }
@@ -234,26 +245,50 @@ static struct ir *look_body(struct builder *builder, const struct node *body, st
     return sequence;
 }
 
-/* Looks at the body of a fn or a macro, whose parameters have been checked, as a code of its own.
+static void write(struct writer *writer, struct ir *node);
+static struct code *code_new(void);
+static uint32_t emit(struct writer *writer, enum instruction_operation operation, uint32_t a,
+                     uint16_t b, uint32_t c, struct position position);
+static void free_made(struct builder *builder, struct ir *made, struct ir_binding *bindings);
+
+/*
+ * Looks at the body of a fn or a macro, whose parameters have been checked, and writes it as a code
+ * of its own. Gives its index among the functions of the code around it.
  */
-static struct ir_code *look_function(struct builder *builder, const struct node *operands) {
-    struct ir_code *code = istle_allocate(sizeof *code);
-    *code = (struct ir_code){.parameters = operands->first.as.list, .body = operands->rest};
-    builder->codes = core_make_room(builder->codes, builder->code_count, &builder->code_capacity,
-                                    sizeof builder->codes[0]);
-    builder->codes[builder->code_count++] = code;
+static uint32_t look_function(struct builder *builder, const struct node *operands) {
+    struct code *function = code_new();
+    function->parameters = operands->first.as.list;
+    function->body = operands->rest;
+    core_retain_object(function->parameters);
+    core_retain_object(function->body);
     uint32_t count = 0;
-    for (const struct node *node = code->parameters; node != NULL; node = node->rest, count++) {
-        code->rest_parameter = core_is_rest_parameter(builder->context, node->first);
+    for (const struct node *node = function->parameters; node != NULL; node = node->rest, count++) {
+        function->rest_parameter = core_is_rest_parameter(builder->context, node->first);
     }
+    struct ir *made = builder->made;
+    struct ir_binding *bindings = builder->bindings;
+    struct writer writer = {.context = builder->context, .code = function};
+    struct ir_code code = {.writer = &writer};
     struct ir_code *outer = builder->code;
-    builder->code = code;
+    builder->code = &code;
     open_frame(builder, count);
-    struct where where = {.place = INSIDE_FUNCTION, .tail = true};
-    code->root = look_body(builder, code->body, where);
+    struct ir *root =
+        look_body(builder, function->body, (struct where){.place = INSIDE_FUNCTION, .tail = true});
     close_frames(builder, 1);
     builder->code = outer;
-    return code;
+    write(&writer, root);
+    emit(&writer, OPERATION_RETURN, 0, 0, 0, (struct position){0});
+    free_made(builder, made, bindings);
+
+    struct writer *around = outer->writer;
+    struct code *code_around = around->code;
+    if (code_around->function_count == around->function_capacity) {
+        code_around->functions =
+            core_make_room(code_around->functions, code_around->function_count,
+                           &around->function_capacity, sizeof code_around->functions[0]);
+    }
+    code_around->functions[code_around->function_count] = function;
+    return code_around->function_count++;
 }
 
 /* Checks the parameters of a fn or a macro as it is made. Gives NULL if they are right. */
@@ -284,7 +319,7 @@ static struct ir *look_define(struct builder *builder, const struct node *operan
             define->child = check_function(builder, "macro", value.as.list->rest, where.around);
             if (define->child == NULL) {
                 define->child = make(builder, IR_MACRO, where.around);
-                define->child->code = look_function(builder, value.as.list->rest);
+                define->child->index = look_function(builder, value.as.list->rest);
             }
             return define;
         }
@@ -368,8 +403,8 @@ static struct ir *look_again(struct builder *builder, const struct node *operand
         return fault(builder, where.around);
     }
     struct ir *again = make(builder, IR_AGAIN, where.around);
-    again->loop = where.loop;
-    again->frames = where.loop_frames + 1;
+    again->of.loop = where.loop;
+    again->index = where.loop_frames + 1;
     for (const struct node *node = operands; node != NULL; node = node->rest) {
         add(&again->items, look(builder, node, inner(where)));
     }
@@ -386,9 +421,9 @@ static struct ir *look_if(struct builder *builder, const struct node *operands,
     struct ir *node = make(builder, IR_IF, where.around);
     node->tail = where.tail;
     node->child = look(builder, operands, inner(where));
-    node->then = look(builder, operands->rest, where);
+    node->more.branches.then = look(builder, operands->rest, where);
     if (operands->rest->rest != NULL) {
-        node->otherwise = look(builder, operands->rest->rest, where);
+        node->more.branches.otherwise = look(builder, operands->rest->rest, where);
     }
     return node;
 }
@@ -426,7 +461,7 @@ static struct ir *look_call(struct builder *builder, const struct node *call, st
     struct value function = call->first;
     node->value = function.type == ISTLE_SYMBOL ? function : core_nil();
     if (function.type == ISTLE_SYMBOL && function.depth == 0) {
-        node->name_position = call->position.source != NULL ? call->position : where.around;
+        node->more.name_position = call->position.source != NULL ? call->position : where.around;
     } else {
         node->child = look(builder, call, inner(where));
     }
@@ -450,7 +485,7 @@ static struct ir *look_list(struct builder *builder, const struct node *list, st
             return checked;
         }
         struct ir *function = make(builder, IR_FUNCTION, where.around);
-        function->code = look_function(builder, operands);
+        function->index = look_function(builder, operands);
         return function;
     }
     case SPECIAL_LET:
@@ -524,15 +559,6 @@ static struct ir *look(struct builder *builder, const struct node *at, struct wh
 }
 
 /* --- Writing --- */
-
-struct writer {
-    istle_context *context;
-    struct code *code;
-    int64_t depth; /* of the values kept at this point, which instructions change */
-    size_t instruction_capacity;
-    size_t constant_capacity;
-    size_t function_capacity;
-};
 
 static struct code *code_new(void) {
     struct code *code = istle_allocate(sizeof *code);
@@ -628,29 +654,6 @@ static uint32_t take_constant(struct writer *writer, struct ir *node) {
     return index;
 }
 
-static void write(struct writer *writer, struct ir *node);
-
-/* Writes a code of its own, and gives its index among the functions of this one. */
-static uint32_t write_function(struct writer *writer, const struct ir_code *ir) {
-    struct code *function = code_new();
-    function->parameters = ir->parameters;
-    function->body = ir->body;
-    function->rest_parameter = ir->rest_parameter;
-    core_retain_object(function->parameters);
-    core_retain_object(function->body);
-    struct writer body = {.context = writer->context, .code = function};
-    write(&body, ir->root);
-    emit(&body, OPERATION_RETURN, 0, 0, 0, (struct position){0});
-
-    struct code *code = writer->code;
-    if (code->function_count == writer->function_capacity) {
-        code->functions = core_make_room(code->functions, code->function_count,
-                                         &writer->function_capacity, sizeof code->functions[0]);
-    }
-    code->functions[code->function_count] = function;
-    return code->function_count++;
-}
-
 /* Gives how many names were bound; after a fault, the last item is not. */
 static uint32_t write_bindings(struct writer *writer, struct ir *form) {
     uint32_t count = 0;
@@ -675,7 +678,7 @@ static void write_call(struct writer *writer, struct ir *call) {
     uint32_t count = call->items.count;
     if (call->child == NULL) {
         emit(writer, OPERATION_CALLEE, add_symbol(writer, call->value), 0, count, call->position);
-        emit(writer, OPERATION_POSITION, 0, 0, 0, call->name_position);
+        emit(writer, OPERATION_POSITION, 0, 0, 0, call->more.name_position);
     } else {
         write(writer, call->child);
         uint32_t name =
@@ -690,14 +693,14 @@ static void write_if(struct writer *writer, struct ir *node) {
     write(writer, node->child);
     uint32_t otherwise = emit(writer, OPERATION_JUMP_IF_FALSE, 0, 0, 0, node->position);
     int64_t depth = writer->depth; /* where each branch starts */
-    write(writer, node->then);
+    write(writer, node->more.branches.then);
     /* In tail position, nothing comes after the if but the end of the call. */
     uint32_t end =
         emit(writer, node->tail ? OPERATION_RETURN : OPERATION_JUMP, 0, 0, 0, node->position);
     land(writer, otherwise);
     writer->depth = depth;
-    if (node->otherwise != NULL) {
-        write(writer, node->otherwise);
+    if (node->more.branches.otherwise != NULL) {
+        write(writer, node->more.branches.otherwise);
     } else {
         emit(writer, OPERATION_CONSTANT, add_constant(writer, core_nil()), 0, 0, node->position);
     }
@@ -710,8 +713,7 @@ static void write_define(struct writer *writer, struct ir *node) {
     uint32_t name = add_symbol(writer, node->value);
     emit(writer, OPERATION_DEFINE_START, name, 0, 0, node->position);
     if (node->child->kind == IR_MACRO) {
-        emit(writer, OPERATION_MACRO, name, 0, write_function(writer, node->child->code),
-             node->position);
+        emit(writer, OPERATION_MACRO, name, 0, node->child->index, node->position);
         return;
     }
     write(writer, node->child);
@@ -751,7 +753,7 @@ static void write(struct writer *writer, struct ir *node) {
     case IR_MACRO: /* written by its define */
         return;
     case IR_FUNCTION:
-        emit(writer, OPERATION_FUNCTION, write_function(writer, node->code), 0, 0, node->position);
+        emit(writer, OPERATION_FUNCTION, node->index, 0, 0, node->position);
         return;
     case IR_LET: {
         uint32_t count = write_bindings(writer, node);
@@ -770,7 +772,7 @@ static void write(struct writer *writer, struct ir *node) {
             return;
         }
         emit(writer, OPERATION_JOIN, count, 0, 0, node->position);
-        node->start = writer->code->count;
+        node->index = writer->code->count;
         write(writer, node->child);
         if (!node->tail) {
             emit(writer, OPERATION_UNSCOPE, 1, 0, 0, node->position);
@@ -779,8 +781,8 @@ static void write(struct writer *writer, struct ir *node) {
     }
     case IR_AGAIN:
         write_items(writer, &node->items);
-        emit(writer, OPERATION_AGAIN, node->loop->start, (uint16_t)node->items.count, node->frames,
-             node->position);
+        emit(writer, OPERATION_AGAIN, node->of.loop->index, (uint16_t)node->items.count,
+             node->index, node->position);
         return;
     case IR_IF:
         write_if(writer, node);
@@ -807,8 +809,9 @@ static void write(struct writer *writer, struct ir *node) {
 
 /* --- Compiling --- */
 
-static void free_tree(struct builder *builder) {
-    while (builder->made != NULL) {
+/* Frees the nodes and bindings made since these were the last ones. */
+static void free_made(struct builder *builder, struct ir *made, struct ir_binding *bindings) {
+    while (builder->made != made) {
         struct ir *node = builder->made;
         builder->made = node->next_made;
         if (node->kind == IR_CONSTANT || node->kind == IR_FAULT || node->kind == IR_TEMPLATE) {
@@ -817,27 +820,22 @@ static void free_tree(struct builder *builder) {
         istle_free(node->items.items);
         istle_free(node);
     }
-    while (builder->bindings != NULL) {
+    while (builder->bindings != bindings) {
         struct ir_binding *binding = builder->bindings;
         builder->bindings = binding->next_made;
         istle_free(binding);
     }
-    for (size_t i = 0; i < builder->code_count; i++) {
-        istle_free(builder->codes[i]);
-    }
-    istle_free(builder->codes);
-    istle_free(builder->frames);
 }
 
 struct code *core_compile(istle_context *context, const struct node *at) {
-    struct ir_code top = {0};
-    struct builder builder = {.context = context, .code = &top};
-    top.root = look(&builder, at, (struct where){.place = TOP_LEVEL, .tail = true});
-
     struct code *code = code_new();
     struct writer writer = {.context = context, .code = code};
-    write(&writer, top.root);
+    struct ir_code top = {.writer = &writer};
+    struct builder builder = {.context = context, .code = &top};
+    struct ir *root = look(&builder, at, (struct where){.place = TOP_LEVEL, .tail = true});
+    write(&writer, root);
     emit(&writer, OPERATION_RETURN, 0, 0, 0, (struct position){0});
-    free_tree(&builder);
+    free_made(&builder, NULL, NULL);
+    istle_free(builder.frames);
     return code;
 }

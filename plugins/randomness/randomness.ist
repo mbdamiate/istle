@@ -1,0 +1,8 @@
+; The shuffle of the randomness plugin (ADR-036). The C part does the work, and gives a vector,
+; under this name until the value of this source takes its place. Only the core is used here, as
+; the plugin needs no other.
+
+(let (shuffle-elements shuffle)
+  (fn (sequence (rest generator))
+    (let (result (shuffle-elements sequence generator))
+      (if (= (type-of sequence) :list) (template ((fill-all result))) result))))

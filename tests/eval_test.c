@@ -120,7 +120,7 @@ static void test_buffer_faults(void) {
 static void test_fiber_faults(void) {
     CHECK(gives("(start)", "t:1:1: start: expected at least 1 argument, got 0"));
     CHECK(gives("(start 1)", "t:1:1: start: expected a function, got an integer"));
-    CHECK(gives("(wait)", "t:1:1: wait: expected 1 argument, got 0"));
+    CHECK(gives("(wait)", "t:1:1: wait: expected 1 or 2 arguments, got 0"));
     CHECK(gives("(wait 1)", "t:1:1: wait: expected a fiber, got an integer"));
     CHECK(gives("(pause 1)", "t:1:1: pause: expected no arguments, got 1"));
 }

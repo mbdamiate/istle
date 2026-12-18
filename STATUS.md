@@ -1,8 +1,8 @@
 # Status
 
-**Current phase:** none in progress. P28 Memory is done and merged.
+**Current phase:** none in progress. P29 Plugin gaps is done, on the branch `p29-plugin-gaps`, waiting for its merge.
 
-**Next step:** start P29 Plugin gaps, drafted in *Istle Roadmap*: ask the user about its decisions, and record them in an ADR and in the Roadmap.
+**Next step:** choose the next phase with the user, from *Istle Ideas* or Windows, and draft it in *Istle Roadmap*. No phase is drafted yet.
 
 **Pending decisions:**
 

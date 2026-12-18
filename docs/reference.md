@@ -121,7 +121,8 @@ Parameters and bindings are lists, because code is represented as lists (ADR-003
 | `unique-symbol` | `(unique-symbol 'name)`: a new symbol, different from any other |
 | `expand` | `(expand form)`: the form with all its macros expanded |
 | `start` | `(start function argument ...)`: creates a fiber that calls the function with the arguments, and gives the fiber |
-| `wait` | `(wait fiber)`: pauses until the fiber ends, and gives its value |
+| `wait` | `(wait fiber limit)`: pauses until the fiber ends, and gives its value. The limit, in milliseconds, is optional: when it runs out first, `wait` gives an error of the kind `:timed-out` |
+| `cancel` | `(cancel fiber)`: ends the fiber, which leaves whatever it waits for, and gives `nil` |
 | `pause` | `(pause)`: lets the other fibers run, and gives `nil` |
 | `print` | Writes its arguments to `standard-output`, separated by spaces, and a line break; gives `nil` |
 | `print-to` | `(print-to stream value ...)`: does the same in another stream |
@@ -414,6 +415,30 @@ This program copies in both directions at once, with `write-all` from the prelud
 - Fibers that wait for each other, with nothing else to run, are a fault.
 - A fiber is written `<fiber>`.
 
+This function gives up on a fiber that takes too long, as one that reads from a stream that never answers (ADR-035):
+
+```lisp
+(define within
+  (fn (milliseconds fiber)
+    (let (outcome (wait fiber milliseconds))
+      (when (error? outcome) (cancel fiber))
+      outcome)))
+
+(print (within 1000 (start (fn () (do (sleep 10) :quick)))))
+(print (get (error-data (within 20 (start receive (channel)))) :kind))
+```
+
+```output
+:quick
+:timed-out
+```
+
+- When the limit runs out, the fiber goes on: only `cancel` ends it. A limit of 0 only checks whether it has ended, without pausing. A negative limit is a fault, and so is a limit other than 0 when there is no event loop, which keeps the time.
+- A cancelled fiber leaves what it waits for: a stream, the network, the clock, a channel or another fiber. A value that it was sending and nobody took leaves the channel. What it was doing is dropped, so a stream that only it referred to is closed as any other. The fibers that it started go on.
+- The value of a cancelled fiber is an error of the kind `:cancelled`, which `wait` gives. Nobody has to receive it.
+- Cancelling a fiber that has ended does nothing. A fiber that cancels itself is a fault.
+- A fiber that runs inside a function of a plugin, which runs the others meanwhile, is cancelled once that function returns and the fiber pauses.
+
 ## State and channels
 
 These functions belong to the core (ADR-025).
@@ -494,6 +519,7 @@ The `networking` plugin adds these functions, for connections over TCP.
 | `accept` | `(accept listener)`: the next connection, for which it pauses the fiber; `nil` once the listener is closed |
 | `listening-port` | `(listening-port listener)`: the port where a listener receives connections |
 | `remote-address` | `(remote-address connection)`: a table with the `:address`, as numbers, and the `:port` of the other side |
+| `close-writing` | `(close-writing connection)`: ends the writing side of a connection, so that the other side reads the end, and gives `nil`. Reading goes on |
 
 This server sends back what it receives. Each connection has a fiber of its own:
 
@@ -523,6 +549,7 @@ This server sends back what it receives. Each connection has a fiber of its own:
 - `read` gives `nil` when the other side has closed the connection.
 - `close` on a listener stops it, and the connections that it accepted go on. A connection or a listener is closed when nothing refers to it anymore.
 - Closing a connection before reading all that the other side sent can make it lose the end of what was written to it.
+- `close-writing` lets the other side know that the request is whole, while the answer can still arrive. Writing after it gives an error of the kind `:connection-closed`. Doing it again, or on a closed connection, does nothing. It works on connections over TCP only, not on TLS.
 - An error that ends a fiber is a fault if nobody receives it, and would end the whole server when a client disappears. That is why the example names the `outcome` of `echo`.
 - The errors have the `:host` and the `:port` in their context, and these kinds:
 
@@ -542,13 +569,15 @@ This server sends back what it receives. Each connection has a fiber of its own:
 
 ## Randomness
 
-The `randomness` plugin adds these functions. Nobody can predict what they give, so they are good enough for passwords and keys.
+The `randomness` plugin adds these functions. Without a generator, nobody can predict what they give, so they are good enough for passwords and keys.
 
 | Name | Meaning |
 | --- | --- |
-| `random-integer` | `(random-integer start end)`: an integer from the start up to the end, without the end |
-| `random-float` | `(random-float)`: a float from 0 up to 1, without 1 |
-| `random-buffer` | `(random-buffer count)`: a buffer with as many bytes as the count |
+| `random-integer` | `(random-integer start end generator)`: an integer from the start up to the end, without the end |
+| `random-float` | `(random-float generator)`: a float from 0 up to 1, without 1 |
+| `random-buffer` | `(random-buffer count generator)`: a buffer with as many bytes as the count |
+| `shuffle` | `(shuffle sequence generator)`: the elements in a random order |
+| `random-generator` | `(random-generator seed)`: a generator whose values repeat for the same seed, an integer |
 
 ```lisp
 (define choose
@@ -556,9 +585,30 @@ The `randomness` plugin adds these functions. Nobody can predict what they give,
     (get sequence (random-integer 0 (length sequence)))))
 ```
 
-- All integers in the range are equally likely. An end that is not after the start is a fault, since there is nothing to choose from, and so is `choose` with an empty sequence.
+- All integers in the range are equally likely, and so are all the orders of `shuffle`. An end that is not after the start is a fault, since there is nothing to choose from, and so is `choose` with an empty sequence.
 - A negative count is a fault.
-- A program cannot repeat a sequence of random values. To test code that uses them, give `random-integer` another value.
+- `shuffle` gives a sequence of the same type it receives.
+- The generator is optional in each of them. Without one, the values come from the operating system.
+
+A generator gives the same values for the same seed, on every machine and in every version, so tests can repeat them (ADR-036):
+
+```lisp
+(define deal
+  (fn (cards generator)
+    (take 3 (shuffle cards generator))))
+
+(print (deal [:a :b :c :d :e] (random-generator 7)))
+(print (= (deal [:a :b :c :d :e] (random-generator 7)) (deal [:a :b :c :d :e] (random-generator 7))))
+```
+
+```output
+[:b :d :a]
+true
+```
+
+- Anyone who knows the seed knows the values, so a generator is never for passwords or keys.
+- Each value that a generator gives changes it. Fibers that share one take values from the same sequence, in the order in which they run.
+- A generator is written `<random-generator>`.
 
 ## Text
 

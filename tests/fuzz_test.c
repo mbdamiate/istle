@@ -42,6 +42,7 @@ istle_init istle_tls_init;
 istle_init istle_files_init;
 istle_init istle_system_init;
 istle_init istle_dates_init;
+istle_init istle_randomness_init;
 
 /* --- Random numbers --- */
 
@@ -197,6 +198,9 @@ static const char *const interesting[] = {
     "(fn ((rest all)) all)",
     "(start pause)",
     "(pause)",
+    "(cancel (start pause))",
+    "(wait (start pause) 0)",
+    "(wait (start sleep 5) 1)",
     "(try 1)",
     "+",
     "first",
@@ -362,7 +366,8 @@ static istle_status read_any_module(istle_context *context, const char *path, vo
     return ISTLE_OK;
 }
 
-static istle_context *create_context(bool tree_walker) {
+/* With randomness only for calls: programs must do the same on both evaluators. */
+static istle_context *create_context(bool tree_walker, bool with_randomness) {
     static const istle_stream_operations operations = {.write = write_nowhere};
     static const istle_resource_type type = {.name = "nowhere", .stream = &operations};
     static size_t module_reads;
@@ -370,16 +375,18 @@ static istle_context *create_context(bool tree_walker) {
     context->tree_walker = tree_walker;
     module_reads = 0;
     istle_set_module_reader(context, read_any_module, &module_reads);
-    require(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK &&
-                istle_plugin_load(context, istle_clock_init) == ISTLE_OK &&
-                istle_plugin_load(context, istle_prelude_init) == ISTLE_OK &&
-                istle_plugin_load(context, istle_sequences_init) == ISTLE_OK &&
-                istle_plugin_load(context, istle_text_init) == ISTLE_OK &&
-                istle_plugin_load(context, istle_json_init) == ISTLE_OK &&
-                istle_plugin_load(context, istle_dates_init) == ISTLE_OK &&
-                istle_global_define(context, "standard-output",
-                                    istle_resource(context, &type, NULL)) == ISTLE_OK,
-            "cannot prepare the context");
+    require(
+        istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK &&
+            istle_plugin_load(context, istle_clock_init) == ISTLE_OK &&
+            istle_plugin_load(context, istle_prelude_init) == ISTLE_OK &&
+            istle_plugin_load(context, istle_sequences_init) == ISTLE_OK &&
+            istle_plugin_load(context, istle_text_init) == ISTLE_OK &&
+            istle_plugin_load(context, istle_json_init) == ISTLE_OK &&
+            istle_plugin_load(context, istle_dates_init) == ISTLE_OK &&
+            (!with_randomness || istle_plugin_load(context, istle_randomness_init) == ISTLE_OK) &&
+            istle_global_define(context, "standard-output", istle_resource(context, &type, NULL)) ==
+                ISTLE_OK,
+        "cannot prepare the context");
     return context;
 }
 
@@ -394,7 +401,7 @@ static void note_fault(istle_context *context) {
 static void run_on(const struct string *source, bool tree_walker) {
     transcript.length = 0;
     writes = 0;
-    istle_context *context = create_context(tree_walker);
+    istle_context *context = create_context(tree_walker, false);
     istle_value result;
     istle_status status = istle_evaluate(context, "fuzz", source->bytes, source->length, &result);
     if (status == ISTLE_OK) {
@@ -462,20 +469,93 @@ static void run_program(const struct string *source) {
 
 enum { VALUES = 8, LARGEST_TEXT = 2000 };
 
+/*
+ * random-buffer is left out: given an integer such as a time, it asks for more memory than there
+ * is, which ends the process by design (ADR-006).
+ */
 static const char *const functions[] = {
-    "first",         "rest",     "prepend",    "append",     "put",      "put",
-    "put",           "remove",   "remove",     "get",        "has?",     "keys",
-    "values",        "list",     "vector",     "table",      "table",    "length",
-    "empty?",        "+",        "-",          "*",          "=",        "<",
-    "type-of",       "error",    "error?",     "error-data", "buffer",   "string",
-    "unique-symbol", "expand",   "start",      "wait",       "or",       "when",
-    "map",           "filter",   "reduce",     "each",       "sort",     "reverse",
-    "concatenate",   "take",     "drop",       "number",     "slice",    "position-of",
-    "split",         "join",     "text-of",    "/",          "quotient", "remainder",
-    "round",         "floor",    "ceiling",    "truncate",   "float",    "cell",
-    "cell-value",    "set-cell", "channel",    "send",       "receive",  "close",
-    "parse-json",    "json-of",  "upper-case", "lower-case", "trim",     "replace",
-    "date-of",       "time-of",  "date-text",
+    "first",
+    "rest",
+    "prepend",
+    "append",
+    "put",
+    "put",
+    "put",
+    "remove",
+    "remove",
+    "get",
+    "has?",
+    "keys",
+    "values",
+    "list",
+    "vector",
+    "table",
+    "table",
+    "length",
+    "empty?",
+    "+",
+    "-",
+    "*",
+    "=",
+    "<",
+    "type-of",
+    "error",
+    "error?",
+    "error-data",
+    "buffer",
+    "string",
+    "unique-symbol",
+    "expand",
+    "start",
+    "wait",
+    "or",
+    "when",
+    "map",
+    "filter",
+    "reduce",
+    "each",
+    "sort",
+    "reverse",
+    "concatenate",
+    "take",
+    "drop",
+    "number",
+    "slice",
+    "position-of",
+    "split",
+    "join",
+    "text-of",
+    "/",
+    "quotient",
+    "remainder",
+    "round",
+    "floor",
+    "ceiling",
+    "truncate",
+    "float",
+    "cell",
+    "cell-value",
+    "set-cell",
+    "channel",
+    "send",
+    "receive",
+    "close",
+    "parse-json",
+    "json-of",
+    "upper-case",
+    "lower-case",
+    "trim",
+    "replace",
+    "date-of",
+    "time-of",
+    "date-text",
+    "cancel",
+    "wait",
+    "shuffle",
+    "shuffle",
+    "random-generator",
+    "random-integer",
+    "random-float",
 };
 
 static const char *const arguments[] = {
@@ -523,6 +603,9 @@ static const char *const arguments[] = {
     "\"2024-02-29t00:00:00z\"",
     "(table :year 2024 :month 2 :day 29 :offset 90)",
     "(table :year 0 :month 1 :day 1 :hour 23)",
+    "(random-generator 7)",
+    "(start receive (channel))",
+    "(start pause)",
 };
 
 /* Writes a call such as (put v1 2 v3), with arguments that are often those of the function. */
@@ -551,7 +634,7 @@ static void keep(istle_context *context, size_t index, istle_value value, struct
 
 /* A value never changes, whatever is made from it, so its text stays the same. */
 static void run_calls(bool verbose) {
-    istle_context *context = create_context(false);
+    istle_context *context = create_context(false, true);
     struct value texts[VALUES];
     for (size_t i = 0; i < VALUES; i++) {
         texts[i] = core_nil();
@@ -876,9 +959,11 @@ static void run_http(void) {
         memcpy(bytes + length, piece, size);
         length += size;
     }
-    require(istle_global_define(context, "request", istle_buffer(context, bytes, length)) ==
-                ISTLE_OK,
-            "cannot define");
+    require(
+        istle_global_define(context, "request", istle_buffer(context, bytes, length)) == ISTLE_OK &&
+            istle_global_define(context, "end-early", istle_boolean(context, below(2))) == ISTLE_OK,
+        "cannot define");
+    /* Half of the clients end their writing side, so the server reads the end at once. */
     static const char source[] =
         "(let (listener (listen \"127.0.0.1\" 0 50)"
         "      server (start serve-http listener"
@@ -886,9 +971,10 @@ static void run_http(void) {
         "                    (table :body-limit 64))"
         "      connection (connect \"127.0.0.1\" (listening-port listener) 2000)"
         "      written (write-all connection request)"
+        "      ended (if end-early (close-writing connection) nil)"
         "      answer (read-all connection)"
         "      closed (close listener)"
-        "      ended (wait server))"
+        "      served (wait server))"
         "  (if (error? answer) (get (error-data answer) :kind)"
         "    (if (or (empty? answer) (= (position-of answer (buffer \"HTTP/1.1 \")) 0))"
         "      :valid :invalid)))";

@@ -355,7 +355,7 @@ Discarding an error is a fault. That covers every expression whose value goes no
 - A function in C that waits holds back the ones that started waiting before it: they only return after it does. Streams do not have this problem.
 - If a stream takes only a part of a line, what another fiber prints can end up in the middle of it.
 - An error in a fiber that nobody waits for is noticed, but possibly long after it happened.
-- Generators, cancelling a fiber and starting fibers from C wait for a need. Communication between fibers comes with channels (ADR-025).
+- Generators and starting fibers from C wait for a need. Communication between fibers comes with channels (ADR-025), and cancelling a fiber with ADR-035.
 
 ## ADR-018 — A prelude written in Istle, as a plugin
 
@@ -425,7 +425,7 @@ A timer could have been a stream that ends at a certain time, with no new functi
 - Tests run on simulated time, with an event loop that has a clock of its own.
 - Without an event loop, `sleep` keeps the processor busy, as any other wait does (ADR-017).
 - Functions of plugins have no data of their own, so `running-time` counts from when the first context of the process loaded the plugin.
-- A program cannot limit how long it waits for a fiber. That needs a decision on what happens to the fiber left behind.
+- A program cannot limit how long it waits for a fiber. That needs a decision on what happens to the fiber left behind, which ADR-035 makes.
 
 ## ADR-021 — Randomness: the seed of tables and random values
 
@@ -448,7 +448,7 @@ A timer could have been a stream that ends at a certain time, with no new functi
 - The order of the pairs of a table changes from one run of `istle` to the next. Programs and tests cannot depend on it.
 - A program that shows the order of its tables to others reveals a little about the seed.
 - Each random value takes a call to the operating system, which is slow for simulations that need millions.
-- A program cannot repeat a sequence of random values. That needs a generator with a state, which would be a resource, and waits for a need.
+- A program cannot repeat a sequence of random values. That needs a generator with a state, which would be a resource, and ADR-036 adds one.
 
 ## ADR-022 — Networking: TCP connections and listeners
 
@@ -471,7 +471,7 @@ A timer could have been a stream that ends at a certain time, with no new functi
 - A lookup that a program gives up on goes on in its thread until the operating system ends it. Many names at once take as many threads.
 - The build and whoever embeds the plugin need POSIX threads. The core still runs on a single thread and knows nothing about them.
 - Fibers that read from the same connection at the same time share the limit of the wait, so it can be shorter for the last to arrive. The same goes for writing, and for the first wait after a fault ended a fiber in the middle of one.
-- A program cannot say that it has finished writing and still read the answer, because `close` ends both directions.
+- A program cannot say that it has finished writing and still read the answer, because `close` ends both directions. P29 adds `close-writing`, which ends only the writing side.
 
 ## ADR-023 — Text: positions in bytes, and what fails how
 
@@ -535,7 +535,7 @@ Counting characters would match what a person sees a little better, but every po
 
 - ADR-015 no longer holds that a resource is the only value whose state can change: cells and channels do too, as fibers already did.
 - A cell or a channel that holds itself, directly or through other values, is a cycle, which reference counting never frees. The context keeps a list of its cells and channels and empties them when it is destroyed, so a cycle lives until then, as ADR-005 accepts for rare cycles.
-- `wait`, `send` and `receive` have no limit of time, and a fiber cannot wait for several channels at once. Both wait for a phase that needs them.
+- `wait`, `send` and `receive` have no limit of time, and a fiber cannot wait for several channels at once. Both wait for a phase that needs them. ADR-035 gives `wait` a limit, and a fiber stuck in `send` or `receive` can be waited for with one and cancelled.
 - `set-cell` reuses nothing in place: the old value is released and the new one kept, as with any name.
 
 ## ADR-026 — JSON: how values and JSON correspond
@@ -766,6 +766,51 @@ The evaluator could instead cache the position in each node of the code, but cod
 - A context keeps up to 256 freed objects of each size until it ends.
 - With AddressSanitizer, an object in a pool is marked as unusable, so that using it after it was freed is still found.
 - The compiler is two steps instead of one, and the tree is one more representation of code, which only the compiler sees.
+
+## ADR-035 — Fibers: a limit for waiting, and cancelling
+
+**Status:** Accepted
+
+**Context.** A fiber that reads from a stream without a limit of its own, such as standard input or a pipe, or that waits for a channel, can wait forever, and so can whoever waits for it. ADR-020 left out a limit for `wait`, because it needed a decision on the fiber left behind, and ADR-017 left out cancelling a fiber. Fibers run on a single thread (ADR-008), so the fiber to cancel is never running while another one asks: it is ready, paused, or inside a function in C that runs the others.
+
+**Decision.**
+
+- **A limit for `wait`.** `(wait fiber limit)` receives an optional limit in milliseconds, an integer from 0 on. If the fiber has not ended when it runs out, `wait` gives an error of the kind `:timed-out`, and the fiber goes on: the program decides whether to cancel it. A limit of 0 only checks, without pausing. A negative limit is a fault.
+- **Time.** The core counts the limit with the clock of the event loop (ADR-020), as it does for any other wait. Without an event loop it has no clock, so a limit other than 0 is then a fault.
+- **Cancelling.** `(cancel fiber)` ends the fiber and gives `nil`. Its value is an error of the kind `:cancelled`, which `wait` gives to whoever waits for it, and which is never a fault for having nobody to receive it: whoever cancelled already knows. Cancelling a fiber that has ended does nothing. A fiber that cancels itself is a fault: it can return instead.
+- **What it frees.** The fiber leaves whatever it waits for: a stream, a descriptor, a time, a channel or another fiber. A value that it was sending and nobody took leaves the channel, without a fault. What it was evaluating is dropped, so a resource that only it referred to is released as any other. The fibers it started go on, since fibers have no parent.
+- **Functions in C.** A fiber paused by `istle_pause` never calls its `next`, and the arguments kept for it are released. A fiber inside a function in C that runs the others with `istle_wait_for` is cancelled when that function returns, as soon as the fiber pauses or its turn ends. The ABI stays at 3, with no new status.
+- **In the core.** `cancel` and the limit of `wait` are functions of the core, next to `start`, `wait` and `pause`.
+
+A limit for every function that pauses, or a `within` that runs any code with a limit, would serve more programs at once. Waiting for a fiber with a limit and cancelling it does the same from two functions, and leaves each wait as it is.
+
+**Consequences.**
+
+- A program can stop a read that stalls by reading in a fiber of its own, waiting for it with a limit, and cancelling it.
+- Code that is cancelled runs nothing more: a stream it was writing to can keep half of what it wrote, and what it held is closed only when nothing else refers to it. Code that runs when a fiber is cancelled waits for a need.
+- An error left in a fiber that was waiting for a cancelled one is still a fault if nobody else can receive it.
+- A fiber inside a function in C that waits goes on until that function returns, however long that takes.
+
+## ADR-036 — Randomness: generators that repeat a sequence
+
+**Status:** Accepted
+
+**Context.** Tests and simulations need random values that they can repeat, and programs need to shuffle a sequence. ADR-021 gives values only from the operating system, which nobody can predict or repeat, and each one takes a call to it.
+
+**Decision.**
+
+- **Generators.** `(random-generator seed)` gives a resource whose state changes with each value it gives (ADR-015), written `<random-generator>`. The seed is any integer.
+- **Algorithm.** xoshiro256\*\*, whose state of 256 bits is filled from the seed by SplitMix64. Both are small, in the public domain, and written in C with no dependency.
+- **A fixed sequence.** A seed gives the same sequence of values on every platform and in every version, so that tests can depend on it. Only an ADR changes it. Bytes are taken from each number in little-endian order, whatever the machine.
+- **Where it goes.** `random-integer`, `random-float` and `random-buffer` receive a generator as an optional last argument. Without one, their values still come from the operating system. A generator is never good enough for passwords and keys, and *Istle Reference* says so.
+- **Shuffling.** `(shuffle sequence)` gives the elements in a random order, with Fisher–Yates, and also receives a generator as an optional last argument. It gives a sequence of the same type it receives, as `sort` does. It is written in Istle on `random-integer`, as the plugin API cannot make lists.
+
+**Consequences.**
+
+- A program tests code that uses random values by giving it a generator with a known seed.
+- A generator gives millions of values without calling the operating system.
+- Changing the algorithm breaks the tests of programs that depend on a sequence, so it needs a new ADR.
+- Fibers that share a generator take values from the same sequence in the order in which they run.
 
 ## Open questions
 

@@ -12,3 +12,11 @@
 (print (type-of chance) (>= chance 0) (< chance 1))
 
 (print (length (random-buffer 16)) (random-buffer 0))
+
+; A generator repeats its values from a seed.
+(define same-rolls (fn (seed) (map (fn (n) (random-integer 1 7 (random-generator seed))) (range 0 3))))
+(print (= (same-rolls 5) (same-rolls 5)))
+(let (generator (random-generator 2026))
+  (print (random-integer 1 7 generator) (random-float generator) (random-buffer 4 generator)))
+(print (shuffle [:a :b :c :d] (random-generator 1)) (shuffle '(1 2 3) (random-generator 1)))
+(print (sort < (shuffle (range 0 10))))

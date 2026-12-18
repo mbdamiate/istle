@@ -37,6 +37,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P26 Performance | P25, ADR-032 | **Done (2026-12-16)** |
 | P27 Execution | P26, ADR-033 | **Done (2026-12-16)** |
 | P28 Memory | P27, ADR-034 | **Done (2026-12-16)** |
+| P29 Plugin gaps | P28, ADR-035, ADR-036 | **Done (2026-12-18)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -505,15 +506,27 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 
 `json.ist` was to be 15% faster, and was 13%: what is left of its time is mostly the JSON plugin and the handles of the plugin API, not the allocation of the core.
 
-## Draft phases
-
-### P29 Plugin gaps
+## P29 Plugin gaps
 
 **Goal:** close the gaps that earlier phases left out of the bundled plugins and that real programs run into.
 
-- **Limits of time and cancelling fibers:** a limit for `wait`, so that a fiber stops waiting on a stalled stream or channel, and cancelling a fiber, which ends its waits and frees what it holds. P11 left both out. They change how fibers wait (ADR-008), so an ADR records them.
-- **Connections:** ending only the writing side of a connection, so that the other side reads the end while it can still answer, and the address of who connected. P14 left both out.
-- **Randomness:** shuffling a sequence, and repeating a sequence of random values from a seed, for tests and simulations. P12 left both out.
-- Each new function goes into *Istle Reference*, with tests, and with a case of the fuzzer where it can fail.
+**Scope:**
 
-Windows, an open item of *Istle Tech Stack*, can be taken up at any time.
+- **Fibers** (ADR-035): `wait` receives an optional limit of time and gives `:timed-out` when it runs out, and `cancel` ends a fiber, which leaves what it waits for and gives `:cancelled` to whoever waits for it. Both in the core. P11 left them out.
+- **Connections:** `close-writing` in `networking` ends only the writing side of a TCP connection, so that the other side reads the end while it can still answer. P14 left it out. `remote-address`, which P14 also left out, came with P20.
+- **Randomness** (ADR-036): `random-generator` gives a generator that repeats a sequence from a seed, which `random-integer`, `random-float`, `random-buffer` and the new `shuffle` receive as an optional last argument. P12 left both out.
+- Each new function goes into *Istle Reference*, with tests, and with a case of the fuzzer where it can fail.
+- `include/istle.h` does not change, and the ABI stays at 3.
+- Left out: a limit of time for `send` and `receive`, waiting for several channels at once, code that runs when a fiber is cancelled, ending the writing side of a TLS connection or of other streams, and generators of other algorithms.
+
+**Done when:**
+
+- A fiber that reads from a stream that never answers is waited for with a limit, gets `:timed-out` and is cancelled, and its stream is released once nothing refers to it.
+- Cancelling a fiber that waits for a stream, a descriptor, a time, a channel, another fiber or a lookup of a name frees what it held, under AddressSanitizer, and whoever waits for it receives `:cancelled`.
+- A client that calls `close-writing` still reads the whole answer of a server that reads until the end.
+- A seed gives the same values of `random-integer`, `random-float`, `random-buffer` and `shuffle`, checked against fixed values in the tests, and `shuffle` gives every order of three elements.
+- `make stress` and `make fuzz` pass, the fuzzer with cases for `wait`, `cancel`, `close-writing`, `shuffle` and `random-generator`.
+
+## Draft phases
+
+None yet. Windows, an open item of *Istle Tech Stack*, can be taken up at any time.

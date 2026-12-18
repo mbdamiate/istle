@@ -1057,6 +1057,7 @@ void core_register_builtins(istle_context *context) {
         {"expand", expand},
         {"start", core_start},
         {"wait", core_wait},
+        {"cancel", core_cancel},
         {"pause", core_pause},
     };
     for (size_t i = 0; i < sizeof on_handles / sizeof on_handles[0]; i++) {

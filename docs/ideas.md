@@ -142,7 +142,7 @@ Names given to fibers, shown in faults and in tracing.
 
 ### Cleaning up when cancelled
 
-Code that runs when a fiber ends or is cancelled, to close what it holds. It depends on cancelling fibers, which P29 drafts.
+Code that runs when a fiber ends or is cancelled, to close what it holds. It builds on cancelling fibers (ADR-035).
 
 ### Better messages of faults
 
@@ -530,7 +530,7 @@ A server in the spirit of Redis, with fibers and channels, to measure Istle on a
 
 ### An event store
 
-A database of events for applications with event sourcing and event-driven architecture: a log that only grows, kept in segments, with a stream of events for each entity, writes that check the version they expect, reads from a position, and subscriptions over channels (ADR-025). Projections and snapshots would build state from events, and keep the history of any moment. Later, followers would copy the log of a leader, and Raft would choose the leader and confirm each write on most nodes. Its logic would be written in Istle, and only what measurements show to be slow in C, such as writing the log, encoding events and the index. It depends on *More from files*, *Durable writes*, *Parts of buffers*, *Binary formats*, *Identifiers and fast hashes*, *Repeating timers* and the limits of time and cancelling of fibers that P29 drafts, and could use *Files mapped in memory*, *Compression* and *Fibers across processes*.
+A database of events for applications with event sourcing and event-driven architecture: a log that only grows, kept in segments, with a stream of events for each entity, writes that check the version they expect, reads from a position, and subscriptions over channels (ADR-025). Projections and snapshots would build state from events, and keep the history of any moment. Later, followers would copy the log of a leader, and Raft would choose the leader and confirm each write on most nodes. Its logic would be written in Istle, and only what measurements show to be slow in C, such as writing the log, encoding events and the index. It depends on *More from files*, *Durable writes*, *Parts of buffers*, *Binary formats*, *Identifiers and fast hashes*, *Repeating timers* and the limits of time and cancelling of fibers of ADR-035, and could use *Files mapped in memory*, *Compression* and *Fibers across processes*.
 
 ### A queue of jobs
 

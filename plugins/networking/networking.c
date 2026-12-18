@@ -391,6 +391,35 @@ static istle_status remote_address(istle_context *context, size_t count,
     return status;
 }
 
+/*
+ * Ends the writing side, so that the other side reads the end while it can still answer. Whoever
+ * waits to write tries again, and finds out that it cannot.
+ */
+static istle_status close_writing(istle_context *context, size_t count,
+                                  const istle_value *arguments, istle_value *result) {
+    void *data;
+    if (count != 1) {
+        return istle_fault(context, "close-writing: expected a connection");
+    }
+    if (istle_get_resource(context, arguments[0], &connection_type, &data) != ISTLE_OK) {
+        return fault_in(context, "close-writing");
+    }
+    struct connection *connection = data;
+    if (connection->descriptor < 0) {
+        return ISTLE_OK;
+    }
+    if (istle_wake(context, connection->descriptor) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    /* The other side may be gone already, which leaves nothing to end. */
+    if (shutdown(connection->descriptor, SHUT_WR) != 0 && errno != ENOTCONN) {
+        return create_error(context, error_kind(errno, "close-failed"),
+                            "close the writing side of the connection to", &connection->peer,
+                            strerror(errno), result);
+    }
+    return ISTLE_OK;
+}
+
 /* --- Listeners --- */
 
 /* Whoever waits for a connection tries again, and finds out that there will be none. */
@@ -687,7 +716,8 @@ istle_status istle_networking_init(istle_context *context) {
         istle_function_register(context, "listen", listen_on) != ISTLE_OK ||
         istle_function_register(context, "accept", accept_connection) != ISTLE_OK ||
         istle_function_register(context, "listening-port", listening_port) != ISTLE_OK ||
-        istle_function_register(context, "remote-address", remote_address) != ISTLE_OK) {
+        istle_function_register(context, "remote-address", remote_address) != ISTLE_OK ||
+        istle_function_register(context, "close-writing", close_writing) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     return ISTLE_OK;

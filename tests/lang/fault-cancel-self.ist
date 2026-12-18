@@ -1,0 +1,2 @@
+(define self (cell nil))
+(set-cell self (start (fn () (cancel (cell-value self)))))

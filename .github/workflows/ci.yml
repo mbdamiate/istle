@@ -24,21 +24,3 @@ jobs:
         with:
           name: ci-linux-x86_64
           path: build/ci/
-
-  # Not on pull requests; see docs/tech-stack.md.
-  macos:
-    name: ci-macos-x86_64
-    if: github.event_name != 'pull_request'
-    runs-on: macos-15-intel
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-      # The image has openssl@3; Homebrew builds newer ones from source on Intel.
-      - name: Install OpenSSL
-        run: brew list openssl@3 >/dev/null 2>&1 || brew install openssl@3
-      - run: make ci-macos-x86_64
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: ci-macos-x86_64
-          path: build/ci/

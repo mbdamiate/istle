@@ -1,8 +1,8 @@
 # Status
 
-**Current phase:** P29 Plugin gaps, on the branch `p29-plugin-gaps`. Its decisions are approved, and ADR-035 and ADR-036 record them.
+**Current phase:** none in progress. P29 Plugin gaps is done, on the branch `p29-plugin-gaps`, waiting for its merge.
 
-**Next step:** add the limit of `wait` and `cancel` to the core, then `close-writing`, `random-generator` and `shuffle`, with their tests, fuzzer cases and entries in *Istle Reference*.
+**Next step:** choose the next phase with the user, from *Istle Ideas* or Windows, and draft it in *Istle Roadmap*. No phase is drafted yet.
 
 **Pending decisions:**
 

@@ -37,6 +37,15 @@
 (define sum (fn (fibers) (if (empty? fibers) 0 (+ (wait (first fibers)) (sum (rest fibers))))))
 (print (sum (start-all 200)))
 
+; A limit for waiting, and cancelling a fiber that waits forever.
+(define stuck (start receive (channel)))
+(print (get (error-data (wait stuck 20)) :message))
+(print (cancel stuck) (cancel stuck) (get (error-data (wait stuck)) :kind))
+(print (wait (start (fn () (do (sleep 5) :slept))) 1000))
+(print (get (error-data (wait (start (fn () (sleep 1000))) 0)) :kind))
+(define cancelled-later (start (fn () (sleep 1000))))
+(cancel cancelled-later)
+
 ; The program ends when all of them have ended.
 (start (fn () (do (pause) (pause) (print "last"))))
 (print "end of the file")

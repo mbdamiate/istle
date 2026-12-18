@@ -1,5 +1,7 @@
 #include "internal.h"
 
+#include <string.h>
+
 /*
  * Fibers (ADR-017): which one runs, what the others wait for and how an event loop wakes them. The
  * evaluator in eval.c does the work of each one.
@@ -450,6 +452,34 @@ void core_cancel_pause(istle_context *context, struct fiber *fiber) {
     context->fault_located = located;
 }
 
+/* An error of the core, of a kind and with a message. */
+static struct value make_error(istle_context *context, const char *kind, const char *message) {
+    size_t length = strlen(message);
+    struct string *text = core_string_new(context, length);
+    memcpy(text->bytes, message, length);
+    struct value result =
+        core_error(core_keyword(core_intern(context, kind, strlen(kind))), core_string(text), NULL);
+    core_release_object(context, text);
+    return result;
+}
+
+/*
+ * Ends a fiber that is ready or paused, as cancel does (ADR-035). It leaves what it waits for, and
+ * what it was evaluating is dropped. Nobody has to receive its error.
+ */
+static istle_status cancel_paused(istle_context *context, struct fiber *fiber) {
+    int descriptor = fiber->wait.descriptor;
+    core_channel_withdraw(fiber);
+    dequeue(fiber);
+    istle_status status = stop_watching(context, descriptor);
+    core_unwind(context, fiber);
+    fiber->result = make_error(context, "cancelled", "the fiber was cancelled");
+    fiber->awaited = true;
+    fiber->state = FIBER_ENDED;
+    finish(fiber);
+    return status;
+}
+
 /* Ends a paused fiber with the current fault. */
 static void abandon(istle_context *context, struct fiber *fiber) {
     core_channel_withdraw(fiber);
@@ -468,7 +498,13 @@ static istle_status run_turn(istle_context *context, struct fiber *fiber) {
     context->current = previous;
     bool faulted = fiber->state == FIBER_FAULTED;
     if (has_ended(fiber)) {
+        fiber->cancelling = false;
         finish(fiber);
+    } else if (fiber->cancelling) {
+        fiber->cancelling = false;
+        if (cancel_paused(context, fiber) != ISTLE_OK) {
+            return ISTLE_FAULT;
+        }
     }
     return faulted ? ISTLE_FAULT : core_check_lost_errors(context);
 }
@@ -637,16 +673,20 @@ istle_status core_start(istle_context *context, size_t count, const istle_value 
     return ISTLE_OK;
 }
 
-istle_status core_wait(istle_context *context, size_t count, const istle_value *arguments,
-                       istle_value *result) {
-    if (count != 1) {
-        return core_fault(context, "wait: expected 1 argument, got %zu", count);
-    }
-    struct value awaited = arguments[0]->value;
-    if (awaited.type != ISTLE_FIBER) {
-        return core_fault(context, "wait: expected a fiber, got %s", core_type_name(awaited.type));
-    }
-    struct fiber *fiber = awaited.as.fiber;
+/* Gives the error of a wait whose limit ran out. */
+static void time_out(istle_context *context, istle_value *result) {
+    *result =
+        core_handle(context, make_error(context, "timed-out", "the fiber did not end in time"));
+}
+
+/*
+ * Gives the value of a fiber that has ended, or puts the current one among those that wait for it,
+ * to call the function again with the same arguments. With a timeout above 0, it waits for that
+ * long at most.
+ */
+static istle_status wait_or_pause(istle_context *context, struct fiber *fiber, int64_t timeout,
+                                  istle_function *again, size_t count, const istle_value *arguments,
+                                  istle_value *result) {
     if (fiber->state == FIBER_FAULTED) {
         return core_fault(context, "wait: the fiber ended with a fault");
     }
@@ -655,14 +695,88 @@ istle_status core_wait(istle_context *context, size_t count, const istle_value *
         *result = core_handle(context, core_retain(fiber->result));
         return ISTLE_OK;
     }
-    /* Calls this again when the fiber has ended. */
     struct fiber *current = context->current;
-    core_prepare_call(current,
-                      core_function(core_function_new(context, core_wait, NULL, NULL, NULL)));
-    core_prepare_argument(current, core_retain(awaited));
+    core_prepare_call(current, core_function(core_function_new(context, again, NULL, NULL, NULL)));
+    for (size_t i = 0; i < count; i++) {
+        core_prepare_argument(current, core_retain(arguments[i]->value));
+    }
     current->state = FIBER_WAITING;
     core_fiber_enqueue(&fiber->waiters, current);
+    if (timeout > 0) {
+        add_timer(context, current, timeout);
+    }
     return ISTLE_OK;
+}
+
+/* Receives the fiber and the deadline by the clock of the event loop. */
+static istle_status wait_until(istle_context *context, size_t count, const istle_value *arguments,
+                               istle_value *result) {
+    struct fiber *fiber = arguments[0]->value.as.fiber;
+    int64_t deadline = arguments[1]->value.as.integer;
+    int64_t now = context->event_loop->now(context->event_loop_data);
+    if (!has_ended(fiber) && now >= deadline) {
+        time_out(context, result);
+        return ISTLE_OK;
+    }
+    return wait_or_pause(context, fiber, deadline - now, wait_until, count, arguments, result);
+}
+
+istle_status core_wait(istle_context *context, size_t count, const istle_value *arguments,
+                       istle_value *result) {
+    if (count != 1 && count != 2) {
+        return core_fault(context, "wait: expected 1 or 2 arguments, got %zu", count);
+    }
+    struct value awaited = arguments[0]->value;
+    if (awaited.type != ISTLE_FIBER) {
+        return core_fault(context, "wait: expected a fiber, got %s", core_type_name(awaited.type));
+    }
+    struct fiber *fiber = awaited.as.fiber;
+    if (count == 1) {
+        return wait_or_pause(context, fiber, 0, core_wait, count, arguments, result);
+    }
+    struct value limit = arguments[1]->value;
+    if (limit.type != ISTLE_INTEGER || limit.as.integer < 0) {
+        return core_fault(context, "wait: expected a limit of milliseconds, 0 or more");
+    }
+    if (has_ended(fiber)) {
+        return wait_or_pause(context, fiber, 0, core_wait, 1, arguments, result);
+    }
+    if (limit.as.integer == 0) {
+        time_out(context, result);
+        return ISTLE_OK;
+    }
+    if (context->event_loop == NULL) {
+        return core_fault(context, "wait: a limit of time needs an event loop");
+    }
+    int64_t now = context->event_loop->now(context->event_loop_data);
+    int64_t deadline = now >= INT64_MAX - limit.as.integer ? INT64_MAX : now + limit.as.integer;
+    istle_value pair[2] = {arguments[0], core_handle(context, core_integer(deadline))};
+    return wait_or_pause(context, fiber, deadline - now, wait_until, 2, pair, result);
+}
+
+istle_status core_cancel(istle_context *context, size_t count, const istle_value *arguments,
+                         istle_value *result) {
+    (void)result;
+    if (count != 1) {
+        return core_fault(context, "cancel: expected 1 argument, got %zu", count);
+    }
+    struct value cancelled = arguments[0]->value;
+    if (cancelled.type != ISTLE_FIBER) {
+        return core_fault(context, "cancel: expected a fiber, got %s",
+                          core_type_name(cancelled.type));
+    }
+    struct fiber *fiber = cancelled.as.fiber;
+    if (has_ended(fiber)) {
+        return ISTLE_OK;
+    }
+    if (fiber == context->current) {
+        return core_fault(context, "cancel: a fiber cannot cancel itself");
+    }
+    if (fiber->state == FIBER_RUNNING) {
+        fiber->cancelling = true; /* inside a function in C that runs the others */
+        return ISTLE_OK;
+    }
+    return cancel_paused(context, fiber);
 }
 
 static istle_status finish_pause(istle_context *context, size_t count, const istle_value *arguments,

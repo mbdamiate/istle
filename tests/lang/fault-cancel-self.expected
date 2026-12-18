@@ -1,0 +1,3 @@
+fault-cancel-self.ist:2:30: cancel: a fiber cannot cancel itself
+  in fn, called at fault-cancel-self.ist:2:16
+exit status 1

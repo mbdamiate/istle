@@ -421,6 +421,9 @@ struct fiber {
     size_t timer;         /* its place in the timers of the context, from 1; 0 when in none */
     int64_t deadline;     /* by the clock of the event loop */
     uint64_t timer_order; /* tells which of two timers with the same deadline came first */
+
+    /* Cancelled while inside a function in C that runs the others: ends at its next pause. */
+    bool cancelling;
 };
 
 /*
@@ -1003,9 +1006,10 @@ istle_status core_check_lost_errors(istle_context *context);
 struct value core_fiber_free(struct fiber *fiber);
 void core_fibers_destroy(istle_context *context);
 
-/* The functions start, wait and pause. */
+/* The functions start, wait, cancel and pause (ADR-017, ADR-035). */
 istle_function core_start;
 istle_function core_wait;
+istle_function core_cancel;
 istle_function core_pause;
 
 /* expand.c: copies a node by itself, with the macros in its first element expanded. */

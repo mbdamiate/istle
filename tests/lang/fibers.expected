@@ -13,5 +13,9 @@ true
 6
 (a 7 [8 9])
 20100
+the fiber did not end in time
+nil nil :cancelled
+:slept
+:timed-out
 end of the file
 last

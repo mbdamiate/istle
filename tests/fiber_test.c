@@ -649,6 +649,113 @@ static void test_wake(void) {
     istle_context_destroy(context);
 }
 
+/* A limit for waiting for a fiber, counted by the clock of the event loop (ADR-035). */
+static void test_wait_limits(void) {
+    struct simulated simulated = {.time = 1000, .quiet = true};
+    istle_context *context = start_simulated(&simulated);
+    static const char timed_out[] = "(error :timed-out \"the fiber did not end in time\")";
+    CHECK(gives(context, "(define late (start pause-for -1 100 :late)) (wait late 30)", timed_out));
+    CHECK(simulated.time == 1031);
+    CHECK(gives(context, "(wait late 1000)", ":late"));
+    CHECK(simulated.time == 1101);
+    CHECK(gives(context, "(wait late 0)", ":late"));
+
+    /* A limit of 0 only checks, and one that is not needed leaves no timer behind. */
+    CHECK(gives(context, "(define soon (start pause-for -1 5 :soon)) (wait soon 0)", timed_out));
+    CHECK(simulated.time == 1101);
+    CHECK(gives(context, "(wait soon 1000)", ":soon"));
+    CHECK(simulated.time == 1107);
+    CHECK(istle_run(context) == ISTLE_OK);
+    CHECK(simulated.time == 1107);
+    CHECK(gives(context, "(wait (start (fn () :at-once)) 9223372036854775807)", ":at-once"));
+
+    CHECK(gives(context, "(wait late -1)",
+                "t:1:1: wait: expected a limit of milliseconds, 0 or more"));
+    CHECK(gives(context, "(wait late 1.5)",
+                "t:1:1: wait: expected a limit of milliseconds, 0 or more"));
+    CHECK(gives(context, "(wait late 1 2)", "t:1:1: wait: expected 1 or 2 arguments, got 3"));
+    istle_context_destroy(context);
+
+    /* Without an event loop there is no clock. */
+    context = istle_context_create(NULL);
+    CHECK(gives(context, "(define later (start (fn () (pause)))) (wait later 0)", timed_out));
+    CHECK(gives(context, "(wait later 10)", "t:1:1: wait: a limit of time needs an event loop"));
+    CHECK(gives(context, "(wait later)", "nil"));
+    istle_context_destroy(context);
+}
+
+/* Cancelling ends any wait, and whoever waits for the fiber receives :cancelled (ADR-035). */
+static void test_cancel(void) {
+    struct simulated simulated = {.quiet = true};
+    struct slow slow = {.descriptor = 9, .not_ready = 1000};
+    istle_context *context = start_simulated(&simulated);
+    define_slow(context, &slow);
+    static const char cancelled[] = "(error :cancelled \"the fiber was cancelled\")";
+    CHECK(gives(context,
+                "(define on-time (start pause-for -1 100 :time))"
+                "(define on-descriptor (start pause-for 7 0 :descriptor))"
+                "(define on-stream (start read slow))"
+                "(define jobs (channel))"
+                "(define on-receive (start receive jobs))"
+                "(define on-send (start send (channel) 1))"
+                "(define on-fiber (start wait on-time))"
+                "(pause)"
+                "(define waiter (start wait on-fiber))"
+                "(pause)",
+                "nil"));
+    CHECK(simulated.watched.descriptor == 9 && simulated.watched.reading);
+    CHECK(gives(context,
+                "(define never-ran (start (fn () :ran)))"
+                "[(cancel on-descriptor) (cancel on-stream) (cancel on-receive) (cancel on-send)"
+                " (cancel on-fiber) (cancel never-ran)]",
+                "[nil nil nil nil nil nil]"));
+    CHECK(!simulated.watched.reading);
+    CHECK(gives(context, "(wait waiter)", cancelled));
+    CHECK(gives(context, "(wait never-ran)", cancelled));
+    CHECK(gives(context, "(cancel on-time) (cancel on-time) (wait on-time)", cancelled));
+
+    /* Nobody has to receive the error, and no timer is left. */
+    CHECK(gives(context, "(cancel (start pause-for -1 500 :forgotten))", "nil"));
+    CHECK(istle_run(context) == ISTLE_OK);
+    CHECK(simulated.time == 0);
+
+    /* A value that nobody took leaves the channel. */
+    CHECK(gives(context,
+                "(define room (channel 1)) (send room 1)"
+                "(define blocked (start send room 2)) (pause) (cancel blocked)"
+                "(close room) [(receive room) (receive room)]",
+                "[1 (error :closed \"the channel is closed\")]"));
+
+    CHECK(gives(context, "(define done (start (fn () 1))) (wait done) (cancel done) (wait done)",
+                "1"));
+    CHECK(gives(context, "(cancel 1)", "t:1:1: cancel: expected a fiber, got an integer"));
+    CHECK(gives(context, "(cancel)", "t:1:1: cancel: expected 1 argument, got 0"));
+    CHECK(gives(context,
+                "(define self (cell nil))"
+                "(set-cell self (start (fn () (cancel (cell-value self)))))"
+                "(wait (cell-value self))",
+                "t:1:54: cancel: a fiber cannot cancel itself"));
+    istle_context_destroy(context);
+}
+
+/* A fiber inside a function in C that runs the others is cancelled once it pauses. */
+static void test_cancel_inside(void) {
+    istle_context *context = start();
+    CHECK(istle_plugin_load(context, inside_init) == ISTLE_OK);
+    CHECK(gives(context,
+                "(define reached (cell :no))"
+                "(define outer (start (fn () (do (evaluate \"(cancel outer)\") (pause)"
+                " (set-cell reached :yes)))))"
+                "[(wait outer) (cell-value reached)]",
+                "[(error :cancelled \"the fiber was cancelled\") :no]"));
+    /* One that ends first keeps its value. */
+    CHECK(gives(context,
+                "(define ending (start (fn () (do (evaluate \"(cancel ending)\") :ended))))"
+                "(wait ending)",
+                ":ended"));
+    istle_context_destroy(context);
+}
+
 /* Trying again is all that a fiber can do, after the others had their turn. */
 static void test_without_loop(void) {
     struct slow slow = {.descriptor = 7, .not_ready = 3};
@@ -706,6 +813,9 @@ int main(void) {
     RUN(test_many_deadlines);
     RUN(test_pause_misuse);
     RUN(test_wake);
+    RUN(test_wait_limits);
+    RUN(test_cancel);
+    RUN(test_cancel_inside);
     RUN(test_without_loop);
     RUN(test_file);
     RUN(test_invalid_descriptor);

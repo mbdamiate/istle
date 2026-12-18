@@ -1,6 +1,6 @@
 # Status
 
-**Current phase:** none in progress. P29 Plugin gaps is done, on the branch `p29-plugin-gaps`, waiting for its merge.
+**Current phase:** none in progress. P29 Plugin gaps is done and merged.
 
 **Next step:** choose the next phase with the user, from *Istle Ideas* or Windows, and draft it in *Istle Roadmap*. No phase is drafted yet.
 

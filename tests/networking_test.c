@@ -401,9 +401,9 @@ static void test_cancel(void) {
                 "(define looker (start (fn () (connect \"localhost\" port))))"
                 "(define acceptor (start (fn () (accept (listen \"127.0.0.1\" 0)))))"
                 "(pause) (pause)"
-                "[(cancel reader) (cancel looker) (cancel acceptor)"
+                "[(cancel looker) (cancel acceptor) (kind-of (wait reader 20)) (cancel reader)"
                 " (kind-of (wait reader)) (kind-of (wait looker)) (kind-of (wait acceptor))]",
-                "[nil nil nil :cancelled :cancelled :cancelled]"));
+                "[nil nil :timed-out nil :cancelled :cancelled :cancelled]"));
     CHECK(next_descriptor() == used);
     istle_context_destroy(context);
     CHECK(settle());

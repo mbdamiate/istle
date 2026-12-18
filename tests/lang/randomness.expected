@@ -2,3 +2,7 @@ true
 [1 2 3 4 5 6]
 :float true true
 16 (buffer)
+true
+6 0.2836794602748579 (buffer 218 222 156 157)
+[:c :a :d :b] (3 1 2)
+[0 1 2 3 4 5 6 7 8 9]

@@ -123,22 +123,102 @@ static void test_buffers(void) {
     istle_context_destroy(context);
 }
 
+/* Evaluates the source and compares the last value, as text. */
+static bool gives(istle_context *context, const char *source, const char *expected) {
+    istle_value result;
+    const char *actual = "";
+    size_t length;
+    istle_scope scope = istle_scope_open(context);
+    if (evaluate(context, source, &result)) {
+        istle_get_string(context, istle_to_text(context, result), &actual, &length);
+    }
+    bool same = strcmp(actual, expected) == 0;
+    if (!same) {
+        fprintf(stderr, "got: %s\n", actual);
+    }
+    istle_scope_close(context, scope);
+    return same;
+}
+
+/* A seed gives the same values everywhere and always (ADR-036), as xoshiro256** gives them. */
+static void test_generators(void) {
+    istle_context *context = start();
+    CHECK(gives(context,
+                "(let (g (random-generator 42))"
+                "  [(random-integer 0 100 g) (random-integer 0 100 g) (random-float g)"
+                "   (random-buffer 10 g)"
+                "   (random-integer -9223372036854775808 9223372036854775807 g)])",
+                "[42 2 0.6800434110281394 (buffer 161 96 179 3 71 173 184 236 100 94)"
+                " 4975814793210974776]"));
+    CHECK(gives(context,
+                "[(random-buffer 3 (random-generator 0)) (random-buffer 3 (random-generator -1))]",
+                "[(buffer 180 242 117) (buffer 8 173 126)]"));
+    CHECK(gives(context, "(random-generator 1)", "<random-generator>"));
+    CHECK(gives(context, "(= (random-generator 1) (random-generator 1))", "false"));
+    CHECK(gives(context, "(random-buffer 0 (random-generator 1))", "(buffer)"));
+    istle_context_destroy(context);
+}
+
+static void test_shuffle(void) {
+    istle_context *context = start();
+    CHECK(gives(context, "(shuffle [1 2 3 4 5 6 7 8] (random-generator 1))", "[8 1 2 5 4 3 7 6]"));
+    CHECK(gives(context, "(shuffle '(a b c d) (random-generator 1))", "(c a d b)"));
+    CHECK(gives(context, "[(shuffle []) (shuffle '()) (shuffle [1]) (shuffle '(1))]",
+                "[[] () [1] (1)]"));
+
+    /* Each of the six orders of three elements comes up about as often as the others. */
+    static const char *const orders[] = {"[1 2 3]", "[1 3 2]", "[2 1 3]",
+                                         "[2 3 1]", "[3 1 2]", "[3 2 1]"};
+    int counts[6] = {0};
+    for (int i = 0; i < 3000; i++) {
+        istle_value result;
+        const char *text = "";
+        size_t length;
+        istle_scope scope = istle_scope_open(context);
+        CHECK(evaluate(context, "(shuffle [1 2 3])", &result));
+        istle_get_string(context, istle_to_text(context, result), &text, &length);
+        for (int j = 0; j < 6; j++) {
+            counts[j] += strcmp(text, orders[j]) == 0 ? 1 : 0;
+        }
+        istle_scope_close(context, scope);
+    }
+    for (int i = 0; i < 6; i++) { /* about 500 each, give or take 20 */
+        CHECK(counts[i] > 300 && counts[i] < 700);
+    }
+    istle_context_destroy(context);
+}
+
 static void test_faults(void) {
     istle_context *context = start();
-    static const char types[] =
-        "t:1:1: random-integer: expected two integers, the start and the end";
+    static const char types[] = "t:1:1: random-integer: expected two integers, the start and the "
+                                "end, and maybe a generator";
     CHECK(faults(context, "(random-integer 10)", types));
     CHECK(faults(context, "(random-integer 0 1.5)", types));
     CHECK(faults(context, "(random-integer 0 1 2)", types));
+    CHECK(faults(context, "(random-integer 0 1 (random-generator 1) 2)", types));
     static const char order[] = "t:1:1: random-integer: expected an end after the start";
     CHECK(faults(context, "(random-integer 3 3)", order));
-    CHECK(faults(context, "(random-integer 3 -3)", order));
-    CHECK(faults(context, "(random-float 1)", "t:1:1: random-float: expected no arguments"));
-    static const char size[] = "t:1:1: random-buffer: expected the number of bytes, zero or more";
+    CHECK(faults(context, "(random-integer 3 -3 (random-generator 1))", order));
+    static const char floats[] = "t:1:1: random-float: expected no arguments, or a generator";
+    CHECK(faults(context, "(random-float 1)", floats));
+    CHECK(faults(context, "(random-float (random-generator 1) 1)", floats));
+    static const char size[] =
+        "t:1:1: random-buffer: expected the number of bytes, zero or more, and maybe a generator";
     CHECK(faults(context, "(random-buffer)", size));
     CHECK(faults(context, "(random-buffer -1)", size));
     CHECK(faults(context, "(random-buffer 1.0)", size));
     CHECK(faults(context, "(random-buffer 1 2)", size));
+    CHECK(faults(context, "(random-buffer -1 (random-generator 1))", size));
+    static const char seed[] = "t:1:1: random-generator: expected an integer, the seed";
+    CHECK(faults(context, "(random-generator)", seed));
+    CHECK(faults(context, "(random-generator 1.5)", seed));
+    CHECK(faults(context, "(random-generator 1 2)", seed));
+    static const char shuffle[] =
+        "t:1:1: shuffle: expected a list or a vector, and maybe a generator";
+    CHECK(faults(context, "(shuffle)", "t:1:1: shuffle: expected at least 1 argument, got 0"));
+    CHECK(faults(context, "(shuffle \"abc\")", shuffle));
+    CHECK(faults(context, "(shuffle [1] 2)", shuffle));
+    CHECK(faults(context, "(shuffle [1] (random-generator 1) 2)", shuffle));
     istle_context_destroy(context);
 }
 
@@ -147,6 +227,8 @@ int main(void) {
     RUN(test_large_ranges);
     RUN(test_floats);
     RUN(test_buffers);
+    RUN(test_generators);
+    RUN(test_shuffle);
     RUN(test_faults);
     return test_report("randomness");
 }

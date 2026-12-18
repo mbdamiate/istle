@@ -356,6 +356,59 @@ static void test_connect_time_limit(void) {
 }
 #endif
 
+/* The other side reads the end, and can still answer. */
+static void test_close_writing(void) {
+    istle_context *context = start();
+    CHECK(gives(context,
+                "(define read-all (fn (connection received)"
+                "  (let (bytes (try (read connection)))"
+                "    (if bytes (read-all connection (buffer received bytes)) received))))"
+                "(define server (start (fn ()"
+                "  (let (connection (try (accept listener))"
+                "        request (try (read-all connection (buffer))))"
+                "    (write-all connection (buffer \"got \" (string request)))"
+                "    (close connection)))))"
+                "(define client (connect \"127.0.0.1\" port))"
+                "(write-all client (buffer \"hello\"))"
+                "[(close-writing client) (close-writing client)"
+                " (string (read-all client (buffer))) (kind-of (write client (buffer 1)))"
+                " (close client) (close-writing client) (wait server)]",
+                "[nil nil \"got hello\" :connection-closed nil nil nil]"));
+
+    /* With the functions of the system on the other side. */
+    int outside = connect_outside(context);
+    CHECK(gives(context, "(define accepted (accept listener)) (close-writing accepted)", "nil"));
+    char byte;
+    CHECK(recv(outside, &byte, 1, 0) == 0);
+    CHECK(send(outside, "x", 1, 0) == 1);
+    CHECK(gives(context, "(read accepted)", "(buffer \"x\")"));
+    close(outside);
+
+    CHECK(gives(context, "(close-writing)", "t:1:1: close-writing: expected a connection"));
+    CHECK(gives(context, "(close-writing listener)",
+                "t:1:1: close-writing: expected a resource of the type connection, got one of the "
+                "type listener"));
+    istle_context_destroy(context);
+}
+
+/* What a cancelled fiber held is released, even a lookup that goes on in its thread (ADR-035). */
+static void test_cancel(void) {
+    CHECK(settle());
+    istle_context *context = start();
+    int used = next_descriptor();
+    CHECK(gives(context,
+                "(define reader (start (fn () (read (connect \"127.0.0.1\" port)))))"
+                "(define looker (start (fn () (connect \"localhost\" port))))"
+                "(define acceptor (start (fn () (accept (listen \"127.0.0.1\" 0)))))"
+                "(pause) (pause)"
+                "[(cancel reader) (cancel looker) (cancel acceptor)"
+                " (kind-of (wait reader)) (kind-of (wait looker)) (kind-of (wait acceptor))]",
+                "[nil nil nil :cancelled :cancelled :cancelled]"));
+    CHECK(next_descriptor() == used);
+    istle_context_destroy(context);
+    CHECK(settle());
+}
+
 /* Closing the listener ends every accept, those that wait and those to come. */
 static void test_close_listener(void) {
     istle_context *context = start();
@@ -459,6 +512,8 @@ int main(void) {
     RUN(test_connect_time_limit);
 #endif
     RUN(test_close_listener);
+    RUN(test_close_writing);
+    RUN(test_cancel);
     RUN(test_faults);
     RUN(test_release);
     RUN(test_descriptor_limit);

@@ -531,6 +531,20 @@ The program ends when every fiber has ended. A channel passes values from one fi
 
 `send` pauses when the channel is full, so the fiber that sends never gets far ahead of the one that receives.
 
+`wait` can take a limit in milliseconds. When it runs out, `wait` gives an error of the kind `:timed-out` and the fiber goes on, unless `cancel` ends it. A cancelled fiber stops waiting, and its value is an error of the kind `:cancelled`:
+
+```lisp
+(define slow (start (fn () (do (sleep 1000) :done))))
+(print (get (error-data (wait slow 10)) :kind))
+(cancel slow)
+(print (get (error-data (wait slow)) :kind))
+```
+
+```output
+:timed-out
+:cancelled
+```
+
 ## 12. A complete program
 
 This program counts the words of a file and prints the five most common, with how many times each appears. It reads the path from the command line:

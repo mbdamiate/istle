@@ -344,7 +344,7 @@ The `files` plugin adds these functions.
 
 | Name | Meaning |
 | --- | --- |
-| `open-file` | `(open-file path mode)`: opens a file as a stream. The mode is `:read`, `:write` or `:append`, and `:read` when it is left out |
+| `open-file` | `(open-file path mode)`: opens a file as a stream. The mode is `:read`, `:write`, `:append`, `:create` or `:update`, and `:read` when it is left out |
 | `delete-file` | `(delete-file path)`: deletes a file and gives `nil` |
 | `file-exists?` | `(file-exists? path)`: whether there is a file at the path |
 | `list-directory` | `(list-directory path)`: a vector with the names in a directory, sorted by their bytes, without `.` and `..` |
@@ -352,6 +352,12 @@ The `files` plugin adds these functions.
 | `delete-directory` | `(delete-directory path)`: deletes an empty directory and gives `nil` |
 | `rename-file` | `(rename-file from to)`: gives a file or a directory another path, in the same file system, replacing a file that is there, and gives `nil` |
 | `file-details` | `(file-details path)`: a table with the `:kind` of a file, `:file`, `:directory` or `:other`, its `:size` in bytes and when it last `:modified`, in milliseconds since the start of 1970 |
+| `read-at` | `(read-at file position count)`: a buffer with up to as many bytes as the count, from a position counted in bytes from zero; fewer only at the end of the file, and `nil` when there are none |
+| `write-at` | `(write-at file position buffer)`: writes the whole buffer at a position, and gives `nil` |
+| `resize-file` | `(resize-file file size)`: cuts a file to a size in bytes, or fills it with zeros up to it, and gives `nil` |
+| `persist-file` | `(persist-file file)`: pauses until everything written to the file so far is on the disk, where it survives a loss of power, and gives `nil` |
+| `persist-directory` | `(persist-directory path)`: pauses until the names in a directory are on the disk, and gives `nil` |
+| `lock-file` | `(lock-file file)`: takes the lock of a file, which only one open file can have at a time, and gives `nil` |
 
 ```lisp
 (define copy
@@ -379,13 +385,44 @@ This one writes a file in the current directory and reads it back:
 false
 ```
 
+This one keeps a log in which every record ends in a new line. It drops the last record, cut short by a loss of power, and adds another that will survive one (ADR-037):
+
+```lisp
+(try (write-all (try (open-file "log.txt" :create)) (buffer "first\nsecond\nthi")))
+
+(define whole-records
+  (fn (bytes)
+    (loop (end 0)
+      (let (next (position-of bytes (buffer "\n") end))
+        (if next (again (+ next 1)) end)))))
+
+(let (log (try (open-file "log.txt" :append)))
+  (try (lock-file log))
+  (try (resize-file log (whole-records (try (read-all (try (open-file "log.txt")))))))
+  (try (write-all log (buffer "third\n")))
+  (try (persist-file log))
+  (try (persist-directory ".")))
+
+(print (read-at (try (open-file "log.txt")) 6 12))
+(try (delete-file "log.txt"))
+```
+
+```output
+(buffer "second\nthird")
+```
+
 - The errors have the kinds `:not-found`, also for a path through something that is not a directory, `:permission-denied`, `:is-directory`, `:already-exists`, `:not-empty` and `:invalid-path`, for a path with a null byte. Anything else gives a kind named after what failed, such as `:open-failed` or `:rename-failed`. Their context has the `:path`.
 - `file-details` follows links, so it describes the file that a link points to. A name in a directory that is not valid UTF-8 gives `:invalid-text` in `list-directory`.
-- `:write` creates the file, or removes what it had. `:append` creates it if needed and writes at the end. Any other mode is a fault.
+- `:write` creates the file, or removes what it had. `:append` creates it if needed and writes at the end. `:create` creates it to write, and gives `:already-exists` if it is there. `:update` opens a file that is there to read and write from its start, and removes nothing. Any other mode is a fault.
 - A path is a string. When it is relative, it starts at the directory where the program was run, not at that of its source.
 - A file is closed when nothing refers to it anymore. Use `close` to do it earlier, or to see an error of closing.
 - The streams of files give `:read-failed`, `:write-failed` and `:close-failed`, with the `:path` in their context too.
 - `file-exists?` never gives an error, which would count as true. It gives false for directories and for what cannot be reached. The file can be gone right after it, so prefer to open the file and handle `:not-found`.
+- `read-at`, `write-at` and `resize-file` do not move the place where `read` and `write` go on. `write-at` can write past the end, which leaves zeros between. They fault when the mode does not allow them, and so does `write-at` on a file open with `:append`, which only grows at its end.
+- `persist-file` holds back only the fiber that calls it. Fibers that call it at once on the same open file share their trips to the disk, so many small writes cost little more than one. It covers what `write` and `write-at` already took, not what another fiber writes later.
+- When `persist-file` gives `:persist-failed` because the disk failed, some of what was written may be lost, and every later call on that open file gives the same error. Open the file again and check what it has.
+- A new, renamed or deleted file survives a loss of power only after `persist-directory` on its directory.
+- `lock-file` never waits: when another open file has the lock, in this program or in another, it gives `:already-locked`. The lock ends when the file is closed or the program ends. It only keeps out those that ask for it too, and some network file systems do not support it.
 - A file is written `<file>`.
 
 ## Fibers

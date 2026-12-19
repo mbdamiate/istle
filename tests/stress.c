@@ -874,6 +874,50 @@ static void test_processes(void) {
     CHECK(count_descriptors() == before);
 }
 
+/*
+ * A log that many fibers write to at once, each one waiting for the disk, while others cut a second
+ * file, write at its positions and leave in the middle of a wait.
+ */
+static void test_durable_log(void) {
+    int before = count_descriptors();
+    istle_context *context = start();
+    CHECK(gives(context,
+                "(define log (open-file \"log\" :append))"
+                "(define save (fn (n) (do (try (write-all log (buffer (text-of n) \"\\n\")))"
+                "  (persist-file log))))"
+                "(define writer (fn (n) (do (each (fn (i) (save (+ (* n 20) i))) (range 0 20)) n)))"
+                "(define writers (map (fn (n) (start writer n)) (range 0 500)))"
+                "(define errors (filter (fn (fiber) (error? (wait fiber))) writers))"
+                "(length errors)",
+                "0"));
+    CHECK(gives(context,
+                "(define lines (split (string (read-all (open-file \"log\"))) \"\\n\"))"
+                "(define numbers (sort < (map number (filter (fn (line) (not (empty? line))) "
+                "lines))))"
+                "(= numbers (range 0 10000))",
+                "true"));
+    CHECK(gives(context,
+                "(define pages (open-file \"pages\" :create)) (close pages)"
+                "(define pages (open-file \"pages\" :update))"
+                "(define page (fn (n) (do (write-at pages (* n 8) (buffer \"page\" 0 0 0 "
+                "(remainder n 256))) (persist-file pages))))"
+                "(define fibers (map (fn (n) (start page n)) (range 0 2000)))"
+                "(pause)"
+                "(each (fn (n) (cancel (get fibers n))) (range 0 1000))"
+                "(each wait (map (fn (n) (get fibers n)) (range 1000 2000)))"
+                "(define right? (fn (n) (= (read-at pages (* n 8) 8)"
+                "  (buffer \"page\" 0 0 0 (remainder n 256)))))"
+                "[(length (filter right? (range 0 2000))) (resize-file pages 4000)"
+                " (get (file-details \"pages\") :size)]",
+                "[2000 nil 4000]"));
+    istle_context_destroy(context);
+    for (int i = 0; i < 3000 && count_descriptors() != before; i++) {
+        usleep(10000);
+    }
+    CHECK(count_descriptors() == before);
+    CHECK(unlink("log") == 0 && unlink("pages") == 0);
+}
+
 #define RUN_SHOWING_TIME(test)                                                                     \
     do {                                                                                           \
         time_t before = time(NULL);                                                                \
@@ -920,6 +964,7 @@ int main(void) {
     RUN_SHOWING_TIME(test_http);
     RUN_SHOWING_TIME(test_tls);
     RUN_SHOWING_TIME(test_processes);
+    RUN_SHOWING_TIME(test_durable_log);
     CHECK(rmdir(directory) == 0); /* each test leaves it empty */
     return test_report("stress");
 }

@@ -620,4 +620,4 @@ To try it without a file of your own, this version writes one first and passes i
 1 in
 ```
 
-From here, *Istle Reference* lists every special form and built-in function, including those this tutorial left out: networking, HTTP, TLS, JSON, dates, randomness and child processes.
+From here, *Istle Reference* lists every special form and built-in function, including those this tutorial left out: networking, HTTP, TLS, JSON, binary data, dates, randomness and child processes.

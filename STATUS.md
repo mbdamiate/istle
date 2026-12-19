@@ -1,8 +1,8 @@
 # Status
 
-**Current phase:** none in progress. P30 Durable files is done and merged.
+**Current phase:** none in progress. P31 Binary data is done; its pull request, from the branch `p31-binary-data`, waits for the merge.
 
-**Next step:** choose the next phase with the user, from *Istle Ideas* or Windows, and draft it in *Istle Roadmap*. No phase is drafted yet. When P30 was chosen, checksums (*Identifiers and fast hashes*) and *Binary formats* were suggested as the phase after it, since the event store needs both.
+**Next step:** merge it once CI is green, then choose the next phase with the user, from *Istle Ideas* or Windows, and draft it in *Istle Roadmap*. No phase is drafted yet. *An event store* now has the durable files and the checksums it needs, and only *Repeating timers* is left of what it depends on.
 
 **Pending decisions:**
 

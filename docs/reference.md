@@ -779,6 +779,92 @@ This function answers a request whose body is JSON with a greeting, or explains 
 - `json-of` writes `nil`, booleans, integers, floats, strings, vectors, lists and tables, and keywords as strings with their name. Keys must be strings or keywords, and are written sorted by their bytes, with no spaces. A float is written with `.` or `e`, so that it reads back as a float.
 - Writing any other value, any other key, a table where a keyword and a string give the same key, or nesting deeper than 512 levels, is a fault.
 
+## Binary data
+
+The `binary` plugin adds these functions, written in C. ADR-038 in *Istle ADRs* explains their choices.
+
+| Name | Meaning |
+| --- | --- |
+| `parse-binary` | `(parse-binary format buffer start)`: the table that the bytes stand for, from a position on. The start is optional and defaults to 0 |
+| `binary-of` | `(binary-of format table)`: a buffer with the table written as bytes |
+| `binary-size` | `(binary-size format table)`: how many bytes the table takes. The table is optional when the format has a fixed size |
+| `checksum` | `(checksum buffer previous)`: the CRC-32C of the bytes, an integer from 0 to 4294967295. The previous one, optional, is that of the bytes that come before them |
+
+A format is a vector with the name of each field, a keyword, followed by its type:
+
+| Type | Value |
+| --- | --- |
+| `:integer-8` `:integer-16` `:integer-32` `:integer-64` | An integer with sign, of as many bits |
+| `:unsigned-8` `:unsigned-16` `:unsigned-32` `:unsigned-64` | An integer without sign |
+| `:float-32` `:float-64` | A float |
+| `[:buffer size]` | A buffer of as many bytes |
+| `[:string size]` | A string of as many bytes |
+| `[:repeat count type]` | A vector with as many values of a type |
+| `[:record format]` | A table, described by a format of its own |
+
+This program writes two readings of a sensor, one after the other, and reads them back:
+
+```lisp
+(define reading
+  [:sensor :unsigned-16
+   :length :unsigned-8
+   :place [:string :length]
+   :values [:repeat 2 :float-32]])
+
+(define bytes
+  (buffer (binary-of reading (table :sensor 7 :place "roof" :values [21.5 22.0]))
+          (binary-of reading (table :sensor 260 :place "yard" :values [18.25 17.0]))))
+
+(define show-readings
+  (fn (position)
+    (when (< position (length bytes))
+      (let (value (try (parse-binary reading bytes position)))
+        (print (get value :sensor) (get value :place) (get value :values))
+        (show-readings (+ position (binary-size reading value)))))))
+
+(print (length bytes))
+(show-readings 0)
+```
+
+```output
+30
+7 roof [21.5 22.0]
+260 yard [18.25 17.0]
+```
+
+A checksum kept beside a record finds damage to it:
+
+```lisp
+(define record [:checksum :unsigned-32 :length :unsigned-32 :body [:buffer :length]])
+
+(define whole?
+  (fn (bytes)
+    (let (value (parse-binary record bytes))
+      (if (error? value) false (= (get value :checksum) (checksum (get value :body)))))))
+
+(define body (buffer "paid"))
+(define bytes (binary-of record (table :checksum (checksum body) :body body)))
+
+(print (whole? bytes))
+(print (whole? (buffer (slice bytes 0 11) "n")))
+(print (parse-binary record (slice bytes 0 10)))
+```
+
+```output
+true
+false
+(error :incomplete-binary "the bytes end before the value does" (table :position 8))
+```
+
+- The most significant byte of a number comes first. The suffix `-little` puts the least significant one first, as in `:unsigned-32-little`; the types of 8 bits do not have it.
+- A size or a count is an integer, or the name of an earlier field of the same format that holds an integer. `binary-of` writes that field itself, so the table can leave it out. When the table has it, it must be the real one, or it is a fault. Fields that share a size must agree on it.
+- `parse-binary` ignores the bytes after the value. To read the next one, add the `binary-size` of this one to the position.
+- `parse-binary` gives two kinds of error, with the `:position` in the buffer in their context. `:incomplete-binary` means that the bytes end before the value does: read more, or drop what was cut short. `:invalid-binary` means that they stand for no value: text that is not valid UTF-8, an unsigned integer beyond 9223372036854775807, a float that is infinite or not a number, or a negative size.
+- A format that is not valid, a position outside the buffer, a field that the table does not have and a value that its type cannot hold are faults. A float field takes only floats, and an integer one only integers. What a table has besides the fields of the format is left out.
+- `:float-32` rounds to the nearest float of 32 bits, so `0.1` reads back as `0.10000000149011612`.
+- `:repeat` does not take a type that can take no bytes, such as a buffer whose size is in another field. Put it in a `:record` together with its size. Types nest up to 512 levels.
+- A checksum finds damage by accident. It protects nothing from someone who changes the bytes on purpose, who can compute it again.
+
 ## HTTP
 
 The `http` plugin adds these functions, written in Istle over `networking` and `text`. ADR-028 in *Istle ADRs* explains their choices.

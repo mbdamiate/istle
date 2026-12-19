@@ -29,6 +29,7 @@ istle_init istle_prelude_init;
 istle_init istle_sequences_init;
 istle_init istle_text_init;
 istle_init istle_json_init;
+istle_init istle_binary_init;
 istle_init istle_http_init;
 istle_init istle_tls_init;
 istle_init istle_system_init;
@@ -46,6 +47,7 @@ static istle_context *start(void) {
           istle_plugin_load(context, istle_sequences_init) == ISTLE_OK &&
           istle_plugin_load(context, istle_text_init) == ISTLE_OK &&
           istle_plugin_load(context, istle_json_init) == ISTLE_OK &&
+          istle_plugin_load(context, istle_binary_init) == ISTLE_OK &&
           istle_plugin_load(context, istle_http_init) == ISTLE_OK &&
           istle_plugin_load(context, istle_tls_init) == ISTLE_OK &&
           istle_plugin_load(context, istle_system_init) == ISTLE_OK);
@@ -268,6 +270,36 @@ static void test_large_json(void) {
               "(list (> (length text) 8000000) (length back) (= (json-of back) text)"
               "  (get (get (get back 59999) \"address\") \"number\") (has? (get back 0) \"note\"))",
               "(true 60000 true 59999 true)"));
+    istle_context_destroy(context);
+}
+
+/* Two hundred thousand records with checksums, written one by one and read back from one buffer. */
+static void test_binary_records(void) {
+    istle_context *context = start();
+    CHECK(gives(
+        context,
+        "(define format [:checksum :unsigned-32 :length :unsigned-32 :body [:buffer :length]])"
+        "(define body (fn (n) (buffer \"event number \" (text-of n))))"
+        "(define record (fn (n) (binary-of format"
+        "  (table :checksum (checksum (body n)) :body (body n)))))"
+        "(define bytes (join (map record (range 0 200000)) (buffer)))"
+        "(define read-records (fn (bytes)"
+        "  (loop (position 0 count 0)"
+        "    (let (value (if (< position (length bytes)) (parse-binary format bytes position)))"
+        "      (if (if (error? value) false (if value (= (get value :checksum) (checksum (get "
+        "value :body)))))"
+        "        (again (+ position (binary-size format value)) (+ count 1))"
+        "        (list position count))))))"
+        "(list (length bytes) (read-records bytes)"
+        "  (read-records (slice bytes 0 (- (length bytes) 1))))",
+        "(5288890 (5288890 200000) (5288863 199999))"));
+    CHECK(gives(context,
+                "(define format [:count :unsigned-32 :numbers [:repeat :count :integer-64-little]])"
+                "(define bytes (binary-of format (table :numbers (range 0 1000000))))"
+                "(define value (parse-binary format bytes))"
+                "(list (length bytes) (= (binary-of format value) bytes)"
+                "  (get (get value :numbers) 999999))",
+                "(8000004 true 999999)"));
     istle_context_destroy(context);
 }
 
@@ -950,6 +982,7 @@ int main(void) {
     RUN_SHOWING_TIME(test_close);
     RUN_SHOWING_TIME(test_large_text);
     RUN_SHOWING_TIME(test_large_json);
+    RUN_SHOWING_TIME(test_binary_records);
     RUN_SHOWING_TIME(test_connections);
     RUN_SHOWING_TIME(test_large_connections);
     RUN_SHOWING_TIME(test_channel_chain);

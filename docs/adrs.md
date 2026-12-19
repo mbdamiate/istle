@@ -841,6 +841,35 @@ A function that moves the position of a stream would need fewer names, but fiber
 - A new file survives a loss of power only after both `persist-file` and `persist-directory` on its directory.
 - Some network file systems do not support locks, or keep them only within one machine.
 
+## ADR-038 — Binary data: formats as values, and checksums
+
+**Status:** Accepted
+
+**Context.** Protocols, file formats and logs keep numbers and text in bytes at fixed places. Istle reads one byte of a buffer at a time and has no operations on bits, so a program can neither write an integer of 32 bits nor read a float, nor notice that a record was damaged. The bytes come from outside the program, and may be cut short, corrupted or made to do harm.
+
+**Decision.** The `binary` plugin, written in C and always loaded by the `istle` executable, offers `parse-binary`, `binary-of`, `binary-size` and `checksum`.
+
+- **Formats are data.** A format is a vector of names, which are keywords, each followed by its type, such as `[:count :unsigned-16 :name [:string 8]]`. The same format reads a table from a buffer and writes a buffer from a table. It needs no new syntax, and a program can build one. It is checked at each call.
+- **Numbers.** Integers with and without sign of 8, 16, 32 and 64 bits, and floats of 32 and 64, in big-endian order. The suffix `-little` gives the other order to those of more than a byte, so that a format can mix both. Big-endian is the order of network protocols, and the bytes of unsigned integers then sort as their values do, which helps indexes.
+- **Compound types.** `[:buffer size]`, `[:string size]`, with the size in bytes, `[:repeat count type]`, which gives a vector, and `[:record format]`, which gives a table. A size or a count is an integer or the name of an earlier field of the same format that holds an integer.
+- **Sizes fill themselves in.** `binary-of` writes the fields that others use as their size from the real ones. A table that has another value there is a fault, so a table that was read can be written back as it is.
+- **The end of a value.** `parse-binary` starts at an optional position and ignores what follows the value. `binary-size` gives how many bytes a value takes, which leads to the next one, or how many any value takes when the format has a fixed size. Giving the value and its end together would complicate every use.
+- **Errors.** Bytes that end too soon give `:incomplete-binary`, so that a program can read more or cut a log back. Bytes that stand for no value of Istle give `:invalid-binary`: text that is not UTF-8, an unsigned integer beyond 64 bits with sign, a float that is infinite or not a number, and a negative size. Both have the `:position` in their context.
+- **Faults.** A malformed format, a missing field and a value that its type cannot hold are faults, because the program made them (ADR-014).
+- **Sizes from outside.** A size is compared with the bytes left before anything is allocated. `:repeat` refuses a type that can take no bytes at all, since then the bytes would not limit how many elements a count asks for.
+- **Checksum.** `(checksum buffer previous)` gives the CRC-32C of a buffer as an integer, and goes on from the one of earlier pieces. It is kept apart from formats, so that the program decides which bytes it covers. It is made for finding damage in storage, and needs little code. The CRC-32 of gzip and PNG finds somewhat fewer errors, and xxHash is faster but promises nothing about short bursts of errors.
+
+One function for each type and position would be simpler in C, but each program would compute positions by hand, twice: to read and to write.
+
+**Consequences.**
+
+- The name of a field that holds a size appears twice in a format, and the size must come before what it measures.
+- Fields of less than a byte, optional fields, variants chosen by another field, integers of variable length and alignment wait for a need.
+- A matrix whose rows have a size read from the bytes cannot be a `:repeat` inside another; a program reads its elements as one `:repeat`.
+- Writing a float in 32 bits rounds it, so it may not read back as the same one.
+- A checksum protects from accidents, not from someone who changes the bytes on purpose, who can compute it again.
+- If measurements show that checking the format at each call costs too much, a prepared format can come later without changing programs.
+
 ## Open questions
 
 - [ ] The language's name. Decided: Istle, after a plant fibre (a nod to cooperative fibers); source files use the .ist extension and C symbols the istle_ prefix.

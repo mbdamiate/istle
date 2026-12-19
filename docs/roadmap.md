@@ -39,6 +39,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P28 Memory | P27, ADR-034 | **Done (2026-12-16)** |
 | P29 Plugin gaps | P28, ADR-035, ADR-036 | **Done (2026-12-18)** |
 | P30 Durable files | P29, ADR-037 | **Done (2026-12-19)** |
+| P31 Binary data | P30, ADR-038 | **Done (2026-12-19)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -553,6 +554,26 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 - `make stress`, `make fuzz` and `make tidy` pass, the fuzzer with cases for the new functions.
 
 No test cuts the power: they check that the system is asked, and what happens when it fails.
+
+## P31 Binary data
+
+**Goal:** read and write binary structures, and notice when they are damaged, as the idea of an event store needs (ADR-038).
+
+**Scope,** all in a new plugin, `binary`:
+
+- `parse-binary` and `binary-of` read and write a table as a format describes it: integers and floats in both orders of bytes, buffers, strings, repeated values and records inside records.
+- `binary-size` gives how many bytes a value takes.
+- `checksum` gives the CRC-32C of a buffer, whole or in pieces.
+- `include/istle.h` does not change, and the ABI stays at 3.
+- Left out: UUIDs, hashes for tables, fields of less than a byte, optional fields, variants, integers of variable length, alignment, and the event store itself.
+
+**Done when:**
+
+- Every type is read and written in both orders, checked against fixed bytes, and what is written reads back as itself.
+- `checksum` gives the published values, whole and in pieces.
+- A log whose last record was cut short, or has a byte changed, is noticed when it is opened again, cut back, and goes on receiving records.
+- Random bytes never cause a fault in a valid format, and a huge size allocates nothing.
+- `make stress`, `make fuzz` and `make tidy` pass, the fuzzer with cases for the new functions.
 
 ## Draft phases
 

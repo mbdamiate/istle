@@ -1,0 +1,71 @@
+; A log of records, each with its checksum and its size, that is opened again after its last record
+; was cut short, and then after a byte of it changed (ADR-038).
+(define header [:checksum :unsigned-32 :length :unsigned-32])
+(define covered [:length :unsigned-32 :body [:string :length]])
+(define record [:checksum :unsigned-32 :length :unsigned-32 :body [:string :length]])
+
+(define path "events.log")
+
+; The checksum covers the size too, so that a damaged size is noticed.
+(define record-bytes
+  (fn (body)
+    (binary-of record (table :body body
+                             :checksum (checksum (binary-of covered (table :body body)))))))
+
+; The record at a position, or an error, also when the checksum is of other bytes.
+(define record-at
+  (fn (bytes position)
+    (let (value (try (parse-binary record bytes position))
+          end (+ position (binary-size record value)))
+      (if (= (get value :checksum) (checksum (slice bytes (+ position 4) end)))
+        value
+        (error :damaged "the checksum does not match" (table :position position))))))
+
+; Reads the records, cuts the file back to the last good one, and gives what it found.
+(define recover
+  (fn (file)
+    (let (bytes (try (read-all (try (open-file path)))))
+      (loop (position 0 bodies [])
+        (if (= position (length bytes))
+          (list :whole bodies)
+          (let (value (record-at bytes position))
+            (if (error? value)
+              (do (try (resize-file file position))
+                  (list (get (error-data value) :kind) bodies))
+              (again (+ position (binary-size record value))
+                     (append bodies (get value :body))))))))))
+
+(define add
+  (fn (file body)
+    (do (try (write-all file (record-bytes body)))
+        (try (persist-file file)))))
+
+(let (file (try (open-file path :create)))
+  (try (add file "opened"))
+  (try (add file "paid"))
+  (try (add file "shipped")))
+
+(print (binary-size header))
+
+; A loss of power leaves the last record without its end.
+(let (file (try (open-file path :append)))
+  (try (resize-file file (- (get (file-details path) :size) 3)))
+  (print (try (recover file)))
+  (try (add file "returned"))
+  (print (try (recover file))))
+
+; The disk changes one byte of the last record.
+(try (write-at (try (open-file path :update)) (- (get (file-details path) :size) 1) (buffer "D")))
+(let (file (try (open-file path :append)))
+  (print (try (recover file)))
+  (try (add file "closed"))
+  (print (try (recover file))))
+
+; It changes its size, to one that the file does not reach.
+(let (last (- (get (file-details path) :size) (binary-size record (table :checksum 0 :body "closed"))))
+  (try (write-at (try (open-file path :update)) (+ last 4) (buffer 127))))
+(let (file (try (open-file path :append)))
+  (print (try (recover file)))
+  (print (try (recover file))))
+
+(try (delete-file path))

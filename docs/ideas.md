@@ -270,7 +270,7 @@ DNS queries, UDP and Unix sockets, which the `networking` plugin does not have.
 
 ### Identifiers and fast hashes
 
-UUIDs, and hashes that are fast but not for cryptography, as a plugin, among them checksums such as CRC32 or xxHash that find a record cut short or corrupted in a file.
+UUIDs, and hashes that are fast but not for cryptography, such as xxHash, as a plugin. The checksum of ADR-038 finds damage in a record, but is no good as a hash.
 
 ### Arguments and the environment
 
@@ -295,10 +295,6 @@ Knowing when a file or a directory changes, with kqueue and inotify, as a stream
 ### Archives
 
 Reading and writing tar and zip files.
-
-### Binary formats
-
-Reading and writing binary structures described in Istle, for protocols and file formats.
 
 ### Clients of databases
 
@@ -329,6 +325,10 @@ A search path, names with a prefix or another name, exporting again a name broug
 ### More from files
 
 Permissions, owners, the times of a file other than its last change, locks that several programs share and waiting for a lock, which P10, P22 and P30 left out.
+
+### More from binary data
+
+Fields of less than a byte, optional fields, variants chosen by another field, integers of variable length, alignment, a format prepared once for many calls, and the CRC-32 of gzip and PNG, which P31 left out (ADR-038).
 
 ### Files mapped in memory
 
@@ -518,7 +518,7 @@ A server in the spirit of Redis, with fibers and channels, to measure Istle on a
 
 ### An event store
 
-A database of events for applications with event sourcing and event-driven architecture: a log that only grows, kept in segments, with a stream of events for each entity, writes that check the version they expect, reads from a position, and subscriptions over channels (ADR-025). Projections and snapshots would build state from events, and keep the history of any moment. Later, followers would copy the log of a leader, and Raft would choose the leader and confirm each write on most nodes. Its logic would be written in Istle, and only what measurements show to be slow in C, such as writing the log, encoding events and the index. It depends on *Binary formats*, *Identifiers and fast hashes* and *Repeating timers*, builds on the durable files of ADR-037 and the limits of time and cancelling of fibers of ADR-035, and could use *Files mapped in memory*, *Compression* and *Fibers across processes*.
+A database of events for applications with event sourcing and event-driven architecture: a log that only grows, kept in segments, with a stream of events for each entity, writes that check the version they expect, reads from a position, and subscriptions over channels (ADR-025). Projections and snapshots would build state from events, and keep the history of any moment. Later, followers would copy the log of a leader, and Raft would choose the leader and confirm each write on most nodes. Its logic would be written in Istle, and only what measurements show to be slow in C, such as writing the log, encoding events and the index. It depends on *Repeating timers*, and on *Identifiers and fast hashes* if events have UUIDs, builds on the durable files of ADR-037, the binary data and checksums of ADR-038 and the limits of time and cancelling of fibers of ADR-035, and could use *Files mapped in memory*, *Compression* and *Fibers across processes*.
 
 ### A queue of jobs
 

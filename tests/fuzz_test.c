@@ -36,6 +36,7 @@ istle_init istle_prelude_init;
 istle_init istle_sequences_init;
 istle_init istle_text_init;
 istle_init istle_json_init;
+istle_init istle_binary_init;
 istle_init istle_networking_init;
 istle_init istle_http_init;
 istle_init istle_tls_init;
@@ -382,6 +383,7 @@ static istle_context *create_context(bool tree_walker, bool with_randomness) {
             istle_plugin_load(context, istle_sequences_init) == ISTLE_OK &&
             istle_plugin_load(context, istle_text_init) == ISTLE_OK &&
             istle_plugin_load(context, istle_json_init) == ISTLE_OK &&
+            istle_plugin_load(context, istle_binary_init) == ISTLE_OK &&
             istle_plugin_load(context, istle_dates_init) == ISTLE_OK &&
             (!with_randomness || istle_plugin_load(context, istle_randomness_init) == ISTLE_OK) &&
             istle_global_define(context, "standard-output", istle_resource(context, &type, NULL)) ==
@@ -542,6 +544,10 @@ static const char *const functions[] = {
     "close",
     "parse-json",
     "json-of",
+    "parse-binary",
+    "binary-of",
+    "binary-size",
+    "checksum",
     "upper-case",
     "lower-case",
     "trim",
@@ -606,6 +612,10 @@ static const char *const arguments[] = {
     "(random-generator 7)",
     "(start receive (channel))",
     "(start pause)",
+    "[:a :unsigned-8 :b [:buffer :a]]",
+    "[:a :integer-16-little :b [:repeat 2 :float-32]]",
+    "(table :b (buffer 1 2))",
+    "(table :a 1 :b [1.5 2.5])",
 };
 
 /* Writes a call such as (put v1 2 v3), with arguments that are often those of the function. */
@@ -632,9 +642,25 @@ static void keep(istle_context *context, size_t index, istle_value value, struct
     *text = core_to_text(value->value);
 }
 
+/*
+ * wait with a limit of at most a few milliseconds: any integer can be the limit, and one such as a
+ * time would wait for thousands of years for a fiber that never ends.
+ */
+static const char short_wait[] =
+    "(define whole-wait wait)"
+    "(define wait (fn ((rest all))"
+    "  (if (= (length all) 1) (whole-wait (get all 0))"
+    "    (if (= (length all) 2)"
+    "      (let (limit (get all 1))"
+    "        (whole-wait (get all 0)"
+    "          (if (= (type-of limit) :integer) (remainder limit 10) limit)))"
+    "      (whole-wait)))))";
+
 /* A value never changes, whatever is made from it, so its text stays the same. */
 static void run_calls(bool verbose) {
     istle_context *context = create_context(false, true);
+    require(istle_evaluate(context, "wait", short_wait, sizeof short_wait - 1, NULL) == ISTLE_OK,
+            "cannot limit wait");
     struct value texts[VALUES];
     for (size_t i = 0; i < VALUES; i++) {
         texts[i] = core_nil();
@@ -893,6 +919,105 @@ static void run_json(void) {
     require(istle_get_keyword(context, result, &kind) == ISTLE_OK &&
                 (strcmp(kind, "invalid-json") == 0 || strcmp(kind, "same") == 0),
             "a JSON value was not read back as itself");
+    istle_context_destroy(context);
+}
+
+/* --- Binary data --- */
+
+/* Adds text to a source, which always has room for it. */
+static void add_text(char *source, size_t size, const char *text) {
+    size_t length = strlen(source);
+    require(length + strlen(text) < size, "a source is too long");
+    snprintf(source + length, size - length, "%s", text);
+}
+
+/* Writes a valid format. Its sizes are small integers, or in the field before. */
+static void add_format(char *source, size_t size, size_t depth) {
+    static const char *const numbers[] = {
+        ":integer-8",         ":integer-16",         ":integer-32",         ":integer-64",
+        ":unsigned-8",        ":unsigned-16",        ":unsigned-32",        ":unsigned-64",
+        ":float-32",          ":float-64",           ":integer-16-little",  ":integer-32-little",
+        ":integer-64-little", ":unsigned-16-little", ":unsigned-32-little", ":unsigned-64-little",
+        ":float-32-little",   ":float-64-little",
+    };
+    static const char *const sizes[] = {":integer-8", ":unsigned-8", ":unsigned-16",
+                                        ":unsigned-32-little", ":integer-64"};
+    add_text(source, size, "[");
+    for (size_t i = 0, count = below(4) + 1; i < count; i++) {
+        char text[128];
+        const char *number = numbers[below(sizeof numbers / sizeof numbers[0])];
+        char length[24];
+        snprintf(length, sizeof length, "%zu", below(5));
+        if (below(2) == 0) {
+            snprintf(text, sizeof text, ":n%zu %s ", i, sizes[below(sizeof sizes / sizeof *sizes)]);
+            add_text(source, size, text);
+            snprintf(length, sizeof length, ":n%zu", i);
+        }
+        size_t choice = below(depth > 0 ? 5 : 3);
+        if (choice == 0) {
+            snprintf(text, sizeof text, ":f%zu %s ", i, number);
+        } else if (choice == 1) {
+            snprintf(text, sizeof text, ":f%zu [%s %s] ", i, below(2) == 0 ? ":buffer" : ":string",
+                     length);
+        } else if (choice == 2) {
+            snprintf(text, sizeof text, ":f%zu [:repeat %s %s] ", i, length, number);
+        } else if (choice == 3) {
+            snprintf(text, sizeof text, ":f%zu [:record ", i);
+        } else {
+            /* The first field makes sure that the record takes some bytes. */
+            snprintf(text, sizeof text,
+                     ":f%zu [:repeat %s [:record [:first :unsigned-8 :rest"
+                     " [:record ",
+                     i, length);
+        }
+        add_text(source, size, text);
+        if (choice >= 3) {
+            add_format(source, size, depth - 1);
+            add_text(source, size, choice == 3 ? "] " : "]]]] ");
+        }
+    }
+    add_text(source, size, "]");
+}
+
+/*
+ * Random bytes read with a random format: they give a value or one of two errors, never a fault. A
+ * value written back gives the same bytes, and as many as binary-size says.
+ */
+static void run_binary(void) {
+    istle_context *context = istle_context_create(NULL);
+    require(istle_plugin_load(context, istle_binary_init) == ISTLE_OK &&
+                istle_plugin_load(context, istle_text_init) == ISTLE_OK,
+            "cannot load binary");
+    char bytes[256];
+    size_t length = below(sizeof bytes + 1);
+    bool small = below(4) > 0; /* small numbers make sizes that the bytes can hold */
+    for (size_t i = 0; i < length; i++) {
+        bytes[i] = (char)(small ? below(3) : next_random());
+    }
+    char source[8192] = "(define format ";
+    add_format(source, sizeof source, 2);
+    add_text(source, sizeof source,
+             ")(let (value (parse-binary format bytes 0))"
+             "  (if (error? value) (get (error-data value) :kind)"
+             "    (let (written (binary-of format value))"
+             "      (if (= written (slice bytes 0 (length written)))"
+             "        (if (= (binary-size format value) (length written)) :same :size)"
+             "        :different))))");
+    istle_value result;
+    const char *kind = "";
+    require(istle_global_define(context, "bytes", istle_buffer(context, bytes, length)) == ISTLE_OK,
+            "cannot define");
+    if (istle_evaluate(context, "binary", source, strlen(source), &result) != ISTLE_OK) {
+        fprintf(stderr, "%s\n%s\n", source, istle_fault_message(context));
+        require(false, "a valid format faulted");
+    }
+    bool good = istle_get_keyword(context, result, &kind) == ISTLE_OK &&
+                (strcmp(kind, "invalid-binary") == 0 || strcmp(kind, "incomplete-binary") == 0 ||
+                 strcmp(kind, "same") == 0);
+    if (!good) {
+        fprintf(stderr, "%s\n%s\n", source, kind);
+        require(false, "a value was not written back as its bytes");
+    }
     istle_context_destroy(context);
 }
 
@@ -1297,6 +1422,7 @@ static void run_seed(uint64_t seed, bool verbose) {
         for (int i = 0; i < 10; i++) {
             core_release_object(NULL, run_value());
             run_json();
+            run_binary();
         }
         run_http();
         run_tls();

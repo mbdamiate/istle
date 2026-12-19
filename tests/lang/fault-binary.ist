@@ -1,0 +1,4 @@
+; Writing a value that its type cannot hold is a fault, because the program built it.
+(print (binary-of [:level :unsigned-8] (table :level 255)))
+(print (binary-of [:level :unsigned-8] (table :level 256)))
+(print "not reached")

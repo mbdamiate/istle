@@ -1,6 +1,6 @@
 # Status
 
-**Current phase:** none in progress. P30 Durable files is done, in the pull request of the branch `p30-durable-files`.
+**Current phase:** none in progress. P30 Durable files is done and merged.
 
 **Next step:** choose the next phase with the user, from *Istle Ideas* or Windows, and draft it in *Istle Roadmap*. No phase is drafted yet. When P30 was chosen, checksums (*Identifiers and fast hashes*) and *Binary formats* were suggested as the phase after it, since the event store needs both.
 

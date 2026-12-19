@@ -2,6 +2,7 @@
 #define _DARWIN_C_SOURCE /* and macOS hides O_CLOEXEC */
 
 #include "istle.h"
+#include "sync.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -9,11 +10,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 /*
- * The files plugin: files as streams, deleting, renaming and describing them, and directories.
+ * The files plugin: files as streams and at any position, waiting until they reach the disk,
+ * locking, deleting, renaming and describing them, and directories.
  *
  * Descriptors are opened as non-blocking, which matters for named pipes and devices. The operating
  * system ignores that for regular files, so a slow disk holds back the other fibers.
@@ -23,6 +26,14 @@
 struct file {
     int descriptor; /* -1 once closed */
     char *path;     /* for the errors */
+    int flags;      /* those of open */
+    bool locked;
+
+    /* Trips to the disk (ADR-037). Only a trip that starts after a write is sure to include it. */
+    struct sync *trip;   /* the one in progress, or NULL */
+    int64_t started;     /* how many trips did */
+    int64_t reached;     /* the last one that succeeded, counted from 1 */
+    int persist_failure; /* errno of the first one that failed, or 0 */
 };
 
 /* --- Errors --- */
@@ -113,19 +124,54 @@ static istle_status write_file(istle_context *context, void *data, const char *b
     return ISTLE_OK;
 }
 
+/* Takes note of how the trip in progress ended, if it did. */
+static istle_status end_trip(istle_context *context, struct file *file) {
+    if (file->trip == NULL || !sync_has_ended(file->trip)) {
+        return ISTLE_OK;
+    }
+    if (sync_failure(file->trip) == 0) {
+        file->reached = file->started;
+    } else {
+        file->persist_failure = sync_failure(file->trip);
+    }
+    istle_status status = istle_wake(context, sync_descriptor(file->trip));
+    sync_release(file->trip);
+    file->trip = NULL;
+    return status;
+}
+
+/* A trip in progress holds a copy of the descriptor, which would keep the lock. */
+static void unlock(struct file *file) {
+    if (file->locked) {
+        flock(file->descriptor, LOCK_UN);
+        file->locked = false;
+    }
+}
+
 static istle_status close_file(istle_context *context, void *data, istle_stream_answer *answer) {
     struct file *file = data;
+    istle_status status = end_trip(context, file);
+    if (file->trip != NULL) { /* whoever waits for it finds the file closed */
+        status = istle_wake(context, sync_descriptor(file->trip));
+        sync_release(file->trip);
+        file->trip = NULL;
+    }
+    unlock(file);
     int outcome = close(file->descriptor);
     file->descriptor = -1; /* even after a failure, the descriptor is gone */
     if (outcome != 0 && errno != EINTR) {
         return answer_failure(context, file, errno, "close-failed", "close", answer);
     }
-    return ISTLE_OK;
+    return status;
 }
 
 static void release_file(void *data) {
     struct file *file = data;
+    if (file->trip != NULL) {
+        sync_release(file->trip);
+    }
     if (file->descriptor >= 0) {
+        unlock(file);
         close(file->descriptor);
     }
     istle_free(file->path);
@@ -134,11 +180,15 @@ static void release_file(void *data) {
 
 static const istle_stream_operations input_operations = {.read = read_file, .close = close_file};
 static const istle_stream_operations output_operations = {.write = write_file, .close = close_file};
+static const istle_stream_operations update_operations = {
+    .read = read_file, .write = write_file, .close = close_file};
 
 static const istle_resource_type input_type = {
     .name = "file", .release = release_file, .stream = &input_operations};
 static const istle_resource_type output_type = {
     .name = "file", .release = release_file, .stream = &output_operations};
+static const istle_resource_type update_type = {
+    .name = "file", .release = release_file, .stream = &update_operations};
 
 /* --- Functions --- */
 
@@ -182,6 +232,12 @@ static int mode_flags(const char *mode) {
     if (strcmp(mode, "append") == 0) {
         return O_WRONLY | O_CREAT | O_APPEND;
     }
+    if (strcmp(mode, "create") == 0) {
+        return O_WRONLY | O_CREAT | O_EXCL;
+    }
+    if (strcmp(mode, "update") == 0) {
+        return O_RDWR;
+    }
     return -1;
 }
 
@@ -215,7 +271,8 @@ static istle_status open_file(istle_context *context, size_t count, const istle_
     }
     int flags = mode_flags(mode);
     if (flags < 0) {
-        return istle_fault(context, "open-file: expected the mode :read, :write or :append");
+        return istle_fault(
+            context, "open-file: expected the mode :read, :write, :append, :create or :update");
     }
     if (path == NULL) {
         return invalid_path(context, arguments[0], result);
@@ -228,10 +285,283 @@ static istle_status open_file(istle_context *context, size_t count, const istle_
     }
     struct file *file = istle_allocate(sizeof *file);
     size_t size = strlen(path) + 1;
-    *file = (struct file){.descriptor = descriptor, .path = istle_allocate(size)};
+    *file = (struct file){.descriptor = descriptor, .path = istle_allocate(size), .flags = flags};
     memcpy(file->path, path, size);
-    *result = istle_resource(context, flags == O_RDONLY ? &input_type : &output_type, file);
+    const istle_resource_type *type = flags == O_RDONLY ? &input_type
+                                      : flags == O_RDWR ? &update_type
+                                                        : &output_type;
+    *result = istle_resource(context, type, file);
     return ISTLE_OK;
+}
+
+/* --- Open files --- */
+
+static istle_status fault_of(istle_context *context, const char *function, const char *problem) {
+    char message[128];
+    snprintf(message, sizeof message, "%s: %s", function, problem);
+    return istle_fault(context, message);
+}
+
+/* Gets a file, which may be closed. */
+static istle_status get_file(istle_context *context, const char *function, istle_value value,
+                             struct file **file) {
+    void *data = NULL;
+    if (istle_get_resource(context, value, &update_type, &data) != ISTLE_OK &&
+        istle_get_resource(context, value, &output_type, &data) != ISTLE_OK &&
+        istle_get_resource(context, value, &input_type, &data) != ISTLE_OK) {
+        fault_in(context, function);
+        return ISTLE_FAULT;
+    }
+    *file = data;
+    return ISTLE_OK;
+}
+
+/* What a function does with a file, which the mode has to allow. */
+enum purpose { ANY_PURPOSE, TO_READ, TO_WRITE };
+
+/* Gets a file that is open, and that can be read or written as the function needs. */
+static istle_status get_open_file(istle_context *context, const char *function, istle_value value,
+                                  enum purpose purpose, struct file **file) {
+    if (get_file(context, function, value, file) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    if ((*file)->descriptor < 0) {
+        return fault_of(context, function, "the file is closed");
+    }
+    int access = (*file)->flags & O_ACCMODE;
+    if (purpose == TO_READ && access == O_WRONLY) {
+        return fault_of(context, function, "the file is not open for reading");
+    }
+    if (purpose == TO_WRITE && access == O_RDONLY) {
+        return fault_of(context, function, "the file is not open for writing");
+    }
+    return ISTLE_OK;
+}
+
+/* Gets an integer from 0 on, such as a position. */
+static istle_status get_natural(istle_context *context, const char *function, const char *name,
+                                istle_value value, int64_t *result) {
+    if (istle_get_integer(context, value, result) != ISTLE_OK) {
+        return fault_in(context, function);
+    }
+    if (*result < 0) {
+        char problem[64];
+        snprintf(problem, sizeof problem, "the %s cannot be negative", name);
+        return fault_of(context, function, problem);
+    }
+    return ISTLE_OK;
+}
+
+static istle_status read_at(istle_context *context, size_t count, const istle_value *arguments,
+                            istle_value *result) {
+    enum { FIRST_CAPACITY = 1 << 16 }; /* the count can be far more than the file has */
+    struct file *file = NULL;
+    int64_t position = 0;
+    int64_t wanted = 0;
+    if (count != 3) {
+        return istle_fault(context, "read-at: expected a file, a position and a count of bytes");
+    }
+    if (get_open_file(context, "read-at", arguments[0], TO_READ, &file) != ISTLE_OK ||
+        get_natural(context, "read-at", "position", arguments[1], &position) != ISTLE_OK ||
+        get_natural(context, "read-at", "count", arguments[2], &wanted) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    size_t capacity = wanted < FIRST_CAPACITY ? (size_t)wanted : FIRST_CAPACITY;
+    char *bytes = istle_allocate(capacity + 1);
+    size_t length = 0;
+    int failure = 0;
+    while ((int64_t)length < wanted) {
+        if (length == capacity) {
+            capacity = wanted - (int64_t)length < (int64_t)length ? (size_t)wanted : 2 * length;
+            bytes = istle_reallocate(bytes, capacity);
+        }
+        ssize_t got = pread(file->descriptor, bytes + length, capacity - length,
+                            (off_t)(position + (int64_t)length));
+        if (got == 0) {
+            break;
+        }
+        if (got > 0) {
+            length += (size_t)got;
+        } else if (errno != EINTR) {
+            failure = errno;
+            break;
+        }
+    }
+    istle_status status = ISTLE_OK;
+    if (failure != 0) {
+        status = file_error(context, "read-failed", "read", file->path, strerror(failure), result);
+    } else if (length > 0 || wanted == 0) {
+        *result = istle_buffer(context, bytes, length);
+    }
+    istle_free(bytes);
+    return status;
+}
+
+static istle_status write_at(istle_context *context, size_t count, const istle_value *arguments,
+                             istle_value *result) {
+    enum { LARGEST_WRITE = 1 << 30 }; /* macOS refuses more than INT_MAX */
+    struct file *file = NULL;
+    int64_t position = 0;
+    const char *bytes = NULL;
+    size_t length = 0;
+    if (count != 3) {
+        return istle_fault(context, "write-at: expected a file, a position and a buffer");
+    }
+    if (get_open_file(context, "write-at", arguments[0], TO_WRITE, &file) != ISTLE_OK ||
+        get_natural(context, "write-at", "position", arguments[1], &position) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    if (istle_get_buffer(context, arguments[2], &bytes, &length) != ISTLE_OK) {
+        return fault_in(context, "write-at");
+    }
+    if ((file->flags & O_APPEND) != 0) {
+        return istle_fault(context, "write-at: a file open with :append only grows at its end");
+    }
+    if ((int64_t)length > INT64_MAX - position) {
+        return file_error(context, "write-failed", "write", file->path, strerror(EFBIG), result);
+    }
+    size_t written = 0;
+    while (written < length) {
+        size_t left = length - written;
+        ssize_t put =
+            pwrite(file->descriptor, bytes + written, left < LARGEST_WRITE ? left : LARGEST_WRITE,
+                   (off_t)(position + (int64_t)written));
+        if (put > 0) {
+            written += (size_t)put;
+        } else if (put == 0 || errno != EINTR) {
+            return file_error(context, "write-failed", "write", file->path,
+                              strerror(put == 0 ? EIO : errno), result);
+        }
+    }
+    return ISTLE_OK;
+}
+
+static istle_status resize_file(istle_context *context, size_t count, const istle_value *arguments,
+                                istle_value *result) {
+    struct file *file = NULL;
+    int64_t size = 0;
+    if (count != 2) {
+        return istle_fault(context, "resize-file: expected a file and a size");
+    }
+    if (get_open_file(context, "resize-file", arguments[0], TO_WRITE, &file) != ISTLE_OK ||
+        get_natural(context, "resize-file", "size", arguments[1], &size) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    int outcome;
+    do {
+        outcome = ftruncate(file->descriptor, (off_t)size);
+    } while (outcome != 0 && errno == EINTR);
+    if (outcome != 0) {
+        return file_error(context, "resize-failed", "resize", file->path, strerror(errno), result);
+    }
+    return ISTLE_OK;
+}
+
+static istle_status lock_file(istle_context *context, size_t count, const istle_value *arguments,
+                              istle_value *result) {
+    struct file *file = NULL;
+    if (count != 1) {
+        return istle_fault(context, "lock-file: expected a file");
+    }
+    if (get_open_file(context, "lock-file", arguments[0], ANY_PURPOSE, &file) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    int outcome;
+    do {
+        outcome = flock(file->descriptor, LOCK_EX | LOCK_NB);
+    } while (outcome != 0 && errno == EINTR);
+    if (outcome == 0) {
+        file->locked = true;
+        return ISTLE_OK;
+    }
+    if (errno == EWOULDBLOCK) {
+        return file_error(context, "already-locked", "lock", file->path, "it is locked already",
+                          result);
+    }
+    return file_error(context, "lock-failed", "lock", file->path, strerror(errno), result);
+}
+
+/* --- Reaching the disk --- */
+
+static istle_status persist_error(istle_context *context, const char *path, int failure,
+                                  istle_value *result) {
+    return file_error(context, "persist-failed", "persist", path, strerror(failure), result);
+}
+
+/* Waits until a trip, the second argument by its number, succeeds or an earlier one fails. */
+static istle_status await_trip(istle_context *context, size_t count, const istle_value *arguments,
+                               istle_value *result) {
+    struct file *file = NULL;
+    int64_t needed = 0;
+    if (get_file(context, "persist-file", arguments[0], &file) != ISTLE_OK ||
+        istle_get_integer(context, arguments[1], &needed) != ISTLE_OK ||
+        end_trip(context, file) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    if (file->reached >= needed) {
+        return ISTLE_OK;
+    }
+    if (file->persist_failure != 0) {
+        return persist_error(context, file->path, file->persist_failure, result);
+    }
+    if (file->descriptor < 0) {
+        return istle_fault(context, "persist-file: the file is closed");
+    }
+    if (file->trip == NULL) {
+        int copy = fcntl(file->descriptor, F_DUPFD_CLOEXEC, 0); /* the file may close meanwhile */
+        file->trip = copy < 0 ? NULL : sync_start(copy);
+        if (file->trip == NULL) {
+            return persist_error(context, file->path, errno, result);
+        }
+        file->started++;
+    }
+    istle_wait wait = {.descriptor = sync_descriptor(file->trip)};
+    return istle_pause(context, &wait, await_trip, count, arguments);
+}
+
+static istle_status persist_file(istle_context *context, size_t count, const istle_value *arguments,
+                                 istle_value *result) {
+    struct file *file = NULL;
+    if (count != 1) {
+        return istle_fault(context, "persist-file: expected a file");
+    }
+    if (get_open_file(context, "persist-file", arguments[0], ANY_PURPOSE, &file) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    /* A trip that started already may have missed the latest writes. */
+    const istle_value waiting[2] = {arguments[0], istle_integer(context, file->started + 1)};
+    return await_trip(context, 2, waiting, result);
+}
+
+/* A trip for a directory, which a single fiber waits for. */
+struct directory_trip {
+    struct sync *sync;
+    char *path;
+};
+
+static void release_directory_trip(void *data) {
+    struct directory_trip *trip = data;
+    sync_release(trip->sync);
+    istle_free(trip->path);
+    istle_free(trip);
+}
+
+static const istle_resource_type directory_trip_type = {.name = "directory-trip",
+                                                        .release = release_directory_trip};
+
+static istle_status await_directory(istle_context *context, size_t count,
+                                    const istle_value *arguments, istle_value *result) {
+    void *data = NULL;
+    if (istle_get_resource(context, arguments[0], &directory_trip_type, &data) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    const struct directory_trip *trip = data;
+    if (!sync_has_ended(trip->sync)) {
+        istle_wait wait = {.descriptor = sync_descriptor(trip->sync)};
+        return istle_pause(context, &wait, await_directory, count, arguments);
+    }
+    int failure = sync_failure(trip->sync);
+    return failure == 0 ? ISTLE_OK : persist_error(context, trip->path, failure, result);
 }
 
 static istle_status delete_file(istle_context *context, size_t count, const istle_value *arguments,
@@ -354,6 +684,31 @@ static istle_status list_directory(istle_context *context, size_t count,
     return status;
 }
 
+static istle_status persist_directory(istle_context *context, size_t count,
+                                      const istle_value *arguments, istle_value *result) {
+    const char *path = NULL;
+    if (one_path(context, "persist-directory", count, arguments, &path, result) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    if (path == NULL) {
+        return ISTLE_OK; /* the result is the error */
+    }
+    int descriptor;
+    do {
+        descriptor = open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    } while (descriptor < 0 && errno == EINTR);
+    struct sync *sync = descriptor < 0 ? NULL : sync_start(descriptor);
+    if (sync == NULL) {
+        return system_error(context, "persist-failed", "persist", path, result);
+    }
+    struct directory_trip *trip = istle_allocate(sizeof *trip);
+    size_t size = strlen(path) + 1;
+    *trip = (struct directory_trip){.sync = sync, .path = istle_allocate(size)};
+    memcpy(trip->path, path, size);
+    istle_value handle = istle_resource(context, &directory_trip_type, trip);
+    return await_directory(context, 1, &handle, result);
+}
+
 static istle_status create_directory(istle_context *context, size_t count,
                                      const istle_value *arguments, istle_value *result) {
     const char *path = NULL;
@@ -457,7 +812,13 @@ istle_status istle_files_init(istle_context *context) {
         istle_function_register(context, "create-directory", create_directory) != ISTLE_OK ||
         istle_function_register(context, "delete-directory", delete_directory) != ISTLE_OK ||
         istle_function_register(context, "rename-file", rename_file) != ISTLE_OK ||
-        istle_function_register(context, "file-details", file_details) != ISTLE_OK) {
+        istle_function_register(context, "file-details", file_details) != ISTLE_OK ||
+        istle_function_register(context, "read-at", read_at) != ISTLE_OK ||
+        istle_function_register(context, "write-at", write_at) != ISTLE_OK ||
+        istle_function_register(context, "resize-file", resize_file) != ISTLE_OK ||
+        istle_function_register(context, "lock-file", lock_file) != ISTLE_OK ||
+        istle_function_register(context, "persist-file", persist_file) != ISTLE_OK ||
+        istle_function_register(context, "persist-directory", persist_directory) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     return ISTLE_OK;

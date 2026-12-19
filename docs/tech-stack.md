@@ -19,7 +19,7 @@
 ## Compiler flags
 
 - Always: `-std=c11 -Wall -Wextra -Wpedantic -Werror`
-- Always, when linking too: `-pthread`, for the `networking` plugin
+- Always, when linking too: `-pthread`, for the `networking` and `files` plugins
 - Always when linking: `-lm`, for the rounding functions of the core, which Linux keeps in a library of its own
 - For the `tls` plugin and when linking: the flags of OpenSSL, from `pkg-config openssl`, or else `-I` and `-L` of Homebrew's `openssl`, then `-lssl -lcrypto`
 - `make`: `-O2 -g`
@@ -68,7 +68,7 @@ The Makefile turns the source of `prelude`, `sequences` and `http`, such as `plu
 - **Randomness:** `tests/randomness_test.c` checks limits and rough frequencies of real random values, with margins so wide that chance alone practically never breaks them.
 - **Hash:** `tests/table_test.c` compares SipHash-1-3 with values from CPython, which uses the same function.
 - **Order of tables:** C tests create contexts with the fixed seed, but the language tests run with a random one, so their output must not depend on the order of the pairs of a table.
-- **Files:** `tests/files_test.c` works in a temporary directory of its own, which it removes.
+- **Files:** `tests/files_test.c` works in a temporary directory of its own, which it removes. No test cuts the power: they check that the system is asked to reach the disk, and what happens when it refuses, as it does for a device.
 - **TLS:** `tests/tls_test.c` and the language tests talk TLS only inside the machine, with the certificates of `tests/tls/`.
 - **Networking:** `tests/networking_test.c` only connects inside the machine, partly to sockets that the test itself handles. It looks up `localhost` and a name under `.invalid`, which never exists, though some systems need a network to say so. Connecting past the limit of time is only tested on Linux, because macOS refuses the connections that a full queue leaves waiting on Linux. No test provokes `:unreachable` or `:permission-denied`, which depend on the machine.
 - **REPL in a terminal:** `tests/repl_test.c` types into a pseudo-terminal.
@@ -90,7 +90,7 @@ It was preferred over libFuzzer, which Apple clang does not ship.
 
 ## Stress tests
 
-`make stress` runs `tests/stress.c`, with the sanitizers: thousands of fibers with timers and pipes, copies of many megabytes, a server with a hundred clients at once, contexts created and destroyed with fibers in the middle of a wait, a text of many lines split and read as numbers, a JSON document of several megabytes written and read back, hundreds of TLS connections at once, and large tables and vectors compared with simple arrays. It checks results and never times, which it only shows.
+`make stress` runs `tests/stress.c`, with the sanitizers: thousands of fibers with timers and pipes, copies of many megabytes, a server with a hundred clients at once, contexts created and destroyed with fibers in the middle of a wait, a text of many lines split and read as numbers, a JSON document of several megabytes written and read back, hundreds of TLS connections at once, a log that hundreds of fibers write to and wait for on the disk, and large tables and vectors compared with simple arrays. It checks results and never times, which it only shows.
 
 ## Coverage
 

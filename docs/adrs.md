@@ -812,6 +812,35 @@ A limit for every function that pauses, or a `within` that runs any code with a 
 - Changing the algorithm breaks the tests of programs that depend on a sequence, so it needs a new ADR.
 - Fibers that share a generator take values from the same sequence in the order in which they run.
 
+## ADR-037 — Files: reaching the disk, positions and locks
+
+**Status:** Accepted
+
+**Context.** A program that accepts data, such as a database or a log, must know when what it wrote survives a loss of power, read and write at any place of a file, drop a record that was cut short, and keep a second program from writing to the same file. Streams (ADR-007) only go forward. Waiting for the disk blocks the thread for milliseconds, and no descriptor says when it is over.
+
+**Decision.** The `files` plugin gains `persist-file`, `persist-directory`, `read-at`, `write-at`, `resize-file` and `lock-file`, and `open-file` gains the modes `:create` and `:update`.
+
+- **Reaching the disk.** `(persist-file file)` pauses the fiber until everything written to the file so far is on the disk, and gives `nil`. `(persist-directory path)` does the same for the names in a directory, which creating, renaming and deleting change. Each trip to the disk runs in a thread of its own, which wakes the fiber by closing a pipe, as the lookup of names does (ADR-022). The thread never touches a context or a value.
+- **How much it promises.** On macOS `fsync` only hands the data to the disk, which can still lose it, so the plugin asks for `F_FULLFSYNC`, which is slower, and uses `fsync` only where the file system does not know it. On Linux it is `fsync`.
+- **Many fibers.** An open file has at most one trip in progress. Fibers that ask meanwhile share the next one, which starts after all of their writes. A trip already in progress may have missed them, so it does not count.
+- **Failures last.** When a trip fails, every later `persist-file` of that open file gives the same `:persist-failed`, until the program opens it again. The system may drop what it could not write and then report success, so trying again proves nothing. Failing to start a trip, as without descriptors left, does not last.
+- **Modes.** `:create` creates a file to write, and gives `:already-exists` if there is one. `:update` opens a file that exists to read and write, and removes nothing.
+- **Positions.** `(read-at file position count)` gives up to that many bytes, fewer only at the end of the file, and `nil` when there are none. `(write-at file position buffer)` writes the whole buffer. Both take the position as an argument and leave that of the stream alone, so fibers that share a file do not disturb each other. `write-at` on a file open with `:append` is a fault, since Linux ignores the position there.
+- **Size.** `(resize-file file size)` cuts the file, or fills it with zeros up to the size.
+- **Locks.** `(lock-file file)` takes an exclusive lock with `flock`, and gives `nil`, or `:already-locked` at once. The lock ends when the file is closed or the program ends. It only holds between programs that ask for it.
+- **Platforms.** Linux and macOS. The ABI stays at 3.
+
+A function that moves the position of a stream would need fewer names, but fibers that share the file would read from the wrong place. A lock with `fcntl` belongs to the process, which loses it when it closes any other descriptor of the same file.
+
+**Consequences.**
+
+- Many small writes, each one persisted by its own fiber, cost a few trips to the disk instead of one each.
+- Closing a file while a fiber waits for `persist-file` is a fault in that fiber, as with any stream, unless the trip had already ended.
+- A fiber that is cancelled leaves its trip to end in its thread, which keeps a descriptor until then.
+- Reading and writing files still run on the main thread, so a slow disk holds back the other fibers. Only waiting for the disk leaves it.
+- A new file survives a loss of power only after both `persist-file` and `persist-directory` on its directory.
+- Some network file systems do not support locks, or keep them only within one machine.
+
 ## Open questions
 
 - [ ] The language's name. Decided: Istle, after a plant fibre (a nod to cooperative fibers); source files use the .ist extension and C symbols the istle_ prefix.

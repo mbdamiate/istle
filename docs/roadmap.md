@@ -38,6 +38,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P27 Execution | P26, ADR-033 | **Done (2026-12-16)** |
 | P28 Memory | P27, ADR-034 | **Done (2026-12-16)** |
 | P29 Plugin gaps | P28, ADR-035, ADR-036 | **Done (2026-12-18)** |
+| P30 Durable files | P29, ADR-037 | **Done (2026-12-19)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -526,6 +527,32 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 - A client that calls `close-writing` still reads the whole answer of a server that reads until the end.
 - A seed gives the same values of `random-integer`, `random-float`, `random-buffer` and `shuffle`, checked against fixed values in the tests, and `shuffle` gives every order of three elements.
 - `make stress` and `make fuzz` pass, the fuzzer with cases for `wait`, `cancel`, `close-writing`, `shuffle` and `random-generator`.
+
+## P30 Durable files
+
+**Goal:** files that a database or a log can trust, as the ideas of an event store and a vault need (ADR-037).
+
+**Scope,** all in the `files` plugin:
+
+- `persist-file` and `persist-directory` wait, without holding back the other fibers, until what was written and the names of a directory are on the disk.
+- `read-at` and `write-at` read and write at a position, and `resize-file` cuts or extends a file.
+- `open-file` gains the modes `:create` and `:update`.
+- `lock-file` takes an exclusive lock, without waiting.
+- `include/istle.h` does not change, and the ABI stays at 3.
+- Left out: files mapped in memory, permissions and owners, links, creating parent directories, deleting whole trees, shared locks and waiting for a lock, binary formats and checksums.
+
+**Done when:**
+
+- Another fiber goes on while one waits for `persist-file`.
+- Many fibers that ask at once are answered with fewer trips to the disk than requests.
+- Cancelling a fiber that waits, or closing the file meanwhile, leaks no memory and no descriptor.
+- A failure to persist repeats until the file is opened again.
+- A log whose last record was cut short is cut back and goes on receiving records.
+- A second process gets `:already-locked`, and gets the lock once the first one closes the file or ends.
+- `:create`, `:update`, `read-at`, `write-at` and `resize-file` work, and give the errors and faults that *Istle Reference* describes.
+- `make stress`, `make fuzz` and `make tidy` pass, the fuzzer with cases for the new functions.
+
+No test cuts the power: they check that the system is asked, and what happens when it fails.
 
 ## Draft phases
 

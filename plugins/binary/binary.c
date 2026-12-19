@@ -83,7 +83,7 @@ struct caller {
 };
 
 static istle_status fault(const struct caller *caller, const char *problem) {
-    char message[200];
+    char message[300];
     snprintf(message, sizeof message, "%s: %s", caller->name, problem);
     return istle_fault(caller->context, message);
 }

@@ -944,9 +944,9 @@ static void add_format(char *source, size_t size, size_t depth) {
                                         ":unsigned-32-little", ":integer-64"};
     add_text(source, size, "[");
     for (size_t i = 0, count = below(4) + 1; i < count; i++) {
-        char text[64];
+        char text[128];
         const char *number = numbers[below(sizeof numbers / sizeof numbers[0])];
-        char length[16];
+        char length[24];
         snprintf(length, sizeof length, "%zu", below(5));
         if (below(2) == 0) {
             snprintf(text, sizeof text, ":n%zu %s ", i, sizes[below(sizeof sizes / sizeof *sizes)]);

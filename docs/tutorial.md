@@ -1,6 +1,6 @@
 # Istle Tutorial
 
-This tutorial teaches Istle from the first program to a complete one, one chapter at a time. Each chapter builds on the ones before it. *Istle Reference* describes every name in full; this tutorial shows how they fit together.
+This tutorial teaches Istle from the first program to a complete one, one chapter at a time. Each chapter builds on the ones before it. *Istle Reference* describes every name in full; this tutorial shows how they fit together. If you come from an object-oriented or procedural language, *Istle Functional Tutorial* teaches how to think in a functional one.
 
 A block of code followed at once by its output is an example that runs in `make test`, alone, as a program of its own. Save one in a file such as `example.ist` and run it with `./build/istle example.ist` to see the same output.
 

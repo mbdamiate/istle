@@ -1,8 +1,8 @@
 # Status
 
-**Current phase:** none in progress. P29 Plugin gaps is done and merged.
+**Current phase:** P30 Durable files, on the branch `p30-durable-files`. Its decisions are approved (ADR-037).
 
-**Next step:** choose the next phase with the user, from *Istle Ideas* or Windows, and draft it in *Istle Roadmap*. No phase is drafted yet.
+**Next step:** implement the scope of P30 in *Istle Roadmap*, then open its pull request.
 
 **Pending decisions:**
 

@@ -314,14 +314,6 @@ Playing and making sound.
 
 ## Gaps left by earlier phases
 
-### Parts of buffers
-
-Taking part of a buffer, which P05 left out until something needed it.
-
-### Lists and vectors from plugins
-
-Reading lists and vectors through the API of plugins, which P05 left out. It changes the ABI (ADR-010).
-
 ### More arithmetic
 
 Minimum, maximum, absolute value, powers and the like, which P16 left out.
@@ -336,11 +328,7 @@ A search path, names with a prefix or another name, exporting again a name broug
 
 ### More from files
 
-Directories, renaming, permissions, metadata and moving the position in a file, which P10 left out.
-
-### Durable writes
-
-Waiting until what was written to a file reaches the disk, with `fsync`, so that what a program accepted survives a loss of power. It blocks, so it would run on a thread of its own that wakes the fiber through a pipe (ADR-007), and several writes could share one wait.
+Permissions, owners, the times of a file other than its last change, locks that several programs share and waiting for a lock, which P10, P22 and P30 left out.
 
 ### Files mapped in memory
 
@@ -530,7 +518,7 @@ A server in the spirit of Redis, with fibers and channels, to measure Istle on a
 
 ### An event store
 
-A database of events for applications with event sourcing and event-driven architecture: a log that only grows, kept in segments, with a stream of events for each entity, writes that check the version they expect, reads from a position, and subscriptions over channels (ADR-025). Projections and snapshots would build state from events, and keep the history of any moment. Later, followers would copy the log of a leader, and Raft would choose the leader and confirm each write on most nodes. Its logic would be written in Istle, and only what measurements show to be slow in C, such as writing the log, encoding events and the index. It depends on *More from files*, *Durable writes*, *Parts of buffers*, *Binary formats*, *Identifiers and fast hashes*, *Repeating timers* and the limits of time and cancelling of fibers of ADR-035, and could use *Files mapped in memory*, *Compression* and *Fibers across processes*.
+A database of events for applications with event sourcing and event-driven architecture: a log that only grows, kept in segments, with a stream of events for each entity, writes that check the version they expect, reads from a position, and subscriptions over channels (ADR-025). Projections and snapshots would build state from events, and keep the history of any moment. Later, followers would copy the log of a leader, and Raft would choose the leader and confirm each write on most nodes. Its logic would be written in Istle, and only what measurements show to be slow in C, such as writing the log, encoding events and the index. It depends on *Binary formats*, *Identifiers and fast hashes* and *Repeating timers*, builds on the durable files of ADR-037 and the limits of time and cancelling of fibers of ADR-035, and could use *Files mapped in memory*, *Compression* and *Fibers across processes*.
 
 ### A queue of jobs
 
@@ -626,7 +614,7 @@ Applying changes to a database in order, over SQLite.
 
 ### A vault
 
-A server of secrets in the spirit of HashiCorp Vault, over the HTTP plugin (ADR-028), with a fiber for each connection. Secrets would be encrypted at rest under a master key, which an operator gives to unseal the vault after it starts, and which sealing forgets again. Each secret would keep its versions, could have a time to live after which it is gone, and every read and write would go to an audit log that only grows. It depends on *Cryptography*, *More from files* and *Durable writes*, and could keep its log in *An event store*.
+A server of secrets in the spirit of HashiCorp Vault, over the HTTP plugin (ADR-028), with a fiber for each connection. Secrets would be encrypted at rest under a master key, which an operator gives to unseal the vault after it starts, and which sealing forgets again. Each secret would keep its versions, could have a time to live after which it is gone, and every read and write would go to an audit log that only grows. It depends on *Cryptography*, builds on the durable files of ADR-037, and could keep its log in *An event store*.
 
 ### A manager of scopes and credentials
 

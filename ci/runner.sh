@@ -85,6 +85,18 @@ state_of() {
     (cd "$clone" && github_state "$1" "$2" "$timeout" 2>/dev/null)
 }
 
+# Whether the status of $2 on commit $1 is still "pending" after about 30 seconds. GitHub can give
+# the previous status for a moment after a new one is set, so a single "pending" proves nothing.
+stays_pending() {
+    tries=0
+    while [ "$(state_of "$1" "$2")" = pending ]; do
+        tries=$((tries + 1))
+        [ $tries -lt 7 ] || return 0
+        sleep 5
+    done
+    return 1
+}
+
 set_status() {
     (cd "$clone" && github_set_status "$1" "$2" "$3" "make $3 on $machine: $4")
 }
@@ -115,7 +127,7 @@ run_one() {
     make -C "$work" "$target" </dev/null
     result=$?
     # ci/run.sh reports by itself; a run that stopped before it reported leaves "pending".
-    if [ "$(state_of "$commit" "$target")" = pending ]; then
+    if stays_pending "$commit" "$target"; then
         set_status "$commit" error "$target" "stopped before reporting, see the log of the runner" ||
             say "the status error could not be set"
     fi

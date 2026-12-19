@@ -1,0 +1,7 @@
+8
+(:incomplete-binary ["opened" "paid"])
+(:whole ["opened" "paid" "returned"])
+(:damaged ["opened" "paid"])
+(:whole ["opened" "paid" "closed"])
+(:incomplete-binary ["opened" "paid"])
+(:whole ["opened" "paid"])

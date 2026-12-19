@@ -67,6 +67,7 @@ The Makefile turns the source of `prelude`, `sequences` and `http`, such as `plu
 - **Clock:** `tests/clock_test.c` sleeps for real. Its upper limits are generous, because CI machines can be slow.
 - **Randomness:** `tests/randomness_test.c` checks limits and rough frequencies of real random values, with margins so wide that chance alone practically never breaks them.
 - **Hash:** `tests/table_test.c` compares SipHash-1-3 with values from CPython, which uses the same function.
+- **Checksum:** `tests/binary_test.c` compares CRC-32C with the values that RFC 3720 publishes, and each entry of its table with the definition, one bit at a time.
 - **Order of tables:** C tests create contexts with the fixed seed, but the language tests run with a random one, so their output must not depend on the order of the pairs of a table.
 - **Files:** `tests/files_test.c` works in a temporary directory of its own, which it removes. No test cuts the power: they check that the system is asked to reach the disk, and what happens when it refuses, as it does for a device.
 - **TLS:** `tests/tls_test.c` and the language tests talk TLS only inside the machine, with the certificates of `tests/tls/`.
@@ -75,13 +76,14 @@ The Makefile turns the source of `prelude`, `sequences` and `http`, such as `plu
 
 ## Fuzzing
 
-`tests/fuzz_test.c` runs code that nobody wrote, with the sanitizers: the programs of `tests/lang/` with random changes, random calls that share their values, random values that are written and read back, and random documents read as JSON, and random bytes received by a TLS server. Besides crashes and leaks, it checks that:
+`tests/fuzz_test.c` runs code that nobody wrote, with the sanitizers: the programs of `tests/lang/` with random changes, random calls that share their values, random values that are written and read back, random documents read as JSON, random bytes read with random binary formats, and random bytes received by a TLS server. Besides crashes and leaks, it checks that:
 
 - a changed program does the same on the machine and on the tree walker: it writes the same, and gives the same value or the same fault, from the same random numbers. Programs that reach the limit of nesting are left out, as the two count it differently (ADR-033)
 - a value never changes, whatever is made from it
 - a value read back is equal to the one written, with the same hash
 - a context goes on working after any fault
 - a document read as JSON gives a value or an error, never a fault, and a value written as JSON reads back as itself
+- random bytes read with a valid binary format give a value or an error, never a fault, and a value written back gives the same bytes
 - random bytes received by a TLS server give an error, never a fault
 
 Each case runs in a process of its own and depends only on its seed and on the files in `tests/lang/`. A failure shows the seed and the command that repeats it. `make test` runs 400 cases, always the same ones, and `make fuzz` runs for a minute; `make fuzz FUZZ_SECONDS=600 FUZZ_SEED=1000000` goes further. A changed program may repeat forever, so it stops after two seconds without failing. The other cases always end, and fail if they take more than thirty seconds.
@@ -90,7 +92,7 @@ It was preferred over libFuzzer, which Apple clang does not ship.
 
 ## Stress tests
 
-`make stress` runs `tests/stress.c`, with the sanitizers: thousands of fibers with timers and pipes, copies of many megabytes, a server with a hundred clients at once, contexts created and destroyed with fibers in the middle of a wait, a text of many lines split and read as numbers, a JSON document of several megabytes written and read back, hundreds of TLS connections at once, a log that hundreds of fibers write to and wait for on the disk, and large tables and vectors compared with simple arrays. It checks results and never times, which it only shows.
+`make stress` runs `tests/stress.c`, with the sanitizers: thousands of fibers with timers and pipes, copies of many megabytes, a server with a hundred clients at once, contexts created and destroyed with fibers in the middle of a wait, a text of many lines split and read as numbers, a JSON document of several megabytes written and read back, hundreds of thousands of binary records with checksums, hundreds of TLS connections at once, a log that hundreds of fibers write to and wait for on the disk, and large tables and vectors compared with simple arrays. It checks results and never times, which it only shows.
 
 ## Coverage
 

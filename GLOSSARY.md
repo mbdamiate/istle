@@ -62,6 +62,14 @@ _Avoid_: Map, dictionary, hash
 A sequence of bytes, the unit that **streams** read and write.
 _Avoid_: Byte string, blob
 
+**Format**:
+A **value** that describes how a table is laid out in bytes: the name and the type of each field, in order. It serves to read and to write.
+_Avoid_: Schema, struct, layout, template
+
+**Checksum**:
+A number computed from bytes and kept beside them, which shows later whether they were damaged by accident.
+_Avoid_: Hash, signature, digest
+
 **Resource**:
 A **value** that belongs to a **plugin** and stands for something with a state of its own, such as an open file. A **stream** is one.
 _Avoid_: Handle, userdata, object

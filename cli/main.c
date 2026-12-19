@@ -21,6 +21,7 @@ istle_init istle_networking_init;
 istle_init istle_tls_init;
 istle_init istle_text_init;
 istle_init istle_json_init;
+istle_init istle_binary_init;
 istle_init istle_prelude_init;
 istle_init istle_sequences_init;
 istle_init istle_http_init;
@@ -146,6 +147,7 @@ static int run(const char *name, const char *source, size_t length, bool is_prog
         istle_plugin_load(context, istle_tls_init) != ISTLE_OK ||
         istle_plugin_load(context, istle_text_init) != ISTLE_OK ||
         istle_plugin_load(context, istle_json_init) != ISTLE_OK ||
+        istle_plugin_load(context, istle_binary_init) != ISTLE_OK ||
         istle_plugin_load(context, istle_prelude_init) != ISTLE_OK ||
         istle_plugin_load(context, istle_sequences_init) != ISTLE_OK ||
         istle_plugin_load(context, istle_http_init) != ISTLE_OK ||

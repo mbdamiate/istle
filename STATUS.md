@@ -1,8 +1,8 @@
 # Status
 
-**Current phase:** P31 Binary data, on the branch `p31-binary-data`. Its decisions are approved and in ADR-038.
+**Current phase:** none in progress. P31 Binary data is done; its pull request, from the branch `p31-binary-data`, waits for the merge.
 
-**Next step:** write the `binary` plugin, its tests and its section in *Istle Reference*, then open the pull request.
+**Next step:** merge it once CI is green, then choose the next phase with the user, from *Istle Ideas* or Windows, and draft it in *Istle Roadmap*. No phase is drafted yet. *An event store* now has the durable files and the checksums it needs, and only *Repeating timers* is left of what it depends on.
 
 **Pending decisions:**
 

@@ -39,7 +39,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P28 Memory | P27, ADR-034 | **Done (2026-12-16)** |
 | P29 Plugin gaps | P28, ADR-035, ADR-036 | **Done (2026-12-18)** |
 | P30 Durable files | P29, ADR-037 | **Done (2026-12-19)** |
-| P31 Binary data | P30, ADR-038 | In progress |
+| P31 Binary data | P30, ADR-038 | **Done (2026-12-19)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 

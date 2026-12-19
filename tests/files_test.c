@@ -602,28 +602,38 @@ static void test_persist_without_descriptors(void) {
     CHECK(unlink("a") == 0);
 }
 
-/* Cancelling, closing and ending the program while fibers wait for the disk. */
+/*
+ * Cancelling, closing and ending the program while fibers wait for the disk. On a fast disk, some
+ * trips end first, and then the fiber ended well before it was cancelled or the file closed.
+ */
 static void test_abandoned_persist(void) {
     istle_context *context = create_context();
     int before = next_descriptor();
     for (int i = 0; i < 50; i++) {
-        CHECK(gives(context,
-                    "(define file (open-file \"a\" :write))"
-                    "(define waiting (start persist-file file))"
-                    "(define directory (start persist-directory \".\"))"
-                    "(pause) (cancel waiting) (cancel directory)"
-                    "(define kind (fn (fiber) (get (error-data (wait fiber)) :kind)))"
-                    "[(kind waiting) (kind directory) (persist-file file) (close file)]",
-                    "[:cancelled :cancelled nil nil]"));
+        CHECK(
+            gives(context,
+                  "(define file (open-file \"a\" :write))"
+                  "(define waiting (start persist-file file))"
+                  "(define directory (start persist-directory \".\"))"
+                  "(pause) (cancel waiting) (cancel directory)"
+                  "(define left-well? (fn (fiber) (let (outcome (wait fiber))"
+                  "  (if (error? outcome) (= (get (error-data outcome) :kind) :cancelled)"
+                  "    (= outcome nil)))))"
+                  "[(left-well? waiting) (left-well? directory) (persist-file file) (close file)]",
+                  "[true true nil nil]"));
     }
     CHECK(descriptors_return_to(before));
-    /* The second fiber needs a trip that never starts. */
-    CHECK(gives(context,
-                "(define file (open-file \"a\" :write))"
-                "(define first-fiber (start persist-file file))"
-                "(define second-fiber (start persist-file file))"
-                "(pause) (close file) (wait second-fiber)",
-                "t:1:57: persist-file: the file is closed"));
+    /* The second fiber needs a trip of its own, which cannot start once the file is closed. */
+    static const char closing[] = "(define file (open-file \"a\" :write))"
+                                  "(define first-fiber (start persist-file file))"
+                                  "(define second-fiber (start persist-file file))"
+                                  "(pause) (close file) (wait second-fiber)";
+    istle_value outcome;
+    if (istle_evaluate(context, "t", closing, strlen(closing), &outcome) == ISTLE_OK) {
+        CHECK(istle_type_of(outcome) == ISTLE_NIL);
+    } else {
+        CHECK(strstr(istle_fault_message(context), "persist-file: the file is closed") != NULL);
+    }
     istle_context_destroy(context);
     for (int i = 0; i < 50; i++) {
         context = create_context();

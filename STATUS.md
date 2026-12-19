@@ -1,8 +1,8 @@
 # Status
 
-**Current phase:** none in progress. P30 Durable files is done and merged.
+**Current phase:** P31 Binary data, on the branch `p31-binary-data`. Its decisions are approved and in ADR-038.
 
-**Next step:** choose the next phase with the user, from *Istle Ideas* or Windows, and draft it in *Istle Roadmap*. No phase is drafted yet. When P30 was chosen, checksums (*Identifiers and fast hashes*) and *Binary formats* were suggested as the phase after it, since the event store needs both.
+**Next step:** write the `binary` plugin, its tests and its section in *Istle Reference*, then open the pull request.
 
 **Pending decisions:**
 

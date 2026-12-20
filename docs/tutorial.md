@@ -95,12 +95,12 @@ true false true true
 
 `1` and `1.0` are not equal, because values of different types never are. An arithmetic result that does not fit in 64 bits is not wrapped around: it ends the program with a fault, as dividing by zero does.
 
-Lists and vectors hold several values. A vector is written between brackets, and a list is made with `list` or quoted with `'`, which gives code as data instead of evaluating it:
+Lists and vectors hold several values. A vector is written between brackets, and a list is made with `list` or with `quote`, which gives code as data instead of evaluating it:
 
 ```lisp
-(print [1 2 3] (list 1 2 3) '(1 2 3))
+(print [1 2 3] (list 1 2 3) (quote (1 2 3)))
 (print (first [1 2 3]) (rest [1 2 3]) (length "hello"))
-(print '(+ 1 2) (+ 1 2))
+(print (quote (+ 1 2)) (+ 1 2))
 ```
 
 ```output
@@ -111,12 +111,12 @@ Lists and vectors hold several values. A vector is written between brackets, and
 
 ### 3. Names and functions
 
-`define` gives a value a global name. `fn` creates a function, with a list of parameters and a body:
+`define` gives a value a global name. `function` creates a function, with a list of parameters and a body:
 
 ```lisp
 (define greeting "hello")
 (define greet
-  (fn (name)
+  (function (name)
     (print greeting name)))
 
 (greet "Ada")
@@ -132,7 +132,7 @@ A function gives the value of the last expression of its body. `let` names value
 
 ```lisp
 (define hypotenuse-squared
-  (fn (a b)
+  (function (a b)
     (let (a-squared (* a a)
           b-squared (* b b))
       (+ a-squared b-squared))))
@@ -147,8 +147,8 @@ A function gives the value of the last expression of its body. `let` names value
 A function is a value like any other: it can be passed to another function, or created and returned by one.
 
 ```lisp
-(define twice (fn (function value) (function (function value))))
-(define adder (fn (amount) (fn (value) (+ value amount))))
+(define twice (function (fn value) (fn (fn value))))
+(define adder (function (amount) (function (value) (+ value amount))))
 
 (print (twice (adder 10) 1))
 ```
@@ -160,7 +160,7 @@ A function is a value like any other: it can be passed to another function, or c
 A function takes exactly as many arguments as it has parameters, unless the last parameter is `(rest name)`, which receives the remaining ones in a list:
 
 ```lisp
-(define label (fn (title (rest items)) (print title items)))
+(define label (function (title (rest items)) (print title items)))
 
 (label "fruits:" "apple" "pear")
 (label "none:")
@@ -179,7 +179,7 @@ Names are words joined with hyphens, such as `hypotenuse-squared`, and a functio
 
 ```lisp
 (define describe
-  (fn (number)
+  (function (number)
     (if (< number 0)
       "negative"
       (if (= number 0) "zero" "positive"))))
@@ -204,9 +204,9 @@ A sequence is a list or a vector, and the functions on sequences accept both and
 ```lisp
 (define numbers [3 1 4 1 5 9 2 6])
 
-(print (length numbers) (get numbers 2) (append numbers 5) (prepend 0 '(1 2)))
+(print (length numbers) (get numbers 2) (append numbers 5) (prepend 0 (list 1 2)))
 (print (sort < numbers) (reverse numbers) (take 3 numbers) (drop 5 numbers))
-(print (range 0 5) (concatenate [1 2] [3] '(4)))
+(print (range 0 5) (concatenate [1 2] [3] (list 4)))
 ```
 
 ```output
@@ -312,11 +312,11 @@ In a procedural language, a statement does something and an expression is worth 
 
 ```lisp
 (define shipping
-  (fn (total)
+  (function (total)
     (if (>= total 10000) 0 1500)))
 
 (define price-with-shipping
-  (fn (total)
+  (function (total)
     (+ total (shipping total))))
 
 (print (price-with-shipping 4000) (price-with-shipping 12000))
@@ -330,7 +330,7 @@ There is no `return` either. The value of a function is that of the last express
 
 ```lisp
 (define discount
-  (fn (customer)
+  (function (customer)
     (if (not (get customer :active))
       0
       (let (years (get customer :years))
@@ -390,10 +390,10 @@ A change that depends on the current value, the `x += 1` of other languages, des
 
 ```lisp
 (define update-key
-  (fn (record key change)
+  (function (record key change)
     (put record key (change (get record key)))))
 
-(define increment (fn (number) (+ number 1)))
+(define increment (function (number) (+ number 1)))
 
 (define order
   (table :number 7
@@ -401,7 +401,7 @@ A change that depends on the current value, the `x += 1` of other languages, des
 
 (define updated
   (update-key order :customer
-    (fn (customer) (update-key customer :visits increment))))
+    (function (customer) (update-key customer :visits increment))))
 
 (print (get (get updated :customer) :visits))
 (print (get (get order :customer) :visits))
@@ -432,7 +432,7 @@ A recursive function answers two questions. When is the answer obvious? And, if 
 
 ```lisp
 (define sum
-  (fn (numbers)
+  (function (numbers)
     (if (empty? numbers)
       0
       (+ (first numbers) (sum (rest numbers))))))
@@ -463,12 +463,12 @@ The way out is to leave nothing to do afterwards. Carry the total so far as an a
 
 ```lisp
 (define sum-onto
-  (fn (total numbers)
+  (function (total numbers)
     (if (empty? numbers)
       total
       (sum-onto (+ total (first numbers)) (rest numbers)))))
 
-(define sum (fn (numbers) (sum-onto 0 numbers)))
+(define sum (function (numbers) (sum-onto 0 numbers)))
 
 (print (sum [10 20 30]))
 (print (sum (range 0 200001)))
@@ -514,7 +514,7 @@ Take the greatest common divisor. With a loop, you repeat while `b` is not zero,
 
 ```lisp
 (define greatest-common-divisor
-  (fn (a b)
+  (function (a b)
     (if (= b 0)
       a
       (greatest-common-divisor b (remainder a b)))))
@@ -532,8 +532,8 @@ A function that needs an accumulator often ends up as two: one for the caller, a
 
 ```lisp
 (define digits-of
-  (fn (number)
-    (loop (left number digits '())
+  (function (number)
+    (loop (left number digits ())
       (if (< left 10)
         (prepend left digits)
         (again (quotient left 10)
@@ -554,7 +554,7 @@ Any call in tail position takes no room, not just those of a function to itself.
 
 ```lisp
 (define outside-quotes
-  (fn (characters count)
+  (function (characters count)
     (if (empty? characters)
       count
       (if (= (first characters) "'")
@@ -562,7 +562,7 @@ Any call in tail position takes no room, not just those of a function to itself.
         (outside-quotes (rest characters) count)))))
 
 (define inside-quotes
-  (fn (characters count)
+  (function (characters count)
     (if (empty? characters)
       nil
       (if (= (first characters) "'")
@@ -584,9 +584,9 @@ Not every recursion should become a tail call. When the data is a tree, plain re
 
 ```lisp
 (define size-of
-  (fn (entry)
+  (function (entry)
     (if (has? entry :entries)
-      (reduce (fn (total inner) (+ total (size-of inner)))
+      (reduce (function (total inner) (+ total (size-of inner)))
               0
               (get entry :entries))
       (get entry :size))))
@@ -625,9 +625,9 @@ Most loops do one of a few things. Once you can write the recursion, you will ra
 ```lisp
 (define prices [12 -3 7 0 25])
 
-(print (map (fn (price) (* price 2)) prices))
-(print (filter (fn (price) (> price 0)) prices))
-(each (fn (price) (print "price:" price)) (take 2 prices))
+(print (map (function (price) (* price 2)) prices))
+(print (filter (function (price) (> price 0)) prices))
+(each (function (price) (print "price:" price)) (take 2 prices))
 ```
 
 ```output
@@ -645,12 +645,12 @@ Each step can then have its own line and its own name. A procedural program woul
    (table :customer "Grace" :total 8000 :paid false)
    (table :customer "Alan" :total 5000 :paid true)])
 
-(define paid? (fn (order) (get order :paid)))
-(define total-of (fn (order) (get order :total)))
+(define paid? (function (order) (get order :paid)))
+(define total-of (function (order) (get order :total)))
 
 (define paid-orders (filter paid? orders))
 
-(print (map (fn (order) (get order :customer)) paid-orders))
+(print (map (function (order) (get order :customer)) paid-orders))
 (print (reduce + 0 (map total-of paid-orders)))
 ```
 
@@ -665,8 +665,8 @@ Each step can then have its own line and its own name. A procedural program woul
 
 ```lisp
 (define group-by
-  (fn (key-of elements)
-    (reduce (fn (groups element)
+  (function (key-of elements)
+    (reduce (function (groups element)
               (let (key (key-of element))
                 (put groups key (append (or (get groups key) []) element))))
             (table)
@@ -690,7 +690,7 @@ Each step can then have its own line and its own name. A procedural program woul
 
 ```lisp
 (define find
-  (fn (suitable? sequence)
+  (function (suitable? sequence)
     (loop (left sequence)
       (if (empty? left)
         nil
@@ -698,8 +698,8 @@ Each step can then have its own line and its own name. A procedural program woul
           (first left)
           (again (rest left)))))))
 
-(print (find (fn (number) (> number 10)) [3 8 12 5 40]))
-(print (find (fn (number) (> number 99)) [3 8 12 5 40]))
+(print (find (function (number) (> number 10)) [3 8 12 5 40]))
+(print (find (function (number) (> number 99)) [3 8 12 5 40]))
 ```
 
 ```output
@@ -720,10 +720,10 @@ In many object-oriented designs, an object exists only to carry one method: a co
    (table :name "Alan" :born 1912)])
 
 (define by
-  (fn (key)
-    (fn (a b) (< (get a key) (get b key)))))
+  (function (key)
+    (function (a b) (< (get a key) (get b key)))))
 
-(define names-of (fn (records) (map (fn (record) (get record :name)) records)))
+(define names-of (function (records) (map (function (record) (get record :name)) records)))
 
 (print (names-of (sort (by :born) people)))
 (print (names-of (sort (by :name) people)))
@@ -740,12 +740,12 @@ Two small functions made this way are useful everywhere. One fixes the first arg
 
 ```lisp
 (define with-first
-  (fn (function first-argument)
-    (fn (second-argument) (function first-argument second-argument))))
+  (function (fn first-argument)
+    (function (second-argument) (fn first-argument second-argument))))
 
 (define opposite
-  (fn (question?)
-    (fn (value) (not (question? value)))))
+  (function (question?)
+    (function (value) (not (question? value)))))
 
 (define double (with-first * 2))
 (define present? (opposite empty?))
@@ -763,13 +763,13 @@ A function can also wrap another to add behavior, as a decorator does. The wrapp
 
 ```lisp
 (define announced
-  (fn (name function)
-    (fn (value)
-      (let (result (function value))
+  (function (name fn)
+    (function (value)
+      (let (result (fn value))
         (print name value "->" result)
         result))))
 
-(define square (announced "square" (fn (number) (* number number))))
+(define square (announced "square" (function (number) (* number number))))
 
 (print (+ (square 3) (square 4)))
 ```
@@ -785,7 +785,7 @@ square 4 -> 16
 Object-oriented programs grow by adding methods to classes. Functional ones grow by connecting small functions: the result of one is the argument of the next. To connect them you need nothing new, only calls inside calls:
 
 ```lisp
-(define words-of (fn (text) (split (trim (lower-case text)) " ")))
+(define words-of (function (text) (split (trim (lower-case text)) " ")))
 
 (print (words-of "  The Quick Fox "))
 ```
@@ -798,11 +798,11 @@ This reads from the inside out: lower case, then trim, then split. Chapter 17 sh
 
 ```lisp
 (define pipeline
-  (fn ((rest steps))
-    (fn (value)
-      (reduce (fn (result step) (step result)) value steps))))
+  (function ((rest steps))
+    (function (value)
+      (reduce (function (result step) (step result)) value steps))))
 
-(define dashed (fn (text) (replace text " " "-")))
+(define dashed (function (text) (replace text " " "-")))
 (define page-name (pipeline trim lower-case dashed))
 
 (print (page-name "  Thinking In Functions "))
@@ -845,18 +845,18 @@ Programs create their own with `error`. `try` says, at the exact place, "if this
 
 ```lisp
 (define parse-quantity
-  (fn (text)
+  (function (text)
     (let (quantity (try (number text)))
       (if (and (= (type-of quantity) :integer) (> quantity 0))
         quantity
         (error :invalid-quantity "a quantity must be a positive integer")))))
 
 (define line-total
-  (fn (price text)
+  (function (price text)
     (* price (try (parse-quantity text)))))
 
 (define show
-  (fn (result)
+  (function (result)
     (if (error? result)
       (print "refused:" (get (error-data result) :message))
       (print "total:" result))))
@@ -878,17 +878,17 @@ Errors and composition fit together. The functions of the prelude on sequences s
 
 ```lisp
 (define pipeline
-  (fn ((rest steps))
-    (fn (value)
-      (reduce (fn (result step) (step result)) value steps))))
+  (function ((rest steps))
+    (function (value)
+      (reduce (function (result step) (step result)) value steps))))
 
 (define check-even
-  (fn (value)
+  (function (value)
     (if (= (remainder value 2) 0)
       value
       (error :odd-number "expected an even number"))))
 
-(define half-of (pipeline trim number check-even (fn (value) (quotient value 2))))
+(define half-of (pipeline trim number check-even (function (value) (quotient value 2))))
 
 (print (half-of " 42 "))
 (print (get (error-data (half-of "7")) :kind))
@@ -912,14 +912,14 @@ A class joins three things: data, the functions that work on it, and a wall arou
 The object that a method receives without saying, `this` or `self`, becomes an ordinary argument. A method that changes the object becomes a function that gives a new one:
 
 ```lisp
-(define new-account (fn (owner) (table :owner owner :balance 0)))
+(define new-account (function (owner) (table :owner owner :balance 0)))
 
 (define deposit
-  (fn (account amount)
+  (function (account amount)
     (put account :balance (+ (get account :balance) amount))))
 
 (define withdraw
-  (fn (account amount)
+  (function (account amount)
     (if (> amount (get account :balance))
       (error :insufficient-funds "the balance is too low" (table :amount amount))
       (put account :balance (- (get account :balance) amount)))))
@@ -952,25 +952,25 @@ Instead of one class for each shape, each with its `area`, the data says its kin
 
 ```lisp
 (define areas
-  (table :rectangle (fn (shape) (* (get shape :width) (get shape :height)))
-         :square (fn (shape) (* (get shape :side) (get shape :side)))))
+  (table :rectangle (function (shape) (* (get shape :width) (get shape :height)))
+         :square (function (shape) (* (get shape :side) (get shape :side)))))
 
 (define area-with
-  (fn (functions shape)
-    (let (function (get functions (get shape :kind)))
-      (if function
-        (function shape)
+  (function (functions shape)
+    (let (fn (get functions (get shape :kind)))
+      (if fn
+        (fn shape)
         (error :unknown-shape "no area for this kind" (table :shape shape))))))
 
 (define shapes
   [(table :kind :rectangle :width 3 :height 4)
    (table :kind :square :side 5)])
 
-(print (map (fn (shape) (area-with areas shape)) shapes))
+(print (map (function (shape) (area-with areas shape)) shapes))
 
 (define more-areas
   (put areas :triangle
-    (fn (shape) (quotient (* (get shape :base) (get shape :height)) 2))))
+    (function (shape) (quotient (* (get shape :base) (get shape :height)) 2))))
 
 (print (area-with more-areas (table :kind :triangle :base 6 :height 3)))
 ```
@@ -988,7 +988,7 @@ When some code needs several functions that belong together, pass them in a tabl
 
 ```lisp
 (define checkout
-  (fn (services order)
+  (function (services order)
     (let (charge (get services :charge)
           notify (get services :notify)
           receipt (try (charge (get order :total))))
@@ -996,8 +996,8 @@ When some code needs several functions that belong together, pass them in a tabl
       receipt)))
 
 (define test-services
-  (table :charge (fn (amount) (string "receipt for " (text-of amount)))
-         :notify (fn (message) (print "would send:" message))))
+  (table :charge (function (amount) (string "receipt for " (text-of amount)))
+         :notify (function (message) (print "would send:" message))))
 
 (print (checkout test-services (table :total 4200)))
 ```
@@ -1013,8 +1013,8 @@ A subclass usually wants most of what its parent has, with something added or re
 
 ```lisp
 (define put-all
-  (fn (base changes)
-    (reduce (fn (result key) (put result key (get changes key)))
+  (function (base changes)
+    (reduce (function (result key) (put result key (get changes key)))
             base
             (keys changes))))
 
@@ -1036,7 +1036,7 @@ Programs do have state: a game has a score, a server has sessions. A functional 
 
 ```lisp
 (define next-state
-  (fn (state event)
+  (function (state event)
     (let (kind (get event :kind))
       (if (= kind :scored)
         (put state :score (+ (get state :score) (get event :points)))
@@ -1068,14 +1068,14 @@ Since old states are never destroyed, a list of them is a history. The newest co
 
 ```lisp
 (define write-text
-  (fn (history text)
+  (function (history text)
     (prepend (string (first history) text) history)))
 
 (define undo
-  (fn (history)
+  (function (history)
     (if (empty? (rest history)) history (rest history))))
 
-(define history (write-text (write-text '("") "hello") ", wrld"))
+(define history (write-text (write-text (list "") "hello") ", wrld"))
 
 (print (first history))
 (print (first (undo history)))
@@ -1096,13 +1096,13 @@ Sometimes passing the state along is not practical, as with a counter that dista
 
 ```lisp
 (define update-cell
-  (fn (holder change)
+  (function (holder change)
     (set-cell holder (change (cell-value holder)))))
 
 (define new-counter
-  (fn ()
+  (function ()
     (let (count (cell 0))
-      (fn () (update-cell count (fn (number) (+ number 1)))))))
+      (function () (update-cell count (function (number) (+ number 1)))))))
 
 (define next-ticket (new-counter))
 (define next-visitor (new-counter))
@@ -1130,13 +1130,13 @@ Functions take you a long way, but there is one thing they cannot do: decide whe
 
 ```lisp
 (define unless-function
-  (fn (condition value)
+  (function (condition value)
     (if condition nil value)))
 
 (define unless-macro
   (macro (condition body)
     (template
-      (if (fill condition) nil (fill body)))))
+      (if (unquote condition) nil (unquote body)))))
 
 (unless-function true (print "the function printed this anyway"))
 (unless-macro true (print "the macro did not let this run"))
@@ -1152,15 +1152,15 @@ In other languages, only who makes the language can add an `if`. Here you can, b
 
 #### Code from a template
 
-A template is code with gaps. `fill` puts one piece of code in a gap, and `fill-all` puts all those of a list. This macro adds a way to repeat:
+A template is code with gaps. The template quotes its code, and `unquote` marks a gap in it, for one piece of code. `unquote-splicing` marks a gap for all the pieces of a list. This macro adds a way to repeat:
 
 ```lisp
 (define repeat-times
   (macro (count (rest body))
     (template
-      (loop (left (fill count))
+      (loop (left (unquote count))
         (when (> left 0)
-          (fill-all body)
+          (unquote-splicing body)
           (again (- left 1)))))))
 
 (define left "the caller's own name")
@@ -1174,7 +1174,7 @@ left is the caller's own name
 left is the caller's own name
 ```
 
-The macro uses the name `left`, and so does the caller, without trouble: the names that a template binds become unique.
+The macro uses the name `left`, and so does the caller, without trouble: the names that a template binds become unique. To share a name with the caller on purpose, put it in a gap: `(unquote (quote left))`.
 
 #### Code as data
 
@@ -1183,10 +1183,10 @@ Since code is a list, the functions you already know work on it. Calls inside ca
 ```lisp
 (define through
   (macro (value (rest steps))
-    (reduce (fn (code step) (append step code)) value steps)))
+    (reduce (function (code step) (append step code)) value steps)))
 
-(define positive? (fn (number) (> number 0)))
-(define square (fn (number) (* number number)))
+(define positive? (function (number) (> number 0)))
+(define square (function (number) (* number number)))
 
 (print
   (through [3 -1 4 -5]
@@ -1194,7 +1194,7 @@ Since code is a list, the functions you already know work on it. Calls inside ca
     (map square)
     (reduce + 0)))
 
-(print (expand '(through numbers (filter positive?) (map square) (reduce + 0))))
+(print (expand (quote (through numbers (filter positive?) (map square) (reduce + 0)))))
 ```
 
 ```output
@@ -1223,12 +1223,12 @@ A program can be split into files. A module is a file that lists the names it of
 ```lisp
 (export new-account deposit)
 
-(define valid-amount? (fn (amount) (> amount 0)))
+(define valid-amount? (function (amount) (> amount 0)))
 
-(define new-account (fn (owner) (table :owner owner :balance 0)))
+(define new-account (function (owner) (table :owner owner :balance 0)))
 
 (define deposit
-  (fn (account amount)
+  (function (account amount)
     (if (valid-amount? amount)
       (put account :balance (+ (get account :balance) amount))
       (error :invalid-amount "an amount must be positive"))))
@@ -1252,7 +1252,7 @@ A fiber is a function that runs alongside the others. `start` creates one and gi
 
 ```lisp
 (define worker
-  (fn (name times)
+  (function (name times)
     (loop (i 1)
       (when (<= i times)
         (print name i)
@@ -1281,7 +1281,7 @@ A channel passes values from one fiber to another, in order. `send` puts a value
 
 ```lisp
 (define sum-all
-  (fn (jobs)
+  (function (jobs)
     (loop (total 0)
       (let (job (receive jobs))
         (if (error? job)
@@ -1291,7 +1291,7 @@ A channel passes values from one fiber to another, in order. `send` puts a value
 (define jobs (channel 4))
 (define adder (start sum-all jobs))
 
-(each (fn (job) (send jobs job)) (range 1 101))
+(each (function (job) (send jobs job)) (range 1 101))
 (close jobs)
 (print (wait adder))
 ```
@@ -1308,7 +1308,7 @@ Chapter 16 kept state that changes in a cell. The other way is to give it to a f
 
 ```lisp
 (define run-account
-  (fn (messages)
+  (function (messages)
     (loop (balance 0)
       (let (message (receive messages))
         (if (error? message)
@@ -1363,12 +1363,12 @@ This program receives the sales of a day as text, one per line, and reports the 
 ```lisp
 (define through
   (macro (value (rest steps))
-    (reduce (fn (code step) (append step code)) value steps)))
+    (reduce (function (code step) (append step code)) value steps)))
 
 ; The middle: pure functions.
 
 (define parse-sale
-  (fn (line)
+  (function (line)
     (let (parts (map trim (split line ",")))
       (if (= (length parts) 3)
         (table :product (get parts 0)
@@ -1377,13 +1377,13 @@ This program receives the sales of a day as text, one per line, and reports the 
         (error :invalid-line "expected a product, a quantity and a price")))))
 
 (define add-sale
-  (fn (totals sale)
+  (function (totals sale)
     (let (product (get sale :product)
           amount (* (get sale :quantity) (get sale :price)))
       (put totals product (+ amount (or (get totals product) 0))))))
 
 (define add-line
-  (fn (summary line)
+  (function (summary line)
     (let (sale (parse-sale line))
       (if (error? sale)
         (put summary :refused
@@ -1392,18 +1392,18 @@ This program receives the sales of a day as text, one per line, and reports the 
         (put summary :totals (add-sale (get summary :totals) sale))))))
 
 (define summarize
-  (fn (text)
+  (function (text)
     (through (split text "\n")
-      (filter (fn (line) (not (empty? (trim line)))))
+      (filter (function (line) (not (empty? (trim line)))))
       (reduce add-line (table :totals (table) :refused [])))))
 
 (define report-lines
-  (fn (summary)
+  (function (summary)
     (let (totals (get summary :totals)
-          describe (fn (product) (string product ": " (text-of (get totals product)))))
+          describe (function (product) (string product ": " (text-of (get totals product)))))
       (concatenate
         (map describe (sort < (keys totals)))
-        (map (fn (problem) (string "refused " problem)) (get summary :refused))))))
+        (map (function (problem) (string "refused " problem)) (get summary :refused))))))
 
 ; The edge: the only part that touches the world.
 

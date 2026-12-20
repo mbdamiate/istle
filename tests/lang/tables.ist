@@ -13,7 +13,7 @@
 (print (get sparse :a) (get sparse :b) (has? sparse :a) (has? sparse :b))
 
 ; Any value can be a key, compared as = does.
-(define keyed (table [1 2] "vector" '(1 2) "list" (table :a 1) "table" 1 "integer" 1.0 "float"))
+(define keyed (table [1 2] "vector" (quote (1 2)) "list" (table :a 1) "table" 1 "integer" 1.0 "float"))
 (print (get keyed [1 2]) (get keyed (list 1 2)) (get keyed (table :a 1)) (get keyed 1) (get keyed 1.0))
 (print (table :a 1 :a 2))
 
@@ -22,13 +22,13 @@
 
 ; keys and values come in the same order.
 (define sum-pairs
-  (fn (keys values total)
+  (function (keys values total)
     (if (empty? keys)
       total
       (sum-pairs (rest keys) (rest values) (+ total (* (first keys) (first values)))))))
 (define numbers (table 1 10 2 20 3 30))
 (print (sum-pairs (keys numbers) (values numbers) 0))
 
-(define fill-table (fn (t n) (if (= n 0) t (fill-table (put t n (* n n)) (- n 1)))))
+(define fill-table (function (t n) (if (= n 0) t (fill-table (put t n (* n n)) (- n 1)))))
 (define squares (fill-table (table) 5000))
 (print (length squares) (get squares 70) (get squares 5000) (get squares 5001))

@@ -128,8 +128,8 @@ static bool has_pattern(const char *path, size_t size) {
 }
 
 static const char definitions[] =
-    "(define open-all (fn (mode) (map (fn (name) (open-file name mode)) names)))"
-    "(define copy (fn (from to)"
+    "(define open-all (function (mode) (map (function (name) (open-file name mode)) names)))"
+    "(define copy (function (from to)"
     "  (let (bytes (try (read from)))"
     "    (if bytes (do (try (write-all to bytes)) (copy from to)) (close to)))))";
 
@@ -157,10 +157,10 @@ static istle_context *start_with_pipes(int count) {
 static void test_timers(void) {
     istle_context *context = start();
     CHECK(gives(context,
-                "(define tick (fn (n) (if (= n 0) 1"
+                "(define tick (function (n) (if (= n 0) 1"
                 "  (do (sleep (random-integer -2 20)) (tick (- n 1))))))"
-                "(define fibers (map (fn (n) (start tick 10)) (range 0 20000)))"
-                "(reduce (fn (total fiber) (+ total (wait fiber))) 0 fibers)",
+                "(define fibers (map (function (n) (start tick 10)) (range 0 20000)))"
+                "(reduce (function (total fiber) (+ total (wait fiber))) 0 fibers)",
                 "20000"));
     CHECK(istle_run(context) == ISTLE_OK);
     istle_context_destroy(context);
@@ -169,12 +169,12 @@ static void test_timers(void) {
 /* Every fiber waits for the one before it, and the first one for a timer. */
 static void test_chain(void) {
     istle_context *context = start();
-    CHECK(
-        gives(context,
-              "(define link (fn (previous) (+ 1 (wait previous))))"
-              "(define first-link (start (fn () (do (sleep 20) 0))))"
-              "(wait (reduce (fn (previous n) (start link previous)) first-link (range 0 20000)))",
-              "20000"));
+    CHECK(gives(
+        context,
+        "(define link (function (previous) (+ 1 (wait previous))))"
+        "(define first-link (start (function () (do (sleep 20) 0))))"
+        "(wait (reduce (function (previous n) (start link previous)) first-link (range 0 20000)))",
+        "20000"));
     istle_context_destroy(context);
 }
 
@@ -185,11 +185,11 @@ static void test_pipeline(void) {
     write_pattern("input", SIZE);
     istle_context *context = start_with_pipes(COUNT);
     CHECK(gives(context,
-                "(define stages (map (fn (n) (start copy (get ins n) (get outs (+ n 1))))"
+                "(define stages (map (function (n) (start copy (get ins n) (get outs (+ n 1))))"
                 "  (range 0 (- count 1))))"
                 "(define source (start copy (open-file \"input\") (get outs 0)))"
                 "(copy (get ins (- count 1)) (open-file \"output\" :write))"
-                "[(wait source) (filter (fn (stage) (wait stage)) stages)]",
+                "[(wait source) (filter (function (stage) (wait stage)) stages)]",
                 "[nil []]"));
     istle_context_destroy(context);
     CHECK(has_pattern("output", SIZE));
@@ -203,14 +203,15 @@ static void test_side_by_side(void) {
     make_pipes(COUNT);
     write_pattern("input", SIZE);
     istle_context *context = start_with_pipes(COUNT);
-    CHECK(gives(context,
-                "(define writers (map (fn (n) (start copy (open-file \"input\") (get outs n)))"
-                "  (range 0 count)))"
-                "(define readers (map (fn (n) (start read-all (get ins n))) (range 0 count)))"
-                "(define input (read-all (open-file \"input\")))"
-                "[(length (filter (fn (reader) (= (wait reader) input)) readers))"
-                " (filter wait writers)]",
-                "[100 []]"));
+    CHECK(
+        gives(context,
+              "(define writers (map (function (n) (start copy (open-file \"input\") (get outs n)))"
+              "  (range 0 count)))"
+              "(define readers (map (function (n) (start read-all (get ins n))) (range 0 count)))"
+              "(define input (read-all (open-file \"input\")))"
+              "[(length (filter (function (reader) (= (wait reader) input)) readers))"
+              " (filter wait writers)]",
+              "[100 []]"));
     CHECK(istle_run(context) == ISTLE_OK);
     istle_context_destroy(context);
     CHECK(unlink("input") == 0);
@@ -261,7 +262,7 @@ static void test_large_json(void) {
     istle_context *context = start();
     CHECK(
         gives(context,
-              "(define record (fn (n) (table :id n :name (string \"user \" (text-of n))"
+              "(define record (function (n) (table :id n :name (string \"user \" (text-of n))"
               "  :scores [n 1.5 -0.25] :tags [\"a\" \"b\\n\"] :active (= 0 (remainder n 2))"
               "  :note nil :address (table :city \"Recife\" :number n))))"
               "(define records (map record (range 0 60000)))"
@@ -279,11 +280,11 @@ static void test_binary_records(void) {
     CHECK(gives(
         context,
         "(define format [:checksum :unsigned-32 :length :unsigned-32 :body [:buffer :length]])"
-        "(define body (fn (n) (buffer \"event number \" (text-of n))))"
-        "(define record (fn (n) (binary-of format"
+        "(define body (function (n) (buffer \"event number \" (text-of n))))"
+        "(define record (function (n) (binary-of format"
         "  (table :checksum (checksum (body n)) :body (body n)))))"
         "(define bytes (join (map record (range 0 200000)) (buffer)))"
-        "(define read-records (fn (bytes)"
+        "(define read-records (function (bytes)"
         "  (loop (position 0 count 0)"
         "    (let (value (if (< position (length bytes)) (parse-binary format bytes position)))"
         "      (if (if (error? value) false (if value (= (get value :checksum) (checksum (get "
@@ -310,8 +311,8 @@ static void test_close(void) {
     istle_context *context = start_with_pipes(1);
     CHECK(gives(context,
                 "(define in (get ins 0))"
-                "(define readers (map (fn (n) (start read in)) (range 0 2000)))"
-                "(pause) (define sleeper (start (fn () (do (sleep 1) :awake)))) (close in) 1",
+                "(define readers (map (function (n) (start read in)) (range 0 2000)))"
+                "(pause) (define sleeper (start (function () (do (sleep 1) :awake)))) (close in) 1",
                 "1"));
     int faults = 0;
     while (faults <= FIBERS && istle_run(context) != ISTLE_OK) {
@@ -329,10 +330,10 @@ static void test_close(void) {
 static const char server_definitions[] =
     "(define listener (listen \"127.0.0.1\" 0))"
     "(define port (listening-port listener))"
-    "(define echo (fn (connection)"
+    "(define echo (function (connection)"
     "  (let (bytes (try (read connection)))"
     "    (if bytes (do (try (write-all connection bytes)) (echo connection)) nil))))"
-    "(define serve (fn ()"
+    "(define serve (function ()"
     "  (let (connection (try (accept listener)))"
     "    (if connection (do (start echo connection) (serve)) :closed))))"
     "(define server (start serve))";
@@ -345,17 +346,17 @@ static void test_connections(void) {
           ISTLE_OK);
     CHECK(
         gives(context,
-              "(define talk (fn (connection n)"
+              "(define talk (function (connection n)"
               "  (if (= n 0) (close connection)"
               "    (let (sent (random-buffer 100))"
               "      (do (try (write-all connection sent))"
               "        (if (= sent (try (read connection))) (talk connection (- n 1)) :wrong))))))"
-              "(define client (fn (n) (if (= n 0) nil"
+              "(define client (function (n) (if (= n 0) nil"
               "  (do (try (talk (try (connect \"127.0.0.1\" port 60000)) 5)) (client (- n 1))))))"
-              "(define clients (map (fn (n) (start client 20)) (range 0 100)))"
-              "(define results (map (fn (client) (wait client)) clients))"
+              "(define clients (map (function (n) (start client 20)) (range 0 100)))"
+              "(define results (map (function (client) (wait client)) clients))"
               "(close listener)"
-              "[(filter (fn (result) result) results) (wait server)]",
+              "[(filter (function (result) result) results) (wait server)]",
               "[[] :closed]"));
     CHECK(istle_run(context) == ISTLE_OK);
     istle_context_destroy(context);
@@ -369,17 +370,17 @@ static void test_large_connections(void) {
           ISTLE_OK);
     CHECK(gives(context,
                 "(define sent (random-buffer 3000000))"
-                "(define receive (fn (connection received)"
+                "(define receive (function (connection received)"
                 "  (if (< (length received) 3000000)"
                 "    (receive connection (buffer received (try (read connection))))"
                 "    (= received sent))))"
-                "(define client (fn ()"
+                "(define client (function ()"
                 "  (let (connection (try (connect \"127.0.0.1\" port))"
                 "        writer (start write-all connection sent)"
                 "        same (try (receive connection (buffer))))"
                 "    (do (try (wait writer)) (close connection) same))))"
-                "(define clients (map (fn (n) (start client)) (range 0 4)))"
-                "(define results (map (fn (client) (wait client)) clients))"
+                "(define clients (map (function (n) (start client)) (range 0 4)))"
+                "(define results (map (function (client) (wait client)) clients))"
                 "(close listener)"
                 "results",
                 "[true true true true]"));
@@ -401,8 +402,8 @@ static void test_abandoned_connections(void) {
                     "(define listener (listen \"127.0.0.1\" 0))"
                     "(define port (listening-port listener))"
                     "(start accept listener)"
-                    "(each (fn (n) (start connect \"localhost\" port)) (range 0 5))"
-                    "(each (fn (n) (start connect \"127.0.0.1\" port 1000)) (range 0 5))"
+                    "(each (function (n) (start connect \"localhost\" port)) (range 0 5))"
+                    "(each (function (n) (start connect \"127.0.0.1\" port 1000)) (range 0 5))"
                     "(pause) 1",
                     "1"));
         istle_context_destroy(context);
@@ -420,16 +421,17 @@ static void test_channel_chain(void) {
     istle_context *context = start();
     CHECK(gives(
         context,
-        "(define stage (fn (from to) (loop () (let (value (receive from))"
+        "(define stage (function (from to) (loop () (let (value (receive from))"
         "  (if (error? value) (close to) (do (send to (+ value 1)) (again)))))))"
-        "(define chain (fn (capacity) (let (head (channel capacity))"
+        "(define chain (function (capacity) (let (head (channel capacity))"
         "  (loop (from head n 500)"
         "    (if (= n 0) [head from]"
         "      (let (to (channel capacity)) (do (start stage from to) (again to (- n 1)))))))))"
-        "(define feed (fn (to n) (do (each (fn (i) (send to i)) (range 0 n)) (close to))))"
-        "(define total (fn (from) (loop (sum 0 count 0) (let (value (receive from))"
+        "(define feed (function (to n) (do (each (function (i) (send to i)) (range 0 n)) (close "
+        "to))))"
+        "(define total (function (from) (loop (sum 0 count 0) (let (value (receive from))"
         "  (if (error? value) [sum count] (again (+ sum value) (+ count 1)))))))"
-        "(map (fn (capacity) (let (ends (chain capacity))"
+        "(map (function (capacity) (let (ends (chain capacity))"
         "  (do (start feed (first ends) 200) (total (get ends 1)))))"
         "  [0 1 50])",
         "[[119900 200] [119900 200] [119900 200]]"));
@@ -443,10 +445,10 @@ static void test_channel_crowd(void) {
     CHECK(gives(context,
                 "(define sent (cell 0))"
                 "(define shared (channel 3))"
-                "(define produce (fn (n) (each (fn (i) (do (send shared i)"
+                "(define produce (function (n) (each (function (i) (do (send shared i)"
                 "  (set-cell sent (+ (cell-value sent) 1)))) (range 0 n))))"
-                "(define producers (map (fn (n) (start produce 50)) (range 0 2000)))"
-                "(define consumer (start (fn () (loop (sum 0 count 0)"
+                "(define producers (map (function (n) (start produce 50)) (range 0 2000)))"
+                "(define consumer (start (function () (loop (sum 0 count 0)"
                 "  (if (= count 100000) sum (again (+ sum (receive shared)) (+ count 1)))))))"
                 "(each wait producers)"
                 "[(wait consumer) (cell-value sent)]",
@@ -459,16 +461,17 @@ static void test_channel_crowd(void) {
 static void test_abandoned_channels(void) {
     for (int turns = 0; turns < 5; turns++) {
         istle_context *context = start();
-        CHECK(gives(context,
-                    "(define channels (map (fn (n) (channel (random-integer 0 3))) (range 0 100)))"
-                    "(define pick (fn () (get channels (random-integer 0 100))))"
-                    "(define cells (map (fn (n) (cell channels)) (range 0 100)))"
-                    "(define actions [(fn () (send (pick) (pick))) (fn () (receive (pick)))"
-                    "  (fn () (send (pick) cells)) (fn () (set-cell (get cells 0) (pick)))])"
-                    "(define all (map (fn (n) (start (get actions (random-integer 0 4))))"
-                    "  (range 0 3000)))"
-                    "1",
-                    "1"));
+        CHECK(gives(
+            context,
+            "(define channels (map (function (n) (channel (random-integer 0 3))) (range 0 100)))"
+            "(define pick (function () (get channels (random-integer 0 100))))"
+            "(define cells (map (function (n) (cell channels)) (range 0 100)))"
+            "(define actions [(function () (send (pick) (pick))) (function () (receive (pick)))"
+            "  (function () (send (pick) cells)) (function () (set-cell (get cells 0) (pick)))])"
+            "(define all (map (function (n) (start (get actions (random-integer 0 4))))"
+            "  (range 0 3000)))"
+            "1",
+            "1"));
         for (int i = 0; i < turns; i++) {
             CHECK(gives(context, "(pause)", "nil"));
         }
@@ -484,20 +487,21 @@ static void test_abandoned_fibers(void) {
     int before = count_descriptors();
     for (int turns = 0; turns < 5; turns++) {
         istle_context *context = start_with_pipes(2);
-        CHECK(gives(context,
-                    "(define deep (fn (n action) (if (= n 0) (action)"
-                    "  (list n (deep (- n 1) action) [(string \"after\" \" it\")]))))"
-                    "(define grow (fn (bytes n) (if (= n 0) bytes (grow (buffer bytes bytes)"
-                    "  (- n 1)))))"
-                    "(define large (grow (buffer \"0123456789abcdef\") 14))"
-                    "(define sleeper (start deep 10 (fn () (sleep 1000000))))"
-                    "(define actions [(fn () (sleep 1000000)) (fn () (read (get ins 0)))"
-                    "  (fn () (write-all (get outs 1) large)) (fn () (wait sleeper)) pause"
-                    "  (fn () (map (fn (n) (do (pause) n)) (range 0 100)))])"
-                    "(define all (map (fn (n) (start deep (random-integer 0 60)"
-                    "  (get actions (random-integer 0 6)))) (range 0 2000)))"
-                    "1",
-                    "1"));
+        CHECK(gives(
+            context,
+            "(define deep (function (n action) (if (= n 0) (action)"
+            "  (list n (deep (- n 1) action) [(string \"after\" \" it\")]))))"
+            "(define grow (function (bytes n) (if (= n 0) bytes (grow (buffer bytes bytes)"
+            "  (- n 1)))))"
+            "(define large (grow (buffer \"0123456789abcdef\") 14))"
+            "(define sleeper (start deep 10 (function () (sleep 1000000))))"
+            "(define actions [(function () (sleep 1000000)) (function () (read (get ins 0)))"
+            "  (function () (write-all (get outs 1) large)) (function () (wait sleeper)) pause"
+            "  (function () (map (function (n) (do (pause) n)) (range 0 100)))])"
+            "(define all (map (function (n) (start deep (random-integer 0 60)"
+            "  (get actions (random-integer 0 6)))) (range 0 2000)))"
+            "1",
+            "1"));
         for (int i = 0; i < turns; i++) {
             CHECK(gives(context, "(pause)", "nil"));
         }
@@ -513,10 +517,10 @@ static void test_many_contexts(void) {
         istle_context *context = start();
         CHECK(gives(context,
                     "(define file (open-file \"data\" :write))"
-                    "(define other (start (fn () (do (write-all file (buffer \"text\")) "
+                    "(define other (start (function () (do (write-all file (buffer \"text\")) "
                     "  (pause) (read-all (open-file \"data\"))))))"
-                    "(start (fn () (sleep 1000000)))"
-                    "(sort < (map (fn (n) (string \"n\" (buffer (- 122 n)))) (range 0 20)))"
+                    "(start (function () (sleep 1000000)))"
+                    "(sort < (map (function (n) (string \"n\" (buffer (- 122 n)))) (range 0 20)))"
                     "(wait other)",
                     "(buffer \"text\")"));
         CHECK(gives(context, "(first (wait 1))", "t:1:8: wait: expected a fiber, got an integer"));
@@ -699,7 +703,7 @@ static istle_status read_generated(istle_context *context, const char *path, voi
         length = (size_t)snprintf(text, capacity, "(export total)\n");
         for (int i = 0; i < MODULE_NAMES; i++) {
             length += (size_t)snprintf(text + length, capacity - length,
-                                       "(define name-%d (fn () %d))\n", i, i % 3);
+                                       "(define name-%d (function () %d))\n", i, i % 3);
         }
         length += (size_t)snprintf(text + length, capacity - length, "(define total (+");
         for (int i = 0; i < MODULE_NAMES; i++) {
@@ -745,49 +749,50 @@ static void test_modules(void) {
  */
 static void test_http(void) {
     istle_context *context = start();
-    CHECK(gives(context,
-                "(define listener (listen \"127.0.0.1\" 0 10000))"
-                "(define server"
-                "  (start serve-http listener"
-                "         (fn (request)"
-                "           (table :status 200"
-                "                  :body (buffer (get request :path) (get request :body))))"
-                "         (table :body-limit 4000000)))"
-                "(define port (listening-port listener))"
-                "(define request-of"
-                "  (fn (i last)"
-                "    (string \"POST /\" (text-of i) \" HTTP/1.1\\r\\nContent-Length: 1\\r\\n\""
-                "            (if last \"Connection: close\\r\\n\" \"\") \"\\r\\nx\")))"
-                "(define client"
-                "  (fn ()"
-                "    (let (connection (try (connect \"127.0.0.1\" port 10000)))"
-                "      (try (write-all connection"
-                "             (buffer (join (map (fn (i) (request-of i (= i 99))) (range 0 100))"
-                "                           \"\"))))"
-                "      (let (answer (string (try (read-all connection))))"
-                "        (close connection)"
-                "        (list (- (length (split answer \"HTTP/1.1 200 OK\")) 1)"
-                "              (> (length (split answer \"/99x\")) 1))))))"
-                "(define clients (map (fn (i) (start client)) (range 0 30)))"
-                "(define answers (map wait clients))"
-                "(define ask"
-                "  (fn (i)"
-                "    (get (request-http (table :url (string \"http://127.0.0.1:\" (text-of port)"
-                "                                         \"/\" (text-of i))))"
-                "         :status)))"
-                "(define asked"
-                "  (map (fn (i) (start (fn () (map ask (range 0 20))))) (range 0 10)))"
-                "(define statuses (reduce concatenate [] (map wait asked)))"
-                "(define large (buffer (join (map (fn (i) \"0123456789\") (range 0 300000)) \"\")))"
-                "(define echoed"
-                "  (request-http (table :url (string \"http://127.0.0.1:\" (text-of port) \"/big\")"
-                "                       :method \"PUT\" :body large)))"
-                "(close listener)"
-                "(list (= answers (map (fn (i) '(100 true)) (range 0 30)))"
-                "      (= statuses (map (fn (i) 200) (range 0 200)))"
-                "      (length (get echoed :body))"
-                "      (wait server))",
-                "(true true 3000004 nil)"));
+    CHECK(gives(
+        context,
+        "(define listener (listen \"127.0.0.1\" 0 10000))"
+        "(define server"
+        "  (start serve-http listener"
+        "         (function (request)"
+        "           (table :status 200"
+        "                  :body (buffer (get request :path) (get request :body))))"
+        "         (table :body-limit 4000000)))"
+        "(define port (listening-port listener))"
+        "(define request-of"
+        "  (function (i last)"
+        "    (string \"POST /\" (text-of i) \" HTTP/1.1\\r\\nContent-Length: 1\\r\\n\""
+        "            (if last \"Connection: close\\r\\n\" \"\") \"\\r\\nx\")))"
+        "(define client"
+        "  (function ()"
+        "    (let (connection (try (connect \"127.0.0.1\" port 10000)))"
+        "      (try (write-all connection"
+        "             (buffer (join (map (function (i) (request-of i (= i 99))) (range 0 100))"
+        "                           \"\"))))"
+        "      (let (answer (string (try (read-all connection))))"
+        "        (close connection)"
+        "        (list (- (length (split answer \"HTTP/1.1 200 OK\")) 1)"
+        "              (> (length (split answer \"/99x\")) 1))))))"
+        "(define clients (map (function (i) (start client)) (range 0 30)))"
+        "(define answers (map wait clients))"
+        "(define ask"
+        "  (function (i)"
+        "    (get (request-http (table :url (string \"http://127.0.0.1:\" (text-of port)"
+        "                                         \"/\" (text-of i))))"
+        "         :status)))"
+        "(define asked"
+        "  (map (function (i) (start (function () (map ask (range 0 20))))) (range 0 10)))"
+        "(define statuses (reduce concatenate [] (map wait asked)))"
+        "(define large (buffer (join (map (function (i) \"0123456789\") (range 0 300000)) \"\")))"
+        "(define echoed"
+        "  (request-http (table :url (string \"http://127.0.0.1:\" (text-of port) \"/big\")"
+        "                       :method \"PUT\" :body large)))"
+        "(close listener)"
+        "(list (= answers (map (function (i) (quote (100 true))) (range 0 30)))"
+        "      (= statuses (map (function (i) 200) (range 0 200)))"
+        "      (length (get echoed :body))"
+        "      (wait server))",
+        "(true true 3000004 nil)"));
     istle_context_destroy(context);
 }
 
@@ -813,7 +818,7 @@ static void test_tls(void) {
         "(define listener (listen \"127.0.0.1\" 0 30000))"
         "(define port (listening-port listener))"
         "(define echo"
-        "  (fn (connection)"
+        "  (function (connection)"
         "    (let (secure (try (tls-server connection certificates))"
         "          got (try (read secure))"
         "          sent (try (write-all secure got))"
@@ -821,7 +826,7 @@ static void test_tls(void) {
         "      (close secure)"
         "      after)))"
         "(define server"
-        "  (start (fn ()"
+        "  (start (function ()"
         "    (loop (servers [])"
         "      (let (connection (try (accept listener)))"
         "        (if connection"
@@ -830,7 +835,7 @@ static void test_tls(void) {
         "(define results (channel))"
         "(define release (channel))"
         "(define client"
-        "  (fn (connection i)"
+        "  (function (connection i)"
         "    (let (secure (try (tls-client connection \"localhost\" trusted))"
         "          message (buffer \"ping \" (text-of i))"
         "          sent (try (write-all secure message))"
@@ -840,35 +845,35 @@ static void test_tls(void) {
         "      (close secure))))"
         "(define total 300)"
         "(define clients"
-        "  (map (fn (i)"
+        "  (map (function (i)"
         "         (let (connection (try (connect \"127.0.0.1\" port 30000)))"
         "           (sleep 2)"
         "           (start client connection i)))"
         "       (range 0 total)))"
-        "(define answers (map (fn (i) (receive results)) (range 0 total)))"
+        "(define answers (map (function (i) (receive results)) (range 0 total)))"
         "(close release)"
         "(define ended (map wait clients))"
         "(close listener)"
         "(define web-listener (listen \"127.0.0.1\" 0 30000))"
         "(define web"
         "  (start serve-http web-listener"
-        "         (fn (request) (table :status 200 :body (get request :path)))"
+        "         (function (request) (table :status 200 :body (get request :path)))"
         "         (table :tls certificates)))"
         "(define base (string \"https://localhost:\" (text-of (listening-port web-listener))))"
         "(define ask"
-        "  (fn (i)"
+        "  (function (i)"
         "    (let (path (string \"/\" (text-of i))"
         "          response (try (request-http (table :url (string base path)"
         "                                             :trust (get trusted :trust)))))"
         "      (= (string (get response :body)) path))))"
         "(define asked"
-        "  (map (fn (i) (start (fn () (map ask (range 0 10))))) (range 0 10)))"
+        "  (map (function (i) (start (function () (map ask (range 0 10))))) (range 0 10)))"
         "(define statuses (reduce concatenate [] (map wait asked)))"
         "(close web-listener)"
-        "(list (length (filter (fn (answer) answer) answers))"
+        "(list (length (filter (function (answer) answer) answers))"
         "      (length (filter error? ended))"
-        "      (length (filter (fn (after) after) (wait server)))"
-        "      (length (filter (fn (same) same) statuses))"
+        "      (length (filter (function (after) after) (wait server)))"
+        "      (length (filter (function (same) same) statuses))"
         "      (wait web))",
         "(300 0 0 100 nil)"));
     istle_context_destroy(context);
@@ -879,26 +884,27 @@ static void test_processes(void) {
     int before = count_descriptors();
     istle_context *context = start();
     CHECK(gives(context,
-                "(define echo (fn (n)"
+                "(define echo (function (n)"
                 "  (let (child (try (start-process \"cat\"))"
                 "        sent (random-buffer (* 1000 n))"
-                "        writer (start (fn () (do (try (write-all (get child :input) sent))"
+                "        writer (start (function () (do (try (write-all (get child :input) sent))"
                 "                                 (close (get child :input)))))"
                 "        received (try (read-all (get child :output))))"
                 "    (and (= received sent) (= nil (wait writer))"
                 "         (= 0 (wait-process (get child :process)))))))"
-                "(define round (fn ()"
-                "  (filter (fn (same) (not same))"
-                "    (map wait (map (fn (n) (start echo n)) (range 0 150))))))"
+                "(define round (function ()"
+                "  (filter (function (same) (not same))"
+                "    (map wait (map (function (n) (start echo n)) (range 0 150))))))"
                 "[(round) (round) (round)]",
                 "[[] [] []]"));
     /* Children that never end, stopped and left behind. */
-    CHECK(gives(
-        context,
-        "(let (children (map (fn (n) (try (start-process \"sleep\" [\"100\"]))) (range 0 200)))"
-        "  (do (each (fn (child) (stop-process (get child :process) :force)) children)"
-        "      (length children)))",
-        "200"));
+    CHECK(
+        gives(context,
+              "(let (children (map (function (n) (try (start-process \"sleep\" [\"100\"]))) (range "
+              "0 200)))"
+              "  (do (each (function (child) (stop-process (get child :process) :force)) children)"
+              "      (length children)))",
+              "200"));
     usleep(500000);
     CHECK(gives(context, "(wait-process (get (start-process \"true\") :process))", "0"));
     CHECK(waitpid(-1, NULL, WNOHANG) < 0);
@@ -915,29 +921,30 @@ static void test_durable_log(void) {
     istle_context *context = start();
     CHECK(gives(context,
                 "(define log (open-file \"log\" :append))"
-                "(define save (fn (n) (do (try (write-all log (buffer (text-of n) \"\\n\")))"
+                "(define save (function (n) (do (try (write-all log (buffer (text-of n) \"\\n\")))"
                 "  (persist-file log))))"
-                "(define writer (fn (n) (do (each (fn (i) (save (+ (* n 20) i))) (range 0 20)) n)))"
-                "(define writers (map (fn (n) (start writer n)) (range 0 500)))"
-                "(define errors (filter (fn (fiber) (error? (wait fiber))) writers))"
+                "(define writer (function (n) (do (each (function (i) (save (+ (* n 20) i))) "
+                "(range 0 20)) n)))"
+                "(define writers (map (function (n) (start writer n)) (range 0 500)))"
+                "(define errors (filter (function (fiber) (error? (wait fiber))) writers))"
                 "(length errors)",
                 "0"));
     CHECK(gives(context,
                 "(define lines (split (string (read-all (open-file \"log\"))) \"\\n\"))"
-                "(define numbers (sort < (map number (filter (fn (line) (not (empty? line))) "
+                "(define numbers (sort < (map number (filter (function (line) (not (empty? line))) "
                 "lines))))"
                 "(= numbers (range 0 10000))",
                 "true"));
     CHECK(gives(context,
                 "(define pages (open-file \"pages\" :create)) (close pages)"
                 "(define pages (open-file \"pages\" :update))"
-                "(define page (fn (n) (do (write-at pages (* n 8) (buffer \"page\" 0 0 0 "
+                "(define page (function (n) (do (write-at pages (* n 8) (buffer \"page\" 0 0 0 "
                 "(remainder n 256))) (persist-file pages))))"
-                "(define fibers (map (fn (n) (start page n)) (range 0 2000)))"
+                "(define fibers (map (function (n) (start page n)) (range 0 2000)))"
                 "(pause)"
-                "(each (fn (n) (cancel (get fibers n))) (range 0 1000))"
-                "(each wait (map (fn (n) (get fibers n)) (range 1000 2000)))"
-                "(define right? (fn (n) (= (read-at pages (* n 8) 8)"
+                "(each (function (n) (cancel (get fibers n))) (range 0 1000))"
+                "(each wait (map (function (n) (get fibers n)) (range 1000 2000)))"
+                "(define right? (function (n) (= (read-at pages (* n 8) 8)"
                 "  (buffer \"page\" 0 0 0 (remainder n 256)))))"
                 "[(length (filter right? (range 0 2000))) (resize-file pages 4000)"
                 " (get (file-details \"pages\") :size)]",

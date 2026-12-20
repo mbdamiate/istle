@@ -64,7 +64,7 @@ static void test_faults(void) {
     istle_context *context = create_context();
     CHECK(gives(context, "(request-http (table))",
                 "t:1:1: string: expected a string or a buffer, got nil"));
-    CHECK(gives(context, "(serve-http 1 (fn (request) nil))",
+    CHECK(gives(context, "(serve-http 1 (function (request) nil))",
                 "t:1:1: accept: expected a resource of the type listener, got an integer"));
     istle_context_destroy(context);
 }

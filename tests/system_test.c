@@ -79,9 +79,9 @@ static bool no_children(void) {
 }
 
 static const char run_definition[] =
-    "(define run (fn (program arguments options input)"
+    "(define run (function (program arguments options input)"
     "  (let (child (try (start-process program arguments options))"
-    "        writer (start (fn () (do (try (write-all (get child :input) input))"
+    "        writer (start (function () (do (try (write-all (get child :input) input))"
     "                                 (close (get child :input))))))"
     "    [(string (try (read-all (get child :output))))"
     "     (string (try (read-all (get child :error))))"
@@ -105,12 +105,12 @@ static void test_streams(void) {
                 "  (get child :error) (get child :process) (wait-process (get child :process))])",
                 "[<process-input> <process-output> <process-error> <process> 0]"));
     /* A megabyte through cat, in both directions at once. */
-    CHECK(
-        gives(context,
-              "(let (input (join (map (fn (i) (buffer \"0123456789\")) (range 0 100000)) (buffer))"
-              "      result (run \"cat\" [] (table) input))"
-              "  [(= (buffer (first result)) input) (rest result)])",
-              "[true [\"\" 0 nil]]"));
+    CHECK(gives(
+        context,
+        "(let (input (join (map (function (i) (buffer \"0123456789\")) (range 0 100000)) (buffer))"
+        "      result (run \"cat\" [] (table) input))"
+        "  [(= (buffer (first result)) input) (rest result)])",
+        "[true [\"\" 0 nil]]"));
     istle_context_destroy(context);
     CHECK(no_children());
 }
@@ -220,10 +220,11 @@ static void test_stop(void) {
     CHECK(gives(context, "(wait-process (get child :process))", "137")); /* 128 + SIGKILL */
     /* Fibers that wait for the same child all receive its status. */
     CHECK(gives(context, "(do (define child (start-process \"sleep\" [\"0.1\"])) nil)", "nil"));
-    CHECK(gives(context,
-                "(let (waiters (map (fn (n) (start wait-process (get child :process))) [1 2 3]))"
-                "  (map wait waiters))",
-                "[0 0 0]"));
+    CHECK(gives(
+        context,
+        "(let (waiters (map (function (n) (start wait-process (get child :process))) [1 2 3]))"
+        "  (map wait waiters))",
+        "[0 0 0]"));
     istle_context_destroy(context);
     CHECK(no_children());
 }
@@ -234,7 +235,7 @@ static void test_closed_input(void) {
     CHECK(gives(context,
                 "(let (child (start-process \"true\")"
                 "      ended (wait-process (get child :process))"
-                "      written (write-all (get child :input) (join (map (fn (i) (buffer "
+                "      written (write-all (get child :input) (join (map (function (i) (buffer "
                 "\"0123456789\")) (range 0 10000)) (buffer))))"
                 "  [ended (get (error-data written) :kind)])",
                 "[0 :write-failed]"));

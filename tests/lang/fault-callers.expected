@@ -1,5 +1,5 @@
-fault-callers.ist:3:23: +: expected a number, got a string
-  in inner, called at fault-callers.ist:5:28
-  in middle, called at fault-callers.ist:6:27
-  in fn, called at fault-callers.ist:9:5
+fault-callers.ist:3:29: +: expected a number, got a string
+  in inner, called at fault-callers.ist:5:34
+  in middle, called at fault-callers.ist:6:33
+  in function, called at fault-callers.ist:9:5
 exit status 1

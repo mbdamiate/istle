@@ -1,11 +1,11 @@
 ; Numbers written as text, and parts of strings and buffers. Positions count bytes.
 (define kind-of
-  (fn (value)
+  (function (value)
     (if (error? value) (get (error-data value) :kind) value)))
 
 (print (number "42") (number "-7") (number "0.5") (number "1.5e3") (number "-2e-1"))
 (print (number "-9223372036854775808") (number "9223372036854775807"))
-(print (map (fn (text) (kind-of (number text))) ["" "-" " 1" "1 " "+1" "1." ".5" "1e" "0x10" "١" "9223372036854775808" "1e400"]))
+(print (map (function (text) (kind-of (number text))) ["" "-" " 1" "1 " "+1" "1." ".5" "1e" "0x10" "١" "9223372036854775808" "1e400"]))
 (define data (error-data (number "port")))
 (print (get data :message) (get (get data :context) :text))
 
@@ -27,7 +27,7 @@
 (print (number (slice line (+ equals 1))))
 (print (kind-of (number (slice line 0 equals))))
 
-(print (list (join ["a" "b" "c"] ", ") (join '() "-") (join '("só") "")))
+(print (list (join ["a" "b" "c"] ", ") (join () "-") (join (quote ("só")) "")))
 (print (join [(buffer "ab") (buffer) (buffer "cd")] (buffer "-")) (join [] (buffer)))
 (print (list (text-of 42) (text-of -1.5) (text-of "a") (text-of [1 "b" :c]) (text-of nil)))
 (print (= (number (text-of 9223372036854775807)) 9223372036854775807) (number (text-of 0.1)))

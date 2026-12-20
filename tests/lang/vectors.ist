@@ -1,16 +1,16 @@
 (define x 2)
-(print [1 x (+ x 1) [x]] [] (vector 1 "two" nil) '[x (+ x 1)])
+(print [1 x (+ x 1) [x]] [] (vector 1 "two" nil) (quote [x (+ x 1)]))
 
 ; The sequence functions accept lists and vectors alike, and keep the type.
 (define describe
-  (fn (s) (print (first s) (rest s) (prepend 0 s) (empty? s) (length s) (get s 1) (get s 9))))
+  (function (s) (print (first s) (rest s) (prepend 0 s) (empty? s) (length s) (get s 1) (get s 9))))
 (describe [1 2 3])
-(describe '(1 2 3))
+(describe (quote (1 2 3)))
 (describe [])
 (describe ())
 
-(define sum (fn (s total) (if (empty? s) total (sum (rest s) (+ total (first s))))))
-(print (sum [1 2 3 4] 0) (sum '(1 2 3 4) 0))
+(define sum (function (s total) (if (empty? s) total (sum (rest s) (+ total (first s))))))
+(print (sum [1 2 3 4] 0) (sum (quote (1 2 3 4)) 0))
 
 ; The original is unchanged.
 (define original [1 2 3])
@@ -19,5 +19,5 @@
 (print original)
 
 ; A list and a vector are never equal.
-(print (= [1 [2]] [1 [2]]) (= [1 2] [1 3]) (= [1] [1 2]) (= [1 2] '(1 2)) (= [] ()))
+(print (= [1 [2]] [1 [2]]) (= [1 2] [1 3]) (= [1] [1 2]) (= [1 2] (quote (1 2))) (= [] ()))
 (print (= (rest [0 1 2]) [1 2]) (= [(list 1)] [[1]]))

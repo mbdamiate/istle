@@ -8,13 +8,13 @@
 
 ; The checksum covers the size too, so that a damaged size is noticed.
 (define record-bytes
-  (fn (body)
+  (function (body)
     (binary-of record (table :body body
                              :checksum (checksum (binary-of covered (table :body body)))))))
 
 ; The record at a position, or an error, also when the checksum is of other bytes.
 (define record-at
-  (fn (bytes position)
+  (function (bytes position)
     (let (value (try (parse-binary record bytes position))
           end (+ position (binary-size record value)))
       (if (= (get value :checksum) (checksum (slice bytes (+ position 4) end)))
@@ -23,7 +23,7 @@
 
 ; Reads the records, cuts the file back to the last good one, and gives what it found.
 (define recover
-  (fn (file)
+  (function (file)
     (let (bytes (try (read-all (try (open-file path)))))
       (loop (position 0 bodies [])
         (if (= position (length bytes))
@@ -36,7 +36,7 @@
                      (append bodies (get value :body))))))))))
 
 (define add
-  (fn (file body)
+  (function (file body)
     (do (try (write-all file (record-bytes body)))
         (try (persist-file file)))))
 

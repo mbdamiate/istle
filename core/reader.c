@@ -84,6 +84,8 @@ static istle_status fault_on_character(struct reader *reader) {
         core_fault(reader->context, "unexpected %c", byte);
     } else if (byte < ' ' || byte > '~') {
         core_fault(reader->context, "unexpected character with code %d", (unsigned char)byte);
+    } else if (byte == '\'') { /* as other Lisps quote */
+        core_fault(reader->context, "unexpected character: ', quote with (quote ...)");
     } else {
         core_fault(reader->context, "unexpected character: %c", byte);
     }
@@ -325,7 +327,7 @@ static istle_status read_sequence(struct reader *reader, struct node **result) {
             return ISTLE_OK;
         }
         struct position position = reader->position;
-        struct value form;
+        struct value form = core_nil();
         istle_status status = read_form(reader, &form);
         if (status != ISTLE_OK) {
             core_release_object(NULL, first);
@@ -380,31 +382,6 @@ static istle_status read_vector(struct reader *reader, struct value *result) {
     return ISTLE_OK;
 }
 
-/* Reads 'form as (quote form). */
-static istle_status read_quoted(struct reader *reader, struct value *result) {
-    struct position start = reader->position;
-    advance(reader);
-    skip_blanks(reader);
-    struct position position = reader->position;
-    if (at_end(reader)) {
-        return fault_incomplete(reader, start, "nothing to quote");
-    }
-    if (at_closing(reader)) {
-        return fault_at(reader, start, "nothing to quote");
-    }
-    struct value form;
-    istle_status status = read_form(reader, &form);
-    if (status != ISTLE_OK) {
-        return status;
-    }
-    struct node *quoted = core_node_new(NULL, form, NULL);
-    quoted->position = position;
-    struct node *list = core_node_new(NULL, core_symbol_value(reader->context->quote), quoted);
-    list->position = start;
-    *result = core_list(list);
-    return ISTLE_OK;
-}
-
 static istle_status read_form(struct reader *reader, struct value *result) {
     if (reader->depth == CORE_MAX_READ_DEPTH) {
         return fault_at(reader, reader->position, "code is nested too deeply");
@@ -420,9 +397,6 @@ static istle_status read_form(struct reader *reader, struct value *result) {
         break;
     case ':':
         status = read_keyword(reader, result);
-        break;
-    case '\'':
-        status = read_quoted(reader, result);
         break;
     case '"':
         status = read_string(reader, result);

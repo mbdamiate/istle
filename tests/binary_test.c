@@ -108,7 +108,7 @@ static void test_compound(void) {
     CHECK(gives(context, "(binary-of [] (table))", "(buffer)"));
     CHECK(gives(context, "(parse-binary [] (buffer 1))", "(table)"));
     /* A list is a sequence too, both as a format and as a value. */
-    CHECK(gives(context, "(binary-of '(:a (:repeat 2 :unsigned-8)) (table :a (list 1 200)))",
+    CHECK(gives(context, "(binary-of (quote (:a (:repeat 2 :unsigned-8))) (table :a (list 1 200)))",
                 "(buffer 1 200)"));
     /* What the format does not name is left out. */
     CHECK(
@@ -251,10 +251,11 @@ static void test_format_faults(void) {
         CHECK(gives(context, source, expected));
     }
     /* Types nest up to a limit, in records and in repeats. */
-    CHECK(gives(context,
-                "(define nest (fn (type n) (if (= n 0) type (nest [:repeat 1 type] (- n 1)))))"
-                "(binary-size [:a (nest :integer-16 511)])",
-                "2"));
+    CHECK(
+        gives(context,
+              "(define nest (function (type n) (if (= n 0) type (nest [:repeat 1 type] (- n 1)))))"
+              "(binary-size [:a (nest :integer-16 511)])",
+              "2"));
     CHECK(gives(context, "(binary-size [:a (nest :integer-16 512)])",
                 "t:1:1: binary-size: the types of the format nest deeper than 512 levels"));
     istle_context_destroy(context);

@@ -21,30 +21,30 @@
 
       ; A defect of the program that calls these functions: an error that nobody receives ends it.
       fault
-      (fn (message)
+      (function (message)
         (do (error :invalid-date message) nil))
 
       ; Division and remainder rounded down, also for negative numbers.
       floor-quotient
-      (fn (a b)
+      (function (a b)
         (let (result (quotient a b))
           (if (and (not (= (remainder a b) 0)) (not (= (< a 0) (< b 0)))) (- result 1) result)))
-      floor-remainder (fn (a b) (- a (* b (floor-quotient a b))))
+      floor-remainder (function (a b) (- a (* b (floor-quotient a b))))
 
       leap-year?
-      (fn (year)
+      (function (year)
         (and (= (remainder year 4) 0)
              (or (not (= (remainder year 100) 0)) (= (remainder year 400) 0))))
 
       days-in-month
-      (fn (year month)
+      (function (year month)
         (if (= month 2)
           (if (leap-year? year) 29 28)
           (if (or (= month 4) (= month 6) (= month 9) (= month 11)) 30 31)))
 
       ; The days since 1970-01-01 of a date that exists.
       days-of
-      (fn (year month day)
+      (function (year month day)
         (let (march-year (if (<= month 2) (- year 1) year)
               cycle (floor-quotient march-year 400)
               year-of-cycle (- march-year (* cycle 400))
@@ -56,7 +56,7 @@
 
       ; The year, the month and the day of a count of days since 1970-01-01.
       date-of-days
-      (fn (days)
+      (function (days)
         (let (shifted (+ days days-before-1970)
               cycle (floor-quotient shifted days-per-cycle)
               day-of-cycle (- shifted (* cycle days-per-cycle))
@@ -72,18 +72,18 @@
               year (+ year-of-cycle (* cycle 400)))
           [(if (<= month 2) (+ year 1) year) month day]))
 
-      integer? (fn (value) (= (type-of value) :integer))
+      integer? (function (value) (= (type-of value) :integer))
 
       ; Checks that the value is an integer from the lowest to the highest, and gives it.
       check-field
-      (fn (name field value lowest highest)
+      (function (name field value lowest highest)
         (if (and (integer? value) (>= value lowest) (<= value highest))
           value
           (fault (string name ": the " (text-of field) " must be an integer from "
                          (text-of lowest) " to " (text-of highest) ", not " (text-of value)))))
 
       check-offset
-      (fn (name options)
+      (function (name options)
         (if (empty? options)
           0
           (if (= (length options) 1)
@@ -92,7 +92,7 @@
 
       ; The time of the fields of a date, at an offset, which have been checked.
       time-of-fields
-      (fn (year month day hour minute second millisecond offset)
+      (function (year month day hour minute second millisecond offset)
         (+ (* (days-of year month day) milliseconds-per-day)
            (* (- (+ (* hour 60) minute) offset) milliseconds-per-minute)
            (* second 1000)
@@ -103,7 +103,7 @@
       ; The fields of the date of a time at an offset, which has been checked. The name is that of
       ; the function called, for the messages of faults.
       fields-of
-      (fn (name time offset)
+      (function (name time offset)
         (if (not (and (integer? time) (>= time earliest) (<= time latest)))
           (fault (string name ": expected a time from the year 0 to 9999, not " (text-of time)))
           (let (local (+ time (* offset milliseconds-per-minute))
@@ -124,19 +124,19 @@
                      :offset offset)))))
 
       date-of
-      (fn (time (rest options))
+      (function (time (rest options))
         (fields-of "date-of" time (check-offset "date-of" options)))
 
       ; --- date-text ---
 
       ; The integer with zeros in front, up to the width.
       padded
-      (fn (number width)
+      (function (number width)
         (loop (text (text-of number))
           (if (< (length text) width) (again (string "0" text)) text)))
 
       date-text
-      (fn (time (rest options))
+      (function (time (rest options))
         (let (offset (check-offset "date-text" options)
               date (fields-of "date-text" time offset)
               size (if (< offset 0) (- offset) offset))
@@ -153,7 +153,7 @@
 
       ; The integer of the digits from the start up to the end, or nil if one is not a digit.
       digits
-      (fn (bytes start end)
+      (function (bytes start end)
         (loop (i start number 0)
           (if (= i end)
             number
@@ -164,24 +164,24 @@
 
       ; The position after the digits from the start on.
       digits-end
-      (fn (bytes start)
+      (function (bytes start)
         (loop (i start)
           (let (byte (get bytes i))
             (if (and byte (>= byte 48) (<= byte 57)) (again (+ i 1)) i))))
 
       ; Whether the byte at the position is the character, as an integer, or one of two.
       byte-at?
-      (fn (bytes position one other)
+      (function (bytes position one other)
         (let (byte (get bytes position))
           (or (= byte one) (= byte other))))
 
       invalid-text
-      (fn (text message)
+      (function (text message)
         (error :invalid-date message (table :text text)))
 
       ; Reads text such as 2026-12-16T09:07:18.500-03:00, as RFC 3339 describes.
       time-of-text
-      (fn (text)
+      (function (text)
         (let (bytes (buffer text)
               size (length bytes)
               fraction-end (if (byte-at? bytes 19 46 46) (digits-end bytes 20) 19)
@@ -218,10 +218,10 @@
 
       ; Reads a table such as date-of gives.
       time-of-table
-      (fn (date)
-        (let (required (fn (key lowest highest)
+      (function (date)
+        (let (required (function (key lowest highest)
                          (check-field "time-of" key (get date key) lowest highest))
-              field (fn (key lowest highest)
+              field (function (key lowest highest)
                       (if (has? date key) (required key lowest highest) 0))
               year (required :year 0 9999)
               month (required :month 1 12)
@@ -234,7 +234,7 @@
                             (field :offset -1439 1439)))))
 
       time-of
-      (fn (date)
+      (function (date)
         (let (type (type-of date))
           (if (= type :table)
             (time-of-table date)

@@ -159,7 +159,7 @@ static const char definitions[] =
     "(define certificates (table :certificate \"tests/tls/server.pem\""
     "                            :key \"tests/tls/server-key.pem\"))"
     "(define trusted (table :trust \"tests/tls/authority.pem\"))"
-    "(define kind-of (fn (value)"
+    "(define kind-of (function (value)"
     "  (if (error? value) (get (error-data value) :kind) value)))";
 
 static istle_context *create_context(bool with_event_loop) {
@@ -211,24 +211,25 @@ static void test_faults(void) {
 /* Each side writes what the other reads, over streams that are often not ready. */
 static void test_slow_streams(bool with_event_loop) {
     istle_context *context = create_context(with_event_loop);
-    CHECK(gives(context,
-                "(define pair (memory-pair))"
-                "(define sent (buffer (join (map (fn (i) \"0123456789\") (range 0 20000)) \"\")))"
-                "(define server (start (fn ()"
-                "  (let (secure (try (tls-server (get pair 1) certificates))"
-                "        got (loop (got (buffer))"
-                "              (if (< (length got) (length sent))"
-                "                (again (buffer got (try (read secure))))"
-                "                got)))"
-                "    (try (write-all secure (buffer \"got \" (text-of (length got)))))"
-                "    (close secure)"
-                "    (= got sent)))))"
-                "(define secure (try (tls-client (get pair 0) \"localhost\" trusted)))"
-                "(define writer (start (fn () (do (try (write-all secure sent)) nil))))"
-                "(define answer (try (read-all secure)))"
-                "(close secure)"
-                "[(string answer) (wait writer) (wait server)]",
-                "[\"got 200000\" nil true]"));
+    CHECK(gives(
+        context,
+        "(define pair (memory-pair))"
+        "(define sent (buffer (join (map (function (i) \"0123456789\") (range 0 20000)) \"\")))"
+        "(define server (start (function ()"
+        "  (let (secure (try (tls-server (get pair 1) certificates))"
+        "        got (loop (got (buffer))"
+        "              (if (< (length got) (length sent))"
+        "                (again (buffer got (try (read secure))))"
+        "                got)))"
+        "    (try (write-all secure (buffer \"got \" (text-of (length got)))))"
+        "    (close secure)"
+        "    (= got sent)))))"
+        "(define secure (try (tls-client (get pair 0) \"localhost\" trusted)))"
+        "(define writer (start (function () (do (try (write-all secure sent)) nil))))"
+        "(define answer (try (read-all secure)))"
+        "(close secure)"
+        "[(string answer) (wait writer) (wait server)]",
+        "[\"got 200000\" nil true]"));
     istle_context_destroy(context);
 }
 
@@ -238,15 +239,16 @@ static void test_slow_streams_with_event_loop(void) { test_slow_streams(true); }
 /* A handshake that fails closes the stream below, whose other end then ends. */
 static void test_failure_closes_below(void) {
     istle_context *context = create_context(false);
-    CHECK(gives(context,
-                "(define pair (memory-pair))"
-                "(define server (start (fn () (kind-of (tls-server (get pair 1) certificates)))))"
-                "[(kind-of (tls-client (get pair 0) \"localhost\")) (wait server)]",
-                "[:untrusted-certificate :tls-failure]"));
+    CHECK(gives(
+        context,
+        "(define pair (memory-pair))"
+        "(define server (start (function () (kind-of (tls-server (get pair 1) certificates)))))"
+        "[(kind-of (tls-client (get pair 0) \"localhost\")) (wait server)]",
+        "[:untrusted-certificate :tls-failure]"));
     CHECK(gives(context,
                 "(define pair (memory-pair))"
                 "(define peer (get pair 1))"
-                "(define server (start (fn () (do (close peer) nil))))"
+                "(define server (start (function () (do (close peer) nil))))"
                 "[(get (error-data (tls-client (get pair 0) \"localhost\" trusted)) :message)"
                 " (wait server)]",
                 "[\"cannot speak TLS with localhost: the other side ended before the handshake\" "
@@ -265,9 +267,9 @@ static void test_writers_at_once(void) {
     istle_context *context = create_context(false);
     CHECK(gives(context,
                 "(define pair (memory-pair))"
-                "(define a (buffer (join (map (fn (i) \"a\") (range 0 70000)) \"\")))"
-                "(define b (buffer (join (map (fn (i) \"b\") (range 0 70000)) \"\")))"
-                "(define server (start (fn ()"
+                "(define a (buffer (join (map (function (i) \"a\") (range 0 70000)) \"\")))"
+                "(define b (buffer (join (map (function (i) \"b\") (range 0 70000)) \"\")))"
+                "(define server (start (function ()"
                 "  (let (secure (try (tls-server (get pair 1) certificates))"
                 "        got (try (read-all secure)))"
                 "    (close secure)"

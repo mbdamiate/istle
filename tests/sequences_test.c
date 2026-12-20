@@ -74,21 +74,21 @@ static void test_names(void) {
 static void test_every_order(void) {
     istle_context *context = create_context();
     CHECK(gives(context,
-                "(define before? (fn (a b) (< (first a) (first b))))"
-                "(define expected '((1 a) (2 a) (2 b) (3 a) (4 a)))"
-                "(define without (fn (index all)"
+                "(define before? (function (a b) (< (first a) (first b))))"
+                "(define expected (quote ((1 a) (2 a) (2 b) (3 a) (4 a))))"
+                "(define without (function (index all)"
                 "  (concatenate (take index all) (drop (+ index 1) all))))"
-                "(define stable? (fn (all) (or (empty? all)"
-                "  (and (or (not (= (first all) '(2 b)))"
-                "           (empty? (filter (fn (one) (= one '(2 a))) all)))"
+                "(define stable? (function (all) (or (empty? all)"
+                "  (and (or (not (= (first all) (quote (2 b))))"
+                "           (empty? (filter (function (one) (= one (quote (2 a)))) all)))"
                 "       (stable? (rest all))))))"
-                "(define check (fn (chosen others)"
+                "(define check (function (chosen others)"
                 "  (if (empty? others)"
                 "    (if (or (not (stable? chosen)) (= (sort before? chosen) expected)) 0 1)"
-                "    (reduce + 0 (map (fn (index)"
+                "    (reduce + 0 (map (function (index)"
                 "      (check (append chosen (get others index)) (without index others)))"
                 "      (range 0 (length others)))))))"
-                "(check '() expected)",
+                "(check () expected)",
                 "0"));
     istle_context_destroy(context);
 }

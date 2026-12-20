@@ -38,7 +38,7 @@ static void test_faults(void) {
                 "t:1:7: <: expected a number or a string, got nil"));
     CHECK(gives(context, "t", "(list (when))", "t:1:7: when: expected at least 1 argument, got 0"));
     /* The functions that they call have their own positions. */
-    CHECK(gives(context, "t", "(map (fn (x)\n (first x)) [1])",
+    CHECK(gives(context, "t", "(map (function (x)\n (first x)) [1])",
                 "t:2:2: first: expected a list or a vector, got an integer"));
     istle_context_destroy(context);
 }
@@ -47,7 +47,7 @@ static void test_faults(void) {
 static void test_expansion(void) {
     istle_context *context = istle_context_create(NULL);
     CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
-    CHECK(gives(context, "t", "(expand '(or a (or b value)))",
+    CHECK(gives(context, "t", "(expand (quote (or a (or b value))))",
                 "(let (value.2 a) (if value.2 value.2 "
                 "(let (value.3 b) (if value.3 value.3 value))))"));
     istle_context_destroy(context);
@@ -63,7 +63,7 @@ static void test_left_out(void) {
 static void test_redefinition(void) {
     istle_context *context = istle_context_create(NULL);
     CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
-    CHECK(gives(context, "t", "(define or (fn (a b) [a b])) (or 1 2)", "[1 2]"));
+    CHECK(gives(context, "t", "(define or (function (a b) [a b])) (or 1 2)", "[1 2]"));
     CHECK(gives(context, "t", "(let (filter 1 when 2) [filter when])", "[1 2]"));
     istle_context_destroy(context);
 }
@@ -73,14 +73,14 @@ static void test_code_without_a_name(void) {
     CHECK(gives(context, NULL, "(+ 1 2)", "3"));
     CHECK(gives(context, NULL, "(first 1)", "first: expected a list or a vector, got an integer"));
     CHECK(gives(context, NULL, ")", "unexpected )"));
-    CHECK(gives(context, NULL, "(define f (fn (x) (first x) 1)) (define m (macro (x) (first x)))",
-                "nil"));
+    CHECK(gives(context, NULL,
+                "(define f (function (x) (first x) 1)) (define m (macro (x) (first x)))", "nil"));
     CHECK(gives(context, "t", "[(f 1)]",
                 "t:1:2: first: expected a list or a vector, got an integer"));
     CHECK(gives(context, "t", "[(m 1)]",
                 "t:1:2: first: expected a list or a vector, got an integer"));
     /* A fiber that it starts belongs to the caller too. */
-    CHECK(gives(context, NULL, "(define g (fn () (start first 1) nil))", "<function>"));
+    CHECK(gives(context, NULL, "(define g (function () (start first 1) nil))", "<function>"));
     CHECK(gives(context, "t", "[(g) (pause)]",
                 "t:1:2: first: expected a list or a vector, got an integer"));
     istle_context_destroy(context);

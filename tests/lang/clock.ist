@@ -1,12 +1,12 @@
 ; Each fiber sleeps by itself, so the shortest wait ends first.
 (define later
-  (fn (milliseconds name)
+  (function (milliseconds name)
     (do
       (sleep milliseconds)
       (print name)
       name)))
 (define before (running-time))
-(define fibers (map (fn (n) (start later n n)) [300 100 200]))
+(define fibers (map (function (n) (start later n n)) [300 100 200]))
 (print "started")
 (print (map wait fibers))
 (print (>= (- (running-time) before) 300))
@@ -19,7 +19,7 @@
 
 ; Something to do every once in a while.
 (define tick
-  (fn (times)
+  (function (times)
     (unless (= times 0)
       (print "tick" times)
       (sleep 10)

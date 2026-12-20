@@ -1,4 +1,4 @@
-(print :name [:a 'a] (first '(:b)))
-(print (= :a :a) (= :a :b) (= :a 'a) (= :a "a"))
+(print :name [:a (quote a)] (first (quote (:b))))
+(print (= :a :a) (= :a :b) (= :a (quote a)) (= :a "a"))
 (define name 1)
 (print :name name)

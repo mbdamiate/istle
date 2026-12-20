@@ -5,25 +5,25 @@
 
 ; Answers each piece until the client closes the connection. An error ends only this connection.
 (define answer
-  (fn (connection)
+  (function (connection)
     (let (bytes (try (read connection)))
       (when bytes
         (try (write-all connection (buffer "you said " bytes)))
         (answer connection)))))
 
 (define serve
-  (fn ()
+  (function ()
     (let (connection (try (accept listener)))
       (if connection
         (do
-          (start (fn () (let (outcome (answer connection)) nil)))
+          (start (function () (let (outcome (answer connection)) nil)))
           (serve))
         "the server stopped"))))
 
 (define server (start serve))
 
 (define ask
-  (fn (connection text)
+  (function (connection text)
     (do
       (try (write-all connection (buffer text)))
       (string (try (read connection))))))
@@ -33,14 +33,14 @@
 (print quiet)
 (define clients
   (map
-    (fn (name) (start (fn () (ask (try (connect "127.0.0.1" port)) name))))
+    (function (name) (start (function () (ask (try (connect "127.0.0.1" port)) name))))
     ["one" "two" "three"]))
-(print (map (fn (client) (wait client)) clients))
+(print (map (function (client) (wait client)) clients))
 (print (ask quiet "at last"))
 (print (close quiet))
 
 (define kind-of
-  (fn (value)
+  (function (value)
     (if (error? value) (get (error-data value) :kind) value)))
 
 ; A server that accepts but never answers.

@@ -2,7 +2,7 @@
 
 /*
  * Templates (ADR-009): copies a form, fills its gaps and gives unique names to the ones that it
- * binds itself. The copy has no positions, except in the elements that fill-all brings.
+ * binds itself. The copy has no positions, except in the elements that unquote-splicing brings.
  *
  * The evaluator asks for the expressions in the gaps, evaluates them and then fills the form with
  * their values. Both walks go through the gaps in the same order.
@@ -32,7 +32,7 @@ static istle_status fill(struct filling *filling, enum text text, struct value f
 
 static bool is_gap(struct value form) {
     enum special_form special = core_special(form);
-    return special == SPECIAL_FILL || special == SPECIAL_FILL_ALL;
+    return special == SPECIAL_UNQUOTE || special == SPECIAL_UNQUOTE_SPLICING;
 }
 
 /* --- Names --- */
@@ -60,7 +60,7 @@ static void add_name(struct filling *filling, struct value name) {
 /* A gap that takes several elements stands for names along with their values. */
 static void add_bindings(struct filling *filling, const struct node *bindings) {
     while (bindings != NULL) {
-        if (core_special(bindings->first) != SPECIAL_FILL_ALL) {
+        if (core_special(bindings->first) != SPECIAL_UNQUOTE_SPLICING) {
             add_name(filling, bindings->first);
             bindings = bindings->rest;
         }
@@ -75,7 +75,7 @@ static void add_parameters(struct filling *filling, const struct node *parameter
     }
 }
 
-/* Finds the names that let, loop and fn bind anywhere in the form, outside gaps and quotes. */
+/* Finds the names that let, loop and function bind in the form, outside gaps and quotes. */
 static istle_status find_names(struct filling *filling, struct value form) {
     if (!core_is_sequence(form)) {
         return ISTLE_OK;
@@ -89,7 +89,7 @@ static istle_status find_names(struct filling *filling, struct value form) {
         struct value names = form.as.list->rest->first;
         if ((special == SPECIAL_LET || special == SPECIAL_LOOP) && !is_gap(names)) {
             add_bindings(filling, names.as.list);
-        } else if ((special == SPECIAL_FN || special == SPECIAL_MACRO) && !is_gap(names)) {
+        } else if ((special == SPECIAL_FUNCTION || special == SPECIAL_MACRO) && !is_gap(names)) {
             add_parameters(filling, names.as.list);
         }
     }
@@ -166,14 +166,14 @@ istle_status core_template_gaps(istle_context *context, struct value form, struc
 }
 
 /* Gives the elements for a gap that takes several, with their positions. */
-static istle_status fill_all(struct filling *filling, struct node **result) {
+static istle_status fill_several(struct filling *filling, struct node **result) {
     struct value sequence = *filling->next++;
     if (sequence.type == ISTLE_LIST) {
         *result = core_list_copy(NULL, sequence.as.list);
     } else if (sequence.type == ISTLE_VECTOR) {
         *result = core_vector_to_list(NULL, sequence.as.vector);
     } else {
-        return core_fault(filling->context, "fill-all: expected a list or a vector, got %s",
+        return core_fault(filling->context, "unquote-splicing: expected a list or a vector, got %s",
                           core_type_name(sequence.type));
     }
     return ISTLE_OK;
@@ -187,8 +187,8 @@ static istle_status fill_elements(struct filling *filling, enum text text,
     struct node **tail = &first;
     for (; elements != NULL; elements = elements->rest) {
         istle_status status;
-        if (core_special(elements->first) == SPECIAL_FILL_ALL) {
-            status = fill_all(filling, tail);
+        if (core_special(elements->first) == SPECIAL_UNQUOTE_SPLICING) {
+            status = fill_several(filling, tail);
         } else {
             struct value element = {0};
             status = fill(filling, text, elements->first, &element);
@@ -248,7 +248,7 @@ static istle_status fill_list(struct filling *filling, enum text text, const str
     if (special == SPECIAL_QUOTE) {
         return fill_operands(filling, QUOTED, list, result);
     }
-    if ((special == SPECIAL_FN || special == SPECIAL_MACRO) && list->rest != NULL &&
+    if ((special == SPECIAL_FUNCTION || special == SPECIAL_MACRO) && list->rest != NULL &&
         list->rest->first.type == ISTLE_LIST && !is_gap(list->rest->first)) {
         return fill_function(filling, list, result);
     }
@@ -279,11 +279,11 @@ static istle_status fill(struct filling *filling, enum text text, struct value f
                          struct value *result) {
     istle_context *context = filling->context;
     switch (core_special(form)) {
-    case SPECIAL_FILL:
+    case SPECIAL_UNQUOTE:
         *result = core_retain(*filling->next++);
         return ISTLE_OK;
-    case SPECIAL_FILL_ALL:
-        return core_fault(context, "fill-all: only allowed inside a list or a vector");
+    case SPECIAL_UNQUOTE_SPLICING:
+        return core_fault(context, "unquote-splicing: only allowed inside a list or a vector");
     default:
         break;
     }

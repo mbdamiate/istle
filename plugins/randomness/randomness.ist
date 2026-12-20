@@ -3,6 +3,6 @@
 ; the plugin needs no other.
 
 (let (shuffle-elements shuffle)
-  (fn (sequence (rest generator))
+  (function (sequence (rest generator))
     (let (result (shuffle-elements sequence generator))
-      (if (= (type-of sequence) :list) (template ((fill-all result))) result))))
+      (if (= (type-of sequence) :list) (template ((unquote-splicing result))) result))))

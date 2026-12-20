@@ -111,7 +111,7 @@ static void test_refused(void) {
     CHECK(PARSES(context, "{\"a\":1,}", "expected a string as the key"));
     CHECK(PARSES(context, "{\"a\"}", "expected : after the key"));
     CHECK(PARSES(context, "{\"a\":}", "expected a value"));
-    CHECK(PARSES(context, "{'a':1}", "expected a string as the key"));
+    CHECK(PARSES(context, "{'a(quote :1})", "expected a string as the key"));
     CHECK(PARSES(context, "[1 2]", "expected , or ] in an array"));
     CHECK(PARSES(context, "{\"a\":1 \"b\":2}", "expected , or } in an object"));
     CHECK(PARSES(context, "[1,,2]", "expected a value"));
@@ -171,10 +171,11 @@ static void test_depth(void) {
     istle_scope_close(context, scope);
     CHECK(gives(context, "(json-of deep)",
                 "t:1:1: json-of: arrays and objects nest deeper than 512 levels"));
-    CHECK(gives(context,
-                "(define nest (fn (value count) (if (= count 0) value (nest [value] (- count 1)))))"
-                "(= (parse-json (json-of (nest [] 511))) (nest [] 511))",
-                "true"));
+    CHECK(gives(
+        context,
+        "(define nest (function (value count) (if (= count 0) value (nest [value] (- count 1)))))"
+        "(= (parse-json (json-of (nest [] 511))) (nest [] 511))",
+        "true"));
     CHECK(gives(context, "(json-of (nest [] 512))",
                 "t:1:1: json-of: arrays and objects nest deeper than 512 levels"));
     istle_context_destroy(context);
@@ -195,11 +196,11 @@ static void test_writing(void) {
         context, "(json-of (table 1 2))",
         "t:1:1: json-of: cannot write an integer as a key; keys must be strings or keywords"));
     CHECK(
-        gives(context, "(json-of (table 'a 2))",
+        gives(context, "(json-of (table (quote a) 2))",
               "t:1:1: json-of: cannot write a symbol as a key; keys must be strings or keywords"));
     CHECK(gives(context, "(json-of (buffer \"a\"))",
                 "t:1:1: json-of: cannot write a buffer as JSON"));
-    CHECK(gives(context, "(json-of ['a])", "t:1:1: json-of: cannot write a symbol as JSON"));
+    CHECK(gives(context, "(json-of [(quote a)])", "t:1:1: json-of: cannot write a symbol as JSON"));
     CHECK(gives(context, "(json-of (cell 1))", "t:1:1: json-of: cannot write a cell as JSON"));
     CHECK(gives(context, "(json-of (channel))", "t:1:1: json-of: cannot write a channel as JSON"));
     CHECK(gives(context, "(json-of (error :e \"m\"))",
@@ -216,7 +217,7 @@ static void test_writing(void) {
 static void test_numbers_back(void) {
     istle_context *context = create_context();
     CHECK(gives(context,
-                "(define same? (fn (number) (= (parse-json (json-of number)) number)))"
+                "(define same? (function (number) (= (parse-json (json-of number)) number)))"
                 "(and (same? 0.1) (same? 5e-324) (same? 1.7976931348623157e308) (same? -2.5)"
                 "     (same? 1.0) (same? 9223372036854775807) (same? -9223372036854775808))",
                 "true"));

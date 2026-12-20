@@ -1,6 +1,6 @@
 ; Copies one file to another, both given on the command line.
 (define copy
-  (fn (from to)
+  (function (from to)
     (let (bytes (try (read-all (try (open-file from)))))
       (write-all (try (open-file to :write)) bytes))))
 

@@ -51,31 +51,34 @@ static void test_define(void) {
     CHECK(gives("(define x)", "t:1:1: define: expected a name and a value"));
     CHECK(gives("(define 1 2)", "t:1:1: expected a name, got an integer"));
     CHECK(gives("(define if 2)", "t:1:1: if is a special form and cannot be redefined"));
-    CHECK(gives("(let () (define x 1))", "t:1:9: define: only allowed outside fn and let"));
-    CHECK(gives("(let (y (define x 1)) y)", "t:1:9: define: only allowed outside fn and let"));
-    CHECK(gives("((fn () (define x 1)))", "t:1:9: define: only allowed outside fn and let"));
+    CHECK(gives("(define fn (function (fill) [fill])) (fn 1)", "[1]")); /* ordinary names */
+    CHECK(gives("(let () (define x 1))", "t:1:9: define: only allowed outside function and let"));
+    CHECK(
+        gives("(let (y (define x 1)) y)", "t:1:9: define: only allowed outside function and let"));
+    CHECK(gives("((function () (define x 1)))",
+                "t:1:15: define: only allowed outside function and let"));
 }
 
 static void test_functions(void) {
-    CHECK(gives("((fn (x y) (- x y)) 5 3)", "2"));
-    CHECK(gives("(fn)", "t:1:1: fn: expected a list of parameters"));
-    CHECK(gives("(fn x x)", "t:1:1: fn: expected a list of parameters"));
-    CHECK(gives("(fn (1) 1)", "t:1:1: expected a name, got an integer"));
-    CHECK(gives("(fn (let) 1)", "t:1:1: let is a special form and cannot be redefined"));
-    CHECK(gives("(fn (a b a) 1)", "t:1:1: fn: repeated parameter: a"));
-    CHECK(gives("(define f (fn (x) x)) (f)", "t:1:23: f: expected 1 argument, got 0"));
-    CHECK(gives("((fn () 1) 1 2)", "t:1:1: expected 0 arguments, got 2"));
-    CHECK(gives("((fn (x y) x) 1 missing)", "t:1:17: undefined name: missing"));
+    CHECK(gives("((function (x y) (- x y)) 5 3)", "2"));
+    CHECK(gives("(function)", "t:1:1: function: expected a list of parameters"));
+    CHECK(gives("(function x x)", "t:1:1: function: expected a list of parameters"));
+    CHECK(gives("(function (1) 1)", "t:1:1: expected a name, got an integer"));
+    CHECK(gives("(function (let) 1)", "t:1:1: let is a special form and cannot be redefined"));
+    CHECK(gives("(function (a b a) 1)", "t:1:1: function: repeated parameter: a"));
+    CHECK(gives("(define f (function (x) x)) (f)", "t:1:29: f: expected 1 argument, got 0"));
+    CHECK(gives("((function () 1) 1 2)", "t:1:1: expected 0 arguments, got 2"));
+    CHECK(gives("((function (x y) x) 1 missing)", "t:1:23: undefined name: missing"));
     CHECK(gives("(1 2)", "t:1:1: cannot call an integer"));
     CHECK(gives("(\"f\")", "t:1:1: cannot call a string"));
 }
 
 static void test_let(void) {
-    CHECK(gives("(let (x 1 f (fn () x)) (f))", "1"));
+    CHECK(gives("(let (x 1 f (function () x)) (f))", "1"));
     CHECK(gives("(let)", "t:1:1: let: expected a list of names and values"));
     CHECK(gives("(let (x) x)", "t:1:1: let: expected a list of names and values"));
     CHECK(gives("(let (1 2) 3)", "t:1:1: expected a name, got an integer"));
-    CHECK(gives("(let (f (fn () (f))) (f))", "t:1:17: undefined name: f"));
+    CHECK(gives("(let (f (function () (f))) (f))", "t:1:23: undefined name: f"));
 }
 
 static void test_if_and_quote(void) {
@@ -99,11 +102,11 @@ static void test_core_function_faults(void) {
                 "integer"));
     CHECK(gives("(-)", "t:1:1: -: expected at least 1 argument, got 0"));
     CHECK(gives("(+ 1 true)", "t:1:1: +: expected a number, got a boolean"));
-    CHECK(gives("(- 'a 1)", "t:1:1: -: expected a number, got a symbol"));
+    CHECK(gives("(- (quote a) 1)", "t:1:1: -: expected a number, got a symbol"));
     CHECK(gives("(= 1)", "t:1:1: =: expected 2 arguments, got 1"));
     CHECK(gives("(< 1 2 3)", "t:1:1: <: expected 2 arguments, got 3"));
     CHECK(gives("(< 1 first)", "t:1:1: <: expected a number, got a function"));
-    CHECK(gives("(< 'a 1)", "t:1:1: <: expected a number or a string, got a symbol"));
+    CHECK(gives("(< (quote a) 1)", "t:1:1: <: expected a number or a string, got a symbol"));
     CHECK(gives("(< 1 \"a\")", "t:1:1: <: expected a number, got a string"));
     CHECK(gives("(< \"a\" 1)", "t:1:1: <: expected a string, got an integer"));
 }
@@ -128,8 +131,9 @@ static void test_fiber_faults(void) {
 static void test_equality(void) {
     CHECK(gives("[(= true true) (= true false) (= false nil) (= nil nil)]",
                 "[true false false true]"));
-    CHECK(gives("(define f (fn () 1)) [(= f f) (= f (fn () 1)) (get (table f 1 true 2) f)]",
-                "[true false 1]"));
+    CHECK(gives(
+        "(define f (function () 1)) [(= f f) (= f (function () 1)) (get (table f 1 true 2) f)]",
+        "[true false 1]"));
     CHECK(gives("(get (table true 1 false 2) false)", "2"));
 }
 
@@ -142,14 +146,15 @@ static void test_string_order(void) {
 }
 
 static void test_vectors(void) {
-    CHECK(gives("(define x 1) [x (+ x 1) [x] 'x \"s\"]", "[1 2 [1] x \"s\"]"));
-    CHECK(gives("((fn (x) [x x]) 1)", "[1 1]"));
-    CHECK(gives("'[a (b c)]", "[a (b c)]"));
+    CHECK(gives("(define x 1) [x (+ x 1) [x] (quote x) \"s\"]", "[1 2 [1] x \"s\"]"));
+    CHECK(gives("((function (x) [x x]) 1)", "[1 1]"));
+    CHECK(gives("(quote [a (b c)])", "[a (b c)]"));
     CHECK(gives("[1\n missing]", "t:2:2: undefined name: missing"));
-    CHECK(gives("(let (x 1) [(define y 1)])", "t:1:13: define: only allowed outside fn and let"));
+    CHECK(gives("(let (x 1) [(define y 1)])",
+                "t:1:13: define: only allowed outside function and let"));
     CHECK(gives("([1] 0)", "t:1:1: cannot call a vector"));
     CHECK(gives("(:a 0)", "t:1:1: cannot call a keyword"));
-    CHECK(gives("(fn [x] x)", "t:1:1: fn: expected a list of parameters"));
+    CHECK(gives("(function [x] x)", "t:1:1: function: expected a list of parameters"));
     CHECK(gives("(let [x 1] x)", "t:1:1: let: expected a list of names and values"));
 }
 
@@ -159,7 +164,7 @@ static void test_get_and_length(void) {
     CHECK(gives("(get nil 0)",
                 "t:1:1: get: expected a list, a vector, a table or a buffer, got nil"));
     CHECK(gives("(get [1] -9223372036854775808)", "nil"));
-    CHECK(gives("(get '(1) 9223372036854775807)", "nil"));
+    CHECK(gives("(get (quote (1)) 9223372036854775807)", "nil"));
     CHECK(gives("(length \"abc\")", "3"));
     CHECK(gives("(length \"olá\")", "4"));
     CHECK(gives("(get \"abc\" 0)",
@@ -170,7 +175,7 @@ static void test_updates(void) {
     CHECK(gives("(put [1 2] 2 3)", "t:1:1: put: no index 2 in a vector of length 2"));
     CHECK(gives("(put [1] -1 3)", "t:1:1: put: no index -1 in a vector of length 1"));
     CHECK(gives("(put [1] 0.0 3)", "t:1:1: put: expected an integer, got a float"));
-    CHECK(gives("(put '(1) 0 3)", "t:1:1: put: expected a table or a vector, got a list"));
+    CHECK(gives("(put (quote (1)) 0 3)", "t:1:1: put: expected a table or a vector, got a list"));
     CHECK(gives("(put [1] 0)", "t:1:1: put: expected 3 arguments, got 2"));
     CHECK(gives("(append 1 2)", "t:1:1: append: expected a list or a vector, got an integer"));
     CHECK(gives("(append (table) 2)", "t:1:1: append: expected a list or a vector, got a table"));
@@ -186,7 +191,7 @@ static void test_tables(void) {
     CHECK(gives("(remove [1] 0)", "t:1:1: remove: expected a table, got a vector"));
     CHECK(gives("(has? nil 0)", "t:1:1: has?: expected a table, got nil"));
     CHECK(gives("(keys)", "t:1:1: keys: expected 1 argument, got 0"));
-    CHECK(gives("(values '())", "t:1:1: values: expected a table, got a list"));
+    CHECK(gives("(values ())", "t:1:1: values: expected a table, got a list"));
     CHECK(gives("((table :a 1) :a)", "t:1:1: cannot call a table"));
 }
 
@@ -227,17 +232,17 @@ static void test_reuse(void) {
     CHECK(reuses("(see (put (see [1 2]) 0 2))"));
     CHECK(reuses("(see (append (see [1 2]) 3))"));
     CHECK(reuses("(let (t (table :a 1)) (see (put (see t) :b 2)))") == !tree_walker);
-    CHECK(reuses("((fn (v) (see (append (see v) 3))) [1 2])") == !tree_walker);
+    CHECK(reuses("((function (v) (see (append (see v) 3))) [1 2])") == !tree_walker);
     CHECK(reuses("(loop (v [1 2] i 0) (if (= i 1) v (again (see (append (see v) 3)) 1)))") ==
           !tree_walker);
     CHECK(!reuses("(let (t (table :a 1)) (see (put (see t) :b 2)) t)"));
     CHECK(!reuses("(let (t (table :a 1)) (if (see (put (see t) :b 2)) t))"));
-    CHECK(!reuses("(let (t (table :a 1) f (fn () t)) (see (put (see t) :b 2)))"));
+    CHECK(!reuses("(let (t (table :a 1) f (function () t)) (see (put (see t) :b 2)))"));
     CHECK(!reuses("(let (t (table :a 1)) (loop (i 0) (if (= i 1) nil (do (see (put (see t) :b 2)) "
                   "(again 1)))))"));
     CHECK(!reuses("(loop (v [1 2] w 0) (do (see (append (see v) 3)) v))"));
     CHECK(!reuses("(define v [1 2]) (see (append (see v) 3))"));
-    CHECK(!reuses("(see (append (see '[1 2]) 3))"));
+    CHECK(!reuses("(see (append (see (quote [1 2])) 3))"));
 }
 
 static void test_overflow(void) {
@@ -253,23 +258,26 @@ static void test_overflow(void) {
 
 /* Each way to recurse uses the C stack differently, and all must stop at the limit. */
 static void test_depth(void) {
-    CHECK(
-        gives("(define f (fn (n) (+ 1 (f n)))) (f 1)", "t:1:24: evaluation is nested too deeply"));
-    CHECK(gives("(define f (fn (n) (f (f n)))) (f 1)", "t:1:22: evaluation is nested too deeply"));
-    CHECK(gives("(define f (fn (n) ((f n)))) (f 1)", "t:1:20: evaluation is nested too deeply"));
-    CHECK(
-        gives("(define f (fn (n) (do (f n) 1))) (f 1)", "t:1:23: evaluation is nested too deeply"));
-    CHECK(
-        gives("(define f (fn (n) (if (f n) 1))) (f 1)", "t:1:23: evaluation is nested too deeply"));
-    CHECK(gives("(define f (fn (n) (let (x (f n)) x))) (f 1)",
-                "t:1:27: evaluation is nested too deeply"));
-    CHECK(gives("(define f (fn (n) [(f n)])) (f 1)", "t:1:20: evaluation is nested too deeply"));
+    CHECK(gives("(define f (function (n) (+ 1 (f n)))) (f 1)",
+                "t:1:30: evaluation is nested too deeply"));
+    CHECK(gives("(define f (function (n) (f (f n)))) (f 1)",
+                "t:1:28: evaluation is nested too deeply"));
+    CHECK(gives("(define f (function (n) ((f n)))) (f 1)",
+                "t:1:26: evaluation is nested too deeply"));
+    CHECK(gives("(define f (function (n) (do (f n) 1))) (f 1)",
+                "t:1:29: evaluation is nested too deeply"));
+    CHECK(gives("(define f (function (n) (if (f n) 1))) (f 1)",
+                "t:1:29: evaluation is nested too deeply"));
+    CHECK(gives("(define f (function (n) (let (x (f n)) x))) (f 1)",
+                "t:1:33: evaluation is nested too deeply"));
+    CHECK(gives("(define f (function (n) [(f n)])) (f 1)",
+                "t:1:26: evaluation is nested too deeply"));
 }
 
 static void test_errors(void) {
     CHECK(gives("(error :a \"b\")", "(error :a \"b\")"));
     CHECK(gives("(error :a \"b\" (table :c 1))", "(error :a \"b\" (table :c 1))"));
-    CHECK(gives("[(error :a \"b\") '(1)]", "[(error :a \"b\") (1)]"));
+    CHECK(gives("[(error :a \"b\") (quote (1))]", "[(error :a \"b\") (1)]"));
     CHECK(gives("(error? (error :a \"b\"))", "true"));
     CHECK(gives("(error? (error-data (error :a \"b\")))", "false"));
     CHECK(gives("(= (error-data (error :a \"b\")) (table :kind :a :message \"b\"))", "true"));
@@ -295,37 +303,40 @@ static void test_errors(void) {
                 "error"));
 }
 
-#define FAIL "(define fail (fn () (error :a \"b\"))) "
+#define FAIL "(define fail (function () (error :a \"b\"))) "
 
 static void test_try(void) {
     CHECK(gives("(try 1)", "1"));
-    CHECK(gives(FAIL "((fn () (try (fail)) missing))", "(error :a \"b\")"));
-    CHECK(gives(FAIL "((fn () (+ 1 (try (fail)) missing)))", "(error :a \"b\")"));
-    CHECK(gives(FAIL "((fn () [1 (try (fail)) missing]))", "(error :a \"b\")"));
-    CHECK(gives(FAIL "((fn () (let (x (try (fail))) missing)))", "(error :a \"b\")"));
-    CHECK(gives(FAIL "((fn () (if (try (fail)) missing)))", "(error :a \"b\")"));
-    CHECK(gives(FAIL "((fn () ((try (fail)) missing)))", "(error :a \"b\")"));
-    CHECK(gives(FAIL "((fn () ((fn (x y) missing) 1 (try (fail)))))", "(error :a \"b\")"));
-    CHECK(gives(FAIL "((fn () (try (try (fail)))))", "(error :a \"b\")"));
+    CHECK(gives(FAIL "((function () (try (fail)) missing))", "(error :a \"b\")"));
+    CHECK(gives(FAIL "((function () (+ 1 (try (fail)) missing)))", "(error :a \"b\")"));
+    CHECK(gives(FAIL "((function () [1 (try (fail)) missing]))", "(error :a \"b\")"));
+    CHECK(gives(FAIL "((function () (let (x (try (fail))) missing)))", "(error :a \"b\")"));
+    CHECK(gives(FAIL "((function () (if (try (fail)) missing)))", "(error :a \"b\")"));
+    CHECK(gives(FAIL "((function () ((try (fail)) missing)))", "(error :a \"b\")"));
+    CHECK(gives(FAIL "((function () ((function (x y) missing) 1 (try (fail)))))",
+                "(error :a \"b\")"));
+    CHECK(gives(FAIL "((function () (try (try (fail)))))", "(error :a \"b\")"));
     /* Only the innermost function returns. */
-    CHECK(gives(FAIL "((fn () (error? ((fn () (try (fail)) missing)))))", "true"));
-    CHECK(gives(FAIL "(define f (fn () (try (fail)) missing)) ((fn () (f)))", "(error :a \"b\")"));
+    CHECK(gives(FAIL "((function () (error? ((function () (try (fail)) missing)))))", "true"));
+    CHECK(gives(FAIL "(define f (function () (try (fail)) missing)) ((function () (f)))",
+                "(error :a \"b\")"));
     /* An argument belongs to the caller, even when the call is a tail call. */
-    CHECK(gives(FAIL "(define f (fn (x) missing)) ((fn () (f (try (fail)))))", "(error :a \"b\")"));
+    CHECK(gives(FAIL "(define f (function (x) missing)) ((function () (f (try (fail)))))",
+                "(error :a \"b\")"));
 
-    CHECK(gives(FAIL "(try (fail))", "t:1:38: uncaught error: (error :a \"b\")"));
-    CHECK(gives(FAIL "(let (x (try (fail))) 1)", "t:1:46: uncaught error: (error :a \"b\")"));
+    CHECK(gives(FAIL "(try (fail))", "t:1:44: uncaught error: (error :a \"b\")"));
+    CHECK(gives(FAIL "(let (x (try (fail))) 1)", "t:1:52: uncaught error: (error :a \"b\")"));
     CHECK(gives("(try)", "t:1:1: try: expected one expression"));
     CHECK(gives("(try 1 2)", "t:1:1: try: expected one expression"));
     CHECK(gives("(define try 1)", "t:1:1: try is a special form and cannot be redefined"));
-    CHECK(gives("((fn () (try (missing))))", "t:1:15: undefined name: missing"));
+    CHECK(gives("((function () (try (missing))))", "t:1:21: undefined name: missing"));
 }
 
 static void test_discarded_errors(void) {
-    CHECK(gives(FAIL "(fail) 1", "t:1:38: uncaught error: (error :a \"b\")"));
-    CHECK(gives(FAIL "(do (fail) 1)", "t:1:42: uncaught error: (error :a \"b\")"));
-    CHECK(gives(FAIL "(let () (fail) 1)", "t:1:46: uncaught error: (error :a \"b\")"));
-    CHECK(gives(FAIL "((fn () (fail) 1))", "t:1:46: uncaught error: (error :a \"b\")"));
+    CHECK(gives(FAIL "(fail) 1", "t:1:44: uncaught error: (error :a \"b\")"));
+    CHECK(gives(FAIL "(do (fail) 1)", "t:1:48: uncaught error: (error :a \"b\")"));
+    CHECK(gives(FAIL "(let () (fail) 1)", "t:1:52: uncaught error: (error :a \"b\")"));
+    CHECK(gives(FAIL "((function () (fail) 1))", "t:1:58: uncaught error: (error :a \"b\")"));
     CHECK(gives(FAIL "(define x (fail)) (error? x)", "true"));
     CHECK(gives(FAIL "(do (define x (fail)) (error? x))", "true"));
     CHECK(gives(FAIL "(let (ignored (fail)) 1)", "1"));
@@ -346,45 +357,46 @@ static bool faults_with(const char *source, const char *expected) {
 }
 
 static void test_callers(void) {
-    CHECK(faults_with("(define f (fn (x) (+ x \"a\")))\n(define g (fn (y) (+ 1 (f y))))\n(g 1)",
-                      "t:1:19: +: expected a number, got a string\n"
-                      "  in f, called at t:2:24\n"
-                      "  in g, called at t:3:1"));
-    /* A tail call replaces its caller; a function without a define is fn. */
     CHECK(faults_with(
-        "(define f (fn (x) (first x)))\n(define g (fn (y) (f y)))\n((fn () (do (g 1) 1)))",
-        "t:1:19: first: expected a list or a vector, got an integer\n"
-        "  in f, called at t:2:19\n"
-        "  in fn, called at t:3:1"));
+        "(define f (function (x) (+ x \"a\")))\n(define g (function (y) (+ 1 (f y))))\n(g 1)",
+        "t:1:25: +: expected a number, got a string\n"
+        "  in f, called at t:2:30\n"
+        "  in g, called at t:3:1"));
+    /* A tail call replaces its caller; a function without a define is function. */
+    CHECK(faults_with("(define f (function (x) (first x)))\n(define g (function (y) (f "
+                      "y)))\n((function () (do (g 1) 1)))",
+                      "t:1:25: first: expected a list or a vector, got an integer\n"
+                      "  in f, called at t:2:25\n"
+                      "  in function, called at t:3:1"));
     /* The first define names the function, and another name for it does not change that. */
-    CHECK(faults_with(
-        "(define f (fn () (+ 1 nil)))\n(define h f)\n(define g (fn () (do (h) 1)))\n(g)",
-        "t:1:18: +: expected a number, got nil\n"
-        "  in f, called at t:3:22\n"
-        "  in g, called at t:4:1"));
+    CHECK(faults_with("(define f (function () (+ 1 nil)))\n(define h f)\n(define g (function () "
+                      "(do (h) 1)))\n(g)",
+                      "t:1:24: +: expected a number, got nil\n"
+                      "  in f, called at t:3:28\n"
+                      "  in g, called at t:4:1"));
     /* Twenty calls are all listed; one more cuts the middle. */
     const char *count_down =
-        "(define down (fn (n) (if (= n 0) (+ 1 nil) (do (down (- n 1)) n))))\n";
+        "(define down (function (n) (if (= n 0) (+ 1 nil) (do (down (- n 1)) n))))\n";
     char source[256];
     char expected[2048];
     snprintf(source, sizeof source, "%s(down 19)", count_down);
-    int length = snprintf(expected, sizeof expected, "t:1:34: +: expected a number, got nil");
+    int length = snprintf(expected, sizeof expected, "t:1:40: +: expected a number, got nil");
     for (int i = 0; i < 19; i++) {
         length += snprintf(expected + length, sizeof expected - (size_t)length,
-                           "\n  in down, called at t:1:48");
+                           "\n  in down, called at t:1:54");
     }
     snprintf(expected + length, sizeof expected - (size_t)length, "\n  in down, called at t:2:1");
     CHECK(faults_with(source, expected));
     snprintf(source, sizeof source, "%s(down 20)", count_down);
-    length = snprintf(expected, sizeof expected, "t:1:34: +: expected a number, got nil");
+    length = snprintf(expected, sizeof expected, "t:1:40: +: expected a number, got nil");
     for (int i = 0; i < 10; i++) {
         length += snprintf(expected + length, sizeof expected - (size_t)length,
-                           "\n  in down, called at t:1:48");
+                           "\n  in down, called at t:1:54");
     }
     length += snprintf(expected + length, sizeof expected - (size_t)length, "\n  ... 1 more");
     for (int i = 0; i < 9; i++) {
         length += snprintf(expected + length, sizeof expected - (size_t)length,
-                           "\n  in down, called at t:1:48");
+                           "\n  in down, called at t:1:54");
     }
     snprintf(expected + length, sizeof expected - (size_t)length, "\n  in down, called at t:2:1");
     CHECK(faults_with(source, expected));

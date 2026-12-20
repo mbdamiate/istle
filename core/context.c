@@ -255,7 +255,7 @@ istle_context *istle_context_create(const unsigned char seed[ISTLE_SEED_SIZE]) {
         enum special_form form;
     } specials[] = {
         {"define", SPECIAL_DEFINE},
-        {"fn", SPECIAL_FN},
+        {"function", SPECIAL_FUNCTION},
         {"let", SPECIAL_LET},
         {"loop", SPECIAL_LOOP},
         {"again", SPECIAL_AGAIN},
@@ -265,8 +265,8 @@ istle_context *istle_context_create(const unsigned char seed[ISTLE_SEED_SIZE]) {
         {"try", SPECIAL_TRY},
         {"macro", SPECIAL_MACRO},
         {"template", SPECIAL_TEMPLATE},
-        {"fill", SPECIAL_FILL},
-        {"fill-all", SPECIAL_FILL_ALL},
+        {"unquote", SPECIAL_UNQUOTE},
+        {"unquote-splicing", SPECIAL_UNQUOTE_SPLICING},
         {"use", SPECIAL_USE},
         {"export", SPECIAL_EXPORT},
     };
@@ -282,7 +282,6 @@ istle_context *istle_context_create(const unsigned char seed[ISTLE_SEED_SIZE]) {
         core_intern(context, specials[i].name, strlen(specials[i].name))->special =
             specials[i].form;
     }
-    context->quote = core_intern(context, "quote", strlen("quote"));
     context->rest = core_intern(context, "rest", strlen("rest"));
     core_register_builtins(context);
     return context;

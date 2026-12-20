@@ -1,12 +1,12 @@
 ; A fault lists the calls in progress, from the innermost one outwards.
 
-(define inner (fn (x) (+ x "a")))
+(define inner (function (x) (+ x "a")))
 (define also-inner inner) ; the first name stays
-(define middle (fn (x) (do (also-inner x) x)))
-(define passes-on (fn (x) (middle x))) ; a tail call, which the list leaves out
+(define middle (function (x) (do (also-inner x) x)))
+(define passes-on (function (x) (middle x))) ; a tail call, which the list leaves out
 (define outer
-  (fn (items)
-    (map (fn (x) (* 2 (passes-on x))) items)))
+  (function (items)
+    (map (function (x) (* 2 (passes-on x))) items)))
 
 (print
   (outer [1 2]))

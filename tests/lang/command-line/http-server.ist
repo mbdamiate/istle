@@ -2,7 +2,7 @@
 ; for any that is free. Each request arrives in pieces, as the network may deliver it.
 
 (define read-head
-  (fn (connection received)
+  (function (connection received)
     (let (end (position-of received (buffer "\r\n\r\n")))
       (if end
         (string (slice received 0 end))
@@ -13,11 +13,11 @@
 
 ; Answers with the method, the path and the names of the headers.
 (define respond
-  (fn (connection)
+  (function (connection)
     (let (head (try (read-head connection (buffer)))
           lines (split head "\r\n")
           request (split (first lines) " ")
-          headers (map (fn (line) (first (split line ": "))) (rest lines))
+          headers (map (function (line) (first (split line ": "))) (rest lines))
           body (string (get request 0) " " (get request 1) "\n" (join headers ", ") "\n"))
       (try
         (write-all connection
@@ -26,15 +26,15 @@
       (close connection))))
 
 (define serve
-  (fn (listener)
+  (function (listener)
     (let (connection (try (accept listener)))
       (when connection
-        (start (fn () (let (outcome (respond connection)) nil)))
+        (start (function () (let (outcome (respond connection)) nil)))
         (serve listener)))))
 
 ; Writes the request a few bytes at a time.
 (define send-slowly
-  (fn (connection bytes)
+  (function (connection bytes)
     (if (< (length bytes) 5)
       (write-all connection bytes)
       (do
@@ -44,7 +44,7 @@
 
 ; Checks the length that the server announced, and gives the status and the body.
 (define ask
-  (fn (port path)
+  (function (port path)
     (let (connection (try (connect "127.0.0.1" port 5000))
           request (buffer "GET " path " HTTP/1.0\r\nHost: localhost\r\nAccept: */*\r\n\r\n"))
       (try (send-slowly connection request))
@@ -52,19 +52,19 @@
             end (position-of answer "\r\n\r\n")
             lines (split (slice answer 0 end) "\r\n")
             body (slice answer (+ end 4))
-            announced (first (filter (fn (line) (= (position-of line "Content-Length: ") 0)) lines))
+            announced (first (filter (function (line) (= (position-of line "Content-Length: ") 0)) lines))
             length-text (slice announced (length "Content-Length: ")))
         (if (= (try (number length-text)) (length body))
           (string (first lines) "\n" body)
           (error :wrong-length (string "the body does not have " length-text " bytes")))))))
 
 (define run
-  (fn (argument)
+  (function (argument)
     (let (port (try (number argument))
           listener (try (listen "127.0.0.1" port))
           server (start serve listener)
-          answers (map (fn (path) (start ask (listening-port listener) path)) ["/one" "/two?x=1"]))
-      (each (fn (answer) (print (try (wait answer)))) answers)
+          answers (map (function (path) (start ask (listening-port listener) path)) ["/one" "/two?x=1"]))
+      (each (function (answer) (print (try (wait answer)))) answers)
       (close listener)
       (wait server))))
 

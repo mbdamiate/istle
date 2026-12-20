@@ -1,2 +1,2 @@
-(define forever (fn (n) (+ 1 (forever n))))
+(define forever (function (n) (+ 1 (forever n))))
 (forever 1)

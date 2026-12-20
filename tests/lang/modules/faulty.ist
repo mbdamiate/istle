@@ -2,5 +2,5 @@
 
 (export check)
 
-(define positive (fn (x) (if (< 0 x) x (+ x "never a number"))))
-(define check (fn (x) (do (positive x) x)))
+(define positive (function (x) (if (< 0 x) x (+ x "never a number"))))
+(define check (function (x) (do (positive x) x)))

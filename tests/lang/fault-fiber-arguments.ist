@@ -1,2 +1,2 @@
-(define two (fn (a b) a))
+(define two (function (a b) a))
 (start two 1)

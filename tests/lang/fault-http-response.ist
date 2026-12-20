@@ -1,6 +1,6 @@
 ; A handler that gives a response without a status is a defect, which ends the program.
 (define listener (listen "127.0.0.1" 0))
-(define server (start serve-http listener (fn (request) (table :body "no status"))))
+(define server (start serve-http listener (function (request) (table :body "no status"))))
 (define response
   (request-http (table :url (string "http://127.0.0.1:" (text-of (listening-port listener))))))
 (print "not reached")

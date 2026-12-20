@@ -4,15 +4,15 @@
 
 /*
  * The compiler (ADR-033, ADR-034). It turns a top-level form, expanded and resolved (ADR-032), into
- * the bytecode that the machine runs, with every fn and macro inside it, once.
+ * the bytecode that the machine runs, with every function and macro inside it, once.
  *
- * It works in two steps for each code: the form, and each fn and macro in it. The first looks at
- * the forms and makes an intermediate tree, with a node for each expression, whose special forms
+ * It works in two steps for each code: the form, and each function and macro in it. The first looks
+ * at the forms and makes an intermediate tree, with a node for each expression, whose special forms
  * are recognised and whose local names know their bindings. A form that the tree walker would fault
  * on when it ran becomes a node that faults with the same message, so that code that never runs
  * never faults. Passes then go through the tree, and the second step writes the instructions from
- * it. A fn is written as soon as it has been looked at, and its tree freed, so that only the trees
- * of the codes around the one being looked at are kept.
+ * it. A function is written as soon as it has been looked at, and its tree freed, so that only the
+ * trees of the codes around the one being looked at are kept.
  *
  * Each node has the position of its form, or else that of the nearest form around it with one,
  * which is where the tree walker locates its faults. The code of a function starts without one, as
@@ -52,7 +52,7 @@ struct ir_list {
 struct ir_binding {
     struct ir_binding *next_made;
     uint32_t id;   /* among those of the code it belongs to */
-    bool captured; /* read by a fn made in its scope, which may read it later */
+    bool captured; /* read by a function made in its scope, which may read it later */
 };
 
 /* Writes the instructions of a code. */
@@ -65,7 +65,7 @@ struct writer {
     size_t function_capacity;
 };
 
-/* What becomes a code: a top-level form, or a fn or a macro in it. */
+/* What becomes a code: a top-level form, or a function or a macro in it. */
 struct ir_code {
     uint32_t binding_count;
     struct writer *writer;
@@ -80,8 +80,8 @@ struct ir {
     uint16_t depth; /* of a local name */
     uint16_t slot;
     uint32_t index; /* of again: the frames out to that of its loop, plus one; of a loop: the id of
-                       its first binding, then its first instruction, once written; of a fn or a
-                       macro: its function */
+                       its first binding, then its first instruction, once written; of a function or
+                       a macro: its function */
     struct ir *next_made;
     struct position position;
     struct value value; /* owned by a constant, a fault and a template */
@@ -257,8 +257,8 @@ static void free_made(struct builder *builder, struct ir *made, struct ir_bindin
 static void find_last_uses(const struct ir_code *code, struct ir *root);
 
 /*
- * Looks at the body of a fn or a macro, whose parameters have been checked, and writes it as a code
- * of its own. Gives its index among the functions of the code around it.
+ * Looks at the body of a function or a macro, whose parameters have been checked, and writes it as
+ * a code of its own. Gives its index among the functions of the code around it.
  */
 static uint32_t look_function(struct builder *builder, const struct node *operands) {
     struct code *function = code_new();
@@ -297,7 +297,7 @@ static uint32_t look_function(struct builder *builder, const struct node *operan
     return code_around->function_count++;
 }
 
-/* Checks the parameters of a fn or a macro as it is made. Gives NULL if they are right. */
+/* Checks the parameters of a function or a macro as it is made. Gives NULL if they are right. */
 static struct ir *check_function(struct builder *builder, const char *form,
                                  const struct node *operands, struct position position) {
     istle_context *context = builder->context;
@@ -315,7 +315,7 @@ static struct ir *look_define(struct builder *builder, const struct node *operan
     if (core_list_length(operands) != 2) {
         core_fault(context, "define: expected a name and a value");
     } else if (where.place != TOP_LEVEL) {
-        core_fault(context, "define: only allowed outside fn and let");
+        core_fault(context, "define: only allowed outside function and let");
     } else if (core_check_name(context, operands->first) == ISTLE_OK) {
         struct ir *define = make(builder, IR_DEFINE, where.around);
         define->value = operands->first;
@@ -493,8 +493,8 @@ static struct ir *look_list(struct builder *builder, const struct node *list, st
     switch (special) {
     case SPECIAL_DEFINE:
         return look_define(builder, operands, where);
-    case SPECIAL_FN: {
-        struct ir *checked = check_function(builder, "fn", operands, where.around);
+    case SPECIAL_FUNCTION: {
+        struct ir *checked = check_function(builder, "function", operands, where.around);
         if (checked != NULL) {
             return checked;
         }
@@ -530,8 +530,8 @@ static struct ir *look_list(struct builder *builder, const struct node *list, st
         break;
     case SPECIAL_TEMPLATE:
         return look_template(builder, operands, where);
-    case SPECIAL_FILL:
-    case SPECIAL_FILL_ALL:
+    case SPECIAL_UNQUOTE:
+    case SPECIAL_UNQUOTE_SPLICING:
         core_fault(context, "%s: only allowed inside template", list->first.as.symbol->name);
         break;
     case SPECIAL_USE:
@@ -577,8 +577,8 @@ static struct ir *look(struct builder *builder, const struct node *at, struct wh
 /*
  * Going backwards from the end of a code, a set holds the bindings that something after the current
  * point may still read. A use of a binding that is not in it is the last one, which takes the value
- * out of its frame, so that what it gives finds a single reference. A binding read by a fn made in
- * its scope is never taken, as the function may read it later.
+ * out of its frame, so that what it gives finds a single reference. A binding read by a function
+ * made in its scope is never taken, as the function may read it later.
  */
 
 struct live_set {

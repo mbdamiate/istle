@@ -93,7 +93,7 @@ struct string {
 enum special_form {
     NOT_SPECIAL,
     SPECIAL_DEFINE,
-    SPECIAL_FN,
+    SPECIAL_FUNCTION,
     SPECIAL_LET,
     SPECIAL_LOOP,
     SPECIAL_AGAIN,
@@ -103,8 +103,8 @@ enum special_form {
     SPECIAL_QUOTE,
     SPECIAL_MACRO,
     SPECIAL_TEMPLATE,
-    SPECIAL_FILL,
-    SPECIAL_FILL_ALL,
+    SPECIAL_UNQUOTE,
+    SPECIAL_UNQUOTE_SPLICING,
     SPECIAL_USE,
     SPECIAL_EXPORT
 };
@@ -320,7 +320,7 @@ struct instruction {
     uint32_t c;
 };
 
-/* The bytecode of a top-level form, or of a fn or a macro in it. */
+/* The bytecode of a top-level form, or of a function or a macro in it. */
 struct code {
     struct object object;
     struct instruction *instructions;
@@ -328,10 +328,10 @@ struct code {
     uint32_t count;
     struct value *constants;
     uint32_t constant_count;
-    struct code **functions; /* of the fn and macro forms inside */
+    struct code **functions; /* of the function and macro forms inside */
     uint32_t function_count;
     uint32_t stack_size;     /* the most values that a call of it keeps at once */
-    struct node *parameters; /* of a fn or a macro */
+    struct node *parameters; /* of a function or a macro */
     struct node *body;
     bool rest_parameter;
 };
@@ -527,7 +527,6 @@ struct istle_context {
     struct symbol **buckets;
     size_t bucket_count;
     size_t symbol_count;
-    struct symbol *quote;
     struct symbol *rest;
     uint64_t unique_count; /* of unique symbols created */
     struct slot_chunk *slots;

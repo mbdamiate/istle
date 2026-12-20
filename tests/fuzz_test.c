@@ -104,10 +104,10 @@ static size_t token_length(const char *bytes) {
         }
         return bytes[length] == '"' ? length + 1 : length;
     }
-    if (is_one_of(bytes[0], "()[]'")) {
+    if (is_one_of(bytes[0], "()[]")) {
         return 1;
     }
-    while (bytes[length] != '\0' && !is_one_of(bytes[length], " \t\r\n;()[]'\"")) {
+    while (bytes[length] != '\0' && !is_one_of(bytes[length], " \t\r\n;()[]\"")) {
         length++;
     }
     return length;
@@ -131,12 +131,8 @@ static struct tokens split(const char *source) {
 
 /* The form that starts at a token, or just that token if it starts none. */
 static struct range form_at(const struct tokens *tokens, size_t start) {
-    size_t end = start;
-    while (end + 1 < tokens->count && tokens->items[end].bytes[0] == '\'') {
-        end++;
-    }
     size_t depth = 0;
-    for (size_t i = end; i < tokens->count; i++) {
+    for (size_t i = start; i < tokens->count; i++) {
         char first = tokens->items[i].bytes[0];
         depth += first == '(' || first == '[' ? 1 : 0;
         if ((first == ')' || first == ']') && depth > 0) {
@@ -191,12 +187,12 @@ static const char *const interesting[] = {
     "\"\"",
     "\"\\n\"",
     ":key",
-    "'name",
-    "'(1 (2) [3])",
+    "(quote name)",
+    "(quote (1 (2) [3]))",
     "(buffer 255 0)",
     "(error :kind \"text\")",
-    "(fn (x) x)",
-    "(fn ((rest all)) all)",
+    "(function (x) x)",
+    "(function ((rest all)) all)",
     "(start pause)",
     "(pause)",
     "(cancel (start pause))",
@@ -205,9 +201,9 @@ static const char *const interesting[] = {
     "(try 1)",
     "+",
     "first",
-    "(unique-symbol 'x)",
-    "(template (a (fill 1) (fill-all [2 3])))",
-    "(expand '(when a b))",
+    "(unique-symbol (quote x))",
+    "(template (a (unquote 1) (unquote-splicing [2 3])))",
+    "(expand (quote (when a b)))",
     "(sleep 1)",
     "(split \"a,b\" \",\")",
     "(slice \"abc\" 1)",
@@ -680,7 +676,7 @@ static const char *const arguments[] = {
     "(channel 1)",
     ":a",
     ":b",
-    "'a",
+    "(quote a)",
     "\"text\"",
     "(string \"new\" \" text\")",
     "(buffer 1 2)",
@@ -691,9 +687,9 @@ static const char *const arguments[] = {
     "append",
     "vector",
     "error",
-    "(fn (x) [x x])",
-    "(fn (a b) (put a b a))",
-    "(fn (a b) (do (pause) b))",
+    "(function (x) [x x])",
+    "(function (a b) (put a b a))",
+    "(function (a b) (do (pause) b))",
     "(table 1 (string \"o\" \"ne\") 2 [2])",
     "\"日本\"",
     "\"-12.5e3\"",
@@ -749,7 +745,7 @@ static void keep(istle_context *context, size_t index, istle_value value, struct
  */
 static const char short_wait[] =
     "(define whole-wait wait)"
-    "(define wait (fn ((rest all))"
+    "(define wait (function ((rest all))"
     "  (if (= (length all) 1) (whole-wait (get all 0))"
     "    (if (= (length all) 2)"
     "      (let (limit (get all 1))"
@@ -844,7 +840,8 @@ static struct value random_float(void) {
 }
 
 static struct value random_name(istle_context *context, istle_type type) {
-    static const char *const names[] = {"a", "name", "empty?", "->", "é", "quote", "x1", "*", "fn"};
+    static const char *const names[] = {"a",     "name", "empty?", "->",      "é",
+                                        "quote", "x1",   "*",      "function"};
     const char *name = names[below(sizeof names / sizeof names[0])];
     struct symbol *symbol = core_intern(context, name, strlen(name));
     return type == ISTLE_SYMBOL ? core_symbol_value(symbol) : core_keyword(symbol);
@@ -925,9 +922,14 @@ static struct string *run_value(void) {
     bool quoted = below(2) == 0;
     struct value value = random_value(context, quoted, 5);
     struct value text = core_to_text(value);
-    struct string *source = core_string_new(context, text.as.string->length + (quoted ? 1 : 0));
-    source->bytes[0] = '\'';
-    memcpy(source->bytes + (quoted ? 1 : 0), text.as.string->bytes, text.as.string->length);
+    static const char opening[] = "(quote ";
+    size_t before = quoted ? sizeof opening - 1 : 0;
+    struct string *source = core_string_new(context, before + text.as.string->length + quoted);
+    memcpy(source->bytes, opening, before);
+    memcpy(source->bytes + before, text.as.string->bytes, text.as.string->length);
+    if (quoted) {
+        source->bytes[source->length - 1] = ')';
+    }
     istle_value result;
     if (istle_evaluate(context, "value", source->bytes, source->length, &result) != ISTLE_OK) {
         fprintf(stderr, "%s\n", istle_fault_message(context));
@@ -1193,7 +1195,7 @@ static void run_http(void) {
     static const char source[] =
         "(let (listener (listen \"127.0.0.1\" 0 50)"
         "      server (start serve-http listener"
-        "                    (fn (request) (table :status 200 :body (get request :body)))"
+        "                    (function (request) (table :status 200 :body (get request :body)))"
         "                    (table :body-limit 64))"
         "      connection (connect \"127.0.0.1\" (listening-port listener) 2000)"
         "      written (write-all connection request)"
@@ -1280,7 +1282,7 @@ static void run_tls(void) {
             "cannot define");
     static const char source[] =
         "(let (listener (listen \"127.0.0.1\" 0 50)"
-        "      server (start (fn ()"
+        "      server (start (function ()"
         "               (let (connection (try (accept listener)))"
         "                 (tls-server connection"
         "                             (table :certificate \"tests/tls/server.pem\""

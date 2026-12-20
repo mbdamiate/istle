@@ -162,8 +162,8 @@ static void test_generators(void) {
 static void test_shuffle(void) {
     istle_context *context = start();
     CHECK(gives(context, "(shuffle [1 2 3 4 5 6 7 8] (random-generator 1))", "[8 1 2 5 4 3 7 6]"));
-    CHECK(gives(context, "(shuffle '(a b c d) (random-generator 1))", "(c a d b)"));
-    CHECK(gives(context, "[(shuffle []) (shuffle '()) (shuffle [1]) (shuffle '(1))]",
+    CHECK(gives(context, "(shuffle (quote (a b c d)) (random-generator 1))", "(c a d b)"));
+    CHECK(gives(context, "[(shuffle []) (shuffle ()) (shuffle [1]) (shuffle (quote (1)))]",
                 "[[] () [1] (1)]"));
 
     /* Each of the six orders of three elements comes up about as often as the others. */

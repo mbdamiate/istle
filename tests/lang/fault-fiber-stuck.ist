@@ -1,2 +1,2 @@
-(define f (start (fn () (wait f))))
+(define f (start (function () (wait f))))
 (wait f)

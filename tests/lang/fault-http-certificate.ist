@@ -2,7 +2,7 @@
 
 (define listener (listen "127.0.0.1" 0 5000))
 (define server
-  (start serve-http listener (fn (request) (table :status 200))
+  (start serve-http listener (function (request) (table :status 200))
          (table :tls (table :certificate "../tls/server.pem" :key "../tls/missing.pem"))))
 (print (error? (request-http (table :url (string "https://localhost:"
                                                  (text-of (listening-port listener)))

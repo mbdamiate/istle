@@ -217,11 +217,11 @@ static void test_full_pipe(void) {
     istle_context *context = create_context();
     CHECK(mkfifo("pipe", 0666) == 0);
     CHECK(gives(context,
-                "(define double (fn (bytes n) (if (= n 0) bytes (double (buffer bytes bytes) "
+                "(define double (function (bytes n) (if (= n 0) bytes (double (buffer bytes bytes) "
                 "(- n 1)))))"
                 "(define in (open-file \"pipe\"))"
                 "(define sent (double (buffer \"0123456789abcdef\") 16))"
-                "(define writer (start (fn () (let (out (open-file \"pipe\" :write))"
+                "(define writer (start (function () (let (out (open-file \"pipe\" :write))"
                 "  (try (write-all out sent)) (close out)))))"
                 "(pause)"
                 "[(= (read-all in) sent) (wait writer)]",
@@ -438,7 +438,7 @@ static void test_positions(void) {
 static void test_large_read_at(void) {
     istle_context *context = create_context();
     CHECK(gives(context,
-                "(define double (fn (bytes n) (if (= n 0) bytes (double (buffer bytes bytes) "
+                "(define double (function (bytes n) (if (= n 0) bytes (double (buffer bytes bytes) "
                 "(- n 1)))))"
                 "(define sent (double (buffer \"0123456789abcdef\") 14))"
                 "(define file (open-file \"a\" :write))"
@@ -542,12 +542,12 @@ static void test_shared_trips(void) {
                 "(define file (open-file \"a\" :create))"
                 "(define turns (cell 0))"
                 "(define done (cell false))"
-                "(define counter (start (fn () (loop ()"
+                "(define counter (start (function () (loop ()"
                 "  (if (cell-value done) nil"
                 "    (do (set-cell turns (+ 1 (cell-value turns))) (pause) (again)))))))"
-                "(define save (fn () (do (try (write-all file (buffer \"line\\n\")))"
+                "(define save (function () (do (try (write-all file (buffer \"line\\n\")))"
                 "  (try (persist-file file)) (cell-value turns))))"
-                "(define start-many (fn (n) (if (= n 0) [] (append (start-many (- n 1)) "
+                "(define start-many (function (n) (if (= n 0) [] (append (start-many (- n 1)) "
                 "(start save)))))"
                 "(define savers (start-many 100))"
                 "(define ends (loop (i 0 all []) (if (= i 100) all"
@@ -572,7 +572,7 @@ static void test_failed_persist(void) {
     int descriptor = next_descriptor();
     CHECK(gives(context, "(define file (open-file \"/dev/null\"))", "<file>"));
     CHECK(gives(context,
-                "(define kind (fn () (get (error-data (persist-file file)) :kind)))"
+                "(define kind (function () (get (error-data (persist-file file)) :kind)))"
                 "(kind)",
                 ":persist-failed"));
     int other = open("a", O_RDWR | O_CREAT, 0666);
@@ -616,7 +616,7 @@ static void test_abandoned_persist(void) {
                   "(define waiting (start persist-file file))"
                   "(define directory (start persist-directory \".\"))"
                   "(pause) (cancel waiting) (cancel directory)"
-                  "(define left-well? (fn (fiber) (let (outcome (wait fiber))"
+                  "(define left-well? (function (fiber) (let (outcome (wait fiber))"
                   "  (if (error? outcome) (= (get (error-data outcome) :kind) :cancelled)"
                   "    (= outcome nil)))))"
                   "[(left-well? waiting) (left-well? directory) (persist-file file) (close file)]",

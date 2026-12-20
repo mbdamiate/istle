@@ -1,4 +1,4 @@
-(define say (fn (n) (do (print "fiber" n) (pause) (say (+ n 1)))))
+(define say (function (n) (do (print "fiber" n) (pause) (say (+ n 1)))))
 (define endless (start say 1))
 (do (pause) (pause) :still-here)
 (define broken (start first 1))

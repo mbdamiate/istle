@@ -122,8 +122,8 @@ istle_status core_check_loop(istle_context *context, const struct node *operands
 }
 
 /*
- * Checks that again is only in tail position of the loop around it, outside any fn, and with a
- * value for each name. The count is that of the names, or SIZE_MAX outside the body of a loop.
+ * Checks that again is only in tail position of the loop around it, outside any function, and with
+ * a value for each name. The count is that of the names, or SIZE_MAX outside the body of a loop.
  */
 static istle_status check_again(istle_context *context, const struct node *at, bool tail,
                                 size_t count) {
@@ -147,8 +147,8 @@ static istle_status check_again(istle_context *context, const struct node *at, b
     switch (core_special(form)) {
     case SPECIAL_QUOTE:
     case SPECIAL_TEMPLATE:
-    case SPECIAL_FILL:
-    case SPECIAL_FILL_ALL:
+    case SPECIAL_UNQUOTE:
+    case SPECIAL_UNQUOTE_SPLICING:
     case SPECIAL_MACRO:
         break; /* not code that runs here */
     case SPECIAL_AGAIN:
@@ -164,7 +164,7 @@ static istle_status check_again(istle_context *context, const struct node *at, b
     case SPECIAL_LOOP:
         status = core_check_loop(context, operands);
         break;
-    case SPECIAL_FN: /* its body runs in a call, which again cannot leave */
+    case SPECIAL_FUNCTION: /* its body runs in a call, which again cannot leave */
         status = operands == NULL ? ISTLE_OK
                                   : check_again_in_body(context, operands->rest, false, count);
         break;
@@ -276,7 +276,7 @@ static bool is_traced(const struct fiber *fiber, size_t index) {
 
 static void trace_caller(istle_context *context, const struct fiber *fiber, size_t index) {
     const struct symbol *name = fiber->activations[index].running->name;
-    const char *shown = name == NULL ? "fn" : name->name;
+    const char *shown = name == NULL ? "function" : name->name;
     struct position call = call_of(fiber, index);
     core_fault(context, "%s\n  in %.*s, called at %s:%lu:%lu", context->fault,
                (int)strcspn(shown, "."), /* without the number of a unique name */

@@ -367,8 +367,109 @@ static istle_status read_any_module(istle_context *context, const char *path, vo
     return ISTLE_OK;
 }
 
-/* With randomness only for calls: programs must do the same on both evaluators. */
-static istle_context *create_context(bool tree_walker, bool with_randomness) {
+/*
+ * A clock for the programs, in milliseconds. With the real one, a busy machine could wake a fiber
+ * that sleeps before or after another one writes, and the two evaluators would seem to differ. This
+ * one moves by how long the event loop would sleep, by at least one at each look for events, and by
+ * one each time that a program reads it, so that a program that waits for it goes on.
+ */
+static int64_t simulated_time;
+
+static void pass_time(int64_t milliseconds) {
+    simulated_time =
+        simulated_time > INT64_MAX - milliseconds ? INT64_MAX : simulated_time + milliseconds;
+}
+
+static istle_status watch_nothing(istle_context *context, void *data, const istle_event *event,
+                                  bool *always_ready) {
+    (void)data;
+    (void)event;
+    (void)always_ready;
+    return istle_fault(context, "fuzz: a program has no descriptors");
+}
+
+static istle_status wait_simulated(istle_context *context, void *data, int64_t timeout,
+                                   istle_event *events, size_t capacity, size_t *count) {
+    (void)data;
+    (void)events;
+    (void)capacity;
+    (void)count;
+    if (timeout < 0) {
+        return istle_fault(context, "fuzz: nothing would ever end this wait");
+    }
+    pass_time(timeout > 0 ? timeout : 1);
+    return ISTLE_OK;
+}
+
+static int64_t now_simulated(void *data) {
+    (void)data;
+    return simulated_time;
+}
+
+/* Receives when to stop waiting. */
+static istle_status sleep_until(istle_context *context, size_t count, const istle_value *arguments,
+                                istle_value *result) {
+    (void)result;
+    int64_t deadline;
+    if (istle_get_integer(context, arguments[0], &deadline) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    if (deadline <= simulated_time) {
+        return ISTLE_OK;
+    }
+    istle_wait wait = {.descriptor = -1, .timeout = deadline - simulated_time};
+    return istle_pause(context, &wait, sleep_until, count, arguments);
+}
+
+static istle_status sleep_simulated(istle_context *context, size_t count,
+                                    const istle_value *arguments, istle_value *result) {
+    int64_t milliseconds;
+    if (count != 1) {
+        return istle_fault(context, "sleep: expected an integer, the number of milliseconds");
+    }
+    if (istle_get_integer(context, arguments[0], &milliseconds) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    if (milliseconds <= 0) {
+        return ISTLE_OK;
+    }
+    istle_value deadline = istle_integer(context, milliseconds > INT64_MAX - simulated_time
+                                                      ? INT64_MAX
+                                                      : simulated_time + milliseconds);
+    return sleep_until(context, 1, &deadline, result);
+}
+
+static istle_status time_simulated(istle_context *context, size_t count,
+                                   const istle_value *arguments, istle_value *result) {
+    (void)arguments;
+    if (count != 0) {
+        return istle_fault(context, "expected no arguments");
+    }
+    pass_time(1);
+    *result = istle_integer(context, simulated_time);
+    return ISTLE_OK;
+}
+
+/* In place of the event loop and the clock. */
+static istle_status simulated_clock_init(istle_context *context) {
+    static const istle_event_loop event_loop = {
+        .watch = watch_nothing, .wait = wait_simulated, .now = now_simulated};
+    simulated_time = 0;
+    if (istle_plugin_declare(context, "simulated-clock", ISTLE_ABI_VERSION) != ISTLE_OK ||
+        istle_event_loop_set(context, &event_loop, NULL) != ISTLE_OK ||
+        istle_function_register(context, "sleep", sleep_simulated) != ISTLE_OK ||
+        istle_function_register(context, "running-time", time_simulated) != ISTLE_OK ||
+        istle_function_register(context, "current-time", time_simulated) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    return ISTLE_OK;
+}
+
+/*
+ * For a program, which must do the same on both evaluators, or for calls, which also have
+ * randomness and the real clock.
+ */
+static istle_context *create_context(bool tree_walker, bool for_calls) {
     static const istle_stream_operations operations = {.write = write_nowhere};
     static const istle_resource_type type = {.name = "nowhere", .stream = &operations};
     static size_t module_reads;
@@ -376,19 +477,19 @@ static istle_context *create_context(bool tree_walker, bool with_randomness) {
     context->tree_walker = tree_walker;
     module_reads = 0;
     istle_set_module_reader(context, read_any_module, &module_reads);
-    require(
-        istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK &&
-            istle_plugin_load(context, istle_clock_init) == ISTLE_OK &&
-            istle_plugin_load(context, istle_prelude_init) == ISTLE_OK &&
-            istle_plugin_load(context, istle_sequences_init) == ISTLE_OK &&
-            istle_plugin_load(context, istle_text_init) == ISTLE_OK &&
-            istle_plugin_load(context, istle_json_init) == ISTLE_OK &&
-            istle_plugin_load(context, istle_binary_init) == ISTLE_OK &&
-            istle_plugin_load(context, istle_dates_init) == ISTLE_OK &&
-            (!with_randomness || istle_plugin_load(context, istle_randomness_init) == ISTLE_OK) &&
-            istle_global_define(context, "standard-output", istle_resource(context, &type, NULL)) ==
-                ISTLE_OK,
-        "cannot prepare the context");
+    require((for_calls ? istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK &&
+                             istle_plugin_load(context, istle_clock_init) == ISTLE_OK
+                       : istle_plugin_load(context, simulated_clock_init) == ISTLE_OK) &&
+                istle_plugin_load(context, istle_prelude_init) == ISTLE_OK &&
+                istle_plugin_load(context, istle_sequences_init) == ISTLE_OK &&
+                istle_plugin_load(context, istle_text_init) == ISTLE_OK &&
+                istle_plugin_load(context, istle_json_init) == ISTLE_OK &&
+                istle_plugin_load(context, istle_binary_init) == ISTLE_OK &&
+                istle_plugin_load(context, istle_dates_init) == ISTLE_OK &&
+                (!for_calls || istle_plugin_load(context, istle_randomness_init) == ISTLE_OK) &&
+                istle_global_define(context, "standard-output",
+                                    istle_resource(context, &type, NULL)) == ISTLE_OK,
+            "cannot prepare the context");
     return context;
 }
 

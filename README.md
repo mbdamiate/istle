@@ -111,11 +111,15 @@ The REPL includes [linenoise](https://github.com/antirez/linenoise), under the l
 
 ## Documents
 
+To learn Istle:
+
+- [Istle Tutorial](docs/tutorial.md): learn the core of the language and how to think in functions, chapter by chapter
+- [Istle Reference](docs/reference.md): every special form and built-in function
+- [Glossary](GLOSSARY.md): language and runtime terms
+
+To develop Istle:
+
 - [Istle Roadmap](docs/roadmap.md): phases, dependencies and done criteria
 - [Istle ADRs](docs/adrs.md): architecture decisions and open questions
 - [Istle Tech Stack](docs/tech-stack.md): compilers, build, sanitizers and tests
-- [Istle Tutorial](docs/tutorial.md): learn the language, chapter by chapter
-- [Istle Functional Tutorial](docs/functional-tutorial.md): learn to think in functions, coming from object-oriented or procedural languages
-- [Istle Reference](docs/reference.md): every special form and built-in function
 - [Istle Benchmarks](docs/benchmarks.md): measurements of speed, and where the time goes
-- [Glossary](GLOSSARY.md): language and runtime terms

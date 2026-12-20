@@ -626,9 +626,9 @@ A server that gives tokens to programs, as the client credentials of OAuth 2 do:
 
 A guide to the C API and to embedding Istle in a program, which P25 left out.
 
-### Networking in the tutorial
+### A guide for each plugin
 
-Chapters of *Istle Tutorial* on networking, HTTP and TLS, which P25 left out.
+A guide with examples for each plugin, such as files, time, networking, HTTP, TLS, JSON, dates and binary data. *Istle Tutorial* teaches only the core, with a few functions on sequences and text, and the guides would take over from there. The one on files would also teach buffers and streams.
 
 ### Cookbook
 

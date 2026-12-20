@@ -138,7 +138,7 @@ static void test_split_and_join(void) {
     CHECK(gives(context, "(split \"abc\" (buffer \",\"))",
                 "t:1:1: split: expected a string, as the text is one"));
     CHECK(gives(context, "(split \"abc\")", "t:1:1: split: expected a text and a separator"));
-    CHECK(gives(context, "(join '(\"a\" \"b\") \"\")", "\"ab\""));
+    CHECK(gives(context, "(join (quote (\"a\" \"b\")) \"\")", "\"ab\""));
     CHECK(gives(context, "(join [\"a\"] \", \")", "\"a\""));
     CHECK(gives(context, "(join [\"a\" 1] \",\")",
                 "t:1:1: join: expected pieces that are strings, as the separator is one"));
@@ -156,7 +156,7 @@ static void test_text_of(void) {
     istle_context *context = create_context();
     CHECK(gives(context, "(text-of \"a\\nb\")", "\"a\\nb\""));
     CHECK(gives(context, "(text-of (buffer \"a\"))", "\"(buffer \\\"a\\\")\""));
-    CHECK(gives(context, "(text-of 'name)", "\"name\""));
+    CHECK(gives(context, "(text-of (quote name))", "\"name\""));
     CHECK(gives(context, "(text-of (error :a \"b\"))", "\"(error :a \\\"b\\\")\""));
     CHECK(gives(context, "(text-of -9223372036854775808)", "\"-9223372036854775808\""));
     CHECK(gives(context, "(text-of)", "t:1:1: text-of: expected one value"));
@@ -171,7 +171,8 @@ static void test_case(void) {
     CHECK(gives(context, "(lower-case (buffer \"ÀB\" 255))", "(buffer 195 128 98 255)"));
     CHECK(gives(context, "(upper-case \"\")", "\"\""));
     CHECK(gives(context, "(upper-case (buffer))", "(buffer)"));
-    CHECK(gives(context, "(upper-case 'a)", "t:1:1: upper-case: expected a string or a buffer"));
+    CHECK(gives(context, "(upper-case (quote a))",
+                "t:1:1: upper-case: expected a string or a buffer"));
     CHECK(gives(context, "(lower-case \"a\" \"b\")",
                 "t:1:1: lower-case: expected a string or a buffer"));
     istle_context_destroy(context);
@@ -218,13 +219,14 @@ static void test_replace(void) {
 /* Large texts, with many parts, take one pass. */
 static void test_large_texts(void) {
     istle_context *context = create_context();
-    CHECK(gives(context,
-                "(define grow (fn (text times) (if (= times 0) text (grow (join [text text] \",\") "
-                "(- times 1)))))"
-                "(define large (grow \"ab\" 17))"
-                "(list (length large) (length (split large \",\")) (position-of large \"x\")"
-                " (position-of large \"b,ab\" 393213) (length (join (split large \",\") \"\")))",
-                "(393215 131072 nil nil 262144)"));
+    CHECK(gives(
+        context,
+        "(define grow (function (text times) (if (= times 0) text (grow (join [text text] \",\") "
+        "(- times 1)))))"
+        "(define large (grow \"ab\" 17))"
+        "(list (length large) (length (split large \",\")) (position-of large \"x\")"
+        " (position-of large \"b,ab\" 393213) (length (join (split large \",\") \"\")))",
+        "(393215 131072 nil nil 262144)"));
     CHECK(gives(context,
                 "(let (replaced (replace large \",\" \"<>\"))"
                 " (list (length replaced) (length (split replaced \"<>\"))"

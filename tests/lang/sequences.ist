@@ -1,34 +1,34 @@
 ; Functions on sequences keep the type that they receive.
-(print (sort < [3 1 2]) (sort > '(3 1 2)) (sort < []) (sort < '()) (sort < [1]))
+(print (sort < [3 1 2]) (sort > (quote (3 1 2))) (sort < []) (sort < ()) (sort < [1]))
 (print (sort < [2 1.5 -1 2.0 0]))
 (print (sort < ["pear" "Zoe" "é" "apple" "" "app"]))
-(print (reverse [1 2 3]) (reverse '(1 2 3)) (reverse []) (reverse '()))
-(print (concatenate [1] '(2 3) [] [4]) (concatenate '(1) [2 3]) (concatenate []) (concatenate '()))
-(print (take 2 [1 2 3]) (take 2 '(1 2 3)) (take 5 [1]) (take 0 '(1)) (take -1 [1]))
-(print (drop 2 [1 2 3]) (drop 2 '(1 2 3)) (drop 5 [1]) (drop 0 '(1)) (drop -1 [1]))
+(print (reverse [1 2 3]) (reverse (quote (1 2 3))) (reverse []) (reverse ()))
+(print (concatenate [1] (quote (2 3)) [] [4]) (concatenate (quote (1)) [2 3]) (concatenate []) (concatenate ()))
+(print (take 2 [1 2 3]) (take 2 (quote (1 2 3))) (take 5 [1]) (take 0 (quote (1))) (take -1 [1]))
+(print (drop 2 [1 2 3]) (drop 2 (quote (1 2 3))) (drop 5 [1]) (drop 0 (quote (1))) (drop -1 [1]))
 (print (range 0 3) (range -2 1) (range 3 3) (range 3 0))
 (print (range 9223372036854775805 9223372036854775807))
 
 ; Code is data, so what they move is not evaluated.
-(print (reverse '((fill a) (let (b 1) b))) (sort (fn (a b) (< (length a) (length b))) '((a b) (c))))
+(print (reverse (quote ((unquote a) (let (b 1) b)))) (sort (function (a b) (< (length a) (length b))) (quote ((a b) (c)))))
 
 ; Equal elements keep their order.
-(define by-age (fn (a b) (< (get a :age) (get b :age))))
-(define person (fn (name age) (table :name name :age age)))
-(print (map (fn (one) (get one :name))
+(define by-age (function (a b) (< (get a :age) (get b :age))))
+(define person (function (name age) (table :name name :age age)))
+(print (map (function (one) (get one :name))
             (sort by-age [(person "Ana" 30) (person "Bia" 20) (person "Cid" 30) (person "Davi" 20)
                           (person "Eva" 30)])))
 
 ; The first error stops the sorting.
 (define compare
-  (fn (a b) (if (= a 2) (error :two "it is two") (< a b))))
+  (function (a b) (if (= a 2) (error :two "it is two") (< a b))))
 (print (sort compare [3 2 1]))
-(print (sort compare '(3 1)))
+(print (sort compare (quote (3 1))))
 
 ; Elements can be errors, and are not mistaken for one that the function gives.
 (define failed (error :old "an old error"))
 (print (reverse [1 failed]) (take 1 [failed]) (drop 1 [1 failed]) (concatenate [failed] [1]))
-(print (length (sort (fn (a b) false) [failed 1])))
+(print (length (sort (function (a b) false) [failed 1])))
 
 ; Long sequences.
 (define many (range 0 20000))
@@ -37,5 +37,5 @@
 
 ; The function can pause.
 (let (other (start print "other fiber"))
-  (print (sort (fn (a b) (pause) (< a b)) [2 1]))
+  (print (sort (function (a b) (pause) (< a b)) [2 1]))
   (wait other))

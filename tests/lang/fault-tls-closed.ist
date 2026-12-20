@@ -2,7 +2,7 @@
 
 (define listener (listen "127.0.0.1" 0 5000))
 (define server
-  (start (fn ()
+  (start (function ()
            (let (connection (try (accept listener))
                  secure (try (tls-server connection (table :certificate "../tls/server.pem"
                                                            :key "../tls/server-key.pem"))))

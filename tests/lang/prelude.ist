@@ -1,42 +1,42 @@
 ; or and and give the value that decided, and evaluate nothing after it.
-(define show (fn (value) (print "evaluated" value) value))
+(define show (function (value) (print "evaluated" value) value))
 (print (or) (or 1) (or nil false) (or nil (show 2) (show 3)))
 (print (and) (and 1) (and 1 2 3) (and (show 1) (show false) (show 3)))
 (print (let (value 5) (or nil value)) (let (value 5) (and 1 value)))
 
 ; The last argument is in tail position.
-(define count-down (fn (n) (and true (or false (if (= n 0) "done" (count-down (- n 1)))))))
+(define count-down (function (n) (and true (or false (if (= n 0) "done" (count-down (- n 1)))))))
 (print (count-down 200000))
 
 (print (when true (show 1) 2) (when nil (show 1)) (when true))
 (print (unless nil (show 1) 2) (unless true (show 1)) (unless nil))
 
-(print (not nil) (not false) (not 0) (not '()))
+(print (not nil) (not false) (not 0) (not ()))
 (print (> 2 1) (> 1 1) (<= 1 1) (<= 2 1.5) (>= 1 1) (>= 1 2))
 
 ; Sequences keep their type.
-(define double (fn (x) (* 2 x)))
-(define small? (fn (x) (< x 3)))
-(print (map double [1 2 3]) (map double '(1 2 3)) (map double []) (map double '()))
-(print (filter small? [1 2 3 4]) (filter small? '(1 5 2)) (filter small? [5]) (filter not '(1)))
-(print (map (fn (form) form) '((let (a 1) a) [b] c)))
-(print (reduce - 10 [1 2 3]) (reduce + 0 '()) (reduce (fn (all x) (prepend x all)) '() [1 2 3]))
-(print (each print '(1 [2] "three")))
+(define double (function (x) (* 2 x)))
+(define small? (function (x) (< x 3)))
+(print (map double [1 2 3]) (map double (quote (1 2 3))) (map double []) (map double ()))
+(print (filter small? [1 2 3 4]) (filter small? (quote (1 5 2))) (filter small? [5]) (filter not (quote (1))))
+(print (map (function (form) form) (quote ((let (a 1) a) [b] c))))
+(print (reduce - 10 [1 2 3]) (reduce + 0 ()) (reduce (function (all x) (prepend x all)) () [1 2 3]))
+(print (each print (quote (1 [2] "three"))))
 
 ; Long sequences.
-(define count-up (fn (n all) (if (= (length all) n) all (count-up n (append all (length all))))))
+(define count-up (function (n all) (if (= (length all) n) all (count-up n (append all (length all))))))
 (define many (count-up 100000 []))
-(print (reduce + 0 (map double (filter (fn (x) (>= x 50000)) many))))
-(print (length (map double (reduce (fn (all x) (prepend x all)) '() many))))
+(print (reduce + 0 (map double (filter (function (x) (>= x 50000)) many))))
+(print (length (map double (reduce (function (all x) (prepend x all)) () many))))
 
 ; The first error stops them.
-(define check (fn (x) (if (= x 2) (error :two "it is two") (show x))))
+(define check (function (x) (if (= x 2) (error :two "it is two") (show x))))
 (print (map check [1 2 3]))
-(print (filter check '(1 2 3)))
+(print (filter check (quote (1 2 3))))
 (print (each check [1 2 3]))
-(print (reduce (fn (all x) (check x)) nil [1 2 3]))
+(print (reduce (function (all x) (check x)) nil [1 2 3]))
 
 ; The functions can pause.
 (let (other (start print "other fiber"))
-  (print (map (fn (x) (pause) x) [1 2]))
+  (print (map (function (x) (pause) x) [1 2]))
   (wait other))

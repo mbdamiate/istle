@@ -1,6 +1,6 @@
 ; Fibers take turns, in the order in which they are ready.
 (define say
-  (fn (name n)
+  (function (name n)
     (if (= n 0)
       name
       (do
@@ -19,33 +19,33 @@
 
 ; An error is the value of a fiber like any other.
 (define divide
-  (fn (a b)
+  (function (a b)
     (if (= b 0) (error :division-by-zero "no") (- a b))))
 (print (= (wait (start divide 1 0)) (error :division-by-zero "no")))
-(define total (fn () (+ (try (wait (start divide 5 1))) (try (wait (start divide 5 0))))))
+(define total (function () (+ (try (wait (start divide 5 1))) (try (wait (start divide 5 0))))))
 (print (error? (total)))
 
 ; Fibers can pause anywhere: in arguments, vectors, bindings, conditions and templates.
-(define later (fn (x) (do (pause) x)))
+(define later (function (x) (do (pause) x)))
 (print (+ (later 1) (later 2)) [(later 3) (later [4])])
 (print (let (x (later 5) y (+ x 1)) (if (later nil) x (later y))))
-(print (template (a (fill (later 7)) [(fill-all (later [8 9]))])))
+(print (template (a (unquote (later 7)) [(unquote-splicing (later [8 9]))])))
 
 ; Many at once, each with its own stack.
-(define deep (fn (n) (if (= n 0) (later 0) (+ 1 (deep (- n 1))))))
-(define start-all (fn (n) (if (= n 0) () (prepend (start deep n) (start-all (- n 1))))))
-(define sum (fn (fibers) (if (empty? fibers) 0 (+ (wait (first fibers)) (sum (rest fibers))))))
+(define deep (function (n) (if (= n 0) (later 0) (+ 1 (deep (- n 1))))))
+(define start-all (function (n) (if (= n 0) () (prepend (start deep n) (start-all (- n 1))))))
+(define sum (function (fibers) (if (empty? fibers) 0 (+ (wait (first fibers)) (sum (rest fibers))))))
 (print (sum (start-all 200)))
 
 ; A limit for waiting, and cancelling a fiber that waits forever.
 (define stuck (start receive (channel)))
 (print (get (error-data (wait stuck 20)) :message))
 (print (cancel stuck) (cancel stuck) (get (error-data (wait stuck)) :kind))
-(print (wait (start (fn () (do (sleep 5) :slept))) 1000))
-(print (get (error-data (wait (start (fn () (sleep 1000))) 0)) :kind))
-(define cancelled-later (start (fn () (sleep 1000))))
+(print (wait (start (function () (do (sleep 5) :slept))) 1000))
+(print (get (error-data (wait (start (function () (sleep 1000))) 0)) :kind))
+(define cancelled-later (start (function () (sleep 1000))))
 (cancel cancelled-later)
 
 ; The program ends when all of them have ended.
-(start (fn () (do (pause) (pause) (print "last"))))
+(start (function () (do (pause) (pause) (print "last"))))
 (print "end of the file")

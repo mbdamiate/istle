@@ -2,4 +2,4 @@
 
 (define evaluations (cell 0))
 (set-cell evaluations (+ 1 (cell-value evaluations)))
-(define double (fn (x) (* 2 x)))
+(define double (function (x) (* 2 x)))

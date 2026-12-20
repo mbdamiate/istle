@@ -3,11 +3,11 @@
 1
 repl:1:1: again: only allowed in tail position of loop
 repl:1:18: again: only allowed in tail position of loop
-repl:1:37: again: only allowed in tail position of loop
+repl:1:43: again: only allowed in tail position of loop
 repl:1:10: again: only allowed in tail position of loop
 repl:1:17: again: expected 2 values, got 1
 repl:1:1: loop: expected a list of names and values
-repl:1:22: again: only allowed in tail position of loop
+repl:1:28: again: only allowed in tail position of loop
   in step, called at repl:1:25
 repl:1:1: /: division by zero
 repl:1:1: /: division by zero

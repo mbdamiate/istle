@@ -1,6 +1,6 @@
 (define first-of
   (macro (value)
-    (template (first (fill value)))))
+    (template (first (unquote value)))))
 
 (print "before")
 (list

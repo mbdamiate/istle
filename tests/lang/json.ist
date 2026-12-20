@@ -26,7 +26,7 @@
 
 ; Invalid JSON is an error that the program handles.
 (define report
-  (fn (text)
+  (function (text)
     (let (result (parse-json text))
       (if (error? result)
         (let (data (error-data result))
@@ -55,7 +55,7 @@
 
 ; The example of the Naming Guide.
 (define greeting
-  (fn (body)
+  (function (body)
     (let (request (parse-json body))
       (if (error? request)
         (json-of (table :problem "invalid JSON" :at (get (get (error-data request) :context) :position)))

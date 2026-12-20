@@ -9,7 +9,7 @@
 (print (time-of "2026-02-30T00:00:00Z"))
 (print (error? (time-of "yesterday")))
 (define days-between
-  (fn (from to)
+  (function (from to)
     (quotient (- (try (time-of to)) (try (time-of from))) 86400000)))
 (print (days-between "2026-01-01T00:00:00Z" "2027-01-01T00:00:00Z")
        (days-between "2024-01-01T00:00:00Z" "2025-01-01T00:00:00Z"))

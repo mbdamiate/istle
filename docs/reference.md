@@ -18,11 +18,12 @@ Other blocks of code show a part of a program and do not run.
 
 ADR-002 in *Istle ADRs* explains these rules.
 
-- Names are descriptive. Abbreviations are accepted only when they are short and universal, like `let`.
+- Names are descriptive.
 - No historical names: `first`, never `car`.
 - Words are joined with hyphens: `unique-symbol`.
 - A function that answers true or false ends in `?`: `empty?`.
 - Arithmetic and comparison use their usual symbols.
+- The names that the language defines have no abbreviations, except established acronyms such as `json`. Parameters and the names of a program are free.
 - Everything else prefers words to punctuation, in syntax and in macros too. Any new punctuation is decided with the user first.
 
 ## Reading and truth
@@ -43,30 +44,30 @@ ADR-002 in *Istle ADRs* explains these rules.
 | Name | Form | Meaning |
 | --- | --- | --- |
 | `define` | `(define name value)` | Names a value globally and returns it |
-| `fn` | `(fn (x y) body...)` | Creates a function |
+| `function` | `(function (x y) body...)` | Creates a function |
 | `let` | `(let (x 1 y 2) body...)` | Names values locally |
 | `loop` | `(loop (x 1 y 2) body...)` | Names values locally, as `let` does, and evaluates the body, which `again` can start again |
 | `again` | `(again value ...)` | Gives the names of the innermost loop new values and starts its body again |
 | `if` | `(if condition then else)` | Chooses between two expressions; `else` is optional and defaults to `nil` |
 | `do` | `(do expression...)` | Evaluates in order and returns the last value |
-| `quote` | `(quote form)` or `'form` | Returns code as data |
+| `quote` | `(quote form)` | Returns code as data |
 | `try` | `(try expression)` | Gives the value of the expression; if it is an error, returns it from the current function |
 | `macro` | `(define name (macro (x y) body...))` | Creates a macro; only allowed there |
 | `template` | `(template form)` | Gives a copy of the form with its gaps filled |
-| `fill` | `(fill expression)` | A gap of a template, for the value of the expression |
-| `fill-all` | `(fill-all expression)` | A gap of a template, for each element of a list or a vector |
+| `unquote` | `(unquote expression)` | A gap of a template, for the value of the expression |
+| `unquote-splicing` | `(unquote-splicing expression)` | A gap of a template, for each element of a list or a vector |
 | `use` | `(use "path" name...)` | Loads a module and brings in the names listed; only at the top level |
 | `export` | `(export name...)` | Offers names of a module to those that use it; only at the top level of a module |
 
 Parameters and bindings are lists, because code is represented as lists (ADR-003).
 
-- `define` is only allowed outside `fn` and `let`. Repeating it gives the name a new value, which functions already defined also see.
+- `define` is only allowed outside `function` and `let`. Repeating it gives the name a new value, which functions already defined also see.
 - In `let`, each value sees the names before it, but not its own, so a local function cannot call itself.
-- `again` is only allowed in tail position of its loop: the last expression of its body, or of a `do`, a `let` or a branch of `if` there. It cannot be inside a `fn` within the loop, and it takes one value for each name. A loop checks this when it starts, even in branches that never run.
+- `again` is only allowed in tail position of its loop: the last expression of its body, or of a `do`, a `let` or a branch of `if` there. It cannot be inside a `function` within the loop, and it takes one value for each name. A loop checks this when it starts, even in branches that never run.
 
 ```lisp
 (define sum-to
-  (fn (n)
+  (function (n)
     (loop (i 1 total 0)
       (if (> i n)
         total
@@ -79,7 +80,7 @@ Parameters and bindings are lists, because code is represented as lists (ADR-003
 5050
 ```
 
-- A function takes exactly as many arguments as it has parameters, unless the last one is `(rest name)`. That name receives a list with the remaining arguments, which may be empty: `(fn (a (rest others)) others)`.
+- A function takes exactly as many arguments as it has parameters, unless the last one is `(rest name)`. That name receives a list with the remaining arguments, which may be empty: `(function (a (rest others)) others)`.
 - A body with no expressions gives `nil`.
 - The names of special forms cannot be given to anything else. The names of core functions can.
 
@@ -118,7 +119,7 @@ Parameters and bindings are lists, because code is represented as lists (ADR-003
 | `read` | `(read stream)`: a buffer with the bytes available, up to 4 KiB, or `nil` at the end |
 | `write` | `(write stream buffer)`: writes what it can and gives a buffer with the bytes left to write |
 | `close` | `(close stream)`: closes a stream and gives `nil` |
-| `unique-symbol` | `(unique-symbol 'name)`: a new symbol, different from any other |
+| `unique-symbol` | `(unique-symbol (quote name))`: a new symbol, different from any other |
 | `expand` | `(expand form)`: the form with all its macros expanded |
 | `start` | `(start function argument ...)`: creates a fiber that calls the function with the arguments, and gives the fiber |
 | `wait` | `(wait fiber limit)`: pauses until the fiber ends, and gives its value. The limit, in milliseconds, is optional: when it runs out first, `wait` gives an error of the kind `:timed-out` |
@@ -140,7 +141,7 @@ Parameters and bindings are lists, because code is represented as lists (ADR-003
 - `<` compares an integer with a float by their exact values, without rounding.
 - `<` orders strings by their code points, without the rules of any language: `"Z"` comes before `"a"`, and `"z"` before `"é"`. Comparing a string with a number is a fault.
 - The types are `:nil`, `:boolean`, `:integer`, `:float`, `:string`, `:buffer`, `:symbol`, `:keyword`, `:list`, `:vector`, `:table`, `:error`, `:function`, `:resource`, `:fiber`, `:cell` and `:channel`. Every resource gives `:resource`, streams included.
-- `=` compares contents, except for functions, fibers, resources, cells and channels, which are equal only to themselves. Values of different types are never equal: `(= 1 1.0)` and `(= [1] '(1))` are false.
+- `=` compares contents, except for functions, fibers, resources, cells and channels, which are equal only to themselves. Values of different types are never equal: `(= 1 1.0)` and `(= [1] (quote (1)))` are false.
 
 ## Errors and faults
 
@@ -148,7 +149,7 @@ An error is a value that a function returns when something goes wrong in a corre
 
 ```lisp
 (define load-port
-  (fn (path)
+  (function (path)
     (let (settings (try (load path)))
       (if (has? settings :port)
         (get settings :port)
@@ -169,10 +170,10 @@ The message of a fault starts with where it happened, then lists the calls of fu
 main.ist:3:23: +: expected a number, got a string
   in inner, called at main.ist:5:28
   in middle, called at main.ist:6:27
-  in fn, called at main.ist:9:5
+  in function, called at main.ist:9:5
 ```
 
-- A function is named by the first `define` that gave it a name, and a function without one by `fn`.
+- A function is named by the first `define` that gave it a name, and a function without one by `function`.
 - A call in tail position replaces its caller (ADR-012), so the caller is not in the list.
 - Functions of plugins, including those written in Istle such as `map`, are not in the list. A function of the program that one of them calls is, with the position of the call in the program.
 - A list of more than 20 calls keeps the 10 innermost and the 10 outermost, with a line that counts the others: `  ... 99980 more`.
@@ -185,9 +186,9 @@ A macro receives code and gives the code to run in its place. This is how the pr
 (define unless
   (macro (condition (rest body))
     (template
-      (if (fill condition)
+      (if (unquote condition)
         nil
-        (do (fill-all body))))))
+        (do (unquote-splicing body))))))
 
 (define names ["Ada" "Grace"])
 
@@ -205,10 +206,10 @@ done
 - A macro, and any function it calls, must be defined in an earlier expression at the top level. Giving the name of a macro another value does not change the functions already defined.
 - A local name hides a macro with the same name.
 - A template is ordinary code: it can be used in functions too, and a macro can make its code without one.
-- The names that a template binds with `let` and `fn` become unique, everywhere in the template except inside `quote`. Names given by `define` and names that come through gaps stay as they are.
-- To give the caller a name on purpose, fill it in: `(let ((fill 'it) 1) ...)`.
+- The names that a template binds with `let` and `function` become unique, everywhere in the template except inside `quote`. Names given by `define` and names that come through gaps stay as they are.
+- To give the caller a name on purpose, put it in a gap: `(let ((unquote (quote it)) 1) ...)`.
 - Names that another macro binds are not seen by a template that calls it. Use `unique-symbol` for those.
-- In the names of a `let`, `fill-all` stands for names along with their values.
+- In the names of a `let`, `unquote-splicing` stands for names along with their values.
 - A unique symbol is written with a number, `value.1`. No source text can have that name.
 - To refuse its arguments, a macro gives an error: `(error :invalid-form "expected pairs")`. It becomes a fault at the call.
 - A fault in code that a macro made points to the call: `main.ist:10:3: in macro unless: ...`. Code that the caller wrote keeps its own position.
@@ -220,9 +221,9 @@ A program can be split into files. `geometry.ist` offers two names and keeps a t
 ```lisp
 (export area perimeter)
 
-(define square (fn (x) (* x x)))
-(define area (fn (side) (square side)))
-(define perimeter (fn (side) (* 4 side)))
+(define square (function (x) (* x x)))
+(define area (function (side) (square side)))
+(define perimeter (function (side) (* 4 side)))
 ```
 
 `main.ist`, in the same directory, brings in what it needs:
@@ -262,8 +263,8 @@ The `prelude` plugin adds these names, which are written in Istle. ADR-018 in *I
 
 ```lisp
 (define total
-  (fn (prices)
-    (reduce + 0 (filter (fn (price) (> price 0)) prices))))
+  (function (prices)
+    (reduce + 0 (filter (function (price) (> price 0)) prices))))
 
 (print (total [3 -1 4]))
 ```
@@ -297,7 +298,7 @@ The `sequences` plugin adds these functions, which are written in Istle and use 
 
 ```lisp
 (define three-cheapest
-  (fn (prices)
+  (function (prices)
     (take 3 (sort < prices))))
 
 (print (three-cheapest [5 1 4 2 3]))
@@ -320,7 +321,7 @@ The `sequences` plugin adds these functions, which are written in Istle and use 
 
 ```lisp
 (define write-all
-  (fn (stream bytes)
+  (function (stream bytes)
     (let (left (try (write stream bytes)))
       (if (empty? left) nil (write-all stream left)))))
 ```
@@ -361,7 +362,7 @@ The `files` plugin adds these functions.
 
 ```lisp
 (define copy
-  (fn (from to)
+  (function (from to)
     (let (bytes (try (read-all (try (open-file from)))))
       (write-all (try (open-file to :write)) bytes))))
 
@@ -391,7 +392,7 @@ This one keeps a log in which every record ends in a new line. It drops the last
 (try (write-all (try (open-file "log.txt" :create)) (buffer "first\nsecond\nthi")))
 
 (define whole-records
-  (fn (bytes)
+  (function (bytes)
     (loop (end 0)
       (let (next (position-of bytes (buffer "\n") end))
         (if next (again (+ next 1)) end)))))
@@ -431,7 +432,7 @@ This program copies in both directions at once, with `write-all` from the prelud
 
 ```lisp
 (define copy
-  (fn (from to)
+  (function (from to)
     (let (bytes (try (read from)))
       (if bytes
         (do (try (write-all to bytes)) (copy from to))
@@ -456,12 +457,12 @@ This function gives up on a fiber that takes too long, as one that reads from a 
 
 ```lisp
 (define within
-  (fn (milliseconds fiber)
+  (function (milliseconds fiber)
     (let (outcome (wait fiber milliseconds))
       (when (error? outcome) (cancel fiber))
       outcome)))
 
-(print (within 1000 (start (fn () (do (sleep 10) :quick)))))
+(print (within 1000 (start (function () (do (sleep 10) :quick)))))
 (print (get (error-data (within 20 (start receive (channel)))) :kind))
 ```
 
@@ -493,7 +494,7 @@ This program counts what a worker receives, until the channel closes:
 
 ```lisp
 (define count-all
-  (fn (jobs total)
+  (function (jobs total)
     (loop ()
       (if (error? (receive jobs))
         (cell-value total)
@@ -502,7 +503,7 @@ This program counts what a worker receives, until the channel closes:
 (let (jobs (channel 10)
       total (cell 0)
       worker (start count-all jobs total))
-  (each (fn (job) (send jobs job)) (range 0 100))
+  (each (function (job) (send jobs job)) (range 0 100))
   (close jobs)
   (print (wait worker)))
 ```
@@ -533,7 +534,7 @@ The `clock` plugin adds these functions. They count time in milliseconds, as int
 
 ```lisp
 (define every
-  (fn (milliseconds action)
+  (function (milliseconds action)
     (do
       (try (action))
       (sleep milliseconds)
@@ -562,17 +563,17 @@ This server sends back what it receives. Each connection has a fiber of its own:
 
 ```lisp
 (define echo
-  (fn (connection)
+  (function (connection)
     (let (bytes (try (read connection)))
       (when bytes
         (try (write-all connection bytes))
         (echo connection)))))
 
 (define serve
-  (fn (listener)
+  (function (listener)
     (let (connection (try (accept listener)))
       (when connection
-        (start (fn () (let (outcome (echo connection)) nil)))
+        (start (function () (let (outcome (echo connection)) nil)))
         (serve listener)))))
 
 (try (serve (try (listen "127.0.0.1" 8080 60000))))
@@ -618,7 +619,7 @@ The `randomness` plugin adds these functions. Without a generator, nobody can pr
 
 ```lisp
 (define choose
-  (fn (sequence)
+  (function (sequence)
     (get sequence (random-integer 0 (length sequence)))))
 ```
 
@@ -631,7 +632,7 @@ A generator gives the same values for the same seed, on every machine and in eve
 
 ```lisp
 (define deal
-  (fn (cards generator)
+  (function (cards generator)
     (take 3 (shuffle cards generator))))
 
 (print (deal [:a :b :c :d :e] (random-generator 7)))
@@ -667,7 +668,7 @@ This function reads the request line of HTTP from what a connection sends, which
 
 ```lisp
 (define read-head
-  (fn (connection received)
+  (function (connection received)
     (let (end (position-of received (buffer "\r\n\r\n")))
       (if end
         (string (slice received 0 end))
@@ -677,7 +678,7 @@ This function reads the request line of HTTP from what a connection sends, which
             (error :incomplete-request "the connection ended before the headers")))))))
 
 (define request-line
-  (fn (connection)
+  (function (connection)
     (split (first (split (try (read-head connection (buffer))) "\r\n")) " ")))
 ```
 
@@ -719,11 +720,11 @@ The `dates` plugin adds these functions, written in Istle. They use the time of 
 
 ```lisp
 (define stamp
-  (fn (message)
+  (function (message)
     (print (string (date-text (current-time) -180) " " message))))
 
 (define days-between
-  (fn (from to)
+  (function (from to)
     (quotient (- (try (time-of to)) (try (time-of from))) 86400000)))
 
 (print (days-between "2026-01-01T00:00:00Z" "2026-12-16T00:00:00Z"))
@@ -758,7 +759,7 @@ This function answers a request whose body is JSON with a greeting, or explains 
 
 ```lisp
 (define greeting
-  (fn (body)
+  (function (body)
     (let (request (parse-json body))
       (if (error? request)
         (json-of (table :problem "invalid JSON" :at (get (get (error-data request) :context) :position)))
@@ -816,7 +817,7 @@ This program writes two readings of a sensor, one after the other, and reads the
           (binary-of reading (table :sensor 260 :place "yard" :values [18.25 17.0]))))
 
 (define show-readings
-  (fn (position)
+  (function (position)
     (when (< position (length bytes))
       (let (value (try (parse-binary reading bytes position)))
         (print (get value :sensor) (get value :place) (get value :values))
@@ -838,7 +839,7 @@ A checksum kept beside a record finds damage to it:
 (define record [:checksum :unsigned-32 :length :unsigned-32 :body [:buffer :length]])
 
 (define whole?
-  (fn (bytes)
+  (function (bytes)
     (let (value (parse-binary record bytes))
       (if (error? value) false (= (get value :checksum) (checksum (get value :body)))))))
 
@@ -878,7 +879,7 @@ This service greets in JSON whoever sends a name, and a client asks it in the sa
 
 ```lisp
 (define greet
-  (fn (request)
+  (function (request)
     (let (data (try (parse-json (get request :body))))
       (table :status 200
              :headers (table "content-type" "application/json")
@@ -927,7 +928,7 @@ This client and this server talk in the same program, with a certificate that th
 ```lisp
 (define listener (try (listen "127.0.0.1" 8443 60000)))
 (define server
-  (start (fn ()
+  (start (function ()
            (let (connection (try (accept listener))
                  secure (try (tls-server connection (table :certificate "server.pem"
                                                            :key "server-key.pem"))))

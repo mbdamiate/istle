@@ -12,5 +12,5 @@
 (print (cell-value evaluations))
 
 ; The names of shapes that it does not export stay in it.
-(print (map (fn (x) (* x 10)) [1 2]))
+(print (map (function (x) (* x 10)) [1 2]))
 (square 2)

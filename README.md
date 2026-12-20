@@ -28,7 +28,7 @@ If clang-format is not found, pass it explicitly: `make format-check CLANG_FORMA
 
 ```lisp
 ; hello.ist
-(define greet (fn (name) (print "hello," name)))
+(define greet (function (name) (print "hello," name)))
 (greet "world")
 ```
 
@@ -46,7 +46,7 @@ Fibers wait without holding back the others:
 
 ```lisp
 ; timers.ist
-(define remind (fn (milliseconds text) (do (sleep milliseconds) (print text))))
+(define remind (function (milliseconds text) (do (sleep milliseconds) (print text))))
 (start remind 2000 "two seconds")
 (start remind 1000 "one second")
 ```
@@ -57,7 +57,7 @@ Connections are streams too. This server answers each client once, and `nc 127.0
 ; server.ist
 (define listener (try (listen "127.0.0.1" 8080)))
 (define serve
-  (fn ()
+  (function ()
     (let (connection (try (accept listener)))
       (let (outcome (write-all connection (buffer "hello from istle\n"))) nil)
       (serve))))
@@ -81,7 +81,7 @@ A program can be split into files. A module exports some of its names and keeps 
 ; greetings.ist
 (export greet)
 (define punctuation "!")
-(define greet (fn (name) (print (string "hello, " name punctuation))))
+(define greet (function (name) (print (string "hello, " name punctuation))))
 ```
 
 ```lisp
@@ -93,7 +93,7 @@ A program can be split into files. A module exports some of its names and keeps 
 With no file, `istle` starts a REPL, where Ctrl-C discards the current input and Ctrl-D leaves:
 
 ```text
-> (define double (fn (x) (* 2 x)))
+> (define double (function (x) (* 2 x)))
 <function>
 > (double 1.5)
 3.0

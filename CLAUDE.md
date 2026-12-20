@@ -60,8 +60,8 @@ The build tool and flags are recorded in *Istle Tech Stack*; change them there f
 ## Language design rules (from *Istle ADRs*)
 
 - **Minimal core (ADR-001).** The core holds the reader, the evaluator, value types, collections, memory management, fibers and the plugin interface. It performs no I/O: no `stdio.h` output, `fopen`, sockets, clocks or randomness in `core/`. Those come from plugins.
-- **Descriptive names (ADR-002).** No historical names at the language level: `first`, `rest`, `prepend`, `fn`, never `car`, `cdr`, `cons`, `lambda`, `gensym`. Short abbreviations only when universal (`let`). New built-ins are added to *Istle Reference*.
-- **Words over punctuation.** Avoid symbolic notation in Istle code, including in macros and templates. Never introduce one on your own: when a phase needs new syntax, grill the user about it first.
+- **Descriptive names (ADR-002).** No names that say nothing at the language level: `first`, `rest`, `prepend`, `function`, never `car`, `cdr`, `cons`, `lambda`, `gensym`. Traditional names that say what they do, such as `quote` and `unquote`, are fine. No abbreviations in the names that the language and its plugins define, except established acronyms (`json`); parameters in Istle code are free. New built-ins are added to *Istle Reference*.
+- **Words over punctuation.** Avoid symbolic notation in Istle code, including in macros and templates: `(quote x)`, never `'x`. Never introduce one on your own: when a phase needs new syntax, grill the user about it first.
 - **Data structures (ADR-003).** Linked lists represent code; vectors, tables, UTF-8 strings, buffers, symbols, keywords, 64-bit integers, floats, booleans and nil are the everyday types. Sequence functions accept lists and vectors alike.
 - **Immutable by default (ADR-004).** No built-in mutates a value. "Updates" return new values.
 - **Reference counting (ADR-005).** In-place reuse when a value has a single reference is an optimization of the runtime, never visible to programs.

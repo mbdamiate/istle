@@ -186,8 +186,8 @@ A piece of code with **gaps**, which a **macro** fills in.
 _Avoid_: Quasiquote, backquote
 
 **Gap**:
-A place in a **template** for code that is only known when the template is used.
-_Avoid_: Unquote, hole, placeholder
+A place in a **template** for code that is only known when the template is used, written with `unquote` or `unquote-splicing`.
+_Avoid_: Hole, placeholder
 
 **Expansion**:
 Replacing the calls of **macros** with the code that they give, before it is evaluated. Also that code.

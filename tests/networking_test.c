@@ -42,7 +42,7 @@ static bool gives(istle_context *context, const char *source, const char *expect
     return same;
 }
 
-static const char definitions[] = "(define kind-of (fn (value)"
+static const char definitions[] = "(define kind-of (function (value)"
                                   "  (if (error? value) (get (error-data value) :kind) value)))"
                                   "(define listener (listen \"127.0.0.1\" 0))"
                                   "(define port (listening-port listener))";
@@ -154,20 +154,20 @@ static void test_without_event_loop(void) { test_exchange(false); }
 static void test_both_directions(void) {
     istle_context *context = start();
     CHECK(gives(context,
-                "(define grow (fn (bytes n)"
+                "(define grow (function (bytes n)"
                 "  (if (= n 0) bytes (grow (buffer bytes bytes) (- n 1)))))"
                 "(define sent (grow (buffer \"0123456789abcdef\") 17))"
                 "(define client (connect \"127.0.0.1\" port))"
                 "(define server (accept listener))"
-                "(define send (fn (connection)"
+                "(define send (function (connection)"
                 "  (do (try (write-all connection sent)) nil)))"
-                "(define receive (fn (connection received)"
+                "(define receive (function (connection received)"
                 "  (if (< (length received) (length sent))"
                 "    (receive connection (buffer received (try (read connection))))"
                 "    (= received sent))))"
                 "(define fibers [(start send client) (start send server)"
                 "  (start receive client (buffer)) (start receive server (buffer))])"
-                "(map (fn (fiber) (wait fiber)) fibers)",
+                "(map (function (fiber) (wait fiber)) fibers)",
                 "[nil nil true true]"));
     istle_context_destroy(context);
 }
@@ -176,7 +176,7 @@ static void test_names(void) {
     istle_context *context = start();
     /* The lookup pauses only its own fiber. */
     CHECK(gives(context,
-                "(define turns (start (fn () (do (pause) :others-run))))"
+                "(define turns (start (function () (do (pause) :others-run))))"
                 "(define local (listen \"localhost\" 0))"
                 "(define client (connect \"localhost\" (listening-port local) 60000))"
                 "[(wait turns) client (accept local)]",
@@ -258,7 +258,7 @@ static void test_reset(void) {
     CHECK(gives(context, "(define server (accept listener))", "<connection>"));
     close(client);
     CHECK(gives(context,
-                "(define write-forever (fn ()"
+                "(define write-forever (function ()"
                 "  (do (try (write-all server (buffer \"more\"))) (sleep 1) (write-forever))))"
                 "(kind-of (write-forever))",
                 ":connection-closed"));
@@ -273,7 +273,7 @@ static void test_reset_before_accept(void) {
     int client = connect_outside(context);
     CHECK(write(client, "here", 4) == 4);
     CHECK(gives(context,
-                "(define find (fn ()"
+                "(define find (function ()"
                 "  (let (bytes (read (try (accept listener))))"
                 "    (if (error? bytes) (find) bytes))))"
                 "(find)",
@@ -284,27 +284,28 @@ static void test_reset_before_accept(void) {
 
 static void test_time_limits(void) {
     istle_context *context = start();
-    CHECK(gives(context,
-                "(define grow (fn (bytes n)"
-                "  (if (= n 0) bytes (grow (buffer bytes bytes) (- n 1)))))"
-                "(define large (grow (buffer \"0123456789abcdef\") 20))"
-                "(define took (fn (action) (let (before (running-time) kind (kind-of (action)))"
-                "  [kind (<= 50 (- (running-time) before) 10000)])))"
-                "(define <= (fn (low value high) (and (not (< value low)) (< value high))))"
-                "(define limited (listen \"127.0.0.1\" 0 50))"
-                "(define client (connect \"127.0.0.1\" (listening-port limited) 50))"
-                "(define server (accept limited)) 1",
-                "1"));
-    CHECK(gives(context, "(took (fn () (read client)))", "[:timed-out true]"));
-    CHECK(gives(context, "(took (fn () (read server)))", "[:timed-out true]"));
-    CHECK(gives(context, "(took (fn () (write-all client large)))", "[:timed-out true]"));
+    CHECK(
+        gives(context,
+              "(define grow (function (bytes n)"
+              "  (if (= n 0) bytes (grow (buffer bytes bytes) (- n 1)))))"
+              "(define large (grow (buffer \"0123456789abcdef\") 20))"
+              "(define took (function (action) (let (before (running-time) kind (kind-of (action)))"
+              "  [kind (<= 50 (- (running-time) before) 10000)])))"
+              "(define <= (function (low value high) (and (not (< value low)) (< value high))))"
+              "(define limited (listen \"127.0.0.1\" 0 50))"
+              "(define client (connect \"127.0.0.1\" (listening-port limited) 50))"
+              "(define server (accept limited)) 1",
+              "1"));
+    CHECK(gives(context, "(took (function () (read client)))", "[:timed-out true]"));
+    CHECK(gives(context, "(took (function () (read server)))", "[:timed-out true]"));
+    CHECK(gives(context, "(took (function () (write-all client large)))", "[:timed-out true]"));
     /* Each wait has the whole limit, and the connection still works after one ran out. */
     CHECK(gives(context,
                 "(define slow (connect \"127.0.0.1\" (listening-port limited) 400))"
                 "(define other (accept limited))"
-                "(define writer (start (fn () (each (fn (n)"
+                "(define writer (start (function () (each (function (n)"
                 "  (do (sleep 150) (write other (buffer 255 n)))) [1 2 3 4]))))"
-                "(define bytes (map (fn (n) (read slow)) [1 2 3 4]))"
+                "(define bytes (map (function (n) (read slow)) [1 2 3 4]))"
                 "(wait writer) bytes",
                 "[(buffer 255 1) (buffer 255 2) (buffer 255 3) (buffer 255 4)]"));
     CHECK(istle_run(context) == ISTLE_OK);
@@ -343,10 +344,10 @@ static void test_connect_time_limit(void) {
     istle_context *context = start();
     int listener = listen_outside(context, 1);
     CHECK(gives(context,
-                "(define try-many (fn (n connections)"
+                "(define try-many (function (n connections)"
                 "  (let (connection (connect \"127.0.0.1\" other-port 200))"
                 "    (go-on connection n connections))))"
-                "(define go-on (fn (connection n connections)"
+                "(define go-on (function (connection n connections)"
                 "  (if (or (error? connection) (= n 0)) (kind-of connection)"
                 "    (try-many (- n 1) (append connections connection)))))"
                 "(try-many 50 [])",
@@ -360,10 +361,10 @@ static void test_connect_time_limit(void) {
 static void test_close_writing(void) {
     istle_context *context = start();
     CHECK(gives(context,
-                "(define read-all (fn (connection received)"
+                "(define read-all (function (connection received)"
                 "  (let (bytes (try (read connection)))"
                 "    (if bytes (read-all connection (buffer received bytes)) received))))"
-                "(define server (start (fn ()"
+                "(define server (start (function ()"
                 "  (let (connection (try (accept listener))"
                 "        request (try (read-all connection (buffer))))"
                 "    (write-all connection (buffer \"got \" (string request)))"
@@ -397,9 +398,9 @@ static void test_cancel(void) {
     istle_context *context = start();
     int used = next_descriptor();
     CHECK(gives(context,
-                "(define reader (start (fn () (read (connect \"127.0.0.1\" port)))))"
-                "(define looker (start (fn () (connect \"localhost\" port))))"
-                "(define acceptor (start (fn () (accept (listen \"127.0.0.1\" 0)))))"
+                "(define reader (start (function () (read (connect \"127.0.0.1\" port)))))"
+                "(define looker (start (function () (connect \"localhost\" port))))"
+                "(define acceptor (start (function () (accept (listen \"127.0.0.1\" 0)))))"
                 "(pause) (pause)"
                 "[(cancel looker) (cancel acceptor) (kind-of (wait reader 20)) (cancel reader)"
                 " (kind-of (wait reader)) (kind-of (wait looker)) (kind-of (wait acceptor))]",
@@ -412,11 +413,12 @@ static void test_cancel(void) {
 /* Closing the listener ends every accept, those that wait and those to come. */
 static void test_close_listener(void) {
     istle_context *context = start();
-    CHECK(gives(context,
-                "(define waiting [(start accept listener) (start accept listener)])"
-                "(pause) (close listener)"
-                "[(map (fn (fiber) (wait fiber)) waiting) (accept listener) (close listener)]",
-                "[[nil nil] nil nil]"));
+    CHECK(
+        gives(context,
+              "(define waiting [(start accept listener) (start accept listener)])"
+              "(pause) (close listener)"
+              "[(map (function (fiber) (wait fiber)) waiting) (accept listener) (close listener)]",
+              "[[nil nil] nil nil]"));
     CHECK(gives(context, "(= port (listening-port listener))", "true"));
     /* A connection is another matter. */
     CHECK(gives(context,

@@ -1,7 +1,7 @@
 ; Fibers that pass values through channels, pausing at every one.
 
 (define relay
-  (fn (from to count)
+  (function (from to count)
     (loop (i 0)
       (if (= i count)
         nil

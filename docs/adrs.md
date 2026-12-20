@@ -9,7 +9,7 @@ Istle is a small, embeddable Lisp written in C, in the spirit of Janet: the core
 Principles behind every decision below:
 
 1. **Minimal core, everything pluggable.** The core does not know what a file, a terminal or a socket is. Whoever embeds the language decides what to plug in.
-2. **Self-explanatory names.** No historical abbreviations such as car, cdr and cons. Abbreviations only when they are universal and short, like let.
+2. **Self-explanatory names.** No historical names that say nothing, such as car, cdr and cons, and no abbreviations in the names that the language defines.
 3. **Immutable by default.** Values never change; performance comes from the runtime, not from exposed mutation.
 4. **Homoiconic.** Code is data, represented as lists, so macros feel natural.
 5. **Competitive performance.** Compact, cache-friendly structures for everyday work, without relying on linked lists for everything.
@@ -41,22 +41,27 @@ A plugin may depend on another only through an interface, never directly. The co
 
 **Context.** Names such as car, cdr, cons and lambda come from hardware details and notation of the 1950s and 1960s. To anyone without that background they say nothing, and they get in the way of learning and maintenance.
 
-**Decision.** Descriptive names by default, with few abbreviations, accepted only when they are short, universal and used in a small scope.
+**Decision.** Descriptive names, without abbreviations.
+
+- **No abbreviations.** This covers the names that the language defines: special forms, and the functions and macros of the core and of the bundled plugins. Established acronyms, such as JSON, HTTP and URL, are accepted. Programs name their parameters and their own definitions as they like.
+- **Traditional names.** A name is not rejected for being old, but for saying nothing about what it does. `quote` and `unquote` say it, so they are kept.
 
 | Tradition | Proposal |
 | --- | --- |
 | car | first |
 | cdr | rest |
 | cons | prepend |
-| lambda | fn (or function) |
+| lambda | function |
 | setq / set! | does not exist; see ADR-004 |
 | let | let (kept) |
+| quote, unquote, unquote-splicing | kept, as words only (ADR-009) |
 
 **Consequences.**
 
 - Code is readable for people coming from other languages.
 - Code from other Lisps does not run without translation; this cost is accepted.
 - A naming guide is needed to keep plugins consistent.
+- Until P32, abbreviations were accepted when short and universal, and `function` was `fn`. The most used form of a functional language was then the exception to the rule, so the exception was removed.
 
 ## ADR-003 — Data structures
 
@@ -165,14 +170,16 @@ A plugin may depend on another only through an interface, never directly. The co
 
 - **Definition.** `(define name (macro (parameters) body...))`. A macro is a function from code to code, but not a value: its name can only be called, and `macro` is only allowed there.
 - **Expansion.** Each expression at the top level is expanded completely before any of it is evaluated. What a macro gives is expanded in turn. A local name hides a macro with the same name.
-- **Templates.** `(template form)` copies a form, where `(fill expression)` marks a gap and `(fill-all expression)` a gap for all the elements of a sequence. These are words rather than punctuation.
-- **Unique names.** The names that a template binds with `let` and `fn` are replaced by unique ones, different in each copy. What comes through a gap is never renamed, so `(fill 'it)` captures a name on purpose. `unique-symbol` creates a unique name explicitly.
+- **Templates.** `(template form)` copies a form, where `(unquote expression)` marks a gap and `(unquote-splicing expression)` a gap for all the elements of a sequence. These are words rather than punctuation, and so is `(quote form)`, the only way to give code as data: `'form` is a fault that says so.
+- **Unique names.** The names that a template binds with `let` and `function` are replaced by unique ones, different in each copy. What comes through a gap is never renamed, so `(unquote (quote it))` captures a name on purpose. `unique-symbol` creates a unique name explicitly.
 - **Positions.** Code of the caller keeps its position. The rest gets the position of the call, and the message of a fault names the macro.
 - **Misuse.** A macro that gives an error (ADR-014) was called in the wrong way, which is a fault at the call.
 
 **Consequences.**
 
 - Simple to implement in C, and most collisions are avoided.
+- Until P32, the gaps were `fill` and `fill-all`, and `'form` was a short way to write `(quote form)`. `unquote` shows that a gap undoes what quoting does, and the quote was the last piece of punctuation in the syntax of code.
+- There is no `quasi-quote`, a template without unique names. Wanting a name that is not protected is rare, and `(unquote (quote it))` marks just that name, while the rest of the macro stays protected. A protection applied by a function afterwards is not possible: once the gaps are filled, the names of the macro and those of the caller cannot be told apart.
 - A template cannot see names that another macro, called inside it, will bind. Those can still collide.
 - Functions that a template calls can be hidden by the caller's local names.
 - Deliberate name capture is still possible, which requires discipline.
@@ -508,7 +515,7 @@ Counting characters would match what a person sees a little better, but every po
 - `(loop (name value ...) body...)` binds its names as `let` does, each value seeing the names before it, and evaluates the body.
 - `(again value ...)` gives the names of the innermost `loop` around it new values, one for each, and evaluates the body of that loop again. Its values are evaluated before any name changes.
 
-`again` is only allowed in tail position of its loop, as ADR-012 defines it, and never inside a `fn` within the loop, whose body runs in a call that `again` cannot leave. When a loop starts, before its body runs, the core checks every `again` in it, even in branches that may never run, and their number of values. Any other `again`, such as one in the body of a function called from a loop, is a fault where it is reached.
+`again` is only allowed in tail position of its loop, as ADR-012 defines it, and never inside a `function` within the loop, whose body runs in a call that `again` cannot leave. When a loop starts, before its body runs, the core checks every `again` in it, even in branches that may never run, and their number of values. Any other `again`, such as one in the body of a function called from a loop, is a fault where it is reached.
 
 **Consequences.**
 
@@ -705,12 +712,12 @@ Named time zones could come from the files of the system, but they would put I/O
 **Decision.**
 
 - **Frames.** A frame holds the values of all the parameters of a call, or of all the names of one turn of a `loop`. Each name of a `let`, and of the start of a `loop`, has a frame of its own, made once its value is known: a function made in that value keeps the frames before it, and would otherwise keep the frame that holds it, a cycle that reference counting never frees (ADR-005). When the names at the start of a `loop` are all bound, they go into a single frame, as each turn gives. A frame's parent is that of the form around it, and a function keeps the frame where it was made, as before.
-- **Resolution.** After a whole top-level form is expanded, and before it runs, the core makes a resolved copy of it. Each name that a `fn`, `let` or `loop` binds becomes, where it is used, a reference to its place: how many frames out, and which slot. Every other name stays its symbol, which is global, so it is found without walking frames.
+- **Resolution.** After a whole top-level form is expanded, and before it runs, the core makes a resolved copy of it. Each name that a `function`, `let` or `loop` binds becomes, where it is used, a reference to its place: how many frames out, and which slot. Every other name stays its symbol, which is global, so it is found without walking frames.
 - **Programs never see resolved code.** The copy is internal to the evaluator. What `quote` and `template` give, what `expand` gives, and the arguments of macros are the forms as read and expanded, which resolution does not change. A form that resolution does not understand, such as a `let` without a list of names, is copied as it is, and faults when it runs, with the same message as now.
 - **Order of `let`.** A name of a `let` sees those before it in the same `let`. A name bound twice in the same form refers to the last binding before the use.
 - **Faults.** A name that is neither local nor defined still faults when it runs, as `undefined name`, so a program may use a global that a later top-level form defines.
 
-The evaluator could instead cache the position in each node of the code, but code nodes are values that a program can hold, and a macro can put the same list in code and in data. A pass that resolves every function when `fn` runs would repeat the work at each closure.
+The evaluator could instead cache the position in each node of the code, but code nodes are values that a program can hold, and a macro can put the same list in code and in data. A pass that resolves every function when `function` runs would repeat the work at each closure.
 
 **Consequences.**
 
@@ -728,7 +735,7 @@ The evaluator could instead cache the position in each node of the code, but cod
 
 **Decision.**
 
-- **Bytecode.** After a top-level form is expanded and resolved (ADR-032), the core compiles it, with every `fn` and `macro` inside it, into bytecode, once. Code written in a REPL or read from a module is compiled the same way. A function made by `fn` shares the bytecode of its form, and keeps its parameters and body as before.
+- **Bytecode.** After a top-level form is expanded and resolved (ADR-032), the core compiles it, with every `function` and `macro` inside it, into bytecode, once. Code written in a REPL or read from a module is compiled the same way. A function made by `function` shares the bytecode of its form, and keeps its parameters and body as before.
 - **The machine.** A virtual machine with a stack of operands runs it. Each fiber keeps, on the heap, a frame for each call in progress, with its place in the bytecode, and the values of the expressions in progress on one stack. Pausing a fiber is still not taking its next step. The frames of names are those of ADR-032.
 - **Internal.** Bytecode lives only in memory: there is no format in files and no cache on disk, and neither programs nor plugins see it, so `include/istle.h` does not change and the format can change freely. What `quote`, `template` and `expand` give, and the arguments of macros, are the forms as before.
 - **Nothing visible changes.** Faults have the same messages and positions. A form that the tree walker faulted on when it ran, such as an `if` with four operands, compiles into an instruction that faults with the same message when it runs, so code that never runs never faults.
@@ -752,8 +759,8 @@ The evaluator could instead cache the position in each node of the code, but cod
 
 **Decision.**
 
-- **An intermediate tree.** The compiler looks at each top-level form, expanded and resolved (ADR-032), and makes a tree with a node for each expression, whose special forms are already recognised and whose local names already know which binding they refer to. Passes go through the tree, and only then are the instructions written. Each `fn` and `macro` is written as soon as it has been looked at, and its tree freed, so only the trees of the codes around the one being looked at are kept. A linear form, or one of single assignments, is left out: the tree is the least change from the compiler of P27, and enough for what this phase does.
-- **Last uses.** A pass finds, for each local name, the uses after which nothing in the same call reads its binding again, and there the machine takes the value out of its frame instead of copying it, leaving nil. A name read by a `fn` made in its scope is never taken, since the function may read it later; nor is a name bound outside a `loop` and read in its body, which runs again. An update in a loop then finds a single reference, and reuses its nodes in place (ADR-005).
+- **An intermediate tree.** The compiler looks at each top-level form, expanded and resolved (ADR-032), and makes a tree with a node for each expression, whose special forms are already recognised and whose local names already know which binding they refer to. Passes go through the tree, and only then are the instructions written. Each `function` and `macro` is written as soon as it has been looked at, and its tree freed, so only the trees of the codes around the one being looked at are kept. A linear form, or one of single assignments, is left out: the tree is the least change from the compiler of P27, and enough for what this phase does.
+- **Last uses.** A pass finds, for each local name, the uses after which nothing in the same call reads its binding again, and there the machine takes the value out of its frame instead of copying it, leaving nil. A name read by a `function` made in its scope is never taken, since the function may read it later; nor is a name bound outside a `loop` and read in its body, which runs again. An update in a loop then finds a single reference, and reuses its nodes in place (ADR-005).
 - **Direct calls to the functions of the core.** A call whose name was, when the form was compiled, a global that holds a function of the core keeps that function in its code. Each time it runs, it checks that the global still holds it, and then calls it without putting it on the stack or checking its arguments. A program that defines the name again is called the usual way, so nothing changes for it. Folding constants is left out: no benchmark gains from it, and names can be defined again.
 - **Pools.** Each context keeps a pool for each size of small object of the core, in steps of 16 bytes up to 256: frames, nodes of lists, functions, strings, vectors, tables and their nodes. An object freed in that context goes back to its pool, and one of its size comes from there first. Each pool keeps at most 256 objects, and frees the others, so that the pools add little to the peak of memory. Ending the context frees them all. What plugins allocate through `istle_allocate` is not pooled.
 - **The context reaches release.** Releasing a value takes the context, so that the object goes back to the pool of the context it lives in. Code that has no context at hand gives none, and the object is freed as before. `include/istle.h` does not change.

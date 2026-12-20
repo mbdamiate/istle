@@ -303,7 +303,7 @@ static void test_alternating(void) {
     define_pipe(context, "in-a", "out-a");
     define_pipe(context, "in-b", "out-b");
     CHECK(gives(context,
-                "(define play (fn (in out heard n)"
+                "(define play (function (in out heard n)"
                 "  (if (= n 0)"
                 "    heard"
                 "    (let (bytes (read in) ignored (write out (buffer (+ 1 (get bytes 0)))))"
@@ -321,16 +321,16 @@ static void test_alternating(void) {
 static void test_full_pipe(void) {
     istle_context *context = start();
     define_pipe(context, "in", "out");
-    CHECK(
-        gives(context,
-              "(define grow (fn (bytes n) (if (= n 0) bytes (grow (buffer bytes bytes) (- n 1)))))"
-              "(define write-all (fn (bytes)"
-              "  (if (empty? bytes) (close out) (write-all (try (write out bytes))))))"
-              "(define count (fn (total)"
-              "  (let (bytes (read in)) (if bytes (count (+ total (length bytes))) total))))"
-              "(define writer (start write-all (grow (buffer \"0123456789abcdef\") 16)))"
-              "[(count 0) (wait writer)]",
-              "[1048576 nil]"));
+    CHECK(gives(
+        context,
+        "(define grow (function (bytes n) (if (= n 0) bytes (grow (buffer bytes bytes) (- n 1)))))"
+        "(define write-all (function (bytes)"
+        "  (if (empty? bytes) (close out) (write-all (try (write out bytes))))))"
+        "(define count (function (total)"
+        "  (let (bytes (read in)) (if bytes (count (+ total (length bytes))) total))))"
+        "(define writer (start write-all (grow (buffer \"0123456789abcdef\") 16)))"
+        "[(count 0) (wait writer)]",
+        "[1048576 nil]"));
     istle_context_destroy(context);
 }
 
@@ -343,11 +343,11 @@ static void test_both_directions(void) {
     define_descriptor(context, "far", ends[1]);
     CHECK(gives(context,
                 "(define reader (start read near))"
-                "(define fill-up (fn (bytes n) (if (= n 0) n (do (write near bytes) "
+                "(define fill-up (function (bytes n) (if (= n 0) n (do (write near bytes) "
                 "  (fill-up bytes (- n 1))))))"
                 "(define chunk (buffer \"0123456789abcdef0123456789abcdef0123456789abcdef\"))"
                 "(define writer (start fill-up chunk 50000))"
-                "(define drain (fn (total) (if (< total 2400000)"
+                "(define drain (function (total) (if (< total 2400000)"
                 "  (drain (+ total (length (read far)))) total)))"
                 "(pause)"
                 "(write far (buffer \"hi\"))"
@@ -371,10 +371,10 @@ static void test_fault_elsewhere(void) {
     istle_context *context = start();
     define_pipe(context, "in", "out");
     CHECK(gives(context,
-                "(define survivor (start (fn () (do (pause) (pause) (pause) :alive))))"
-                "(start (fn () (do (pause) (first 1))))"
+                "(define survivor (start (function () (do (pause) (pause) (pause) :alive))))"
+                "(start (function () (do (pause) (first 1))))"
                 "(read in)",
-                "t:1:96: first: expected a list or a vector, got an integer"));
+                "t:1:108: first: expected a list or a vector, got an integer"));
     CHECK(istle_run(context) == ISTLE_OK);
     CHECK(gives(context, "(wait survivor)", ":alive"));
     /* The pipe can be watched again. */
@@ -404,14 +404,16 @@ static void test_errors(void) {
 
 static void test_stuck(void) {
     istle_context *context = start();
-    CHECK(gives(context,
-                "(define f (start (fn () (wait g)))) (define g (start (fn () (wait f)))) 1", "1"));
+    CHECK(gives(
+        context,
+        "(define f (start (function () (wait g)))) (define g (start (function () (wait f)))) 1",
+        "1"));
     CHECK(faults(context, istle_run(context),
-                 "t:1:25: cannot go on: every fiber waits for another one"));
-    CHECK(faults(context, istle_run(context), "t:1:61: wait: the fiber ended with a fault"));
+                 "t:1:31: cannot go on: every fiber waits for another one"));
+    CHECK(faults(context, istle_run(context), "t:1:73: wait: the fiber ended with a fault"));
     CHECK(istle_run(context) == ISTLE_OK);
-    CHECK(gives(context, "(define h (start (fn () (wait h)))) (wait h)",
-                "t:1:37: cannot go on: every fiber waits for another one"));
+    CHECK(gives(context, "(define h (start (function () (wait h)))) (wait h)",
+                "t:1:43: cannot go on: every fiber waits for another one"));
     istle_context_destroy(context);
 }
 
@@ -421,7 +423,8 @@ static void test_wait_for(void) {
     int ends[2];
     CHECK(pipe(ends) == 0);
     define_descriptor(context, "other-out", ends[1]);
-    CHECK(gives(context, "(define f (start (fn () (do (pause) (write other-out (buffer 1)) 2)))) 1",
+    CHECK(gives(context,
+                "(define f (start (function () (do (pause) (write other-out (buffer 1)) 2)))) 1",
                 "1"));
     /* The descriptor becomes ready because the fiber runs. */
     istle_wait wait = {.descriptor = ends[0]};
@@ -430,7 +433,7 @@ static void test_wait_for(void) {
     CHECK(read(ends[0], &byte, 1) == 1 && byte == 1);
 
     /* Without a descriptor, the others get one turn. */
-    CHECK(gives(context, "(define n (start (fn () (do (pause) 3)))) 1", "1"));
+    CHECK(gives(context, "(define n (start (function () (do (pause) 3)))) 1", "1"));
     wait.descriptor = -1;
     CHECK(istle_wait_for(context, &wait) == ISTLE_OK);
     CHECK(istle_wait_for(context, &wait) == ISTLE_OK);
@@ -469,7 +472,7 @@ static void test_nested(void) {
         gives(context, "(start write out (buffer 65)) (evaluate \"(read in)\")", "(buffer \"A\")"));
     CHECK(gives(context,
                 "(define later (macro () (read in)))"
-                "(define writer (start (fn () (do (pause) (write out (buffer 66))))))"
+                "(define writer (start (function () (do (pause) (write out (buffer 66))))))"
                 "(later)",
                 "(buffer \"B\")"));
     CHECK(gives(context, "(define f (start evaluate \"(wait f)\")) (wait f)",
@@ -537,7 +540,7 @@ static void test_deadlines(void) {
     /* Others go on meanwhile, without letting the event loop sleep. */
     CHECK(gives(context,
                 "(define sleeper (start pause-for -1 100 :slept))"
-                "(define turns (fn (n) (if (= n 0) n (do (pause) (turns (- n 1))))))"
+                "(define turns (function (n) (if (= n 0) n (do (pause) (turns (- n 1))))))"
                 "(turns 50)",
                 "0"));
     CHECK(simulated.timeout == 0 && simulated.time == 1082);
@@ -667,7 +670,7 @@ static void test_wait_limits(void) {
     CHECK(simulated.time == 1107);
     CHECK(istle_run(context) == ISTLE_OK);
     CHECK(simulated.time == 1107);
-    CHECK(gives(context, "(wait (start (fn () :at-once)) 9223372036854775807)", ":at-once"));
+    CHECK(gives(context, "(wait (start (function () :at-once)) 9223372036854775807)", ":at-once"));
 
     CHECK(gives(context, "(wait late -1)",
                 "t:1:1: wait: expected a limit of milliseconds, 0 or more"));
@@ -678,7 +681,7 @@ static void test_wait_limits(void) {
 
     /* Without an event loop there is no clock. */
     context = istle_context_create(NULL);
-    CHECK(gives(context, "(define later (start (fn () (pause)))) (wait later 0)", timed_out));
+    CHECK(gives(context, "(define later (start (function () (pause)))) (wait later 0)", timed_out));
     CHECK(gives(context, "(wait later 10)", "t:1:1: wait: a limit of time needs an event loop"));
     CHECK(gives(context, "(wait later)", "nil"));
     istle_context_destroy(context);
@@ -705,7 +708,7 @@ static void test_cancel(void) {
                 "nil"));
     CHECK(simulated.watched.descriptor == 9 && simulated.watched.reading);
     CHECK(gives(context,
-                "(define never-ran (start (fn () :ran)))"
+                "(define never-ran (start (function () :ran)))"
                 "[(cancel on-descriptor) (cancel on-stream) (cancel on-receive) (cancel on-send)"
                 " (cancel on-fiber) (cancel never-ran)]",
                 "[nil nil nil nil nil nil]"));
@@ -726,15 +729,16 @@ static void test_cancel(void) {
                 "(close room) [(receive room) (receive room)]",
                 "[1 (error :closed \"the channel is closed\")]"));
 
-    CHECK(gives(context, "(define done (start (fn () 1))) (wait done) (cancel done) (wait done)",
+    CHECK(gives(context,
+                "(define done (start (function () 1))) (wait done) (cancel done) (wait done)",
                 "1"));
     CHECK(gives(context, "(cancel 1)", "t:1:1: cancel: expected a fiber, got an integer"));
     CHECK(gives(context, "(cancel)", "t:1:1: cancel: expected 1 argument, got 0"));
     CHECK(gives(context,
                 "(define self (cell nil))"
-                "(set-cell self (start (fn () (cancel (cell-value self)))))"
+                "(set-cell self (start (function () (cancel (cell-value self)))))"
                 "(wait (cell-value self))",
-                "t:1:54: cancel: a fiber cannot cancel itself"));
+                "t:1:60: cancel: a fiber cannot cancel itself"));
     istle_context_destroy(context);
 }
 
@@ -744,13 +748,13 @@ static void test_cancel_inside(void) {
     CHECK(istle_plugin_load(context, inside_init) == ISTLE_OK);
     CHECK(gives(context,
                 "(define reached (cell :no))"
-                "(define outer (start (fn () (do (evaluate \"(cancel outer)\") (pause)"
+                "(define outer (start (function () (do (evaluate \"(cancel outer)\") (pause)"
                 " (set-cell reached :yes)))))"
                 "[(wait outer) (cell-value reached)]",
                 "[(error :cancelled \"the fiber was cancelled\") :no]"));
     /* One that ends first keeps its value. */
     CHECK(gives(context,
-                "(define ending (start (fn () (do (evaluate \"(cancel ending)\") :ended))))"
+                "(define ending (start (function () (do (evaluate \"(cancel ending)\") :ended))))"
                 "(wait ending)",
                 ":ended"));
     istle_context_destroy(context);
@@ -761,7 +765,8 @@ static void test_without_loop(void) {
     struct slow slow = {.descriptor = 7, .not_ready = 3};
     istle_context *context = istle_context_create(NULL);
     define_slow(context, &slow);
-    CHECK(gives(context, "(define other (start (fn () (pause)))) (read slow) (wait other)", "nil"));
+    CHECK(gives(context, "(define other (start (function () (pause)))) (read slow) (wait other)",
+                "nil"));
     CHECK(slow.not_ready == 0);
     CHECK(istle_plugin_load(context, pauses_init) == ISTLE_OK);
     CHECK(gives(context, "(pause-for 7 1000000 :again)", ":again"));

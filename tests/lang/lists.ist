@@ -1,4 +1,4 @@
-(print (list 1 "two" true nil 'four (list)) (list))
+(print (list 1 "two" true nil (quote four) (list)) (list))
 (print (first (list 1 2)) (rest (list 1 2)) (prepend 0 (list 1 2)))
 (print (first ()) (rest ()) (prepend 1 ()))
 (print (empty? ()) (empty? (list nil)) (= () nil))
@@ -11,5 +11,5 @@
 (print original)
 
 ; Code is data.
-(print '(if x 'y "z") (first '(fn (x) x)) (quote quote))
-(print (= 'a 'a) (= 'a 'b) (= 'a "a"))
+(print (quote (if x (quote y) "z")) (first (quote (function (x) x))) (quote quote))
+(print (= (quote a) (quote a)) (= (quote a) (quote b)) (= (quote a) "a"))

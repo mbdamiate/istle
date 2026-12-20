@@ -62,7 +62,7 @@ static void test_known_dates(void) {
     CHECK(gives(context, "(date-text -62167219200000 1439)", "\"0000-01-01T23:59:00.000+23:59\""));
     CHECK(gives(context, "(date-text 253402300799999 -1439)", "\"9999-12-31T00:00:59.999-23:59\""));
     CHECK(gives(context,
-                "(map (fn (time) (get (date-of time) :weekday)) "
+                "(map (function (time) (get (date-of time) :weekday)) "
                 "[0 -86400000 951782400000 -2203891200000 -62167219200000])",
                 "[:thursday :wednesday :tuesday :thursday :saturday]"));
     CHECK(gives(context,

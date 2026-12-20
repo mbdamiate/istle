@@ -1,4 +1,4 @@
 (print (type-of nil) (type-of false) (type-of 1) (type-of 1.5))
-(print (type-of "a") (type-of (buffer "a")) (type-of 'a) (type-of :a))
-(print (type-of '()) (type-of []) (type-of (table)) (type-of (error :a "b")))
-(print (type-of first) (type-of (fn () 1)) (type-of standard-output) (type-of (start list)))
+(print (type-of "a") (type-of (buffer "a")) (type-of (quote a)) (type-of :a))
+(print (type-of ()) (type-of []) (type-of (table)) (type-of (error :a "b")))
+(print (type-of first) (type-of (function () 1)) (type-of standard-output) (type-of (start list)))

@@ -162,8 +162,8 @@ static void test_paste(void) {
 /* Other fibers run and fault while a line is being edited, and the line survives. */
 static void test_fibers(void) {
     CHECK(start(&session, "xterm"));
-    CHECK(
-        type(&session, "> ", "(define say (fn (n) (do (pause) (print \"fiber\" n) (first n))))\r"));
+    CHECK(type(&session, "> ",
+               "(define say (function (n) (do (pause) (print \"fiber\" n) (first n))))\r"));
     CHECK(type(&session, "> ", "(start say 7)\r") && expect(&session, "<fiber>\r\n"));
     CHECK(expect(&session, "fiber 7\r\n"));
     CHECK(expect(&session, "first: expected a list or a vector, got an integer\r\n"));
@@ -181,7 +181,7 @@ static void test_simple_terminal(void) {
     CHECK(expect(&session, ". ") && write(session.terminal, "2)\n", 3) == 3);
     CHECK(expect(&session, "3\r\n> "));
     /* Fibers go on, and fault, while it waits for a line. */
-    static const char fault[] = "(start (fn () (do (pause) (pause) (first 1))))\n";
+    static const char fault[] = "(start (function () (do (pause) (pause) (first 1))))\n";
     CHECK(write(session.terminal, fault, strlen(fault)) == (ssize_t)strlen(fault));
     CHECK(expect(&session, "first: expected a list or a vector, got an integer\r\n"));
     CHECK(write(session.terminal, "4\n", 2) == 2 && expect(&session, "\r\n4\r\n"));

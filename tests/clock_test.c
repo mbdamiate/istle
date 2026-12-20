@@ -56,7 +56,7 @@ static void test_sleep(bool with_event_loop) {
 
     /* Together they take as long as the longest one, not as their sum. */
     elapsed = number(context, "(define before (running-time))"
-                              "(define many (fn (n) (if (= n 0) n"
+                              "(define many (function (n) (if (= n 0) n"
                               "  (do (start sleep 100) (many (- n 1))))))"
                               "(many 100) (sleep 100) (- (running-time) before)");
     CHECK(elapsed >= 100 && elapsed < 5000);

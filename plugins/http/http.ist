@@ -21,7 +21,7 @@
       ; Reads until the piece arrives, and gives its position and all the bytes received. Gives an
       ; error of the kind when more than the limit arrive before it.
       read-until
-      (fn (connection received piece limit kind)
+      (function (connection received piece limit kind)
         (loop (received received start 0)
           (let (found (position-of received piece start))
             (if (and found (<= found limit))
@@ -37,7 +37,7 @@
       ; Reads until there are at least as many bytes as the count, and gives all of them. The pieces
       ; wait in a vector, which avoids copying the bytes so far at every read.
       read-at-least
-      (fn (connection received count)
+      (function (connection received count)
         (loop (pieces [received] total (length received))
           (if (>= total count)
             (join pieces (buffer))
@@ -48,13 +48,13 @@
 
       ; Header names and keywords such as "chunked" are ASCII, and compared in lower case, as
       ; strings. The value of the name is the lower-case of the text plugin.
-      lower-case (fn (text) (string (lower-case text)))
+      lower-case (function (text) (string (lower-case text)))
 
-      blank? (fn (byte) (or (= byte 32) (= byte 9)))
+      blank? (function (byte) (or (= byte 32) (= byte 9)))
 
       ; The bytes without the spaces and tabs around them.
       trim
-      (fn (bytes)
+      (function (bytes)
         (loop (start 0 end (length bytes))
           (if (and (< start end) (blank? (get bytes start)))
             (again (+ start 1) end)
@@ -64,7 +64,7 @@
 
       ; Whether the bytes are a token, as names of methods and headers are.
       token?
-      (fn (text)
+      (function (text)
         (let (bytes (buffer text))
           (and (not (empty? bytes))
                (loop (i 0)
@@ -77,13 +77,13 @@
 
       ; Whether a value can go in a header: a string with no line break.
       field-value?
-      (fn (value)
+      (function (value)
         (and (= (type-of value) :string)
              (not (position-of value "\r"))
              (not (position-of value "\n"))))
 
       digit-value
-      (fn (byte)
+      (function (byte)
         (if (and (>= byte 48) (<= byte 57))
           (- byte 48)
           (if (and (>= byte 97) (<= byte 102))
@@ -92,7 +92,7 @@
 
       ; An integer of at most 15 digits in the base, which fits in 64 bits even in base 16.
       parse-natural
-      (fn (text base)
+      (function (text base)
         (let (bytes (buffer text))
           (if (or (empty? bytes) (> (length bytes) 15))
             (error :invalid-http (string "expected a number, got " (text-of text)))
@@ -108,7 +108,7 @@
 
       ; A table of the headers, with names in lower case and repeated ones joined.
       parse-headers
-      (fn (lines)
+      (function (lines)
         (loop (lines lines headers (table))
           (if (empty? lines)
             headers
@@ -127,21 +127,21 @@
 
       ; Whether a header that lists words, such as connection, has the word.
       has-word?
-      (fn (headers name word)
+      (function (headers name word)
         (let (value (get headers name))
           (and value
-               (< 0 (length (filter (fn (part) (= (lower-case (trim (buffer part))) word))
+               (< 0 (length (filter (function (part) (= (lower-case (trim (buffer part))) word))
                                     (split value ",")))))))
 
       ; The size that content-length declares, or nil.
       declared-length
-      (fn (headers)
+      (function (headers)
         (let (declared (get headers "content-length"))
           (if declared (parse-natural declared 10) nil)))
 
       ; Reads a chunked body, and gives it with the bytes left. Extensions and trailers are skipped.
       read-chunked
-      (fn (connection received limit)
+      (function (connection received limit)
         (loop (received received pieces [] total 0)
           (let (found (try (read-until connection received line-end head-limit :invalid-http))
                 end (first found)
@@ -170,7 +170,7 @@
       ; Reads the body that the headers describe, and gives it with the bytes left. Without
       ; content-length or chunked, the body is empty, or what comes until the end when to-end is true.
       read-body
-      (fn (connection received headers limit to-end)
+      (function (connection received headers limit to-end)
         (let (encoding (get headers "transfer-encoding")
               size (try (declared-length headers)))
           (if encoding
@@ -188,7 +188,7 @@
 
       ; Reads the head of a message, and gives the start line, the headers and the bytes left.
       read-head
-      (fn (connection received)
+      (function (connection received)
         (let (found (try (read-until connection received head-end head-limit :head-too-large))
               lines (split (slice (get found 1) 0 (first found)) line-end))
           [(first lines)
@@ -197,15 +197,15 @@
 
       ; The headers of a table as lines of a head, in a buffer.
       encode-headers
-      (fn (headers)
-        (reduce (fn (result name) (buffer result name ": " (get headers name) "\r\n"))
+      (function (headers)
+        (reduce (function (result name) (buffer result name ": " (get headers name) "\r\n"))
                 (buffer)
                 (keys headers)))
 
       ; Whether all the headers are valid, and none is one that the plugin writes itself.
       headers-valid?
-      (fn (headers reserved)
-        (= 0 (length (filter (fn (name)
+      (function (headers reserved)
+        (= 0 (length (filter (function (name)
                                (not (and (= (type-of name) :string)
                                          (token? name)
                                          (field-value? (get headers name))
@@ -229,8 +229,9 @@
 
       ; Gives nil if the handler gave a response that the plugin can write, or else an error.
       check-response
-      (fn (response)
-        (let (invalid (fn (message) (error :invalid-response (string "serve-http: " message))))
+      (function (response)
+        (let (invalid (function (message)
+                        (error :invalid-response (string "serve-http: " message))))
           (if (not (= (type-of response) :table))
             (invalid (string "the handler gave " (text-of (type-of response)) ", not a table"))
             (let (status (get response :status)
@@ -252,7 +253,7 @@
 
       ; A response, ready to send. HEAD gives no body, 204 and 304 neither, nor its length.
       encode-response
-      (fn (response keep-open without-body)
+      (function (response keep-open without-body)
         (let (status (get response :status)
               body (buffer (or (get response :body) ""))
               bodiless (or (= status 204) (= status 304)))
@@ -265,13 +266,13 @@
 
       ; An answer that the plugin gives without the handler, after which the connection closes.
       plain-response
-      (fn (status)
+      (function (status)
         (buffer "HTTP/1.1 " (text-of status) " " (get reasons status) "\r\n"
                 "Content-Length: 0\r\nConnection: close\r\n\r\n"))
 
       ; Checks the request line, and gives the method, the target and the version.
       parse-request-line
-      (fn (line)
+      (function (line)
         (let (parts (split line space))
           (if (and (= (length parts) 3)
                    (token? (get parts 0))
@@ -283,7 +284,7 @@
       ; Answers one request. Gives the bytes left for the next one, nil when the connection is to
       ; close, or an error.
       serve-one
-      (fn (connection handler limit received address)
+      (function (connection handler limit received address)
         (let (head (try (read-head connection received))
               request-line (try (parse-request-line (get head 0)))
               method (get request-line 0)
@@ -321,7 +322,7 @@
       ; Answers the requests of a connection until it closes. Gives nil, or an error that the
       ; handler caused, which then has nobody to receive it and ends the program.
       serve-stream
-      (fn (connection handler limit address)
+      (function (connection handler limit address)
         (let (outcome (loop (received (buffer))
                         (let (next (serve-one connection handler limit received address))
                           (if (and next (not (error? next))) (again next) next)))
@@ -337,7 +338,7 @@
       ; cannot be read is a defect of the server, so its error ends the program; after any other
       ; failure of TLS, which closes the connection, there is nobody to answer.
       serve-connection
-      (fn (connection handler limit tls)
+      (function (connection handler limit tls)
         (let (address (remote-address connection)
               stream (if tls (tls-server connection tls) connection))
           (if (error? stream)
@@ -345,7 +346,7 @@
             (serve-stream stream handler limit address))))
 
       serve-http
-      (fn (listener handler (rest options))
+      (function (listener handler (rest options))
         (let (settings (if (empty? options) (table) (first options))
               limit (if (has? settings :body-limit) (get settings :body-limit) default-body-limit)
               tls (get settings :tls))
@@ -362,7 +363,7 @@
       ; Gives the host, the port, the authority, the target of a URL and whether it is of https,
       ; in a vector.
       parse-url
-      (fn (url)
+      (function (url)
         (let (invalid (error :invalid-url (string "expected a URL such as http://host:port/path, got "
                                                   url)
                              (table :url url))
@@ -405,7 +406,7 @@
 
       ; Gives the request, ready to send, or an error.
       encode-request
-      (fn (method authority target headers body)
+      (function (method authority target headers body)
         (if (not (and (= (type-of method) :string) (token? method)))
           (error :invalid-request (string "request-http: the method must be a word, got "
                                           (text-of method)))
@@ -425,7 +426,7 @@
 
       ; Checks the status line, and gives the status.
       parse-status-line
-      (fn (line)
+      (function (line)
         (let (parts (split line space))
           (if (and (>= (length parts) 2)
                    (= (position-of (get parts 0) (buffer "HTTP/1.")) 0)
@@ -435,7 +436,7 @@
 
       ; Reads the response to a request already sent, skipping those of 1xx.
       read-response
-      (fn (connection without-body)
+      (function (connection without-body)
         (loop (received (buffer))
           (let (head (try (read-head connection received))
                 status (try (parse-status-line (get head 0)))
@@ -452,7 +453,7 @@
                        :invalid-http true)
 
       request-http
-      (fn (request)
+      (function (request)
         (let (url (try (parse-url (get request :url)))
               method (or (get request :method) "GET")
               limit (get request :limit)

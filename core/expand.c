@@ -262,7 +262,7 @@ static istle_status expand_code(struct expander *expander, const struct node *ca
         return expand_operands(expander, DATA, call, result);
     case SPECIAL_TEMPLATE:
         return expand_operands(expander, TEMPLATE, call, result);
-    case SPECIAL_FN:
+    case SPECIAL_FUNCTION:
     case SPECIAL_MACRO:
         if (has_list) {
             return expand_function(expander, call, result);
@@ -274,7 +274,7 @@ static istle_status expand_code(struct expander *expander, const struct node *ca
             return expand_let(expander, call, result);
         }
         break;
-    case SPECIAL_DEFINE: /* the name is global, as define is only allowed outside fn and let */
+    case SPECIAL_DEFINE: /* the name is global, as no function or let can hold a define */
         if (call->rest != NULL) {
             struct node *value;
             if (expand_elements(expander, CODE, call->rest->rest, &value) != ISTLE_OK) {
@@ -296,7 +296,8 @@ static istle_status expand_list(struct expander *expander, enum text text, const
         return expand_code(expander, list, result);
     }
     enum special_form special = core_special(core_list((struct node *)list));
-    bool gap = text == TEMPLATE && (special == SPECIAL_FILL || special == SPECIAL_FILL_ALL);
+    bool gap =
+        text == TEMPLATE && (special == SPECIAL_UNQUOTE || special == SPECIAL_UNQUOTE_SPLICING);
     return gap ? expand_operands(expander, CODE, list, result)
                : expand_elements(expander, text, list, result);
 }

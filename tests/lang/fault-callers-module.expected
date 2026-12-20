@@ -1,5 +1,5 @@
 1
-modules/faulty.ist:5:40: +: expected a number, got a string
-  in positive, called at modules/faulty.ist:6:27
+modules/faulty.ist:5:46: +: expected a number, got a string
+  in positive, called at modules/faulty.ist:6:33
   in check, called at fault-callers-module.ist:6:1
 exit status 1

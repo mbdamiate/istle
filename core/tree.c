@@ -90,7 +90,7 @@ static enum step start_body(struct evaluator *evaluator, const struct node *body
     return ask(evaluator, body);
 }
 
-/* Makes the function of a fn or of a macro. */
+/* Makes the function of a function form or of a macro. */
 static istle_status make_function(istle_context *context, const char *form,
                                   const struct node *operands, struct frame *scope,
                                   struct value *result) {
@@ -120,7 +120,7 @@ static enum step start_define(struct evaluator *evaluator, const struct node *op
         return STEP_FAULT;
     }
     if (activation->place != TOP_LEVEL) {
-        core_fault(context, "define: only allowed outside fn and let");
+        core_fault(context, "define: only allowed outside function and let");
         return STEP_FAULT;
     }
     if (core_check_name(context, operands->first) != ISTLE_OK) {
@@ -543,10 +543,10 @@ static enum step start_list(struct evaluator *evaluator, const struct node *list
     switch (special) {
     case SPECIAL_DEFINE:
         return start_define(evaluator, list->rest);
-    case SPECIAL_FN: {
+    case SPECIAL_FUNCTION: {
         struct value function;
-        if (make_function(context, "fn", list->rest, innermost(evaluator)->scope, &function) !=
-            ISTLE_OK) {
+        if (make_function(context, "function", list->rest, innermost(evaluator)->scope,
+                          &function) != ISTLE_OK) {
             return STEP_FAULT;
         }
         return give(evaluator, function);
@@ -570,8 +570,8 @@ static enum step start_list(struct evaluator *evaluator, const struct node *list
         return STEP_FAULT;
     case SPECIAL_TEMPLATE:
         return start_template(evaluator, list->rest);
-    case SPECIAL_FILL:
-    case SPECIAL_FILL_ALL:
+    case SPECIAL_UNQUOTE:
+    case SPECIAL_UNQUOTE_SPLICING:
         core_fault(context, "%s: only allowed inside template", list->first.as.symbol->name);
         return STEP_FAULT;
     case SPECIAL_USE:

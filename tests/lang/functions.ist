@@ -1,17 +1,17 @@
-(define add (fn (x y) (+ x y)))
+(define add (function (x y) (+ x y)))
 (print (add 1 2) add first)
 
 ; Functions keep the names around them.
-(define adder (fn (x) (fn (y) (+ x y))))
+(define adder (function (x) (function (y) (+ x y))))
 (define add-ten (adder 10))
 (print (add-ten 5) ((adder 1) 1))
 
 ; Parameters hide globals, core functions included.
-(define apply-to-one (fn (first) (first 1)))
+(define apply-to-one (function (first) (first 1)))
 (print (apply-to-one add-ten))
 
 ; No parameters, several expressions, no expressions.
-(print ((fn () 1 2 3)) ((fn ())))
+(print ((function () 1 2 3)) ((function ())))
 
 ; Identity, not contents.
-(print (= add add) (= (fn () 1) (fn () 1)))
+(print (= add add) (= (function () 1) (function () 1)))

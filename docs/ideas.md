@@ -16,11 +16,15 @@ Checks of the arguments and results of a function, written in Istle, that fault 
 
 ### Destructuring
 
-Giving names to the parts of a vector or a table at once, in `let`, `fn` and `loop`, instead of one `get` at a time. It needs syntax, decided with words over punctuation.
+Giving names to the parts of a vector or a table at once, in `let`, `function` and `loop`, instead of one `get` at a time. It needs syntax, decided with words over punctuation.
 
 ### Templates as patterns
 
 Templates (ADR-009) that also recognise forms, so that a macro can take apart the code it is given as it builds code.
+
+### Quasi-quote
+
+A `quasi-quote` form, as a template (ADR-009) that keeps every name as it is, for data that looks like code and for people who know other Lisps. It waits for a use that `template` with `(unquote (quote name))` does not serve well.
 
 ### Optional hygienic macros
 

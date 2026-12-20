@@ -2,7 +2,7 @@
 ; tests/tls.
 
 (define show
-  (fn (response)
+  (function (response)
     (if (error? response)
       (print (get (error-data response) :kind))
       (print (get response :status) (string (get response :body))))))
@@ -11,7 +11,7 @@
 (define port (listening-port listener))
 (define server
   (start serve-http listener
-         (fn (request)
+         (function (request)
            (table :status 200
                   :body (string (get request :method) " " (get request :path) " "
                                 (string (get request :body)) " from " (get request :address))))

@@ -1,5 +1,5 @@
 ; A fault in any fiber ends the program.
-(define f (start (fn () (first 1))))
+(define f (start (function () (first 1))))
 (print "before")
 (pause)
 (print "never")

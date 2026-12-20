@@ -1,6 +1,6 @@
 (define double-all
-  (fn (items)
-    (map (fn (x) (* 2 x)) items))) ; a tail call, but still the one at fault
+  (function (items)
+    (map (function (x) (* 2 x)) items))) ; a tail call, but still the one at fault
 (print (double-all [1 2]))
 
 (print

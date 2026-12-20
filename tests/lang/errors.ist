@@ -1,6 +1,6 @@
 ; A function reports an error by returning it.
 (define divide-exactly
-  (fn (a b quotient)
+  (function (a b quotient)
     (if (< a (* b quotient))
       (error :not-divisible "there is a remainder" (table :a a))
       (if (= a (* b quotient))
@@ -9,7 +9,7 @@
 
 ; try hands the error to whoever called average.
 (define average
-  (fn (numbers)
+  (function (numbers)
     (let (total (+ (first numbers) (first (rest numbers)))
           half (try (divide-exactly total 2 0)))
       (print "the average is exact")
@@ -19,7 +19,7 @@
 (print (average [4 7]))
 
 (define describe
-  (fn (value)
+  (function (value)
     (if (error? value)
       (let (data (error-data value))
         (print (get data :kind) (get data :message) (get (get data :context) :a)))

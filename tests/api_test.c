@@ -135,7 +135,8 @@ static void test_nested_evaluation(void) {
                        "inner:1:1: undefined name: missing"));
 
     /* A function keeps running after it is redefined, even once its source is gone. */
-    CHECK(evaluate(context, "(define f (fn () (run \"(define f 1)\") (+ 2 3)))", NULL) == ISTLE_OK);
+    CHECK(evaluate(context, "(define f (function () (run \"(define f 1)\") (+ 2 3)))", NULL) ==
+          ISTLE_OK);
     CHECK(evaluate(context, "(f)", &result) == ISTLE_OK);
     CHECK(istle_get_integer(context, result, &number) == ISTLE_OK && number == 5);
     CHECK(evaluate(context, "f", &result) == ISTLE_OK);
@@ -233,8 +234,8 @@ static void write_keys(const unsigned char *seed, char *text, size_t size) {
     istle_value keys;
     const char *bytes = "";
     size_t length;
-    CHECK(evaluate(context, "(keys (table 0 0 1 0 2 0 3 0 4 0 5 0 :a 0 \"b\" 0 'c 0))", &keys) ==
-          ISTLE_OK);
+    CHECK(evaluate(context, "(keys (table 0 0 1 0 2 0 3 0 4 0 5 0 :a 0 \"b\" 0 (quote c) 0))",
+                   &keys) == ISTLE_OK);
     CHECK(istle_get_string(context, istle_to_text(context, keys), &bytes, &length) == ISTLE_OK);
     snprintf(text, size, "%s", bytes);
     istle_context_destroy(context);
@@ -373,10 +374,11 @@ static void test_errors(void) {
                    &value) == ISTLE_OK);
     bool same = false;
     CHECK(istle_get_boolean(context, value, &same) == ISTLE_OK && same);
-    CHECK(evaluate(context, "((fn () (try (find 1)) missing))", &value) == ISTLE_OK);
+    CHECK(evaluate(context, "((function () (try (find 1)) missing))", &value) == ISTLE_OK);
     CHECK(istle_type_of(value) == ISTLE_ERROR);
     /* A program evaluated by a plugin is not part of the function that called it. */
-    CHECK(faulted_with(context, evaluate(context, "((fn () (run \"(try (find 1))\")))", &value),
+    CHECK(faulted_with(context,
+                       evaluate(context, "((function () (run \"(try (find 1))\")))", &value),
                        "inner:1:1: uncaught error: "
                        "(error :not-found \"no such thing\" (table :name 1))"));
 
@@ -567,10 +569,10 @@ static void test_frames_without_cycles(void) {
     istle_scope_close(context, scope);
     istle_value result;
     CHECK(evaluate(context,
-                   "(let (kept box f (fn () kept)) (f))"
-                   "(loop (i 0 kept box f (fn () kept))"
-                   "  (if (= i 2) (f) (again (+ i 1) kept (fn () kept))))"
-                   "((fn (kept) (let (g (fn () kept)) (g))) box)"
+                   "(let (kept box f (function () kept)) (f))"
+                   "(loop (i 0 kept box f (function () kept))"
+                   "  (if (= i 2) (f) (again (+ i 1) kept (function () kept))))"
+                   "((function (kept) (let (g (function () kept)) (g))) box)"
                    "(define box nil)",
                    &result) == ISTLE_OK);
     CHECK(box.released == 1);
@@ -639,7 +641,7 @@ static void test_elements(void) {
     istle_value sequence;
     size_t count = 1;
     istle_value *elements = NULL;
-    CHECK(evaluate(context, "'()", &sequence) == ISTLE_OK);
+    CHECK(evaluate(context, "()", &sequence) == ISTLE_OK);
     CHECK(istle_get_elements(context, sequence, &count, &elements) == ISTLE_OK);
     CHECK(count == 0 && elements == NULL);
     istle_scope scope = istle_scope_open(context);

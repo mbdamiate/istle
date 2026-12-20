@@ -2,7 +2,7 @@
 ; connect, as any other program could, and show the answer with its line breaks as " | ".
 
 (define handler
-  (fn (request)
+  (function (request)
     (let (path (get request :path))
       (if (= path "/fail")
         (error :not-found "nothing here")
@@ -23,19 +23,19 @@
 (define base (string "http://127.0.0.1:" (text-of port)))
 
 (define show-raw
-  (fn (bytes)
+  (function (bytes)
     (print (join (split (string bytes) "\r\n") " | "))))
 
 ; Writes the pieces one by one, with a pause between them, and shows all that comes back.
 (define exchange
-  (fn (pieces)
+  (function (pieces)
     (let (connection (try (connect "127.0.0.1" port 5000)))
-      (each (fn (piece) (do (try (write-all connection (buffer piece))) (sleep 2))) pieces)
+      (each (function (piece) (do (try (write-all connection (buffer piece))) (sleep 2))) pieces)
       (show-raw (try (read-all connection)))
       (close connection))))
 
 (define split-every
-  (fn (text size)
+  (function (text size)
     (loop (text text pieces [])
       (if (<= (length text) size)
         (append pieces text)
@@ -78,7 +78,7 @@
 (exchange ["POST /a HTTP/1.1\r\nTransfer-Encoding: gzip\r\n\r\n"])
 
 (print "-- too large")
-(exchange [(string "GET /a HTTP/1.1\r\nX: " (join (map (fn (i) "a") (range 0 65517)) ""))])
+(exchange [(string "GET /a HTTP/1.1\r\nX: " (join (map (function (i) "a") (range 0 65517)) ""))])
 (exchange ["POST /a HTTP/1.1\r\nContent-Length: 101\r\n\r\n"])
 (exchange ["POST /a HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n65\r\n"])
 
@@ -94,7 +94,7 @@
 
 (print "-- the client")
 (define show
-  (fn (response)
+  (function (response)
     (if (error? response)
       (print (get (error-data response) :kind) (get (error-data response) :message))
       (print (get response :status) (get (get response :headers) "content-length")
@@ -107,7 +107,7 @@
 (show (request-http (table :url (string "http://localhost:" (text-of port) "/local") :limit 5000)))
 
 (print "-- errors of the client")
-(each (fn (url) (show (request-http (table :url url))))
+(each (function (url) (show (request-http (table :url url))))
       ["http://" "https://" "http://host:0/" "http://host:65536/" "http://host:x/"
        "http://user@host/" "http://host/a b" "http://[::1/" "ftp://host/"])
 (show (request-http (table :url base :method "two words")))
@@ -117,9 +117,9 @@
 
 ; A server that answers with what is not HTTP.
 (define answer-with
-  (fn (bytes)
+  (function (bytes)
     (let (other (try (listen "127.0.0.1" 0))
-          serving (start (fn ()
+          serving (start (function ()
                            (let (connection (try (accept other))
                                  request (read connection)
                                  written (write-all connection (buffer bytes)))
@@ -135,7 +135,7 @@
 
 (print "-- the address of the client")
 (define other (listen "127.0.0.1" 0))
-(define seen (start serve-http other (fn (request)
+(define seen (start serve-http other (function (request)
                                        (table :status 200
                                               :body (string (get request :address) " "
                                                             (text-of (> (get request :port) 0)))))))

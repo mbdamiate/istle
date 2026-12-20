@@ -101,7 +101,7 @@ static void test_not_ready(void) {
     CHECK(pipe(ends) == 0);
     pid_t writer = use_later(ends[1], ends[0], "late");
     CHECK(gives(STDIN_FILENO, ends[0],
-                "(define other (start (fn () (do (pause) (pause) 1))))"
+                "(define other (start (function () (do (pause) (pause) 1))))"
                 "(define reader (start read standard-input))"
                 "[(wait other) (wait reader)]",
                 "[1 (buffer \"late\")]"));
@@ -110,10 +110,10 @@ static void test_not_ready(void) {
     /* More than the pipe holds. */
     pid_t reader = use_later(ends[0], ends[1], NULL);
     CHECK(gives(STDOUT_FILENO, ends[1],
-                "(define other (start (fn () (do (pause) (pause) 1))))"
-                "(define send (fn (bytes n) (if (= n 0) n"
+                "(define other (start (function () (do (pause) (pause) 1))))"
+                "(define send (function (bytes n) (if (= n 0) n"
                 "  (let (left (try (write standard-output bytes))) (send bytes (- n 1))))))"
-                "(define double (fn (bytes n) (if (= n 0) bytes (double (buffer bytes bytes) "
+                "(define double (function (bytes n) (if (= n 0) bytes (double (buffer bytes bytes) "
                 "(- n 1)))))"
                 "(define writer (start send (double (buffer 65) 12) 500))"
                 "[(wait other) (wait writer)]",

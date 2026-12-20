@@ -7,8 +7,8 @@
     (if (empty? (rest forms))
       (first forms)
       (template
-        (let (value (fill (first forms)))
-          (if value value (or (fill-all (rest forms)))))))))
+        (let (value (unquote (first forms)))
+          (if value value (or (unquote-splicing (rest forms)))))))))
 
 (define and
   (macro ((rest forms))
@@ -17,66 +17,66 @@
       (if (empty? (rest forms))
         (first forms)
         (template
-          (let (value (fill (first forms)))
-            (if value (and (fill-all (rest forms))) value)))))))
+          (let (value (unquote (first forms)))
+            (if value (and (unquote-splicing (rest forms))) value)))))))
 
 (define when
   (macro (condition (rest body))
-    (template (if (fill condition) (do (fill-all body))))))
+    (template (if (unquote condition) (do (unquote-splicing body))))))
 
 (define unless
   (macro (condition (rest body))
-    (template (if (fill condition) nil (do (fill-all body))))))
+    (template (if (unquote condition) nil (do (unquote-splicing body))))))
 
-(define not (fn (value) (if value false true)))
-(define > (fn (a b) (< b a)))
-(define <= (fn (a b) (if (< b a) false true)))
-(define >= (fn (a b) (if (< a b) false true)))
+(define not (function (value) (if value false true)))
+(define > (function (a b) (< b a)))
+(define <= (function (a b) (if (< b a) false true)))
+(define >= (function (a b) (if (< a b) false true)))
 
 ; Takes the rest before anything else, which refuses what is not a sequence even when it is empty.
 (define reduce
-  (fn (function result sequence)
+  (function (fn result sequence)
     (let (others (rest sequence))
       (if (empty? sequence)
         result
-        (reduce function (try (function result (first sequence))) others)))))
+        (reduce fn (try (fn result (first sequence))) others)))))
 
 (define each
-  (fn (function sequence)
-    (reduce (fn (result element) (try (function element)) nil) nil sequence)))
+  (function (fn sequence)
+    (reduce (function (result element) (try (fn element)) nil) nil sequence)))
 
 ; Vectors are cheap to add to, so these make one first, even when they give a list.
 (define map
-  (fn (function sequence)
-    (let (add (fn (result element) (append result (try (function element))))
+  (function (fn sequence)
+    (let (add (function (result element) (append result (try (fn element))))
           result (try (reduce add [] sequence)))
-      (if (= (type-of sequence) :list) (template ((fill-all result))) result))))
+      (if (= (type-of sequence) :list) (template ((unquote-splicing result))) result))))
 
 (define filter
-  (fn (function sequence)
-    (let (add (fn (result element)
-                (if (try (function element)) (append result element) result))
+  (function (fn sequence)
+    (let (add (function (result element)
+                (if (try (fn element)) (append result element) result))
           result (try (reduce add [] sequence)))
-      (if (= (type-of sequence) :list) (template ((fill-all result))) result))))
+      (if (= (type-of sequence) :list) (template ((unquote-splicing result))) result))))
 
 ; Joining each piece to all the bytes so far would copy them every time. The pieces wait in a list
 ; instead, the latest first, and are joined when they are at least as long as the one before.
 (define read-all
-  (fn (stream)
-    (let (join (fn (join pieces)
+  (function (stream)
+    (let (join (function (join pieces)
                  (let (last (first pieces)
                        others (rest pieces))
                    (if (or (empty? others) (< (length last) (length (first others))))
                      pieces
                      (join join (prepend (buffer (first others) last) (rest others))))))
-          add (fn (add pieces)
+          add (function (add pieces)
                 (let (bytes (try (read stream)))
                   (if bytes
                     (add add (join join (prepend bytes pieces)))
-                    (reduce (fn (result piece) (buffer piece result)) (buffer) pieces)))))
-      (add add '()))))
+                    (reduce (function (result piece) (buffer piece result)) (buffer) pieces)))))
+      (add add ()))))
 
 (define write-all
-  (fn (stream bytes)
+  (function (stream bytes)
     (let (left (try (write stream bytes)))
       (if (empty? left) nil (write-all stream left)))))

@@ -30,7 +30,7 @@ static bool gives(const char *source, const char *expected) {
 
 /* Receives from a channel until it closes, and gives the values in a vector. */
 #define RECEIVE_ALL                                                                                \
-    "(define receive-all (fn (from) (loop (got []) (let (value (receive from))"                    \
+    "(define receive-all (function (from) (loop (got []) (let (value (receive from))"              \
     "  (if (error? value) got (again (append got value)))))))"
 
 static void test_cells(void) {
@@ -53,7 +53,7 @@ static void test_cycle(void) {
 
 static void test_fibers_share_a_cell(void) {
     CHECK(gives("(define total (cell 0))"
-                "(define add (fn (n) (loop (n n) (if (= n 0) nil"
+                "(define add (function (n) (loop (n n) (if (= n 0) nil"
                 "  (do (set-cell total (+ (cell-value total) 1)) (pause) (again (- n 1)))))))"
                 "(define a (start add 100)) (define b (start add 50))"
                 "(wait a) (wait b) (cell-value total)",
@@ -70,7 +70,7 @@ static void test_channels(void) {
                             "(send c 1) (send c 2) (send c 3) (close c) (wait r)",
                 "[1 2 3]"));
     CHECK(gives(RECEIVE_ALL "(define c (channel 2))"
-                            "(define s (start (fn () (do (send c 1) (send c 2) (send c 3)"
+                            "(define s (start (function () (do (send c 1) (send c 2) (send c 3)"
                             "  (send c 4) (close c)))))"
                             "(receive-all c)",
                 "[1 2 3 4]"));
@@ -79,8 +79,8 @@ static void test_channels(void) {
 /* Each send waits for a receive when the channel has no room. */
 static void test_rendezvous(void) {
     CHECK(gives("(define c (channel)) (define log (cell []))"
-                "(define note (fn (x) (set-cell log (append (cell-value log) x))))"
-                "(define s (start (fn () (do (note :sending) (send c 1) (note :sent)))))"
+                "(define note (function (x) (set-cell log (append (cell-value log) x))))"
+                "(define s (start (function () (do (note :sending) (send c 1) (note :sent)))))"
                 "(pause) (note :receiving) (note (receive c)) (wait s) (cell-value log)",
                 "[:sending :receiving 1 :sent]"));
 }
@@ -88,14 +88,14 @@ static void test_rendezvous(void) {
 /* Senders and receivers go on in the order in which they started waiting. */
 static void test_order(void) {
     CHECK(gives(RECEIVE_ALL "(define c (channel 1))"
-                            "(define a (start (fn () (send c :a))))"
-                            "(define b (start (fn () (send c :b))))"
-                            "(define d (start (fn () (send c :c))))"
+                            "(define a (start (function () (send c :a))))"
+                            "(define b (start (function () (send c :b))))"
+                            "(define d (start (function () (send c :c))))"
                             "(pause) (pause) [(receive c) (receive c) (receive c)]",
                 "[:a :b :c]"));
     CHECK(gives("(define c (channel))"
-                "(define a (start (fn () (receive c))))"
-                "(define b (start (fn () (receive c))))"
+                "(define a (start (function () (receive c))))"
+                "(define b (start (function () (receive c))))"
                 "(pause) (send c 1) (send c 2) [(wait a) (wait b)]",
                 "[1 2]"));
 }
@@ -104,16 +104,16 @@ static void test_closing(void) {
     CHECK(gives("(define c (channel 3)) (send c 1) (send c 2) (close c) (close c)"
                 "[(receive c) (receive c) (receive c)]",
                 "[1 2 (error :closed \"the channel is closed\")]"));
-    CHECK(gives("(define c (channel)) (define r (start (fn () (receive c))))"
+    CHECK(gives("(define c (channel)) (define r (start (function () (receive c))))"
                 "(pause) (close c) (wait r)",
                 "(error :closed \"the channel is closed\")"));
     CHECK(
         gives("(define c (channel)) (close c) (send c 1)", "t:1:32: send: the channel is closed"));
-    CHECK(gives("(define c (channel)) (start (fn () (do (pause) (close c)))) (send c 1)",
-                "t:1:61: send: the channel closed before anyone received the value"));
+    CHECK(gives("(define c (channel)) (start (function () (do (pause) (close c)))) (send c 1)",
+                "t:1:67: send: the channel closed before anyone received the value"));
     /* A sender whose value was accepted before the channel closed goes on. */
     CHECK(gives("(define c (channel 1))"
-                "(define s (start (fn () (do (send c 1) (send c 2) :done))))"
+                "(define s (start (function () (do (send c 1) (send c 2) :done))))"
                 "(pause) [(receive c) (close c) (wait s) (receive c)]",
                 "[1 nil :done 2]"));
 }
@@ -128,17 +128,18 @@ static void test_faults(void) {
     CHECK(gives("(close (cell 1))", "t:1:1: close: expected a stream, got a cell"));
     CHECK(gives("(receive (channel))", "t:1:1: cannot go on: every fiber waits for another one"));
     CHECK(gives("(send (channel) 1)", "t:1:1: cannot go on: every fiber waits for another one"));
-    CHECK(gives("(define c (channel)) (define r (start (fn () (receive c)))) (receive c)",
-                "t:1:61: cannot go on: every fiber waits for another one"));
+    CHECK(gives("(define c (channel)) (define r (start (function () (receive c)))) (receive c)",
+                "t:1:67: cannot go on: every fiber waits for another one"));
 }
 
 /* After a fault, a value that a fiber left behind was waiting to send is never received. */
 static void test_left_behind(void) {
     istle_context *context = istle_context_create(NULL);
     CHECK(evaluates(context, "(define c (channel 1)) (send c 1) 1", "1"));
-    CHECK(evaluates(context, "(start (fn () (+ 1 nil))) (send c 2)",
-                    "t:1:15: +: expected a number, got nil"));
-    CHECK(evaluates(context, "(define s (start (fn () (send c 3)))) (pause) (receive c)", "1"));
+    CHECK(evaluates(context, "(start (function () (+ 1 nil))) (send c 2)",
+                    "t:1:21: +: expected a number, got nil"));
+    CHECK(
+        evaluates(context, "(define s (start (function () (send c 3)))) (pause) (receive c)", "1"));
     CHECK(evaluates(context, "[(receive c) (wait s)]", "[3 nil]"));
     istle_context_destroy(context);
 }

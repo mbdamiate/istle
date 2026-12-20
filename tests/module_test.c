@@ -63,12 +63,12 @@ static bool runs(const char *const *files, const char *name, const char *source,
 static const char *const geometry[] = {
     "geometry.ist",
     "(export area perimeter unless-zero)\n"
-    "(define square (fn (x) (* x x)))\n"
-    "(define area (fn (side) (square side)))\n"
-    "(define perimeter (fn (side) (* 4 side)))\n"
-    "(define zero? (fn (x) (= x 0)))\n"
+    "(define square (function (x) (* x x)))\n"
+    "(define area (function (side) (square side)))\n"
+    "(define perimeter (function (side) (* 4 side)))\n"
+    "(define zero? (function (x) (= x 0)))\n"
     "(define unless-zero (macro (x (rest body))\n"
-    "  (template (if (zero? (fill x)) nil (do (fill-all body))))))\n",
+    "  (template (if (zero? (unquote x)) nil (do (unquote-splicing body))))))\n",
     NULL,
 };
 
@@ -145,13 +145,13 @@ static void test_names(void) {
     static const char *const files[] = {
         /* A module can give a global name a value of its own, and even rest. */
         "own.ist",
-        "(export f g) (define map (fn (a b) :own)) (define f (fn () (map 1 2)))\n"
-        "(define rest 1) (define g (fn (a (rest others)) [others rest]))",
+        "(export f g) (define map (function (a b) :own)) (define f (function () (map 1 2)))\n"
+        "(define rest 1) (define g (function (a (rest others)) [others rest]))",
         /* Names of the program are not those of a module. */
         "private.ist",
-        "(export f) (define f (fn () (helper))) (define helper (fn () :private))",
+        "(export f) (define f (function () (helper))) (define helper (function () :private))",
         "missing.ist",
-        "(export f) (define f (fn () (helper)))",
+        "(export f) (define f (function () (helper)))",
         /* A name brought in is private to the module that brings it in. */
         "user.ist",
         "(export total) (use \"own\" f) (define total (f))",
@@ -168,15 +168,15 @@ static void test_names(void) {
         "made.ist",
         "(use \"maker\" make) (make)",
         "nested.ist",
-        "(export x) (define x (fn () (export y)))",
+        "(export x) (define x (function () (export y)))",
         NULL,
     };
     CHECK(runs(files, "main.ist", "(use \"own\" f g) [(f) (first [1]) (g 1 2 3)]",
                "[:own 1 [(2 3) 1]]"));
-    CHECK(runs(files, "main.ist", "(define helper (fn () :program)) (use \"private\" f) (f)",
+    CHECK(runs(files, "main.ist", "(define helper (function () :program)) (use \"private\" f) (f)",
                ":private"));
     CHECK(runs(files, "main.ist", "(define helper 1) (use \"missing\" f) (f)",
-               "missing.ist:1:30: undefined name: helper"));
+               "missing.ist:1:36: undefined name: helper"));
     CHECK(runs(files, "main.ist", "(use \"user\" total) total", ":own"));
     CHECK(runs(files, "main.ist", "(use \"user\" total) (use \"own\" g) (g 1)", "[() 1]"));
     CHECK(runs(files, "main.ist", "(use \"taken\")", "taken.ist:1:14: use: f is already defined"));
@@ -188,7 +188,7 @@ static void test_names(void) {
                "made.ist:1:20: in macro make: define: a module can only define its own names, "
                "not made"));
     CHECK(runs(files, "main.ist", "(use \"nested\" x) (x)",
-               "nested.ist:1:29: export: only allowed at the top level"));
+               "nested.ist:1:35: export: only allowed at the top level"));
 }
 
 static void test_faults(void) {

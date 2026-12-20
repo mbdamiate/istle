@@ -2,4 +2,4 @@
 (print (upper-case "content-type: Café") (lower-case "Content-Type"))
 (print (trim "  key = value \n") (trim (buffer "\t x \r\n")))
 (print (replace "a-b-c" "-" " and ") (replace (buffer "1,2") (buffer ",") (buffer ";")))
-(print (map (fn (line) (lower-case (trim line))) (split " A ,B , c" ",")))
+(print (map (function (line) (lower-case (trim line))) (split " A ,B , c" ",")))

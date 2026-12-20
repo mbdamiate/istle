@@ -73,7 +73,7 @@ static void test_keywords(void) {
 
 static void test_vectors(void) {
     CHECK(reads("[] [1 [a] (b [])]", "([] [1 [a] (b [])])"));
-    CHECK(reads("'[a]", "((quote [a]))"));
+    CHECK(reads("(quote [a])", "((quote [a]))"));
     CHECK(reads("(a\n  [b", "t:2:3: vector is never closed"));
     CHECK(reads("[a)", "t:1:3: unexpected )"));
     CHECK(reads("(a]", "t:1:3: unexpected ]"));
@@ -92,13 +92,13 @@ static istle_status status_of(const char *source) {
 }
 
 static void test_incomplete(void) {
-    static const char *const incomplete[] = {"(",   "[",     "(a [b] ", "\"a", "\"a\\", "'",
-                                             "('a", "' ; b", "[1 '",    "a (", "(\"a)"};
+    static const char *const incomplete[] = {"(",     "[",      "(a [b] ", "\"a",
+                                             "\"a\\", "(quote", "a (",     "(\"a)"};
     for (size_t i = 0; i < sizeof incomplete / sizeof incomplete[0]; i++) {
         CHECK(status_of(incomplete[i]) == ISTLE_INCOMPLETE);
     }
     /* More text cannot help these. */
-    static const char *const wrong[] = {")", "(]", "(')", "(1x", "(#", ":", "(\xFF"};
+    static const char *const wrong[] = {")", "(]", "'", "'a", "(1x", "(#", ":", "(\xFF"};
     for (size_t i = 0; i < sizeof wrong / sizeof wrong[0]; i++) {
         CHECK(status_of(wrong[i]) == ISTLE_FAULT);
     }
@@ -123,15 +123,16 @@ static void test_lists(void) {
 }
 
 static void test_quote(void) {
-    CHECK(reads("'a '(b c) ''d", "((quote a) (quote (b c)) (quote (quote d)))"));
-    CHECK(reads("'", "t:1:1: nothing to quote"));
-    CHECK(reads("(a ')", "t:1:4: nothing to quote"));
+    static const char fault[] = "t:1:1: unexpected character: ', quote with (quote ...)";
+    CHECK(reads("(quote a) (quote (b c))", "((quote a) (quote (b c)))"));
+    CHECK(reads("'a", fault));
+    CHECK(reads("'(b c)", fault));
+    CHECK(reads("'", fault));
 }
 
 static void test_comments(void) {
     CHECK(reads("; only a comment", "()"));
     CHECK(reads("a ; b\nc;d\r\n\te", "(a c e)"));
-    CHECK(reads("';x\na", "((quote a))"));
 }
 
 static void test_reserved_syntax(void) {
@@ -141,7 +142,7 @@ static void test_reserved_syntax(void) {
     CHECK(reads("a:b", "t:1:2: unexpected character: :"));
     CHECK(reads("a\"b\"", "t:1:2: unexpected character: \""));
     CHECK(reads("\"a\"b", "t:1:4: unexpected character: b"));
-    CHECK(reads("a'b", "t:1:2: unexpected character: '"));
+    CHECK(reads("a'b", "t:1:2: unexpected character: ', quote with (quote ...)"));
     CHECK(reads_bytes("a\0", 2, "t:1:2: unexpected character with code 0"));
 }
 
@@ -167,11 +168,6 @@ static void test_depth(void) {
     istle_context_destroy(context);
 
     memset(source, '[', CORE_MAX_READ_DEPTH + 1);
-    CHECK(reads(source, "t:1:1001: code is nested too deeply"));
-
-    memset(source, '\'', CORE_MAX_READ_DEPTH);
-    source[CORE_MAX_READ_DEPTH] = 'a';
-    source[CORE_MAX_READ_DEPTH + 1] = '\0';
     CHECK(reads(source, "t:1:1001: code is nested too deeply"));
 }
 

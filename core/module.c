@@ -127,7 +127,7 @@ static struct node *rename_list(istle_context *context, const struct node *list)
                              copy_node(second, name, rename_elements(context, second->rest)));
         }
         break;
-    case SPECIAL_FN:
+    case SPECIAL_FUNCTION:
     case SPECIAL_MACRO:
         if (second != NULL && second->first.type == ISTLE_LIST) {
             struct value parameters = core_list(rename_parameters(context, second->first.as.list));

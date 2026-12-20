@@ -5,40 +5,40 @@
 ; first, even when they give a list.
 
 (define concatenate
-  (fn (sequence (rest others))
+  (function (sequence (rest others))
     (let (start (if (= (type-of sequence) :vector) sequence (reduce append [] sequence))
-          result (reduce (fn (result other) (reduce append result other)) start others))
-      (if (= (type-of sequence) :list) (template ((fill-all result))) result))))
+          result (reduce (function (result other) (reduce append result other)) start others))
+      (if (= (type-of sequence) :list) (template ((unquote-splicing result))) result))))
 
 (define reverse
-  (fn (sequence)
-    (let (result (reduce (fn (result element) (prepend element result)) '() sequence))
+  (function (sequence)
+    (let (result (reduce (function (result element) (prepend element result)) () sequence))
       (if (= (type-of sequence) :vector) (reduce append [] result) result))))
 
 ; In the functions below, rest refuses what is not a sequence and get what is not an integer, even
 ; when there is nothing to do.
 
 (define range
-  (fn (start end)
-    (let (add (fn (add next result)
+  (function (start end)
+    (let (add (function (add next result)
                 (if (< next end) (add add (+ next 1) (append result next)) result)))
       (get [] start)
       (get [] end)
       (add add start []))))
 
 (define take
-  (fn (count sequence)
+  (function (count sequence)
     (get [] count)
     (rest sequence)
-    (let (add (fn (add count sequence result)
+    (let (add (function (add count sequence result)
                 (if (or (<= count 0) (empty? sequence))
                   result
                   (add add (- count 1) (rest sequence) (append result (first sequence)))))
           result (add add count sequence []))
-      (if (= (type-of sequence) :list) (template ((fill-all result))) result))))
+      (if (= (type-of sequence) :list) (template ((unquote-splicing result))) result))))
 
 (define drop
-  (fn (count sequence)
+  (function (count sequence)
     (get [] count)
     (let (others (rest sequence))
       (if (or (<= count 0) (empty? sequence)) sequence (drop (- count 1) others)))))
@@ -46,18 +46,18 @@
 ; A merge sort that starts with vectors of one element and merges neighbours until one is left. On a
 ; tie, the element on the left goes first, which keeps the original order.
 (define sort
-  (fn (function sequence)
+  (function (fn sequence)
     (let (merge
-          (fn (merge left right result)
+          (function (merge left right result)
             (if (empty? left)
               (reduce append result right)
               (if (empty? right)
                 (reduce append result left)
-                (if (try (function (first right) (first left)))
+                (if (try (fn (first right) (first left)))
                   (merge merge left (rest right) (append result (first right)))
                   (merge merge (rest left) right (append result (first left)))))))
           merge-pairs
-          (fn (merge-pairs parts result)
+          (function (merge-pairs parts result)
             (if (empty? parts)
               result
               (if (empty? (rest parts))
@@ -65,10 +65,10 @@
                 (let (merged (try (merge merge (first parts) (first (rest parts)) [])))
                   (merge-pairs merge-pairs (rest (rest parts)) (append result merged))))))
           merge-all
-          (fn (merge-all parts)
+          (function (merge-all parts)
             (if (empty? (rest parts))
               (first parts)
               (merge-all merge-all (try (merge-pairs merge-pairs parts [])))))
-          parts (reduce (fn (result element) (append result [element])) [] sequence)
+          parts (reduce (function (result element) (append result [element])) [] sequence)
           result (if (empty? parts) [] (try (merge-all merge-all parts))))
-      (if (= (type-of sequence) :list) (template ((fill-all result))) result))))
+      (if (= (type-of sequence) :list) (template ((unquote-splicing result))) result))))

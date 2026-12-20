@@ -2,6 +2,8 @@
 
 `make test` passing is a done criterion of every phase, on top of the ones listed here. P02 onwards is a sketch, refined when each phase starts.
 
+Phases before P32 use the names of their time: `fn`, `fill` and `fill-all` are now `function`, `unquote` and `unquote-splicing`, and `'form` is now `(quote form)`.
+
 Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a column with the phase that brought each name. The phases below that cite the names "marked" with a phase refer to that column, which git history keeps.
 
 ## Phases
@@ -40,6 +42,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P29 Plugin gaps | P28, ADR-035, ADR-036 | **Done (2026-12-18)** |
 | P30 Durable files | P29, ADR-037 | **Done (2026-12-19)** |
 | P31 Binary data | P30, ADR-038 | **Done (2026-12-19)** |
+| P32 Names in full | P31, ADR-002 and ADR-009 revised | **Done (2026-12-20)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -574,6 +577,24 @@ No test cuts the power: they check that the system is asked, and what happens wh
 - A log whose last record was cut short, or has a byte changed, is noticed when it is opened again, cut back, and goes on receiving records.
 - Random bytes never cause a fault in a valid format, and a huge size allocates nothing.
 - `make stress`, `make fuzz` and `make tidy` pass, the fuzzer with cases for the new functions.
+
+## P32 Names in full
+
+**Goal:** no name of the language is an abbreviation, and no punctuation is left where a word can be (ADR-002, ADR-009).
+
+**Scope:**
+
+- `fn` becomes `function`, `fill` becomes `unquote` and `fill-all` becomes `unquote-splicing`. The old names are not kept.
+- `'form` is no longer read: `(quote form)` is the only way, and the fault says so.
+- Plugins written in Istle, tests and documents use the new names.
+- `include/istle.h` does not change, and the ABI stays at 3.
+- Left out: `quasi-quote`, which is in *Istle Ideas*.
+
+**Done when:**
+
+- `fn`, `fill` and `fill-all` are ordinary names, and `'` is a fault that suggests `(quote ...)`.
+- No code or example uses the old names.
+- `make stress`, `make fuzz` and `make tidy` pass.
 
 ## Draft phases
 

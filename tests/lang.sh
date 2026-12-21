@@ -69,5 +69,11 @@ check http-server-invalid-port command-line/http-server-invalid-port.expected \
 
 check copy command-line/copy.expected command-line/copy.ist command-line/copy.ist "$output/copy.txt"
 
+# A store that a second program opens, and a wrong argument, whose store stays in the output directory.
+check event-store-programs command-line/event-store.expected command-line/event-store.ist "$istle"
+rm -rf "${output:?}/fault.store"
+check event-store-fault command-line/event-store-fault.expected \
+    command-line/event-store-fault.ist "$output/fault.store"
+
 echo "lang: $count tests, $failures failures"
 [ "$failures" -eq 0 ]

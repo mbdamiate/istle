@@ -1,0 +1,52 @@
+; An event store that 1,000 fibers write to, one event at a time, which is then opened again and
+; read (ADR-040). Most of the time of writing is the disk.
+
+(use "../../projects/event-store/event-store"
+  open-store close-store append-events read-history read-events)
+
+(define path (string "/tmp/istle-bench-" (text-of (random-integer 0 1000000000000)) ".store"))
+(define data (buffer "{\"account\":\"account-1\",\"amount\":1200,\"currency\":\"BRL\",\"note\":\"rent\"}"))
+(define histories 1000)
+(define rounds 20)
+
+; Shows how long each part takes when the program gets an argument, which make bench does not give.
+(define timed
+  (function (name action)
+    (let (start (running-time)
+          value (action))
+      (do
+        (unless (empty? program-arguments) (print name (- (running-time) start) "ms"))
+        value))))
+
+(define write-history
+  (function (store name)
+    (loop (version 0)
+      (when (< version rounds)
+        (again (try (append-events store name version [(table :type "paid" :data data)])))))))
+
+(define store (try (open-store path)))
+(timed "write"
+  (function ()
+    (each wait
+      (map (function (i) (start write-history store (string "account-" (text-of i))))
+           (range 0 histories)))))
+(try (close-store store))
+
+(define store (timed "open" (function () (try (open-store path)))))
+(print
+  (timed "read the histories"
+    (function ()
+      (reduce
+        (function (total i)
+          (+ total (length (try (read-history store (string "account-" (text-of i)) 0 rounds)))))
+        0
+        (range 0 histories)))))
+(print
+  (timed "read the log"
+    (function ()
+      (loop (after 0)
+        (let (events (try (read-events store after 100)))
+          (if (empty? events) after (again (+ after (length events)))))))))
+(try (close-store store))
+(try (delete-file (string path "/00000000000000000001.log")))
+(try (delete-directory path))

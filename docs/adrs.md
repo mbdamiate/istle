@@ -905,6 +905,38 @@ A timer could have been a channel of ticks or a resource of its own. An action t
 - Waiting to send to several channels, and waiting for fibers or streams along with channels, wait for a need. A fiber that waits for one of those and sends what it gets to a channel does the same.
 - Values given back by several fibers cancelled at once can change places among themselves.
 
+## ADR-040 — Event store: one log, and events that are on the disk before anybody sees them
+
+**Status:** Accepted
+
+**Context.** A program with event sourcing keeps what happened to each entity, in order, instead of its last state. It must know that an event it accepted survives a loss of power, that two fibers did not decide on the same state, and it must hear of new events without missing any. ADR-037, ADR-038 and ADR-039 gave the parts. The format on disk outlives any version of the code, so it is the choice that is hardest to reverse.
+
+**Decision.** `projects/event-store/` holds a module written in Istle (ADR-027), which programs copy and load with `use`. It is neither a plugin nor part of `istle`, and its tests run in `make test`.
+
+- **Names.** The events of one entity are a *history*, not a stream, which in Istle is always input and output (ADR-007). The `:version` of an event is its place in the history, and its `:position` the one in the whole log, both from 1 on. So 0 stands for nothing yet, both when reading after an event and when expecting a version.
+- **Expected version.** `append-events` receives the version that the history must have, or `:any`. Another version gives `:wrong-version`, and nothing is written. That error waits until the events that made it wrong are on the disk, so that whoever tries again reads them.
+- **All or none.** Each call writes one record with all of its events, so a loss of power never leaves half of them.
+- **On the disk first.** `append-events` gives its answer only once its events are on the disk, and nobody reads an event before that. There is no faster and less safe mode. One fiber makes the trips to the disk, one at a time, and the events written during one share the next.
+- **A disk that fails.** After a failure, the store refuses new events until it is opened again, since what the disk has is not known (ADR-037). What was confirmed can still be read.
+- **The file.** A store is a directory with one log, named after the position of its first event in twenty digits, so that a log in several segments can come later without changing the format. All numbers are big-endian (ADR-038).
+  - The header has 24 bytes: `ISTLELOG`, the version of the format in 32 bits, now 1, the first position in 64, and the CRC-32C of these 20 bytes.
+  - A record starts with the bytes 245, `I`, `S`, `T`. The CRC-32C of the rest comes next, then the size of the body in 32 bits, and the body: the position and the version of its first event in 64 bits each, the time in 64, the history with its size in 16, the count of events in 32, and for each event its type, with its size in 16, and its data, with its size in 32.
+  - The byte 245 never appears in UTF-8, so a search for the next record rarely stops inside text.
+- **Opening.** The store locks the file, reads every record, and builds its index in memory. A damaged record with no whole one after it is what a loss of power leaves, and is cut off. With a whole one after it, or with a position or a version out of order, it gives `:damaged-log` and changes nothing.
+- **Following.** `follow-events` calls an action with each event, in the fiber that calls it, as `every` does with time (ADR-039). It reads from the log, never from a queue in memory.
+
+A server would let programs in other languages use the store, but can be written over the module. A channel for each follower would either grow without limit or let a slow follower hold back those that write.
+
+**Consequences.**
+
+- Opening takes as long as reading the whole log, and the index takes memory for every event.
+- A last record that was confirmed and damaged later is cut off without a word, because it cannot be told from one that was never complete.
+- A loss of power can write records that were on their way out of order, and leave a damaged one before a whole one. None of them was confirmed, but the store cannot know, and refuses to open until a person looks.
+- One fiber that appends one event at a time waits for the disk at each one. Programs write fast with many fibers, or with many events in a call.
+- An event of a fiber that was cancelled while it waited is still in the store.
+- A program that stops between an event and its confirmation does not know whether it was kept. The expected version makes trying again safe.
+- The store sees only its own program: the lock keeps any other one out, even to read.
+
 ## Open questions
 
 - [ ] The language's name. Decided: Istle, after a plant fibre (a nod to cooperative fibers); source files use the .ist extension and C symbols the istle_ prefix.

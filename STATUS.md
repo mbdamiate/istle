@@ -1,8 +1,8 @@
 # Status
 
-**Current phase:** none in progress. P33 Timers and waiting is done and merged.
+**Current phase:** none in progress. P34 Event store is done.
 
-**Next step:** choose the next phase with the user, from *Istle Ideas* or Windows, and draft it in *Istle Roadmap*. No phase is drafted yet. *An event store* now has everything that it depends on, except UUIDs, if its events use them.
+**Next step:** choose the next phase with the user, from *Istle Ideas* or Windows, and draft it in *Istle Roadmap*. No phase is drafted yet. P34 left two ideas about the language itself, *Faults from Istle code* and *Many fibers on one descriptor*, besides *More from the event store*.
 
 **Pending decisions:**
 

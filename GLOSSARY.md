@@ -176,6 +176,24 @@ _Avoid_: Delay, interval
 The moment when a **timeout** runs out.
 _Avoid_: Timer, expiry
 
+## Event store
+
+**Event**:
+Something that happened to an entity, kept forever once it is in an event store. It has a type and data, as a **buffer**.
+_Avoid_: Message, change, record
+
+**History**:
+The events of one entity in an event store, in the order in which they happened.
+_Avoid_: Event stream, aggregate, topic
+
+**Version**:
+The place of an event in its **history**, counted from 1. That of a **history** is the one of its last event, or 0 without any.
+_Avoid_: Revision, sequence number
+
+**Position**:
+The place of an event in the whole event store, counted from 1. In text and **buffers**, it is a place counted in bytes from 0 instead.
+_Avoid_: Offset, index
+
 ## Macros
 
 **Macro**:

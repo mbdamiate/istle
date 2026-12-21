@@ -1,0 +1,52 @@
+; A second program cannot open a store, until the first one ends without closing it (ADR-040).
+; The first argument is the istle executable, and the second, when it is there, the store.
+(use "../../../projects/event-store/event-store"
+  open-store close-store append-events read-history read-events follow-events)
+(use "../event-store/helpers"
+  log-of store-path event texts kind size-of delete-store read-log-bytes write-log-bytes)
+
+; The child says what happened, and waits for its input to end. The store has a global name, so that
+; it stays open meanwhile: a file closes when nothing refers to it anymore.
+(define child
+  (function ()
+    (do
+      (print (kind store))
+      (unless (error? store) (print (append-events store "ada" :any [(event "from the child")])))
+      (let (ended (read standard-input)) nil)
+      (exit 0))))
+
+; Reads this many lines, which can come in pieces.
+(define read-lines
+  (function (count stream)
+    (loop (received (buffer))
+      (let (lines (split (string received) "\n"))
+        (if (> (length lines) count)
+          (take count lines)
+          (again (buffer received (try (read stream)))))))))
+
+(define child? (= (length program-arguments) 2))
+(define path (if child? (get program-arguments 1) (store-path)))
+(define store (open-store path))
+(when child? (child))
+
+(define finish
+  (function (process)
+    (do (try (close (get process :input))) (wait-process (get process :process)))))
+(define begin
+  (function ()
+    (try (start-process (first program-arguments)
+           ["command-line/event-store.ist" (first program-arguments) path]))))
+
+(let (process (begin))
+  (print (read-lines 1 (get process :output)))
+  (print (finish process)))
+(try (close-store store))
+(let (process (begin))
+  (print (read-lines 2 (get process :output)))
+  (print (kind (open-store path)))
+  (try (stop-process (get process :process) :force))
+  (print (wait-process (get process :process))))
+(let (store (try (open-store path)))
+  (print (texts (read-events store 0 10)))
+  (try (close-store store)))
+(try (delete-store path))

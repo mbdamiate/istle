@@ -1,0 +1,462 @@
+; An event store: a log on disk that only grows, with a history of events for each entity. Istle
+; Event Store shows how to use it, and ADR-040 explains the format and what the store promises.
+;
+; Writing to a file never pauses the fiber, and waiting for the disk does. So append-events checks
+; the version, writes and updates the index with no other fiber in between, and only then waits.
+
+(export open-store close-store append-events read-history read-events follow-events)
+
+; --- The format on disk ---
+
+(define log-name "00000000000000000001.log")
+(define format-version 1)
+
+(define header-start [:name [:buffer 8] :format :unsigned-32 :first-position :unsigned-64])
+(define header [:start [:buffer 20] :checksum :unsigned-32])
+(define header-name (buffer "ISTLELOG"))
+(define header-size (binary-size header))
+
+; Every record starts with these bytes, which never appear in UTF-8, so that a search for the next
+; record after a damaged one is quick. The checksum covers the size and the body.
+(define marker (buffer 245 "IST"))
+(define frame [:marker [:buffer 4] :checksum :unsigned-32 :length :unsigned-32])
+(define frame-size (binary-size frame))
+(define covered-start 8)
+
+; A record holds the events of one call of append-events, so all of them are there or none is.
+(define body-format
+  [:position :unsigned-64
+   :version :unsigned-64
+   :time :integer-64
+   :history-length :unsigned-16
+   :history [:string :history-length]
+   :count :unsigned-32
+   :events [:repeat :count
+            [:record [:type-length :unsigned-16
+                      :type [:string :type-length]
+                      :data-length :unsigned-32
+                      :data [:buffer :data-length]]]]])
+
+(define header-bytes
+  (function ()
+    (let (start (binary-of header-start
+                  (table :name header-name :format format-version :first-position 1)))
+      (binary-of header (table :start start :checksum (checksum start))))))
+
+(define record-bytes
+  (function (body)
+    (let (bytes (binary-of body-format body)
+          size (binary-of [:length :unsigned-32] (table :length (length bytes))))
+      (buffer (binary-of frame (table :marker marker
+                                      :length (length bytes)
+                                      :checksum (checksum bytes (checksum size))))
+              bytes))))
+
+; --- Errors and faults ---
+
+; An error that nobody receives is a fault, which is what a wrong argument should be.
+(define refuse (function (message) (do (error :invalid-argument message) nil)))
+
+(define kind-of (function (problem) (get (error-data problem) :kind)))
+
+(define check-natural
+  (function (value message)
+    (unless (and (= (type-of value) :integer) (>= value 0)) (refuse message))))
+
+(define check-text
+  (function (value message)
+    (unless (and (= (type-of value) :string) (<= (length value) 65535)) (refuse message))))
+
+(define check-event
+  (function (event)
+    (do
+      (unless (= (type-of event) :table) (refuse "expected an event, as a table"))
+      (check-text (get event :type) "the :type of an event must be a string of up to 65535 bytes")
+      (unless (= (type-of (get event :data)) :buffer)
+        (refuse "the :data of an event must be a buffer")))))
+
+; --- Reading records ---
+
+; The record at a place of a file, with the :next place after it. Gives nil where there is no whole
+; record: one that is cut short or whose bytes changed.
+(define record-at
+  (function (file size place)
+    (if (> (+ place frame-size) size)
+      nil
+      (let (head (parse-binary frame (try (read-at file place frame-size)))
+            next (if (error? head) 0 (+ place frame-size (get head :length))))
+        (if (or (error? head) (not (= (get head :marker) marker)) (> next size))
+          nil
+          (let (bytes (try (read-at file (+ place covered-start) (- next place covered-start))))
+            (if (or (not bytes) (not (= (checksum bytes) (get head :checksum))))
+              nil
+              (let (body (parse-binary body-format bytes 4))
+                (if (error? body) nil (put body :next next))))))))))
+
+(define search-size 1048576)
+
+; Whether there is a whole record anywhere after a place.
+(define record-after?
+  (function (file size place)
+    (loop (from (+ place 1))
+      (let (bytes (try (read-at file from search-size))
+            found (if bytes (position-of bytes marker) nil))
+        (if found
+          (if (try (record-at file size (+ from found)))
+            true
+            (again (+ from found 1)))
+          (if (or (not bytes) (< (length bytes) search-size))
+            false
+            (again (+ from (- search-size (length marker) -1)))))))))
+
+; --- Opening ---
+
+(define damaged
+  (function (path place)
+    (error :damaged-log "the log is damaged before its end" (table :path path :offset place))))
+
+; The names of a new log reach the disk before its header does, so a log with a header has both.
+(define create-log
+  (function (directory file)
+    (do
+      (try (persist-directory (string directory "/..")))
+      (try (persist-directory directory))
+      (try (resize-file file 0))
+      (try (write-at file 0 (header-bytes)))
+      (persist-file file))))
+
+(define open-log
+  (function (path)
+    (let (file (open-file path :update))
+      (if (and (error? file) (= (kind-of file) :not-found))
+        (let (created (open-file path :create))
+          (do
+            (when (and (error? created) (not (= (kind-of created) :already-exists))) (try created))
+            (open-file path :update)))
+        file))))
+
+; Checks the header, and creates the log when it is new or its creation was cut short, which leaves
+; nothing after the header.
+(define check-header
+  (function (directory path file size)
+    (let (bytes (or (try (read-at file 0 header-size)) (buffer))
+          value (parse-binary header bytes)
+          whole (and (not (error? value))
+                     (= (checksum (get value :start)) (get value :checksum)))
+          start (if whole (parse-binary header-start (get value :start)) nil))
+      (if whole
+        (if (or (error? start) (not (= (get start :name) header-name)))
+          (damaged path 0)
+          (if (= (get start :format) format-version)
+            nil
+            (error :unknown-format "the log has a format of another version"
+                   (table :path path :format (get start :format)))))
+        (if (<= size header-size)
+          (create-log directory file)
+          (damaged path 0))))))
+
+; Reads every record and gives the index. A damaged record is cut off when no whole one comes after
+; it, since that is what a loss of power leaves; otherwise it is an error and nothing changes.
+(define read-log
+  (function (path file size)
+    (loop (place header-size places [] histories (table))
+      (if (= place size)
+        [place places histories]
+        (let (record (try (record-at file size place)))
+          (if record
+            (let (name (get record :history)
+                  positions (or (get histories name) [])
+                  count (length (get record :events)))
+              (if (and (> count 0)
+                       (= (get record :position) (+ (length places) 1))
+                       (= (get record :version) (+ (length positions) 1)))
+                (again (get record :next)
+                       (add-copies places place count)
+                       (put histories name (add-range positions (length places) count)))
+                (damaged path place)))
+            (if (try (record-after? file size place))
+              (damaged path place)
+              (do
+                (try (resize-file file place))
+                [place places histories]))))))))
+
+(define add-copies
+  (function (places place count)
+    (loop (places places left count)
+      (if (= left 0) places (again (append places place) (- left 1))))))
+
+(define add-range
+  (function (positions last count)
+    (loop (positions positions i 1)
+      (if (> i count) positions (again (append positions (+ last i)) (+ i 1))))))
+
+; A store is a table. Its cells hold:
+;   :end        where the next record goes
+;   :places     for each event, by its position, the place of its record in the file
+;   :histories  for each history, the positions of its events
+;   :persisted  how many events are on the disk, the only ones that can be read
+;   :persisting whether a fiber is taking events to the disk
+;   :problem    the error of the disk after which the store takes no more events, or nil
+;   :open       whether the store is open
+;   :change     a channel that is closed, and replaced, when any of the last four changes
+(define open-store
+  (function (path)
+    (do
+      (unless (= (type-of path) :string) (refuse "expected the path of the store, a string"))
+      (let (created (create-directory path))
+        (when (and (error? created) (not (= (kind-of created) :already-exists))) (try created)))
+      (let (log-path (string path "/" log-name)
+            file (try (open-log log-path)))
+        (do
+          (try (lock-file file))
+          (try (check-header path log-path file (get (try (file-details log-path)) :size)))
+          (let (index (try (read-log log-path file (get (try (file-details log-path)) :size))))
+            (do
+              ; A program that ended without a loss of power may leave records that never reached
+              ; the disk.
+              (try (persist-file file))
+              (table :file file
+                     :path log-path
+                     :end (cell (get index 0))
+                     :places (cell (get index 1))
+                     :histories (cell (get index 2))
+                     :persisted (cell (length (get index 1)))
+                     :persisting (cell false)
+                     :problem (cell nil)
+                     :open (cell true)
+                     :change (cell (channel))))))))))
+
+; --- State ---
+
+(define state (function (store name) (cell-value (get store name))))
+
+; Gives nil, not the value, which can be an error that nobody receives.
+(define set-state
+  (function (store name value)
+    (let (kept (set-cell (get store name) value)) nil)))
+
+; Gives a value of the store to a function and keeps what it gives. The cell lets go of the value
+; first, so that the function can change it in place.
+(define update-state
+  (function (store name change)
+    (let (cell (get store name)
+          value (cell-value cell))
+      (do (set-cell cell nil)
+          (set-cell cell (change value))))))
+
+(define check-store
+  (function (store)
+    (do
+      (unless (and (= (type-of store) :table) (has? store :histories)) (refuse "expected a store"))
+      (if (state store :open) nil (error :closed "the store is closed")))))
+
+(define announce
+  (function (store)
+    (let (change (state store :change))
+      (do (set-state store :change (channel))
+          (close change)))))
+
+(define wait-for-change
+  (function (store)
+    (let (closed (receive (state store :change))) nil)))
+
+(define positions-of
+  (function (store history)
+    (or (get (state store :histories) history) [])))
+
+; --- Writing ---
+
+; Takes the events to the disk until none is left on the way. Those written during a trip share the
+; next one, however many fibers wrote them.
+(define persist
+  (function (store)
+    (loop ()
+      (let (count (length (state store :places))
+            outcome (persist-file (get store :file)))
+        (do
+          (if (error? outcome)
+            (set-state store :problem outcome)
+            (set-state store :persisted count))
+          (if (or (error? outcome) (= count (length (state store :places))))
+            (do (set-state store :persisting false) (announce store))
+            (do (announce store) (again))))))))
+
+; Waits until an event is on the disk, and gives the problem if it will never be. The trips are in a
+; fiber of their own: cancelling one that appends must not keep others from seeing its events.
+(define confirm
+  (function (store position)
+    (do
+      (unless (or (<= position (state store :persisted)) (state store :persisting))
+        (set-state store :persisting true)
+        (start persist store))
+      (loop ()
+        (if (<= position (state store :persisted))
+          nil
+          (or (state store :problem)
+              (do (wait-for-change store) (again))))))))
+
+; Writes one record and adds it to the index. A record that did not fit is taken back, so that the
+; next one finds nothing after it.
+(define write-record
+  (function (store history version events)
+    (let (file (get store :file)
+          end (state store :end)
+          last (length (state store :places))
+          count (length events)
+          bytes (record-bytes (table :position (+ last 1)
+                                     :version (+ version 1)
+                                     :time (current-time)
+                                     :history history
+                                     :events events))
+          outcome (write-at file end bytes))
+      (if (error? outcome)
+        (let (cut (resize-file file end))
+          (do (when (error? cut)
+                (set-state store :problem cut)
+                (announce store))
+              outcome))
+        (do
+          (set-state store :end (+ end (length bytes)))
+          (update-state store :places (function (places) (add-copies places end count)))
+          (update-state store :histories
+            (function (histories)
+              (put histories history
+                   (add-range (or (get histories history) []) last count))))
+          nil)))))
+
+(define as-vector
+  (function (events)
+    (if (= (type-of events) :vector)
+      events
+      (if (= (type-of events) :list)
+        (reduce append [] events)
+        (refuse "expected the events in a list or a vector")))))
+
+(define append-events
+  (function (store history expected events)
+    (do
+      (try (check-store store))
+      (check-text history "the name of a history must be a string of up to 65535 bytes")
+      (unless (= expected :any)
+        (check-natural expected "the expected version must be an integer from 0 on, or :any"))
+      (let (events (as-vector events))
+        (do
+          (each check-event events)
+          (try (state store :problem))
+          (let (version (length (positions-of store history))
+                matches (or (= expected :any) (= expected version)))
+            (do
+              (when (and matches (not (empty? events)))
+                (try (write-record store history version events)))
+              ; Also when the version is another one: whoever gets that error reads the history
+              ; again, and must find there the events that it was missing.
+              (let (positions (positions-of store history)
+                    now (length positions))
+                (do
+                  (unless (empty? positions) (try (confirm store (get positions (- now 1)))))
+                  (if matches
+                    now
+                    (error :wrong-version "the history has another version"
+                           (table :history history :expected expected :version version))))))))))))
+
+; --- Reading ---
+
+; The events at some positions, given by a function from an index. The record read last is kept,
+; since the next event is often in it too.
+(define events-at
+  (function (store position-at from to)
+    (let (file (get store :file)
+          end (state store :end)
+          places (state store :places))
+      (loop (i from place -1 record nil events [])
+        (if (= i to)
+          events
+          (let (position (position-at i)
+                next-place (get places (- position 1))
+                record (if (= place next-place) record (try (record-at file end next-place))))
+            (if record
+              (let (index (- position (get record :position))
+                    event (get (get record :events) index))
+                (again (+ i 1) next-place record
+                       (append events
+                         (table :history (get record :history)
+                                :version (+ (get record :version) index)
+                                :position position
+                                :time (get record :time)
+                                :type (get event :type)
+                                :data (get event :data)))))
+              (damaged (get store :path) next-place))))))))
+
+(define check-range
+  (function (after limit)
+    (do
+      (check-natural after "expected an integer from 0 on, the last event already read")
+      (check-natural limit "the limit must be an integer from 0 on"))))
+
+; Where a range of up to the limit ends, without going past the end or a sum that does not fit.
+(define range-end
+  (function (after limit count)
+    (if (>= after count) after (if (< limit (- count after)) (+ after limit) count))))
+
+(define read-events
+  (function (store after limit)
+    (do
+      (try (check-store store))
+      (check-range after limit)
+      (events-at store (function (i) (+ i 1)) after
+                 (range-end after limit (state store :persisted))))))
+
+; How many events of a history can be read. Only the last ones can still be on their way to the
+; disk.
+(define readable
+  (function (store positions)
+    (let (persisted (state store :persisted))
+      (loop (count (length positions))
+        (if (or (= count 0) (<= (get positions (- count 1)) persisted))
+          count
+          (again (- count 1)))))))
+
+(define read-history
+  (function (store history after limit)
+    (do
+      (try (check-store store))
+      (check-text history "the name of a history must be a string of up to 65535 bytes")
+      (check-range after limit)
+      (let (positions (positions-of store history))
+        (events-at store (function (i) (get positions i)) after
+                   (range-end after limit (readable store positions)))))))
+
+(define follow-size 100)
+
+(define follow-events
+  (function (store after action)
+    (do
+      (try (check-store store))
+      (check-natural after "expected an integer from 0 on, the last event already read")
+      (unless (= (type-of action) :function) (refuse "expected a function that receives an event"))
+      (loop (after after)
+        (let (events (try (read-events store after follow-size)))
+          (if (empty? events)
+            (do
+              (try (state store :problem))
+              (wait-for-change store)
+              (again after))
+            (do
+              (try (each (function (event) (do (try (check-store store)) (action event))) events))
+              (again (+ after (length events))))))))))
+
+; --- Closing ---
+
+; Takes no more events, waits for those on their way to the disk, and closes the file, which gives
+; up its lock.
+(define close-store
+  (function (store)
+    (if (error? (check-store store))
+      nil
+      (do
+        (set-state store :open false)
+        (announce store)
+        (loop ()
+          (if (state store :persisting)
+            (do (wait-for-change store) (again))
+            (close (get store :file))))))))

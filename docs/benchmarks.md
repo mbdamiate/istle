@@ -14,6 +14,7 @@ Each program in `tests/bench/` exercises one part of the runtime and prints a re
 | `text.ist` | Joining 50,000 lines into a buffer, one at a time, and splitting the text back into lines and fields |
 | `json.ist` | Writing a document of 20,000 tables as JSON and reading it back, ten times |
 | `fibers.ist` | 500,000 values that pass through three channels and two fibers, which pause at every one |
+| `event-store.ist` | An event store (ADR-040) that 1,000 fibers write 20,000 events to, one at a time, which is then opened again and read twice |
 
 ## Results
 
@@ -29,6 +30,21 @@ Each program in `tests/bench/` exercises one part of the runtime and prints a re
 | `text.ist` | 0.045 s | 0.045 s | 10.3 MB | 0.9 µs per line joined, split and counted; it grows linearly |
 
 The times vary by a fifth or more from one hour to the next on this machine, so the comparisons below run the versions one after the other, alternating at each run.
+
+## The event store
+
+`make bench`, on December 21, 2026, after P34, on the same machine with macOS 27.3: `event-store.ist` takes 0.563 s, with 12.8 MB. Given an argument, the program shows how long each part takes. The same parts with ten times the events take ten times as long:
+
+| Part | 20,000 events | 200,000 events | Per event |
+| --- | --- | --- | --- |
+| Writing, by 1,000 fibers, one event in each call | 0.25 s | 2.7 s | 13 µs |
+| Opening the store | 0.11 s | 1.1 s | 5 µs |
+| Reading each history | 0.10 s | 0.9 s | 5 µs |
+| Reading the whole log | 0.09 s | 0.9 s | 5 µs |
+
+- A single fiber that appends one event at a time takes 2.8 ms for each, almost all of it waiting for the disk. A single call with 100,000 events takes 0.15 s.
+- Much of the time goes to the system: reaching the disk, writing and reading, with one write and two reads for each record. Nothing in the module stands out as worth writing in C.
+- At first, each fiber waited for the disk by itself, and `event-store.ist` took 0.688 s. A profile showed that fibers waiting for the same descriptor walk through each other, so now a single fiber reaches the disk and tells the others.
 
 ## What P28 changed
 

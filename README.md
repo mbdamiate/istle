@@ -115,6 +115,7 @@ To learn Istle:
 
 - [Istle Tutorial](docs/tutorial.md): learn the core of the language and how to think in functions, chapter by chapter
 - [Istle Reference](docs/reference.md): every special form and built-in function
+- [Istle Event Store](docs/event-store.md): a database of events written in Istle, as a module
 - [Glossary](GLOSSARY.md): language and runtime terms
 
 To develop Istle:

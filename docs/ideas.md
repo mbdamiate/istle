@@ -38,6 +38,10 @@ Tables with a fixed set of fields and the name of a type, for data with a known 
 
 Strings that document a definition, which the REPL and the language server show.
 
+### Faults from Istle code
+
+A form that ends the program with a message, for a function that receives a wrong argument. Today a module discards an error on purpose, and the message of the fault says `uncaught error` and points to the module first, as in the event store of ADR-040. Related to assertions and contracts.
+
 ### Assertions
 
 An `assert` form that faults with the form that was false, so that a program states what it expects.
@@ -135,6 +139,10 @@ Keeping the hash of a string as a key, so that tables do not compute it again (A
 ### Tail calls from plugins
 
 Letting a function in C go on in a function in Istle without growing the stack (ADR-012).
+
+### Many fibers on one descriptor
+
+A fiber that waits for a descriptor walks through all the others that wait for it, so a thousand fibers that call `persist-file` on one file take a million steps. The event store of ADR-040 avoids it with a single fiber that reaches the disk.
 
 ### Priorities of fibers
 
@@ -516,9 +524,9 @@ Clients and bots for IRC or Matrix, with a fiber for each connection.
 
 A server in the spirit of Redis, with fibers and channels, to measure Istle on a real load.
 
-### An event store
+### More from the event store
 
-A database of events for applications with event sourcing and event-driven architecture: a log that only grows, kept in segments, with a stream of events for each entity, writes that check the version they expect, reads from a position, and subscriptions over channels (ADR-025). Projections and snapshots would build state from events, and keep the history of any moment. Later, followers would copy the log of a leader, and Raft would choose the leader and confirm each write on most nodes. Its logic would be written in Istle, and only what measurements show to be slow in C, such as writing the log, encoding events and the index. It depends on *Identifiers and fast hashes* only if events have UUIDs, builds on the durable files of ADR-037, the binary data and checksums of ADR-038, the limits of time and cancelling of fibers of ADR-035, and the timers and `receive-any` of ADR-039, and could use *Files mapped in memory*, *Compression* and *Fibers across processes*.
+What P34 left out of the event store (ADR-040): several segments, so that old events can be deleted or moved away, an index on disk, so that a large store opens at once, projections and snapshots that the store manages, reading a store that another program has open, following only some histories, events with UUIDs, compression, and a tool that looks at a damaged log and mends it. A server over the *Istle Event Store* would let other programs use it. Later, followers would copy the log of a leader, and Raft would choose the leader and confirm each write on most nodes. It could use *Files mapped in memory*, *Compression*, *Identifiers and fast hashes* and *Fibers across processes*.
 
 ### A queue of jobs
 
@@ -614,7 +622,7 @@ Applying changes to a database in order, over SQLite.
 
 ### A vault
 
-A server of secrets in the spirit of HashiCorp Vault, over the HTTP plugin (ADR-028), with a fiber for each connection. Secrets would be encrypted at rest under a master key, which an operator gives to unseal the vault after it starts, and which sealing forgets again. Each secret would keep its versions, could have a time to live after which it is gone, and every read and write would go to an audit log that only grows. It depends on *Cryptography*, builds on the durable files of ADR-037, and could keep its log in *An event store*.
+A server of secrets in the spirit of HashiCorp Vault, over the HTTP plugin (ADR-028), with a fiber for each connection. Secrets would be encrypted at rest under a master key, which an operator gives to unseal the vault after it starts, and which sealing forgets again. Each secret would keep its versions, could have a time to live after which it is gone, and every read and write would go to an audit log that only grows. It depends on *Cryptography*, builds on the durable files of ADR-037, and could keep its log in *Istle Event Store*.
 
 ### A manager of scopes and credentials
 

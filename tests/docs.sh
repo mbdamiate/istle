@@ -16,11 +16,15 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 count=0
 failures=0
 
-for document in README.md docs/reference.md docs/tutorial.md; do
+for document in README.md docs/reference.md docs/tutorial.md docs/event-store.md; do
     [ -f "$root/$document" ] || continue
     name=$(basename "$document" .md)
     rm -rf "${output:?}/$name"
     mkdir -p "$output/$name"
+    # A module that the examples of a document use, copied as its reader would.
+    if [ -d "$root/projects/$name" ]; then
+        cp -R "$root/projects/$name" "$output/$name/$name" || exit 1
+    fi
     # Writes <line>.ist and <line>.expected for each example, named after the line of its code.
     awk -v directory="$output/$name" '
         function finish_code() { code_end = NR; state = "after" }

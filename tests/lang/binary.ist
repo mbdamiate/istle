@@ -4,7 +4,8 @@
 (define covered [:length :unsigned-32 :body [:string :length]])
 (define record [:checksum :unsigned-32 :length :unsigned-32 :body [:string :length]])
 
-(define path "events.log")
+; Another run of the tests can be going on in this directory.
+(define path (string "events-" (text-of (random-integer 0 1000000000000)) ".log"))
 
 ; The checksum covers the size too, so that a damaged size is noticed.
 (define record-bytes

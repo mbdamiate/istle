@@ -217,6 +217,7 @@ istle_status core_fault(istle_context *context, const char *format, ...) {
     set_fault(context, format, arguments);
     va_end(arguments);
     context->fault_located = false;
+    context->fault_at_caller = false;
     return ISTLE_FAULT;
 }
 

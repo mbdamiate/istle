@@ -19,11 +19,6 @@
       latest 253402387199999
       weekdays [:monday :tuesday :wednesday :thursday :friday :saturday :sunday]
 
-      ; A defect of the program that calls these functions: an error that nobody receives ends it.
-      fault
-      (function (message)
-        (do (error :invalid-date message) nil))
-
       ; Division and remainder rounded down, also for negative numbers.
       floor-quotient
       (function (a b)

@@ -54,26 +54,25 @@
 
 ; --- Errors and faults ---
 
-; An error that nobody receives is a fault, which is what a wrong argument should be.
-(define refuse (function (message) (do (error :invalid-argument message) nil)))
+; A wrong argument is a fault, which points to the program that gave it.
 
 (define kind-of (function (problem) (get (error-data problem) :kind)))
 
 (define check-natural
   (function (value message)
-    (unless (and (= (type-of value) :integer) (>= value 0)) (refuse message))))
+    (unless (and (= (type-of value) :integer) (>= value 0)) (fault message))))
 
 (define check-text
   (function (value message)
-    (unless (and (= (type-of value) :string) (<= (length value) 65535)) (refuse message))))
+    (unless (and (= (type-of value) :string) (<= (length value) 65535)) (fault message))))
 
 (define check-event
   (function (event)
     (do
-      (unless (= (type-of event) :table) (refuse "expected an event, as a table"))
+      (unless (= (type-of event) :table) (fault "expected an event, as a table"))
       (check-text (get event :type) "the :type of an event must be a string of up to 65535 bytes")
       (unless (= (type-of (get event :data)) :buffer)
-        (refuse "the :data of an event must be a buffer")))))
+        (fault "the :data of an event must be a buffer")))))
 
 ; --- Reading records ---
 
@@ -202,7 +201,7 @@
 (define open-store
   (function (path)
     (do
-      (unless (= (type-of path) :string) (refuse "expected the path of the store, a string"))
+      (unless (= (type-of path) :string) (fault "expected the path of the store, a string"))
       (let (created (create-directory path))
         (when (and (error? created) (not (= (kind-of created) :already-exists))) (try created)))
       (let (log-path (string path "/" log-name)
@@ -247,7 +246,7 @@
 (define check-store
   (function (store)
     (do
-      (unless (and (= (type-of store) :table) (has? store :histories)) (refuse "expected a store"))
+      (unless (and (= (type-of store) :table) (has? store :histories)) (fault "expected a store"))
       (if (state store :open) nil (error :closed "the store is closed")))))
 
 (define announce
@@ -330,7 +329,7 @@
       events
       (if (= (type-of events) :list)
         (reduce append [] events)
-        (refuse "expected the events in a list or a vector")))))
+        (fault "expected the events in a list or a vector")))))
 
 (define append-events
   (function (store history expected events)
@@ -433,7 +432,7 @@
     (do
       (try (check-store store))
       (check-natural after "expected an integer from 0 on, the last event already read")
-      (unless (= (type-of action) :function) (refuse "expected a function that receives an event"))
+      (unless (= (type-of action) :function) (fault "expected a function that receives an event"))
       (loop (after after)
         (let (events (try (read-events store after follow-size)))
           (if (empty? events)

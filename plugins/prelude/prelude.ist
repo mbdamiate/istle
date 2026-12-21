@@ -28,6 +28,25 @@
   (macro (condition (rest body))
     (template (if (unquote condition) nil (do (unquote-splicing body))))))
 
+; The code holds the functions themselves, so a name of the caller cannot get in the way. An error
+; counts as true, but a condition that gives one was not met either. Only this macro needs text-of,
+; so the prelude loads without the plugin of text.
+(define assert
+  (macro (condition (rest message))
+    (if (empty? (rest message))
+      (let (text (if (empty? message)
+                   (string "assertion failed: " (text-of condition))
+                   (first message)))
+        (template
+          (let (value (unquote condition))
+            (if (if value ((unquote error?) value) true)
+              ((unquote fault)
+                (if value
+                  ((unquote string) (unquote text) ": got " ((unquote text-of) value))
+                  (unquote text))
+                :here)))))
+      (error :invalid-form "assert: expected a condition and at most one message"))))
+
 (define not (function (value) (if value false true)))
 (define > (function (a b) (< b a)))
 (define <= (function (a b) (if (< b a) false true)))

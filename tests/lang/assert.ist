@@ -1,0 +1,7 @@
+; An assertion that holds gives nil, and an error does not count as one that does.
+
+(define load (function (path) (error :not-found "no such file")))
+
+(print (assert (= (+ 1 2) 3) "adding"))
+(assert (error? (load "a")))
+(assert (load "a") "loading")

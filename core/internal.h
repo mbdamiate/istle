@@ -366,6 +366,7 @@ struct activation {
     const struct node *at;
     struct position caller;   /* where code without positions was called from, if at is such code */
     struct position call;     /* of the call of the function that it runs, if running */
+    struct position entry;    /* the latest call from another source that a tail call replaced */
     const struct node *next;  /* the inner expression in progress, if it is one of many */
     struct frame *scope;      /* owned */
     struct function *running; /* owned; keeps the code under evaluation alive */
@@ -559,6 +560,7 @@ struct istle_context {
     struct plugin *declared; /* the one whose init function is running; NULL until it declares */
     char *fault;             /* the message; NULL when there is none */
     bool fault_located;
+    bool fault_at_caller; /* whether a fault of a module points to the code that called it */
 
     struct fiber *fibers;     /* every one that still exists */
     struct fiber *current;    /* the one running; NULL outside any */
@@ -957,6 +959,9 @@ void core_prepare_argument(struct fiber *fiber, struct value argument);
 /* Runs a fiber until it pauses, ends or faults, which its state tells. */
 void core_step(istle_context *context, struct fiber *fiber);
 
+/* Keeps, for a tail call from this position, where the code of its source was called from. */
+void core_replace_position(struct activation *activation, struct position call);
+
 /* Of the innermost expression in progress that has one. */
 struct position core_fiber_position(const struct fiber *fiber);
 
@@ -1095,6 +1100,9 @@ struct node *core_rename(istle_context *context, const struct node *at);
 /* Carry out use and export, written at the top level of the source with this name, if any. */
 istle_status core_use(istle_context *context, const struct symbol *source, const struct node *at);
 istle_status core_export(istle_context *context, const struct node *at);
+
+/* Whether a source is that of a module. */
+bool core_is_module(const istle_context *context, const struct symbol *source);
 
 void core_modules_destroy(istle_context *context);
 

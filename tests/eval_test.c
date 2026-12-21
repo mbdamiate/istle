@@ -303,6 +303,22 @@ static void test_errors(void) {
                 "error"));
 }
 
+static void test_fault(void) {
+    CHECK(gives("(fault \"no\")", "t:1:1: no"));
+    CHECK(gives("(fault \"no\" :here)", "t:1:1: no"));
+    CHECK(gives("(define f (function () (fault \"\") 1)) (f)", "t:1:24: "));
+    CHECK(gives(
+        "(define f (function (x) (if x (fault (string \"100%s \" x)) 1))) [(f nil) (f \"é\")]",
+        "t:1:31: 100%s é"));
+    CHECK(gives("(try (fault \"no\"))", "t:1:6: no"));
+    CHECK(gives("(wait (start fault \"no\"))", "t:1:7: no"));
+    CHECK(gives("(fault)", "t:1:1: fault: expected 1 or 2 arguments, got 0"));
+    CHECK(gives("(fault \"a\" :here 1)", "t:1:1: fault: expected 1 or 2 arguments, got 3"));
+    CHECK(gives("(fault :no)", "t:1:1: fault: expected a string, got a keyword"));
+    CHECK(gives("(fault \"a\" 1)", "t:1:1: fault: expected a keyword, got an integer"));
+    CHECK(gives("(fault \"a\" :there)", "t:1:1: fault: expected :here, got :there"));
+}
+
 #define FAIL "(define fail (function () (error :a \"b\"))) "
 
 static void test_try(void) {
@@ -422,6 +438,7 @@ int main(void) {
     RUN(test_overflow);
     RUN(test_depth);
     RUN(test_errors);
+    RUN(test_fault);
     RUN(test_try);
     RUN(test_discarded_errors);
     RUN(test_callers);

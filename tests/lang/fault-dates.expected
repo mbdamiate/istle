@@ -1,2 +1,2 @@
-fault-dates.ist:3:8: uncaught error: (error :invalid-date "time-of: the :month must be an integer from 1 to 12, not 13")
+fault-dates.ist:3:8: time-of: the :month must be an integer from 1 to 12, not 13
 exit status 1

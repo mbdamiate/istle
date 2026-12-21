@@ -447,6 +447,26 @@ static istle_status error_data(istle_context *context, size_t count, struct valu
     return ISTLE_OK;
 }
 
+/* A module that refuses what it was given means the code that called it, unless it says :here. */
+static istle_status fault(istle_context *context, size_t count, struct value *arguments,
+                          struct value *result) {
+    (void)result;
+    if (count != 1 && count != 2) {
+        return core_fault(context, "fault: expected 1 or 2 arguments, got %zu", count);
+    }
+    if (core_check_value_type(context, "fault", arguments[0], ISTLE_STRING) != ISTLE_OK ||
+        (count == 2 &&
+         core_check_value_type(context, "fault", arguments[1], ISTLE_KEYWORD) != ISTLE_OK)) {
+        return ISTLE_FAULT;
+    }
+    if (count == 2 && strcmp(arguments[1].as.symbol->name, "here") != 0) {
+        return core_fault(context, "fault: expected :here, got :%s", arguments[1].as.symbol->name);
+    }
+    core_fault(context, "%s", arguments[0].as.string->bytes);
+    context->fault_at_caller = count == 1;
+    return ISTLE_FAULT;
+}
+
 /* --- Strings and buffers --- */
 
 /*
@@ -1036,6 +1056,7 @@ void core_register_builtins(istle_context *context) {
         {"error", error},
         {"error?", is_error},
         {"error-data", error_data},
+        {"fault", fault},
         {"buffer", buffer},
         {"string", string},
     };

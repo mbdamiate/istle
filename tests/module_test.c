@@ -240,6 +240,50 @@ static void test_faults(void) {
     istle_context_destroy(context);
 }
 
+/* A fault that a module gives on purpose points to whoever called the module (ADR-041). */
+static void test_faults_on_purpose(void) {
+    static const char *const files[] = {
+        "m.ist",
+        "(export half tail deep own run spawn refuse name)\n"
+        "(define check (function (n) (if (= (type-of n) :integer) nil (fault \"bad\"))))\n"
+        "(define half (function (n) (check n) (quotient n 2)))\n"
+        "(define tail (function (n) (check n)))\n"
+        "(define deep (function (n) (tail (half n)) 1))\n"
+        "(define own (function () (fault \"own\" :here) 1))\n"
+        "(define run (function (action) (action) 1))\n"
+        "(define spawn (function () (wait (start check nil))))\n"
+        "(define refuse (macro () (fault \"refused\")))\n"
+        "(define name (function () (quote (half [check]))))",
+        "between.ist",
+        "(export pass) (use \"m\" tail)\n(define pass (function (n) (tail n)))",
+        "top.ist",
+        "(use \"m\" half)\n(half nil)",
+        NULL,
+    };
+#define USE "(use \"m\" half tail deep own run spawn refuse name)\n"
+    CHECK(runs(files, "main.ist", USE "(half nil)", "main.ist:2:1: bad"));
+    CHECK(runs(files, "main.ist", USE "[(tail nil)]", "main.ist:2:2: bad"));
+    CHECK(runs(files, "main.ist", USE "(tail nil)", "main.ist:2:1: bad"));
+    CHECK(runs(files, "main.ist", USE "(deep nil)", "main.ist:2:1: bad"));
+    CHECK(runs(files, "main.ist", USE "((function () (tail nil)))", "main.ist:2:15: bad"));
+    CHECK(runs(files, "main.ist", USE "((function () (tail nil) 1))", "main.ist:2:15: bad"));
+    CHECK(runs(files, "main.ist", USE "(own)", "m.ist:6:26: own"));
+    /* A function of the program that the module calls is not the module. */
+    CHECK(
+        runs(files, "main.ist", USE "(run (function () (fault \"mine\")))", "main.ist:2:19: mine"));
+    CHECK(runs(files, "main.ist", USE "(run (function () (tail nil) 1))", "main.ist:2:19: bad"));
+    /* Nobody outside called the fiber that the module started. */
+    CHECK(runs(files, "main.ist", USE "(spawn)", "m.ist:2:62: bad"));
+    CHECK(runs(files, "main.ist", USE "(wait (start tail nil))", "main.ist:2:7: bad"));
+    CHECK(runs(files, "main.ist", USE "(refuse)", "main.ist:2:1: refused"));
+    /* Another module that calls it is outside too. */
+    CHECK(runs(files, "main.ist", "(use \"between\" pass) (pass nil)", "between.ist:2:28: bad"));
+    CHECK(runs(files, "main.ist", "(use \"top\")", "top.ist:2:1: bad"));
+    /* Private names are written as the source writes them. */
+    CHECK(runs(files, "main.ist", USE "(name)", "(half [check])"));
+#undef USE
+}
+
 /* A module that faulted is read again the next time something uses it. */
 static void test_retry(void) {
     static const char *const files[] = {
@@ -263,6 +307,7 @@ int main(void) {
     RUN(test_once);
     RUN(test_names);
     RUN(test_faults);
+    RUN(test_faults_on_purpose);
     RUN(test_retry);
     return test_report("module");
 }

@@ -1,0 +1,10 @@
+; Refuses what it is given, and checks itself.
+
+(export half count-down)
+
+(define check (function (n) (unless (= (type-of n) :integer) (fault "half: expected an integer"))))
+(define half (function (n) (check n) (quotient n 2)))
+(define count-down
+  (function (n)
+    (assert (>= n 0))
+    (if (= n 0) :done (count-down (- n 2)))))

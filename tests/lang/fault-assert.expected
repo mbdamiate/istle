@@ -1,0 +1,4 @@
+:done
+modules/refusing.ist:9:5: in macro assert: assertion failed: (>= n 0)
+  in count-down, called at modules/refusing.ist:10:23
+exit status 1

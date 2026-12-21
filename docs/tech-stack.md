@@ -2,6 +2,7 @@
 
 | Tool | Choice |
 | --- | --- |
+| Systems | Linux, on x86_64 and arm64, and macOS. WSL counts as Linux; Windows itself is not supported |
 | Language | C11; no dependencies in `core/` beyond the C standard library |
 | Compilers | clang on macOS (Apple clang 21 locally), clang and gcc on Linux |
 | Build | One `Makefile`, compatible with GNU Make 3.81, the version macOS ships |
@@ -170,7 +171,3 @@ Apple clang's AddressSanitizer does not detect leaks, so only the Linux targets 
 GitHub hosts the repository and reviews, and `ci/report.sh` reports to it through `ci/github.sh`. Its Actions run CI in `.github/workflows/ci.yml`, which only calls the targets above and keeps `build/ci/` as an artifact: `make ci-linux-x86_64` on `ubuntu-latest`, on each pull request and each push to `main`, and by hand with `gh workflow run CI --ref <branch>`. The repository is public, so its standard runners cost nothing. No job runs macOS there: its runners took long to start, ran `macos-latest` on Apple silicon until GitHub found none four times in a row in December 2026, and then `macos-15-intel`; the local runner of the Mac runs `ci-macos-arm64` instead.
 
 Another host needs only its own version of the workflow and of `ci/github.sh`.
-
-## Open items
-
-- [ ] Windows support.

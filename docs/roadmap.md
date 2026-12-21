@@ -45,6 +45,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P32 Names in full | P31, ADR-002 and ADR-009 revised | **Done (2026-12-20)** |
 | P33 Timers and waiting | P32, ADR-039 | **Done (2026-12-21)** |
 | P34 Event store | P33, ADR-040 | **Done (2026-12-21)** |
+| P35 Faults and assertions | P34, ADR-041 | **Done (2026-12-21)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -644,6 +645,30 @@ No test cuts the power: they check that the system is asked, and what happens wh
 
 No test cuts the power: they cut and change the file, and replace the function that reaches the disk by one that waits or fails.
 
+## P35 Faults and assertions
+
+**Goal:** code in Istle can end the program with a message that points to who is wrong, and state what it takes for granted (ADR-041).
+
+**Scope:**
+
+- `fault`, in the core, which in a module points to the code that called the module, or to itself with `:here`.
+- `assert`, a macro of the prelude.
+- The event store and the plugins `dates` and `http` use `fault` where they discarded an error on purpose.
+- Private names of modules are written without their number.
+- `include/istle.h` does not change, and the ABI stays at 3.
+- Windows leaves the documents: Istle supports Linux, WSL included, and macOS.
+- Left out: contracts, a way to run tests, and intercepting faults.
+
+**Done when:**
+
+- A wrong argument given to the event store points to the program, and says nothing of the module.
+- The place in the program is right when the calls in between are tail calls, on both evaluators.
+- An assertion fails with an error, evaluates its condition once, and is not confused by the names of the caller.
+- `make stress`, `make fuzz` and `make tidy` pass, the fuzzer with cases for `fault` and `assert`.
+- No program in `make bench` is slower.
+
+`fibers.ist` is 1% slower, and the others take the same time.
+
 ## Draft phases
 
-None yet. Windows, an open item of *Istle Tech Stack*, can be taken up at any time.
+None yet.

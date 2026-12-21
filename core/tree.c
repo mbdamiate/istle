@@ -437,7 +437,7 @@ static enum step call(struct evaluator *evaluator) {
     leave_loop(activation);
     struct frame *previous_scope = activation->scope;
     struct function *previous_running = activation->running;
-    activation->call = core_fiber_position(fiber);
+    core_replace_position(activation, core_fiber_position(fiber));
     activation->scope = scope;
     activation->running = function;
     activation->place = INSIDE_FUNCTION;

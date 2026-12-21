@@ -6,6 +6,7 @@
 /* Covers plugins/prelude/ and code without a name, which the prelude is. */
 
 istle_init istle_prelude_init;
+istle_init istle_text_init;
 
 /* Evaluates the source and compares the last value, as text, or the message of the fault. */
 static bool gives(istle_context *context, const char *name, const char *source,
@@ -60,6 +61,37 @@ static void test_left_out(void) {
     istle_context_destroy(context);
 }
 
+static void test_assert(void) {
+    istle_context *context = istle_context_create(NULL);
+    CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
+    CHECK(istle_plugin_load(context, istle_text_init) == ISTLE_OK);
+    CHECK(gives(context, "t", "[(assert true) (assert 0) (assert (= 1 1) (first 1))]",
+                "[nil nil nil]"));
+    CHECK(gives(context, "t", "(assert (= 1\n 2))",
+                "t:1:1: in macro assert: assertion failed: (= 1 2)"));
+    CHECK(gives(context, "t", "[(assert nil)]", "t:1:2: in macro assert: assertion failed: nil"));
+    CHECK(gives(context, "t", "(assert false (string \"a\" \"b\"))", "t:1:1: in macro assert: ab"));
+    /* An error is not what the condition asked for, unless it asks for one. */
+    CHECK(
+        gives(context, "t", "(assert (error :a \"b\"))",
+              "t:1:1: in macro assert: assertion failed: (error :a \"b\"): got (error :a \"b\")"));
+    CHECK(gives(context, "t", "(assert (error :a \"b\") \"saving\")",
+                "t:1:1: in macro assert: saving: got (error :a \"b\")"));
+    CHECK(gives(context, "t", "(assert (error? (error :a \"b\")))", "nil"));
+    /* It evaluates the condition once, and the names of the caller do not get in the way. */
+    CHECK(gives(context, "t",
+                "(define c (cell 0)) (assert (do (set-cell c (+ (cell-value c) 1)) true)) "
+                "(cell-value c)",
+                "1"));
+    CHECK(gives(context, "t", "(let (fault 1 value 2 error? 3 string 4) (assert (= value 3)))",
+                "t:1:42: in macro assert: assertion failed: (= value 3)"));
+    CHECK(gives(context, "t", "(assert)", "t:1:1: assert: expected at least 1 argument, got 0"));
+    CHECK(gives(context, "t", "(assert 1 2 3)",
+                "t:1:1: in macro assert: uncaught error: (error :invalid-form "
+                "\"assert: expected a condition and at most one message\")"));
+    istle_context_destroy(context);
+}
+
 static void test_redefinition(void) {
     istle_context *context = istle_context_create(NULL);
     CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
@@ -90,6 +122,7 @@ int main(void) {
     RUN(test_faults);
     RUN(test_expansion);
     RUN(test_left_out);
+    RUN(test_assert);
     RUN(test_redefinition);
     RUN(test_code_without_a_name);
     return test_report("prelude");

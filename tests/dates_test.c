@@ -161,41 +161,41 @@ static void test_tables(void) {
 static void test_faults(void) {
     istle_context *context = create_context();
     CHECK(gives(context, "(time-of (table :year 2026 :month 2 :day 29))",
-                "t:1:1: uncaught error: (error :invalid-date \"time-of: the day 29 does not "
-                "exist in the month 2 of 2026\")"));
+                "t:1:1: time-of: the day 29 does not "
+                "exist in the month 2 of 2026"));
     CHECK(gives(context, "(time-of (table :year 2026 :month 13 :day 1))",
-                "t:1:1: uncaught error: (error :invalid-date \"time-of: the :month must be an "
-                "integer from 1 to 12, not 13\")"));
+                "t:1:1: time-of: the :month must be an "
+                "integer from 1 to 12, not 13"));
     CHECK(gives(context, "(time-of (table :month 1 :day 1))",
-                "t:1:1: uncaught error: (error :invalid-date \"time-of: the :year must be an "
-                "integer from 0 to 9999, not nil\")"));
+                "t:1:1: time-of: the :year must be an "
+                "integer from 0 to 9999, not nil"));
     CHECK(gives(context, "(time-of (table :year 2026 :month 1 :day 1 :hour 1.5))",
-                "t:1:1: uncaught error: (error :invalid-date \"time-of: the :hour must be an "
-                "integer from 0 to 23, not 1.5\")"));
+                "t:1:1: time-of: the :hour must be an "
+                "integer from 0 to 23, not 1.5"));
     CHECK(gives(context, "(time-of (table :year 2026 :month 1 :day 1 :offset 1440))",
-                "t:1:1: uncaught error: (error :invalid-date \"time-of: the :offset must be an "
-                "integer from -1439 to 1439, not 1440\")"));
+                "t:1:1: time-of: the :offset must be an "
+                "integer from -1439 to 1439, not 1440"));
     CHECK(gives(context, "(time-of 0)",
-                "t:1:1: uncaught error: (error :invalid-date \"time-of: expected a table or a "
-                "string, not 0\")"));
+                "t:1:1: time-of: expected a table or a "
+                "string, not 0"));
     CHECK(gives(context, "(date-of 0 -1440)",
-                "t:1:1: uncaught error: (error :invalid-date \"date-of: the :offset must be an "
-                "integer from -1439 to 1439, not -1440\")"));
+                "t:1:1: date-of: the :offset must be an "
+                "integer from -1439 to 1439, not -1440"));
     CHECK(gives(context, "(date-text 0 0 0)",
-                "t:1:1: uncaught error: (error :invalid-date \"date-text: expected a time and "
-                "perhaps an offset\")"));
+                "t:1:1: date-text: expected a time and "
+                "perhaps an offset"));
     CHECK(gives(context, "(date-of 1.5)",
-                "t:1:1: uncaught error: (error :invalid-date \"date-of: expected a time from the "
-                "year 0 to 9999, not 1.5\")"));
+                "t:1:1: date-of: expected a time from the "
+                "year 0 to 9999, not 1.5"));
     CHECK(gives(context, "(date-of 9223372036854775807)",
-                "t:1:1: uncaught error: (error :invalid-date \"date-of: expected a time from the "
-                "year 0 to 9999, not 9223372036854775807\")"));
+                "t:1:1: date-of: expected a time from the "
+                "year 0 to 9999, not 9223372036854775807"));
     CHECK(gives(context, "(date-text -62167219200000 -1)",
-                "t:1:1: uncaught error: (error :invalid-date \"date-text: the time "
-                "-62167219200000 at the offset -1 falls outside the years from 0 to 9999\")"));
+                "t:1:1: date-text: the time "
+                "-62167219200000 at the offset -1 falls outside the years from 0 to 9999"));
     CHECK(gives(context, "(date-of 253402300800000)",
-                "t:1:1: uncaught error: (error :invalid-date \"date-of: the time 253402300800000 "
-                "at the offset 0 falls outside the years from 0 to 9999\")"));
+                "t:1:1: date-of: the time 253402300800000 "
+                "at the offset 0 falls outside the years from 0 to 9999"));
     istle_context_destroy(context);
 }
 

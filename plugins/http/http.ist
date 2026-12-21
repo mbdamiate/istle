@@ -227,11 +227,11 @@
 
       server-reserved (table "content-length" true "transfer-encoding" true "connection" true)
 
-      ; Gives nil if the handler gave a response that the plugin can write, or else an error.
+      ; Faults unless the handler gave a response that the plugin can write.
       check-response
       (function (response)
         (let (invalid (function (message)
-                        (error :invalid-response (string "serve-http: " message))))
+                        (fault (string "serve-http: " message))))
           (if (not (= (type-of response) :table))
             (invalid (string "the handler gave " (text-of (type-of response)) ", not a table"))
             (let (status (get response :status)
@@ -315,12 +315,11 @@
           (if (error? response)
             (error :handler-failed "the handler gave an error")
             (do
-              (try (check-response response))
+              (check-response response)
               (try (write-all connection (encode-response response keep-open (= method "HEAD"))))
               (if keep-open (get body 1) nil)))))
 
-      ; Answers the requests of a connection until it closes. Gives nil, or an error that the
-      ; handler caused, which then has nobody to receive it and ends the program.
+      ; Answers the requests of a connection until it closes, and gives nil.
       serve-stream
       (function (connection handler limit address)
         (let (outcome (loop (received (buffer))
@@ -332,17 +331,19 @@
                           kind)
               answered (if status (write-all connection (plain-response status)) nil)
               closed (close connection))
-          (if (= kind :invalid-response) outcome nil)))
+          nil))
 
       ; Speaks TLS first, with the options of :tls, if there are any. A certificate or a key that
-      ; cannot be read is a defect of the server, so its error ends the program; after any other
+      ; cannot be read is a defect of the server, so it is a fault; after any other
       ; failure of TLS, which closes the connection, there is nobody to answer.
       serve-connection
       (function (connection handler limit tls)
         (let (address (remote-address connection)
               stream (if tls (tls-server connection tls) connection))
           (if (error? stream)
-            (if (has? (or (get (error-data stream) :context) (table)) :file) stream nil)
+            (if (has? (or (get (error-data stream) :context) (table)) :file)
+              (fault (string "serve-http: " (get (error-data stream) :message)))
+              nil)
             (serve-stream stream handler limit address))))
 
       serve-http

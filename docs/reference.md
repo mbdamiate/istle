@@ -114,6 +114,7 @@ Parameters and bindings are lists, because code is represented as lists (ADR-003
 | `error` | `(error kind message context)`: creates an error from a keyword, a string and, optionally, a table |
 | `error?` | Whether a value is an error |
 | `error-data` | A table with the `:kind` and the `:message` of an error and, if it has one, its `:context` |
+| `fault` | `(fault message place)`: ends the program with a fault that has this message, a string. The place is optional, and can only be `:here` |
 | `buffer` | `(buffer part ...)`: joins strings, buffers and bytes, given as integers from 0 to 255, into a buffer |
 | `string` | `(string part ...)`: joins strings and buffers into a string |
 | `read` | `(read stream)`: a buffer with the bytes available, up to 4 KiB, or `nil` at the end |
@@ -163,6 +164,16 @@ An error is a value that a function returns when something goes wrong in a corre
 - An error counts as true, and two errors are equal when their kinds, messages and contexts are.
 - An error is written the way it is created: `(error :not-found "no such file")`.
 - The kind says what went wrong, not where: `:not-found`, never `:load-failed-in-settings`.
+
+`fault` is for a function that receives what it cannot work with. In a module, the message points to the program, which made the mistake:
+
+```text
+main.ist:3:1: half: expected an integer
+```
+
+- In a module, `fault` points to the call that came from outside the module, and leaves out of the list the calls inside it. In a program, or when no call from outside is in progress, as in a fiber that the module started, it points to itself. A function of the program that a module calls belongs to the program.
+- `(fault message :here)` always points to itself, with every call, for a module that finds a defect of its own.
+- `assert`, of the prelude, states what the code around it takes for granted.
 
 The message of a fault starts with where it happened, then lists the calls of functions still in progress, from the innermost one outwards:
 
@@ -252,6 +263,7 @@ The `prelude` plugin adds these names, which are written in Istle. ADR-018 in *I
 | `and` | `(and expression ...)`: the first value that counts as false, otherwise the last one; `true` without expressions |
 | `when` | `(when condition body...)`: evaluates the body if the condition is true, otherwise gives `nil` |
 | `unless` | `(unless condition body...)`: evaluates the body if the condition is false, otherwise gives `nil` |
+| `assert` | `(assert condition message)`: a fault if the condition gives `false`, `nil` or an error, otherwise gives `nil`. The message, a string, is optional, and defaults to one with the code of the condition |
 | `not` | Whether a value counts as false |
 | `>` `<=` `>=` | Compare two numbers or two strings, as `<` does |
 | `map` | `(map function sequence)`: a new sequence with what the function gives for each element |
@@ -273,9 +285,27 @@ The `prelude` plugin adds these names, which are written in Istle. ADR-018 in *I
 7
 ```
 
-- `or`, `and`, `when` and `unless` are macros, and the others are functions. `or` and `and` evaluate nothing after the expression that decides.
-- The last expression of these macros is in tail position.
-- An error counts as true for these macros, as it does for `if`. Use `try` to propagate it: `(and (try (load path)) 1)`.
+An assertion says what must be true at that point of a program:
+
+```lisp
+(define share
+  (function (total people)
+    (assert (> people 0) "nobody to share with")
+    (quotient total people)))
+
+(print (share 12 4))
+```
+
+```output
+3
+```
+
+Without the message, a condition that is not met shows its code: `main.ist:3:5: in macro assert: assertion failed: (> people 0)`.
+
+- `or`, `and`, `when`, `unless` and `assert` are macros, and the others are functions. `or` and `and` evaluate nothing after the expression that decides.
+- The last expression of `or`, `and`, `when` and `unless` is in tail position.
+- `assert` points to itself, in a module too, and lists the calls that led to it. It cannot be turned off, and evaluates its message only when it fails. It uses `text-of`, of the `text` plugin; the rest of the prelude does not.
+- An error counts as true for `or`, `and`, `when` and `unless`, as it does for `if`. Use `try` to propagate it: `(and (try (load path)) 1)`.
 - `map` and `filter` give a sequence of the same type they receive.
 - The functions on sequences stop at the first error that the function they call gives, and give that error.
 - They accept only lists and vectors. For a table, use `keys` or `values`.

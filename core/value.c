@@ -357,7 +357,7 @@ static void append(struct text *text, const char *bytes, size_t length) {
     if (length == 0) {
         return; /* the bytes may still be NULL, which memcpy never accepts */
     }
-    if (text->capacity - text->length < length) {
+    if (text->bytes == NULL || text->capacity - text->length < length) {
         text->capacity = (text->length + length) * 2;
         text->bytes = istle_reallocate(text->bytes, text->capacity);
     }
@@ -442,7 +442,10 @@ static void append_atom(struct text *text, struct value value) {
         append(text, value.as.symbol->name, value.as.symbol->length);
         break;
     case ISTLE_SYMBOL:
-        append(text, value.as.symbol->name, value.as.symbol->length);
+        /* A private name of a module, as its source writes it (ADR-041). */
+        append(text, value.as.symbol->name,
+               value.as.symbol->module != NULL ? (size_t)core_shown_length(value.as.symbol)
+                                               : value.as.symbol->length);
         break;
     case ISTLE_LIST:
     case ISTLE_VECTOR:

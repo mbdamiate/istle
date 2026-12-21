@@ -1,0 +1,7 @@
+; An assertion points to itself, also in a module, and lists the calls that led to it.
+
+(use "modules/refusing" count-down)
+
+(assert (= 1 1))
+(print (count-down 4))
+(count-down 3)

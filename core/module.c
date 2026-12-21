@@ -444,6 +444,14 @@ istle_status core_export(istle_context *context, const struct node *at) {
     return status;
 }
 
+bool core_is_module(const istle_context *context, const struct symbol *source) {
+    const struct module *module = context->modules;
+    while (module != NULL && module->path != source) {
+        module = module->next;
+    }
+    return module != NULL;
+}
+
 void core_modules_destroy(istle_context *context) {
     while (context->modules != NULL) {
         struct module *next = context->modules->next;

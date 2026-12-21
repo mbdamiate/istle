@@ -903,6 +903,26 @@ Errors and composition fit together. The functions of the prelude on sequences s
 
 Not everything is an error. Passing a string to `+`, or dividing by zero, is a fault: a defect in the program, which ends it with a message that says where it happened and which calls led there. Errors are for what can go wrong in a correct program. A fault has nothing to catch: fix the program.
 
+Your functions can end the program too. `fault` refuses an argument that only a defect could have given, and `assert` states what the code takes for granted:
+
+```lisp
+(define average
+  (function (numbers)
+    (do
+      (when (empty? numbers) (fault "average: expected at least one number"))
+      (let (result (/ (reduce + 0 numbers) (length numbers)))
+        (assert (= (type-of result) :float))
+        result))))
+
+(print (average [1 2 6]))
+```
+
+```output
+3.0
+```
+
+`(average [])` would end the program with the message, and an assertion that is not met shows its own code. Ask who is wrong: if the world is, as with a file that is not there, give an error; if the program is, `fault`.
+
 ### 15. From classes to data and functions
 
 A class joins three things: data, the functions that work on it, and a wall around both. In Istle they are separate, and you use each when you need it.

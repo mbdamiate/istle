@@ -1,0 +1,8 @@
+; A module that refuses an argument points to the program that gave it, not to itself.
+
+(use "modules/refusing" half)
+
+(define middle (function (n) (+ 1 (half n))))
+
+(print (middle 4))
+(print (middle "four"))

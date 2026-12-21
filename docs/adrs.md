@@ -151,7 +151,7 @@ A plugin may depend on another only through an interface, never directly. The co
 
 **Context.** Networking and I/O need concurrency without making programmers deal with callbacks. Threads with shared memory are expensive and error-prone.
 
-**Decision.** Concurrency through cooperative fibers on a single thread. A fiber is a function that can pause and resume later. When a stream answers "not yet", the core pauses the fiber and hands the descriptor to the event loop; when the operating system signals that data is available, the fiber resumes where it stopped. The event loop is a plugin, with implementations on epoll (Linux), kqueue (macOS and BSD) and IOCP (Windows).
+**Decision.** Concurrency through cooperative fibers on a single thread. A fiber is a function that can pause and resume later. When a stream answers "not yet", the core pauses the fiber and hands the descriptor to the event loop; when the operating system signals that data is available, the fiber resumes where it stopped. The event loop is a plugin, with implementations on epoll (Linux) and kqueue (macOS and BSD).
 
 **Consequences.**
 
@@ -590,7 +590,7 @@ Counting characters would match what a person sees a little better, but every po
 - Calls stay short and the files of a program keep their names apart, without new punctuation.
 - A module sees the globals of the core and of the plugins; a module that defines one of them uses its own from that definition on, while earlier code of the module keeps the global.
 - Names that a module brings in with `use` are private to it: it cannot export them again.
-- A unique symbol of a module shows up in the messages of faults without its number, but a value printed with `print` can still show it.
+- A unique symbol of a module shows up in the messages of faults without its number, and so does a value printed with `print` since ADR-041.
 - Values are copied when a module is used: redefining a name inside a module after another used it does not change the copy.
 - A search path, versions of modules, names with a prefix or another name, reloading a module in the REPL and `use` of plugins wait for a need.
 
@@ -647,7 +647,6 @@ A server that gives the program each connection, or a stream for each body, woul
 - Building Istle needs OpenSSL installed, and a program that embeds it and leaves out the `tls` plugin does not.
 - A server reads its certificate and its key at each connection.
 - A body read until the end of a connection may arrive cut short without an error, as over TCP.
-- Windows support needs OpenSSL there too.
 
 ## ADR-030 — Child processes: streams, a status, and asking again
 
@@ -673,7 +672,6 @@ A handler of `SIGCHLD` that writes to a pipe would wake the fiber at once, but a
 - A fiber learns that its child ended up to 50 ms late.
 - A child left behind that has not ended stays a zombie until another call to a function of processes, or until the program ends.
 - A child receives no terminal of its own, and the output and the errors cannot be joined into one stream.
-- Windows needs a plugin of its own.
 
 ## ADR-031 — Text case and dates: ASCII, and UTC with fixed offsets
 
@@ -936,6 +934,31 @@ A server would let programs in other languages use the store, but can be written
 - An event of a fiber that was cancelled while it waited is still in the store.
 - A program that stops between an event and its confirmation does not know whether it was kept. The expected version makes trying again safe.
 - The store sees only its own program: the lock keeps any other one out, even to read.
+
+## ADR-041 — Faults on purpose: `fault`, and assertions
+
+**Status:** Accepted
+
+**Context.** ADR-014 separates errors from faults, but only code in C could give a fault. A function in Istle that received a wrong argument discarded an error on purpose, so the message said `uncaught error` and pointed to the line of the module that refused, not to the program that was wrong. Programs also had no way to state what they take for granted.
+
+**Decision.**
+
+- **`fault`.** `(fault message)`, a function of the core, ends the program with a fault that has this message, a string. Nothing can intercept it, as any other fault, so it has no kind and no context, which nobody could read.
+- **Where it points.** When a module calls it, the fault points to the innermost call in progress that came from outside that module, and the calls inside the module are left out of the list, as those of plugins are (ADR-018). In a program, or when no such call is in progress, it points to itself. Only modules have an outside: a function of the program that a module calls is still the program.
+- **`:here`.** `(fault message :here)` points to itself and lists every call, for a module that finds a defect of its own.
+- **`assert`.** `(assert condition message)` is a macro of the prelude that faults with `:here` when the condition gives `false`, `nil` or an error. An error counts as true (ADR-014), so an assertion that let it pass would lose it without a word. The message is optional, and defaults to the code of the condition. No option turns assertions off.
+- **Names in text.** The private names of a module (ADR-027) are written without their number, by `print` and `text-of` too, so that the code in an assertion reads as its source does.
+- **Uses.** The event store (ADR-040) and the plugins `dates` and `http` use `fault` where they discarded an error.
+
+Pointing always to the `fault` itself would need no rule, but would show the user of a module the code that is right first. A form with a kind and a context, like an error, would suggest that something can read them.
+
+**Consequences.**
+
+- A fault that a module gives by mistake, blaming its caller for a defect of its own, hides where the module is wrong. `:here` and `assert` are for those.
+- A tail call replaces its caller (ADR-012). Each call in progress remembers the latest call from another source that it replaced, so the place in the program is not lost, at the cost of a comparison in each tail call.
+- Two private names of different modules can look the same when printed, and are still different.
+- `assert` needs `text-of`, of the `text` plugin. An embedder that loads the prelude without it can use everything else.
+- The ABI does not change: code in C already had `istle_fault`.
 
 ## Open questions
 

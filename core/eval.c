@@ -257,6 +257,15 @@ struct position core_fiber_position(const struct fiber *fiber) {
     return position;
 }
 
+/* While the call is where the one below is, that one still tells it. */
+void core_replace_position(struct activation *activation, struct position call) {
+    if (activation->running != NULL && !activation->called_below &&
+        activation->call.source != NULL && activation->call.source != call.source) {
+        activation->entry = activation->call;
+    }
+    activation->call = call;
+}
+
 /* Of the call of the function that an activation runs. */
 static struct position call_of(const struct fiber *fiber, size_t index) {
     const struct activation *activation = &fiber->activations[index];
@@ -284,6 +293,45 @@ static void trace_caller(istle_context *context, const struct fiber *fiber, size
 }
 
 /*
+ * Points a fault that a module gave on purpose to the call that came from outside the module, if
+ * one is in progress (ADR-041). Returns how many activations are outside that call.
+ */
+static size_t locate_at_caller(istle_context *context, const struct fiber *fiber) {
+    size_t count = fiber->activation_count;
+    if (count == 0) {
+        return count;
+    }
+    const struct activation *innermost = &fiber->activations[count - 1];
+    const struct symbol *source =
+        (innermost->code != NULL ? innermost->code->positions[innermost->place_in_code]
+                                 : innermost->at->position)
+            .source;
+    /* Code of a plugin has no source, and its faults already point to who called it. */
+    if (source == NULL || !core_is_module(context, source)) {
+        return count;
+    }
+    for (size_t i = count; i > 0; i--) {
+        const struct activation *activation = &fiber->activations[i - 1];
+        if (activation->running == NULL) {
+            continue;
+        }
+        /* A tail call inside the module leaves its caller only in the activation below. */
+        const struct position calls[] = {
+            call_of(fiber, i - 1),
+            activation->entry,
+            i > 1 ? core_position_of(&fiber->activations[i - 2]) : (struct position){0},
+        };
+        for (size_t j = 0; j < sizeof calls / sizeof calls[0]; j++) {
+            if (calls[j].source != NULL && calls[j].source != source) {
+                core_locate_fault(context, calls[j]);
+                return i - 1;
+            }
+        }
+    }
+    return count;
+}
+
+/*
  * Adds to the message of the fault a line for each call of a function that is still in progress,
  * from the innermost one outwards, without those that a tail call replaced (ADR-012). A long list
  * keeps only its ends.
@@ -292,14 +340,17 @@ void core_trace_callers(istle_context *context, const struct fiber *fiber) {
     if (context->fault == NULL) {
         return;
     }
+    size_t activation_count = context->fault_at_caller && !context->fault_located
+                                  ? locate_at_caller(context, fiber)
+                                  : fiber->activation_count;
     core_locate_fault(context, core_fiber_position(fiber));
     bool located = context->fault_located;
     size_t count = 0;
-    for (size_t i = 0; i < fiber->activation_count; i++) {
+    for (size_t i = 0; i < activation_count; i++) {
         count += is_traced(fiber, i);
     }
     size_t seen = 0;
-    for (size_t i = fiber->activation_count; i > 0; i--) {
+    for (size_t i = activation_count; i > 0; i--) {
         if (!is_traced(fiber, i - 1)) {
             continue;
         }

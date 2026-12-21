@@ -114,6 +114,9 @@ _Avoid_: Exception, failure, result
 A defect in the program, such as a **value** of the wrong type. It ends the program or, in the **REPL**, the current input and the **fiber** where it happened.
 _Avoid_: Error, panic, crash
 
+**Assertion**:
+A condition that a program states to be true at some point. One that is not is a **fault**.
+
 **Propagate**:
 To return an **error** received from a call to one's own caller, as `try` does.
 _Avoid_: Throw, raise

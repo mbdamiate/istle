@@ -1,12 +1,10 @@
 # Status
 
-**Current phase:** none in progress. P34 Event store is done.
+**Current phase:** none in progress. P35 Faults and assertions is done.
 
-**Next step:** choose the next phase with the user, from *Istle Ideas* or Windows, and draft it in *Istle Roadmap*. No phase is drafted yet. P34 left two ideas about the language itself, *Faults from Istle code* and *Many fibers on one descriptor*, besides *More from the event store*.
+**Next step:** choose the next phase with the user, from *Istle Ideas*, and draft it in *Istle Roadmap*. No phase is drafted yet. *Tests in the language* could now use `assert`, and P34 left *Many fibers on one descriptor* and *More from the event store*.
 
-**Pending decisions:**
-
-- *Open items* in *Istle Tech Stack*: Windows, which needs OpenSSL (ADR-029) and a plugin of processes of its own (ADR-030). It has no phase yet.
+**Pending decisions:** none
 
 **CI:** GitHub Actions runs `ci-linux-x86_64` on each pull request and each push to `main` again, at no cost since the repository became public on December 18, 2026; no job runs macOS there. The local runner of the Mac runs `ci-macos-arm64` (*Istle Tech Stack*). The runner of the Linux server is uninstalled, and `ci-linux-arm64` runs only by hand, with Podman.
 

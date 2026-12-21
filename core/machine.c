@@ -124,7 +124,7 @@ static enum called call_core(istle_context *context, struct fiber *fiber, core_n
 /* Gives the code of a function, whose reference the stack held, to the current call (ADR-012). */
 static void replace_call(struct fiber *fiber, struct function *function, struct frame *scope) {
     struct activation *frame = innermost(fiber);
-    frame->call = core_fiber_position(fiber);
+    core_replace_position(frame, core_fiber_position(fiber));
     frame->caller = core_position_of(frame);
     frame->called_below = false;
     core_release_object(fiber->context, frame->scope);

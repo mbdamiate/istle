@@ -38,14 +38,6 @@ Tables with a fixed set of fields and the name of a type, for data with a known 
 
 Strings that document a definition, which the REPL and the language server show.
 
-### Faults from Istle code
-
-A form that ends the program with a message, for a function that receives a wrong argument. Today a module discards an error on purpose, and the message of the fault says `uncaught error` and points to the module first, as in the event store of ADR-040. Related to assertions and contracts.
-
-### Assertions
-
-An `assert` form that faults with the form that was false, so that a program states what it expects.
-
 ### Lazy sequences
 
 Sequences whose elements are computed when they are read, for large or endless data.

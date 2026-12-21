@@ -1,4 +1,2 @@
-../../projects/event-store/event-store.ist:58:40: uncaught error: (error :invalid-argument "the :data of an event must be a buffer")
-  in refuse, called at ../../projects/event-store/event-store.ist:76:9
-  in append-events, called at command-line/event-store-fault.ist:5:1
+command-line/event-store-fault.ist:5:1: the :data of an event must be a buffer
 exit status 1

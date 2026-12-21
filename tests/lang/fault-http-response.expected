@@ -1,2 +1,2 @@
-fault-http-response.ist:3:16: uncaught error: (error :invalid-response "serve-http: the :status of a response must be an integer from 200 to 599")
+fault-http-response.ist:3:16: serve-http: the :status of a response must be an integer from 200 to 599
 exit status 1

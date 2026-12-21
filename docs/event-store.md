@@ -167,6 +167,43 @@ The state of an entity comes from its events, with `reduce`. A program reads the
 - Cancel a follower before closing the store, or wait for it: closing ends it with an error of the kind `:closed`, which is a fault when nobody receives it.
 - When the store takes no more events because the disk failed, a follower ends with that error.
 
+## Totals in batches
+
+To add up a store that is too large for memory, read some events at a time and give the results so far to `reduce-by`, of the `sequences` plugin. It keeps a result for each key, here the number of deposits and their total:
+
+```lisp
+(use "event-store/event-store" open-store close-store append-events read-events)
+
+(define store (try (open-store "accounts")))
+(define deposit
+  (function (amount) (table :type "deposited" :data (buffer (text-of amount)))))
+(try (append-events store "ada" 0 [(deposit 10) (deposit 20)]))
+(try (append-events store "grace" 0 [(deposit 5)]))
+(try (append-events store "ada" 2 [(deposit 30)]))
+
+(define add-deposit
+  (function ([count total] event)
+    [(+ count 1) (+ total (number (string (get event :data))))]))
+(define history (function (event) (get event :history)))
+
+(define totals
+  (loop (after 0 totals (table))
+    (let (events (try (read-events store after 2)))
+      (if (empty? events)
+        totals
+        (again (+ after (length events))
+               (reduce-by history add-deposit [0 0] events totals))))))
+
+(print (get totals "ada") (get totals "grace"))
+(try (close-store store))
+```
+
+```output
+[3 60] [1 5]
+```
+
+A real program reads more events at a time, such as 1000. Keeping `after` with the totals lets it go on later with only the new events.
+
 ## Deleting old events
 
 A store grows until the program deletes its oldest events. Before that, the program keeps what they say: here, an event with the balance takes the place of all the ones before it:

@@ -51,7 +51,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P38 Destructuring | P37, ADR-044 | **Done (2026-12-21)** |
 | P39 Pattern matching | P38, ADR-045 | **Done (2026-12-21)** |
 | P40 Deleting old events | P37, ADR-046 | **Done (2026-12-21)** |
-| P41 Grouping and totals | P40 | Draft |
+| P41 Grouping and totals | P40 | **Done (2026-12-21)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -798,14 +798,32 @@ As in P34, no test cuts the power: they make each step of a deletion fail.
 
 `event-store.ist` takes the same time as before, 0.646 s where it took 0.644 s, as the median of thirty runs that alternated the versions. No other program uses the code that changed. Deleting a segment with 222,000 events of 1,000 histories took 13 ms.
 
-## Draft phases
-
-### P41 Grouping and totals
+## P41 Grouping and totals
 
 **Goal:** grouping, counting and adding up many values quickly, from any source.
 
-**Scope,** to be decided when the phase starts:
+**Scope:**
 
-- In the `sequences` plugin: a result for each key in one pass, without keeping the groups in memory, besides grouping, counting, sums, minimum and maximum.
-- Going on from one batch to the next, for sources that do not fit in memory, with an example over the event store.
-- Written in Istle first, and in C only if measurements ask for it.
+- `reduce-by`, `group-by`, `count-by`, `sum`, `minimum` and `maximum`, in the `sequences` plugin, written in Istle.
+- The functions by key go on from the results of an earlier batch.
+- *Istle Event Store* shows how to add up a store in batches, and `make bench` has `grouping.ist`.
+- `core/` and `include/istle.h` do not change, and the ABI stays at 3.
+- Left out: averages, sorting by a key, functions over tables, and an aggregation inside the event store.
+
+**Done when:**
+
+- Each function works on lists and vectors, empty or not, on both evaluators.
+- Batches of any size give the same as a single one.
+- `nil` and `false` work as keys and as results.
+- The first error of a function stops everything and is given.
+- A wrong argument is a fault that points to the call in the program.
+- The time for each element does not grow with their number, and `reduce-by` and `count-by` keep only the results in memory.
+- The fuzzer makes programs with the new functions.
+- `make stress`, `make fuzz` and `make tidy` pass.
+- No program in `make bench` is slower.
+
+No program is slower: the medians of fifteen runs that alternated the versions are within 1% of those before. `reduce-by` takes 0.4 µs for each element, with 200,000 and with 2,000,000 of them (*Istle Benchmarks*).
+
+## Draft phases
+
+None yet.

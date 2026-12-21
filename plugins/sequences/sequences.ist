@@ -1,4 +1,4 @@
-; The sequence library, described in the Istle Naming Guide. It uses the prelude.
+; The sequence library, described in Istle Reference. It uses the prelude.
 ;
 ; A local function cannot call itself, so those that repeat receive themselves as an argument.
 ; That keeps them out of the global names. Vectors are cheap to add to, so most functions make one
@@ -72,3 +72,49 @@
           parts (reduce (function (result element) (append result [element])) [] sequence)
           result (if (empty? parts) [] (try (merge-all merge-all parts))))
       (if (= (type-of sequence) :list) (template ((unquote-splicing result))) result))))
+
+(define sum (function (sequence) (reduce + 0 sequence)))
+
+; They compare the first element with itself, so that one that cannot be compared is refused even
+; when it is alone.
+(define minimum
+  (function (sequence)
+    (reduce (function (least element) (if (< element least) element least))
+            (first sequence) sequence)))
+
+(define maximum
+  (function (sequence)
+    (reduce (function (most element) (if (< most element) element most))
+            (first sequence) sequence)))
+
+; Goes on from the results given at the end, if any. An element is looked for with has?, since its
+; result so far can be nil.
+(define reduce-by
+  (function (key fn initial sequence (rest before))
+    (let (results (match before
+                    [] (table)
+                    [results] results
+                    others (fault "reduce-by: expected at most one table of results")))
+      (has? results nil)
+      (reduce
+        (function (results element)
+          (let (name (try (key element))
+                result (if (has? results name) (get results name) initial))
+            (put results name (try (fn result element)))))
+        results
+        sequence))))
+
+(define group-by
+  (function (key sequence (rest before))
+    (match before
+      [] (reduce-by key append [] sequence)
+      [results] (reduce-by key append [] sequence results)
+      others (fault "group-by: expected at most one table of results"))))
+
+(define count-by
+  (function (key sequence (rest before))
+    (let (add (function (count element) (+ count 1)))
+      (match before
+        [] (reduce-by key add 0 sequence)
+        [results] (reduce-by key add 0 sequence results)
+        others (fault "count-by: expected at most one table of results")))))

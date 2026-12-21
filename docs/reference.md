@@ -409,6 +409,11 @@ The `sequences` plugin adds these functions, which are written in Istle and use 
 | `take` | `(take count sequence)`: the first elements, as many as the count |
 | `drop` | `(drop count sequence)`: the elements left without the first ones, as many as the count |
 | `range` | `(range start end)`: a vector with the integers from the start up to the end, without the end |
+| `sum` | `(sum sequence)`: the sum of the numbers, 0 when there are none |
+| `minimum` `maximum` | `(minimum sequence)`: the smallest or the largest element, comparing numbers or strings as `<` does; `nil` when there are none |
+| `reduce-by` | `(reduce-by key function initial sequence results)`: a table with a result for each key, where the first function gives the key of an element. Each result is what `reduce` would give for the elements with that key |
+| `group-by` | `(group-by key sequence results)`: a table with a vector of the elements that have each key, in their order |
+| `count-by` | `(count-by key sequence results)`: a table with how many elements have each key |
 
 ```lisp
 (define three-cheapest
@@ -422,10 +427,35 @@ The `sequences` plugin adds these functions, which are written in Istle and use 
 [1 2 3]
 ```
 
-- All of them give a sequence of the same type they receive, except `range`, which always gives a vector. `concatenate` follows the type of the first.
+The functions by key take the elements in one pass. Given the results so far, a table, at the end, they go on from them, so a program can take one batch at a time:
+
+```lisp
+(define city (function (sale) (get sale :city)))
+(define add (function (total sale) (+ total (get sale :amount))))
+
+(define monday [(table :city "Lima" :amount 10) (table :city "Oslo" :amount 5)])
+(define tuesday [(table :city "Lima" :amount 7)])
+
+(define totals (reduce-by city add 0 monday))
+(define totals (reduce-by city add 0 tuesday totals))
+
+(print (get totals "Lima") (get totals "Oslo"))
+(print (sum (values totals)) (maximum (values totals)))
+(print (get (count-by city tuesday (count-by city monday)) "Lima"))
+```
+
+```output
+17 5
+22 17
+2
+```
+
+- `sort`, `reverse`, `concatenate`, `take` and `drop` give a sequence of the same type they receive, and `range` always gives a vector. `concatenate` follows the type of the first.
 - `sort` keeps the order of elements when neither comes before the other, as long as the function says false for equal ones: use `<` and `>`, not `<=` and `>=`.
 - `sort` stops at the first error that the function gives, and gives that error.
 - When there are fewer elements than the count, `take` gives all of them and `drop` an empty sequence. A count of zero or less stands for no elements.
+- To add up by key, `reduce-by` keeps only the results in memory, while `group-by` keeps every element.
+- The functions by key stop at the first error that a function they call gives, and give that error. The initial result is for keys without a result yet, and the table of results that they receive does not change.
 - `range` is empty when the end is not after the start. `(range 0 (length names))` gives the indexes of a sequence.
 - Giving another value to a name of the core or of the prelude that these functions use, such as `reduce`, changes them too.
 

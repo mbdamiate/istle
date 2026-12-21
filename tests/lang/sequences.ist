@@ -39,3 +39,57 @@
 (let (other (start print "other fiber"))
   (print (sort (function (a b) (pause) (< a b)) [2 1]))
   (wait other))
+
+; Totals.
+(print (sum []) (sum [1 2.5]) (sum (list 1 2 3)))
+(print (minimum []) (minimum (list 3 1 2)) (minimum ["b" "a"]))
+(print (maximum ()) (maximum [3 5 1.5]) (maximum (list "a" "c" "b")))
+
+; Results by key, in the order of the sequence.
+(define parity (function (n) (remainder n 2)))
+(define grouped (group-by parity [5 2 3 4 1]))
+(print (length grouped) (get grouped 0) (get grouped 1))
+(print (= grouped (group-by parity (list 5 2 3 4 1))))
+(print (= (count-by parity [5 2 3 4 1]) (table 0 2 1 3)))
+(print (= (reduce-by parity + 10 [5 2 3 4 1]) (table 0 16 1 19)))
+(print (group-by parity []) (count-by parity ()) (reduce-by parity + 0 []))
+
+; Keys and results can be nil or false.
+(print (= (count-by first [[nil 1] [false 2] [nil 3]]) (table nil 2 false 1)))
+(define next (function (result element) (if (= result nil) false nil)))
+(print (reduce-by parity next nil [1]) (reduce-by parity next nil [1 1])
+       (reduce-by parity next nil [1 1 1]))
+
+; Batches of any size give what a single one does.
+(define numbers (range 0 50))
+(define in-batches
+  (function (action size)
+    (loop (left numbers results (table))
+      (if (empty? left)
+        results
+        (again (drop size left) (action (take size left) results))))))
+(define by-last-digit (function (n) (remainder (* n n) 10)))
+(define check-batches
+  (function (action)
+    (reduce (function (same size) (and same (= (in-batches action size) (action numbers (table)))))
+            true
+            (range 1 52))))
+(print (check-batches (function (batch before) (group-by by-last-digit batch before)))
+       (check-batches (function (batch before) (count-by by-last-digit batch before)))
+       (check-batches (function (batch before) (reduce-by by-last-digit + 0 batch before))))
+
+; The results given stay as they were.
+(define counts (count-by parity [1 2 3]))
+(print (= (count-by parity [1] counts) (table 0 1 1 3)) (= counts (table 0 1 1 2)))
+
+; The first error stops everything, whichever function gives it. Elements can be errors.
+(define seen (cell 0))
+(define failing
+  (function (n) (do (set-cell seen n) (if (= n 2) (error :two "it is two") n))))
+(print (group-by failing [1 2 3]) (cell-value seen))
+(print (count-by failing [1 2 3]) (cell-value seen))
+(print (reduce-by parity (function (total n) (failing n)) 0 [1 2 3]) (cell-value seen))
+(print (length (get (group-by type-of [failed 1 failed]) :error)))
+
+; The function can pause.
+(print (= (count-by (function (n) (do (pause) (parity n))) [1 2 3]) (table 0 1 1 2)))

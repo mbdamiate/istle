@@ -65,7 +65,7 @@ static void settle_timer(struct fiber *fiber, size_t place) {
  * The clock of the event loop leaves out the fraction of the current millisecond, so one more makes
  * sure that the wait is never shorter than it should.
  */
-static void add_timer(istle_context *context, struct fiber *fiber, int64_t timeout) {
+void core_fiber_limit(istle_context *context, struct fiber *fiber, int64_t timeout) {
     int64_t now = context->event_loop->now(context->event_loop_data);
     fiber->deadline = now >= INT64_MAX - timeout ? INT64_MAX : now + timeout + 1;
     fiber->timer_order = context->timers_created++;
@@ -88,7 +88,7 @@ static void remove_timer(struct fiber *fiber) {
     }
 }
 
-/* Takes the fiber out of the queue that it is in, if any, and forgets what it was waiting for. */
+/* Takes the fiber out of the queues that it is in, if any, and forgets what it was waiting for. */
 static void dequeue(struct fiber *fiber) {
     struct fiber_queue *queue = fiber->queue;
     if (queue != NULL) {
@@ -96,6 +96,9 @@ static void dequeue(struct fiber *fiber) {
         *(fiber->next == NULL ? &queue->last : &fiber->next->previous) = fiber->previous;
         queue->count--;
         fiber->queue = NULL;
+    }
+    if (fiber->receivers != NULL) {
+        core_channel_leave_lines(fiber);
     }
     remove_timer(fiber);
     if (fiber->wait.descriptor >= 0) {
@@ -117,6 +120,7 @@ struct fiber *core_fiber_new(istle_context *context) {
                             .next_in_context = context->fibers,
                             .link = &context->fibers,
                             .state = FIBER_READY,
+                            .received = core_nil(),
                             .wait.descriptor = -1};
     if (context->fibers != NULL) {
         context->fibers->link = &fiber->next_in_context;
@@ -166,6 +170,8 @@ void core_fibers_destroy(istle_context *context) {
         fiber->state = FIBER_FAULTED;
         fiber->result = core_nil();
         core_release(context, result);
+        core_release(context, fiber->received);
+        fiber->received = core_nil();
         if (unfinished) {
             core_release_object(context, fiber);
         }
@@ -280,7 +286,7 @@ static istle_status pause_for(istle_context *context, struct fiber *fiber, struc
         stream->waiting++;
     }
     if (wait->timeout > 0) {
-        add_timer(context, fiber, wait->timeout);
+        core_fiber_limit(context, fiber, wait->timeout);
     }
     if (!watching) {
         fiber->wait.descriptor = -1;
@@ -392,6 +398,7 @@ static istle_status wake_timers(istle_context *context) {
     while (context->timer_count > 0 && context->timers[0]->deadline <= now) {
         struct fiber *fiber = context->timers[0];
         int descriptor = fiber->wait.descriptor;
+        core_channel_time_out(fiber);
         core_fiber_wake(fiber);
         if (stop_watching(context, descriptor) != ISTLE_OK) {
             return ISTLE_FAULT;
@@ -452,8 +459,7 @@ void core_cancel_pause(istle_context *context, struct fiber *fiber) {
     context->fault_located = located;
 }
 
-/* An error of the core, of a kind and with a message. */
-static struct value make_error(istle_context *context, const char *kind, const char *message) {
+struct value core_make_error(istle_context *context, const char *kind, const char *message) {
     size_t length = strlen(message);
     struct string *text = core_string_new(context, length);
     memcpy(text->bytes, message, length);
@@ -473,7 +479,7 @@ static istle_status cancel_paused(istle_context *context, struct fiber *fiber) {
     dequeue(fiber);
     istle_status status = stop_watching(context, descriptor);
     core_unwind(context, fiber);
-    fiber->result = make_error(context, "cancelled", "the fiber was cancelled");
+    fiber->result = core_make_error(context, "cancelled", "the fiber was cancelled");
     fiber->awaited = true;
     fiber->state = FIBER_ENDED;
     finish(fiber);
@@ -675,8 +681,8 @@ istle_status core_start(istle_context *context, size_t count, const istle_value 
 
 /* Gives the error of a wait whose limit ran out. */
 static void time_out(istle_context *context, istle_value *result) {
-    *result =
-        core_handle(context, make_error(context, "timed-out", "the fiber did not end in time"));
+    *result = core_handle(context,
+                          core_make_error(context, "timed-out", "the fiber did not end in time"));
 }
 
 /*
@@ -703,7 +709,7 @@ static istle_status wait_or_pause(istle_context *context, struct fiber *fiber, i
     current->state = FIBER_WAITING;
     core_fiber_enqueue(&fiber->waiters, current);
     if (timeout > 0) {
-        add_timer(context, current, timeout);
+        core_fiber_limit(context, current, timeout);
     }
     return ISTLE_OK;
 }

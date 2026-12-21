@@ -487,8 +487,9 @@ These functions belong to the core (ADR-025).
 | `cell-value` | `(cell-value cell)`: the value that the cell holds |
 | `set-cell` | `(set-cell cell value)`: makes the cell hold the value, and gives it |
 | `channel` | `(channel)` or `(channel capacity)`: a new channel, without room or with room for that many values |
-| `send` | `(send channel value)`: sends the value, pausing until a fiber receives it or the channel has room; gives `nil` |
-| `receive` | `(receive channel)`: pauses until there is a value, and gives it |
+| `send` | `(send channel value limit)`: sends the value, pausing until a fiber receives it or the channel has room; gives `nil`. The limit, in milliseconds, is optional |
+| `receive` | `(receive channel limit)`: pauses until there is a value, and gives it. The limit, in milliseconds, is optional |
+| `receive-any` | `(receive-any channels limit)`: receives from the first channel of a list or a vector that has a value, pausing until one does, and gives a vector with the channel and the value. The limit, in milliseconds, is optional |
 
 This program counts what a worker receives, until the channel closes:
 
@@ -521,6 +522,40 @@ This program counts what a worker receives, until the channel closes:
 - `close` closes a channel too, and closing it again does nothing. The values that it holds can still be received, and after them `receive` gives an error of the kind `:closed`.
 - Sending to a closed channel is a fault, and so is a `send` that still waits when the channel closes.
 - Fibers that all wait for channels, with nothing else to run, are a fault.
+- When a limit runs out, `send`, `receive` and `receive-any` give an error of the kind `:timed-out`, and a value that was not received leaves the channel. A limit of 0 only tries, without pausing: `send` to a channel without room then works only if a fiber already waits to receive. A negative limit is a fault, and so is one above 0 that would have to wait when there is no event loop, which keeps the time.
+- A value goes to the fiber that has waited the longest. If that fiber is cancelled before it goes on, the next one receives the value.
+
+This worker (ADR-039) takes jobs until another channel closes, and notices when none comes for a while:
+
+```lisp
+(define work
+  (function (jobs stop)
+    (loop (done [])
+      (let (received (receive-any [stop jobs] 20))
+        (if (error? received)
+          (do (print "nothing to do") (again done))
+          (if (= (get received 0) stop)
+            done
+            (again (append done (get received 1)))))))))
+
+(let (jobs (channel)
+      stop (channel)
+      worker (start work jobs stop))
+  (send jobs :first)
+  (send jobs :second)
+  (sleep 30)
+  (close stop)
+  (print (wait worker)))
+```
+
+```output
+nothing to do
+[:first :second]
+```
+
+- When several channels have something, the first one in the sequence wins, so put first the one that matters most. One that always has values keeps those after it waiting.
+- For `receive-any`, a closed channel without values has something to give: an error of the kind `:closed`, in the vector along with the channel. `try` does not see an error there, so check the value with `error?`. When the limit runs out, the error comes by itself.
+- An empty sequence is a fault.
 
 ## Time
 
@@ -529,20 +564,26 @@ The `clock` plugin adds these functions. They count time in milliseconds, as int
 | Name | Meaning |
 | --- | --- |
 | `sleep` | `(sleep milliseconds)`: pauses the fiber for this long, and gives `nil` |
+| `every` | `(every milliseconds action)`: calls the action, a function without arguments, each time that this long passes, until it gives an error, and gives that error |
 | `running-time` | `(running-time)`: the time since the program started. It never goes back |
 | `current-time` | `(current-time)`: the time since the start of 1970, in UTC |
 
 ```lisp
-(define every
-  (function (milliseconds action)
-    (do
-      (try (action))
-      (sleep milliseconds)
-      (every milliseconds action))))
+(define ticks (channel))
+(define ticking (start every 10 (function () (send ticks :tick))))
+
+(print (receive ticks) (receive ticks))
+(cancel ticking)
+```
+
+```output
+:tick :tick
 ```
 
 - `sleep` lets the other fibers run. It never ends early, but ends late if another fiber takes long to pause.
-- Zero or less does not wait, nor lets others run. `(sleep (- deadline (running-time)))` is right even when the deadline has passed.
+- `every` runs in the fiber that calls it, so `start` it to go on with something else, and `cancel` that fiber to end it. The first call comes after one interval; to act at once too, call the action before.
+- The times of `every` are counted from its start, so they never drift. Those that pass while the action runs are skipped. The interval is an integer from 1 on.
+- For `sleep`, zero or less does not wait, nor lets others run. `(sleep (- deadline (running-time)))` is right even when the deadline has passed.
 - Use `running-time` to measure how long something takes. `current-time` can jump, forwards or backwards, when the clock of the system is adjusted.
 - The program ends only after the fibers that sleep have ended.
 

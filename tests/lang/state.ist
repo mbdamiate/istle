@@ -59,3 +59,20 @@
 (close box)
 (print (receive box) (receive box) (receive box))
 (print (get (error-data (receive box)) :kind))
+
+; A fiber gives up on a channel when its limit runs out, and what it did not send is gone.
+(define empty (channel))
+(print (get (error-data (receive empty 5)) :kind) (get (error-data (send empty 1 5)) :kind))
+(print (get (error-data (receive empty 0)) :kind))
+
+; One fiber waits for work and for the end at once. The first channel ready in the vector wins.
+(define work (channel 5))
+(define stop (channel))
+(define serve
+  (function (done)
+    (let (pair (receive-any [work stop]))
+      (if (= (get pair 0) stop) [done (error? (get pair 1))] (serve (append done (get pair 1)))))))
+(define server (start serve []))
+(each (function (job) (send work job)) [:a :b :c])
+(close stop)
+(print (wait server))

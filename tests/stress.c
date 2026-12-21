@@ -457,6 +457,41 @@ static void test_channel_crowd(void) {
     istle_context_destroy(context);
 }
 
+/*
+ * Fibers that give up on channels at random, by a limit of time or because they are cancelled. Each
+ * value that was sent is received once, by a fiber that ends.
+ */
+static void test_channel_limits(void) {
+    istle_context *context = start();
+    CHECK(
+        gives(context,
+              "(define channels (map (function (n) (channel n)) (range 0 4)))"
+              "(define sent (cell 0)) (define received (cell 0))"
+              "(define add (function (total n) (set-cell total (+ (cell-value total) n))))"
+              "(define produce (function (n) (each (function (i)"
+              "  (unless (error? (send (get channels (random-integer 0 4)) i (random-integer 0 3)))"
+              "    (add sent i))) (range 0 n))))"
+              "(define take (function (received-one) (unless (error? received-one)"
+              "  (add received (get received-one 1)))))"
+              "(define consume (function (n) (each (function (i)"
+              "  (take (receive-any (shuffle channels) (random-integer 0 3)))) (range 0 n))))"
+              "(define producers (map (function (n) (start produce 100)) (range 0 300)))"
+              "(define consumers (map (function (n) (start consume 100)) (range 0 300)))"
+              /* Some of these end with a value before they are cancelled. */
+              "(define doomed (function () (let (fibers (map (function (n)"
+              "  (start receive-any channels)) (range 0 20))) (do (pause) (each cancel fibers)"
+              "  (each (function (fiber) (take (wait fiber))) fibers)))))"
+              "(each (function (n) (doomed)) (range 0 200))"
+              "(each wait producers) (each wait consumers)"
+              "(define drain (function () (loop () (let (left (receive-any channels 0))"
+              "  (if (error? left) nil (do (take left) (again)))))))"
+              "(drain)"
+              "(= (cell-value sent) (cell-value received))",
+              "true"));
+    CHECK(istle_run(context) == ISTLE_OK);
+    istle_context_destroy(context);
+}
+
 /* Fibers left waiting in channels that hold each other, when the context ends. */
 static void test_abandoned_channels(void) {
     for (int turns = 0; turns < 5; turns++) {
@@ -467,8 +502,9 @@ static void test_abandoned_channels(void) {
             "(define pick (function () (get channels (random-integer 0 100))))"
             "(define cells (map (function (n) (cell channels)) (range 0 100)))"
             "(define actions [(function () (send (pick) (pick))) (function () (receive (pick)))"
-            "  (function () (send (pick) cells)) (function () (set-cell (get cells 0) (pick)))])"
-            "(define all (map (function (n) (start (get actions (random-integer 0 4))))"
+            "  (function () (send (pick) cells 1000)) (function () (receive-any channels 1000))"
+            "  (function () (set-cell (get cells 0) (pick)))])"
+            "(define all (map (function (n) (start (get actions (random-integer 0 5))))"
             "  (range 0 3000)))"
             "1",
             "1"));
@@ -994,6 +1030,7 @@ int main(void) {
     RUN_SHOWING_TIME(test_large_connections);
     RUN_SHOWING_TIME(test_channel_chain);
     RUN_SHOWING_TIME(test_channel_crowd);
+    RUN_SHOWING_TIME(test_channel_limits);
     RUN_SHOWING_TIME(test_abandoned_channels);
     RUN_SHOWING_TIME(test_abandoned_fibers);
     RUN_SHOWING_TIME(test_many_contexts);

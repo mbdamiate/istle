@@ -122,7 +122,7 @@ static void test_faults(void) {
     CHECK(gives("(channel 1 2)", "t:1:1: channel: expected 0 or 1 arguments, got 2"));
     CHECK(gives("(channel 1.0)", "t:1:1: channel: expected an integer, got a float"));
     CHECK(gives("(channel -1)", "t:1:1: channel: the capacity cannot be negative, got -1"));
-    CHECK(gives("(send (channel))", "t:1:1: send: expected 2 arguments, got 1"));
+    CHECK(gives("(send (channel))", "t:1:1: send: expected 2 or 3 arguments, got 1"));
     CHECK(gives("(send 1 2)", "t:1:1: send: expected a channel, got an integer"));
     CHECK(gives("(receive (cell 1))", "t:1:1: receive: expected a channel, got a cell"));
     CHECK(gives("(close (cell 1))", "t:1:1: close: expected a stream, got a cell"));
@@ -130,6 +130,99 @@ static void test_faults(void) {
     CHECK(gives("(send (channel) 1)", "t:1:1: cannot go on: every fiber waits for another one"));
     CHECK(gives("(define c (channel)) (define r (start (function () (receive c)))) (receive c)",
                 "t:1:67: cannot go on: every fiber waits for another one"));
+}
+
+/* A limit of 0 never pauses, and needs no event loop (ADR-039). */
+static void test_trying(void) {
+    CHECK(gives("(receive (channel) 0)", "(error :timed-out \"no value arrived in time\")"));
+    CHECK(gives("(define c (channel 1)) [(send c 1 0) (receive c 0)]", "[nil 1]"));
+    CHECK(gives("(define c (channel 1)) (send c 1) (define late (send c 2 0))"
+                "[late (receive c) (receive c 0)]",
+                "[(error :timed-out \"nobody received the value in time\") 1 "
+                "(error :timed-out \"no value arrived in time\")]"));
+    /* Without room, it only works while someone waits for the value. */
+    CHECK(gives("(define c (channel)) (define r (start receive c)) (define before (send c 1 0))"
+                "(pause) [before (send c 2 0) (wait r)]",
+                "[(error :timed-out \"nobody received the value in time\") nil 2]"));
+    CHECK(gives("(define c (channel)) (close c) (receive c 0)",
+                "(error :closed \"the channel is closed\")"));
+    CHECK(gives("(define c (channel)) (close c) (send c 1 0)",
+                "t:1:32: send: the channel is closed"));
+    CHECK(gives("(receive (channel) -1)",
+                "t:1:1: receive: expected a limit of milliseconds, 0 or more"));
+    CHECK(gives("(send (channel) 1 nil)",
+                "t:1:1: send: expected a limit of milliseconds, 0 or more"));
+    CHECK(gives("(receive (channel) 10)", "t:1:1: receive: a limit of time needs an event loop"));
+    CHECK(gives("(send (channel) 1 10)", "t:1:1: send: a limit of time needs an event loop"));
+    CHECK(gives("(define c (channel 1)) [(send c 1 10) (receive c 10)]", "[nil 1]"));
+}
+
+static void test_receive_any(void) {
+    CHECK(gives("(define a (channel 2)) (define b (channel 2)) (send b 1) (send b 2) (send a 3)"
+                "(define next (function () (let (pair (receive-any [a b]))"
+                "  [(if (= (get pair 0) a) :a :b) (get pair 1)])))"
+                "[(next) (next) (next)]",
+                "[[:a 3] [:b 1] [:b 2]]"));
+    /* It waits for all of them at once, and leaves the others when one gives a value. */
+    CHECK(gives("(define a (channel)) (define b (channel))"
+                "(define r (start receive-any (list a b))) (pause) (send b 1)"
+                "(define late (send a 2 0))"
+                "[(= (wait r) [b 1]) late]",
+                "[true (error :timed-out \"nobody received the value in time\")]"));
+    CHECK(gives("(define a (channel)) (define b (channel))"
+                "(define r (start receive-any [a b])) (define s (start receive-any [b a a]))"
+                "(define t (start receive a))"
+                "(pause) (send a 1) (send a 2) (send a 3)"
+                "[(get (wait r) 1) (get (wait s) 1) (wait t)]",
+                "[1 2 3]"));
+    /* A closed channel is ready, also while it is waited for. */
+    CHECK(gives("(define a (channel)) (define b (channel)) (define r (start receive-any [a b]))"
+                "(pause) (close b) (= [(wait r) (receive-any [a b])]"
+                "  [[b (receive b)] [b (receive b)]])",
+                "true"));
+    CHECK(gives("(receive-any [(channel) (channel)] 0)",
+                "(error :timed-out \"no value arrived in time\")"));
+    CHECK(gives("(receive-any [])", "t:1:1: receive-any: expected at least one channel"));
+    CHECK(gives("(receive-any ())", "t:1:1: receive-any: expected at least one channel"));
+    CHECK(gives("(receive-any [(channel) 1])",
+                "t:1:1: receive-any: expected a channel, got an integer"));
+    CHECK(gives("(receive-any (channel))",
+                "t:1:1: receive-any: expected a list or a vector, got a channel"));
+    CHECK(gives("(receive-any)", "t:1:1: receive-any: expected 1 or 2 arguments, got 0"));
+    CHECK(gives("(receive-any [(channel)] -1)",
+                "t:1:1: receive-any: expected a limit of milliseconds, 0 or more"));
+    CHECK(gives("(receive-any [(channel)] 1)",
+                "t:1:1: receive-any: a limit of time needs an event loop"));
+    CHECK(gives("(receive-any [(channel) (channel)])",
+                "t:1:1: cannot go on: every fiber waits for another one"));
+}
+
+/* A fiber cancelled between being given a value and going on gives it back. */
+static void test_giving_back(void) {
+    CHECK(gives("(define c (channel 1)) (define a (start receive c)) (define b (start receive c))"
+                "(pause) (send c 1) (cancel a) (wait b)",
+                "1"));
+    CHECK(gives("(define c (channel)) (define a (start receive-any [(channel) c])) (pause)"
+                "(send c 1) (cancel a) [(receive c) (receive c 0)]",
+                "[1 (error :timed-out \"no value arrived in time\")]"));
+    /* It comes before the others, and takes room until someone receives it. */
+    CHECK(gives("(define c (channel 1)) (define a (start receive c)) (pause)"
+                "(send c 1) (send c 2) (cancel a) (define late (send c 3 0))"
+                "(define s (start send c 4)) (pause)"
+                "[late (receive c) (receive c) (receive c) (wait s)]",
+                "[(error :timed-out \"nobody received the value in time\") 1 2 4 nil]"));
+    CHECK(gives("(define c (channel)) (define a (start receive c)) (pause)"
+                "(send c 1) (close c) (cancel a) [(receive c) (receive c)]",
+                "[1 (error :closed \"the channel is closed\")]"));
+    /* The context ends before the fiber sees the value. */
+    CHECK(gives("(define c (channel)) (start receive c) (pause) (send c [c \"text\"])", "nil"));
+}
+
+/* A sender whose channel closed can still be cancelled before it finds out. */
+static void test_cancelling_after_closing(void) {
+    CHECK(gives("(define c (channel)) (define s (start send c 1)) (pause) (close c) (cancel s)"
+                "(wait s)",
+                "(error :cancelled \"the fiber was cancelled\")"));
 }
 
 /* After a fault, a value that a fiber left behind was waiting to send is never received. */
@@ -153,6 +246,10 @@ int main(void) {
     RUN(test_order);
     RUN(test_closing);
     RUN(test_faults);
+    RUN(test_trying);
+    RUN(test_receive_any);
+    RUN(test_giving_back);
+    RUN(test_cancelling_after_closing);
     RUN(test_left_behind);
     return test_report("state");
 }

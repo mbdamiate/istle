@@ -113,12 +113,51 @@ static void test_times(void) {
     istle_context_destroy(context);
 }
 
+/* The times are counted from the start, and those that pass while the action runs are skipped. */
+static void test_every(bool with_event_loop) {
+    istle_context *context = start(with_event_loop);
+    static const char every[] = "(define count (cell 0)) (define before (running-time))"
+                                "(define times (cell []))"
+                                "(define outcome (every 40 (function ()"
+                                "  (do (set-cell count (+ (cell-value count) 1))"
+                                "    (set-cell times (append (cell-value times)"
+                                "      (- (running-time) before)))"
+                                "    (if (= (cell-value count) 2) (sleep 60) nil)"
+                                "    (if (= (cell-value count) 3) (error :enough \"\") nil)))))"
+                                "(get (cell-value times) 0)";
+    int64_t first = number(context, every);
+    CHECK(first >= 40 && first < 5000);
+    CHECK(number(context, "(get (cell-value times) 1)") >= 80);
+    CHECK(number(context, "(get (cell-value times) 2)") >= 160);
+    CHECK(number(context, "(if (= outcome (error :enough \"\")) 1 0)") == 1);
+
+    /* Other fibers go on, and cancelling it is how it ends from outside. */
+    CHECK(number(context, "(define count (cell 0))"
+                          "(define ticking (start every 1 (function ()"
+                          "  (set-cell count (+ (cell-value count) 1)))))"
+                          "(loop () (if (< (cell-value count) 3) (do (pause) (again)) nil))"
+                          "(cancel ticking) (cell-value count)") >= 3);
+    CHECK(istle_run(context) == ISTLE_OK);
+    CHECK(number(context, "(start every 9223372036854775807 pause) (pause) (pause) 1") == 1);
+    istle_context_destroy(context);
+}
+
+static void test_every_with_event_loop(void) { test_every(true); }
+
+static void test_every_without_event_loop(void) { test_every(false); }
+
 static void test_faults(void) {
     istle_context *context = start(true);
     static const char expected[] = "t:1:1: sleep: expected an integer, the number of milliseconds";
     CHECK(faults(context, "(sleep)", expected));
     CHECK(faults(context, "(sleep 1.5)", expected));
     CHECK(faults(context, "(sleep 1 2)", expected));
+    static const char expected_every[] =
+        "t:1:1: every: expected an integer, 1 or more milliseconds";
+    CHECK(faults(context, "(every 0 pause)", expected_every));
+    CHECK(faults(context, "(every 1.5 pause)", expected_every));
+    CHECK(faults(context, "(every 1 2)", "t:1:1: every: expected a function to call"));
+    CHECK(faults(context, "(every 1)", "t:1:1: every: expected 2 arguments, got 1"));
     CHECK(faults(context, "(running-time 1)", "t:1:1: running-time: expected no arguments"));
     CHECK(faults(context, "(current-time 1)", "t:1:1: current-time: expected no arguments"));
     istle_context_destroy(context);
@@ -130,6 +169,8 @@ int main(void) {
     RUN(test_idle);
     RUN(test_descriptor);
     RUN(test_times);
+    RUN(test_every_with_event_loop);
+    RUN(test_every_without_event_loop);
     RUN(test_faults);
     return test_report("clock");
 }

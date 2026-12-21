@@ -112,7 +112,7 @@ $(BUILD)/obj/plugins/$(1)/$(1).o $(BUILD)/test/obj/plugins/$(1)/$(1).o: \
 	ISTLE_CFLAGS += -I$(BUILD)/generated
 endef
 
-$(foreach plugin,prelude sequences http dates randomness,$(eval $(call ISTLE_PLUGIN,$(plugin))))
+$(foreach plugin,prelude sequences http dates randomness clock,$(eval $(call ISTLE_PLUGIN,$(plugin))))
 
 $(BUILD)/test/%_test: $(BUILD)/test/obj/tests/%_test.o $(TEST_LIB_OBJS)
 	$(CC) $(SANITIZE) $(LDFLAGS) -pthread $^ $(LIBS) -o $@
@@ -171,7 +171,7 @@ $(BUILD)/tidy/%.stamp: %.c .clang-tidy $(wildcard core/*.h include/*.h plugins/*
 	$(CLANG_TIDY) --quiet $< -- $(TIDY_FLAGS)
 	@touch $@
 
-$(foreach plugin,prelude sequences http dates randomness,\
+$(foreach plugin,prelude sequences http dates randomness clock,\
 	$(eval $(BUILD)/tidy/plugins/$(plugin)/$(plugin).stamp: $(BUILD)/generated/$(plugin)_source.inc))
 
 check-clang-tidy:

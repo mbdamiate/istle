@@ -137,6 +137,44 @@ typedef void istle_check_report(istle_context *context, istle_finding finding, c
 istle_status istle_check(istle_context *context, const char *name, const char *source,
                          size_t length, istle_check_report *report, void *data);
 
+/* What istle_check_names reports of a name (ADR-049). */
+typedef enum {
+    ISTLE_NAME_BUILT_IN,  /* a global of the core, a plugin or the embedder, or a special form */
+    ISTLE_NAME_FUNCTION,  /* a global whose define gives a function */
+    ISTLE_NAME_MACRO,     /* a global whose define gives a macro */
+    ISTLE_NAME_VALUE,     /* any other global that a define gives */
+    ISTLE_NAME_PARAMETER, /* of a function or a macro */
+    ISTLE_NAME_LOCAL,     /* of a let, a loop or a pattern */
+    ISTLE_NAME_USE        /* a use of a name, not a definition */
+} istle_name_kind;
+
+/* A definition or a use. The strings are valid only during the call that reports it. */
+typedef struct {
+    istle_name_kind kind;
+    const char *name;   /* as the source writes it */
+    const char *source; /* of the place; NULL for a built-in or a source without a name */
+    uint32_t line;      /* of the place, from 1 */
+    uint32_t column;    /* of the place, from 1, in code points */
+    uint32_t end_line;  /* of a local name: the last place where it is seen; 0 for others */
+    uint32_t end_column;
+    const char *parameters; /* of a function or a macro written in Istle, as text; or NULL */
+    size_t definition; /* of a use: the definition, counted from 1 in the order reported; or 0 */
+} istle_name;
+
+/* Receives each name that istle_check_names reports. */
+typedef void istle_names_report(istle_context *context, const istle_name *name, void *data);
+
+/*
+ * Checks the source as istle_check does, and reports the built-ins, then each definition, then
+ * each use of a name in the source and in the modules that it uses (ADR-049). A source that cannot
+ * be read gives no names, not even the built-ins. The problems go to the report, which may be NULL
+ * to leave them out. Gives ISTLE_OK when the check ran, and
+ * ISTLE_FAULT, with a message, only if names is NULL.
+ */
+istle_status istle_check_names(istle_context *context, const char *name, const char *source,
+                               size_t length, istle_check_report *report, istle_names_report *names,
+                               void *data);
+
 /* The message of the latest fault, valid until the next call that takes the context. */
 const char *istle_fault_message(const istle_context *context);
 

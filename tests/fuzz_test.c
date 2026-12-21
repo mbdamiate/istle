@@ -16,10 +16,10 @@
 
 /*
  * Runs code that nobody wrote, under the sanitizers: the programs of tests/lang/ with random
- * changes, on the machine and on the tree walker that is its oracle, which must do the same, random
- * calls that share their values, random values that are written and read back, random requests to
- * an HTTP server and random calls to the functions of files and processes. Runs from the root of
- * the repository.
+ * changes, checked without running them (ADR-047), then run on the machine and on the tree walker
+ * that is its oracle, which must do the same; random calls that share their values, random values
+ * that are written and read back, random requests to an HTTP server and random calls to the
+ * functions of files and processes. Runs from the root of the repository.
  *
  *     fuzz_test                     a short run, as part of make test
  *     fuzz_test <seed> <count>      this many cases, from a seed on
@@ -569,9 +569,35 @@ static bool reaches_depth(void) {
            memmem(transcript.bytes, transcript.length, limit, sizeof limit - 1) != NULL;
 }
 
+static void check_report(istle_context *context, istle_finding finding, const char *message,
+                         void *data) {
+    (void)context;
+    require(finding == ISTLE_PROBLEM || finding == ISTLE_NOT_CHECKED, "a finding has no kind");
+    require(message[0] != '\0', "a finding has no message");
+    (*(size_t *)data)++;
+}
+
+/* Checks the program without running it (ADR-047), which must leave the context working. */
+static void check_on(const struct string *source, bool tree_walker) {
+    istle_context *context = create_context(tree_walker, false);
+    size_t findings = 0;
+    require(istle_check(context, "fuzz", source->bytes, source->length, check_report, &findings) ==
+                ISTLE_OK,
+            "the check faulted");
+    require(context->depth == 0 && context->checker == NULL && context->module == NULL,
+            "the check left the context wrong");
+    istle_value result;
+    require(istle_evaluate(context, "after", "42", 2, &result) == ISTLE_OK,
+            "the context no longer works after the check");
+    istle_context_destroy(context);
+}
+
 /* On the machine and then on the tree walker, from the same random numbers. */
 static void run_program(const struct string *source) {
     uint64_t start = state;
+    check_on(source, false);
+    check_on(source, true);
+    state = start;
     run_on(source, false);
     char *machine = istle_allocate(transcript.length + 1);
     size_t machine_length = transcript.length;

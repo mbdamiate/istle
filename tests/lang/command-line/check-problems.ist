@@ -1,0 +1,15 @@
+; istle check finds what would fault here, without running anything.
+
+(use "../modules/shapes" area)
+
+(define greet (function (name) (prnt "hello," name)))
+(define pair (function (a b) [a b]))
+(define first-pair (function () (pair 1)))
+(define broken (function (x) (if x)))
+
+(print later)
+(define later (area 2))
+
+(define factor (+ 1 2))
+(define scale (macro (x) (template (* (unquote factor) (unquote x)))))
+(print (scale 2))

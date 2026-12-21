@@ -118,6 +118,8 @@ struct symbol {
     bool defined;
     bool macro;                  /* defined as one, so the global is its function and not a value */
     bool shared;                 /* defined by the core, a plugin or the embedder: modules see it */
+    bool known;                  /* given by a define that istle_check did not evaluate (ADR-047) */
+    uint8_t definitions;         /* the define forms that istle_check saw for it, up to two */
     struct value global;         /* meaningful when defined */
     const struct module *module; /* the one whose private name it is, if any */
     size_t length;
@@ -590,8 +592,9 @@ struct istle_context {
 
     istle_module_reader *module_reader; /* NULL when there is none */
     void *module_reader_data;
-    struct module *modules; /* every one used so far, loaded or loading */
-    struct module *module;  /* whose code is being evaluated; NULL in a program */
+    struct module *modules;  /* every one used so far, loaded or loading */
+    struct module *module;   /* whose code is being evaluated; NULL in a program */
+    struct checker *checker; /* while istle_check runs (ADR-047); NULL otherwise */
 #ifdef CORE_ORACLE
     bool tree_walker; /* whether code runs on the tree walker instead of the machine (ADR-033) */
 #endif
@@ -1121,6 +1124,37 @@ void core_states_destroy(istle_context *context);
 istle_status core_evaluate_source(istle_context *context, const struct symbol *name,
                                   const char *source, size_t length, struct value *last);
 
+/* check.c: istle_check (ADR-047) */
+
+/*
+ * Checks source text, in the current module, without running it. Gives ISTLE_FAULT, with the fault
+ * of reading it in the context, only when it cannot be read, which it has already reported.
+ */
+istle_status core_check_source(istle_context *context, const struct symbol *name,
+                               const char *source, size_t length);
+
+/* A problem or a form not checked, kept until its source ends, to report them in order. */
+struct finding {
+    char *message;
+    istle_finding kind;
+    uint32_t line;
+    uint32_t column;
+    size_t order; /* in which it was found, between two at the same place */
+};
+
+struct checker {
+    istle_check_report *report;
+    void *data;
+    struct finding *findings; /* of the sources being checked, each after those that use it */
+    size_t finding_count;
+    size_t finding_capacity;
+    bool reported;               /* whether the fault of the latest use was already reported */
+    const struct symbol *needed; /* a name that is only known, whose value code needed */
+};
+
+/* The fault of a name that istle_check knows but did not give a value. */
+istle_status core_fault_unknown_value(istle_context *context, const struct symbol *symbol);
+
 /* module.c */
 
 /* Copies a node by itself, with the names in its first element made those of the current module. */
@@ -1129,6 +1163,10 @@ struct node *core_rename(istle_context *context, const struct node *at);
 /* Carry out use and export, written at the top level of the source with this name, if any. */
 istle_status core_use(istle_context *context, const struct symbol *source, const struct node *at);
 istle_status core_export(istle_context *context, const struct node *at);
+
+/* Checks the source of a module by itself (ADR-047). Faults if it does not define an export. */
+istle_status core_check_module(istle_context *context, const struct symbol *path,
+                               const char *source, size_t length);
 
 /* Whether a source is that of a module. */
 bool core_is_module(const istle_context *context, const struct symbol *source);

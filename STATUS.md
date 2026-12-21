@@ -1,8 +1,8 @@
 # Status
 
-**Current phase:** none in progress. P41 Grouping and totals is done.
+**Current phase:** none in progress. P42 Checking programs is done.
 
-**Next step:** choose the next phase with the user, from *Istle Ideas*, and draft it in *Istle Roadmap*. No phase is drafted yet. A language server was the third option when P40 was chosen.
+**Next step:** choose the next phase with the user, from *Istle Ideas*, and draft it in *Istle Roadmap*. No phase is drafted yet. The language server can now build on `istle_check` (ADR-047).
 
 **Pending decisions:** none
 

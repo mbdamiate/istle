@@ -106,6 +106,12 @@ A program can be split into files. A module exports some of its names and keeps 
 ./build/istle test double-test.ist
 ```
 
+`istle check` reads, expands and compiles files without running them, and shows what would fault, such as a name written wrong inside a function that nothing has called yet:
+
+```sh
+./build/istle check main.ist greetings.ist
+```
+
 With no file, `istle` starts a REPL, where Ctrl-C discards the current input and Ctrl-D leaves:
 
 ```text

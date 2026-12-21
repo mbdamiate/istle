@@ -1214,6 +1214,35 @@ failed: share-test.ist: shares in equal parts
 - A test that never ends stops the command. Ctrl-C ends it.
 - ADR-042 in *Istle ADRs* explains the rest.
 
+## Checking
+
+`istle check file.ist ...` reads, expands and compiles one or more files without running them, and shows what would fault if they ran. Given `greet.ist`:
+
+```text
+(define greet (function (name) (prnt "hello," name)))
+(define pair (function (a b) [a b]))
+(define first-pair (function () (pair 1)))
+(print later)
+(define later 1)
+```
+
+```text
+greet.ist:1:33: undefined name: prnt
+greet.ist:3:33: pair: expected 2 arguments, got 1
+greet.ist:4:8: undefined name: later
+1 file, 3 problems
+```
+
+- It finds what reading, macro expansion and the special forms refuse, names that are not defined, special forms and macros used as values, a `use` that would fault, and calls of functions written in Istle with a count of arguments that they do not take.
+- Code at the top level must find a name already defined, as when it runs. Code inside a function finds any name that the file defines, even later.
+- A call at the top level is checked against the function that the name holds then. A call inside a function is checked only when the name has one definition: a single `define`, or a function of a plugin that the program never defines again. Functions in C check their own arguments when they run.
+- Nothing runs but the `define` of a macro, of a `function` and of a fixed value, alone or in a `do`, so that macros can expand. The macros of the program run as they would. A macro that needs a value that only running gives, such as that of `(define factor (+ 1 2))`, leaves its form *not checked*, which shows and is not a problem.
+- The problems show in the order of their places, and those of a module once, with its own place. A file with an `export` is checked as a module.
+- A file whose name ends in `-test.ist` has `test` and `test-fault`, as under `istle test`, and every file has `exit` and `program-arguments`.
+- A value of a wrong type, and everything else that depends on what running computes, still faults only when it runs. A name used in a branch that never runs is a problem all the same.
+- The exit status is 0 without problems, 1 when there are any, including a file that cannot be read, and 2 for a wrong command line. A program in a file named `check` runs as `./check`.
+- ADR-047 in *Istle ADRs* explains the rest.
+
 ## Plugin functions and values
 
 | Name | Plugin | Meaning |

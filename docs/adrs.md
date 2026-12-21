@@ -1104,6 +1104,32 @@ A file only for the lock would never move, but the module of P37 does not know i
 - When deleting gives an error, the events may already be out of the store. Files that could not be deleted are tried again at the next `delete-events` or opening.
 - The module of P37 refuses a store without its first segment, as damage.
 
+## ADR-047 — Checking a program without running it: `istle check`
+
+**Status:** Accepted
+
+**Context.** A name written wrong, or an `if` without a branch, inside a function only faults when the function is called, maybe in production. The compiler already finds each malformed form before the code runs (ADR-033), and turns it into an instruction that faults when reached; undefined names are found only when they are read (ADR-032). A language server needs the same findings, as the code is written.
+
+**Decision.** `istle check file.ist ...` reads, expands and compiles each file without running it, and shows what would fault if it ran.
+
+- **What it finds.** What reading, macro expansion and the compiler refuse, a name that is not defined, a special form or a macro used as a value, a `use` that would fault, and a call of a function written in Istle with a count of arguments that it does not take. Warnings of style are not its work.
+- **What runs.** Expanding a macro runs its code, so the `define` of a macro, of a `function` and of a fixed value (a number, a string, a keyword, a boolean, `nil`, a `quote` and a vector of those), alone or in a `do` of such, is evaluated: making a function runs nothing. No other code runs; the names that other `define` forms give are only known. A macro that needs the value of such a name makes its form *not checked*, which is said, and does not count as a problem.
+- **Order of names.** Code at the top level must find a name already defined, as when it runs. Code inside a function finds any name that the file defines.
+- **Arguments.** A call at the top level is checked against the function the name holds at that point. A call inside a function is checked only when the name is defined once: by a single `define` in the code checked, or by the core or a plugin and never in that code. Functions in C check their own arguments, and the core does not know how many they take.
+- **All of them.** Each problem shows, with its place, and the check goes on with the next form. A form that fails to expand makes the name it defines known, so it does not show again as undefined. A source that cannot be read stops there.
+- **Modules.** `use` checks each module once, in the same way, and whether it exports the names asked for. The problems of a module show once, with its own places. A file given to the check with an `export` at its top level is checked as a module, as `use` would load it.
+- **API.** `istle_check(context, name, source, length, report, data)` in `include/istle.h` calls the report for each problem and each form not checked, with its message and its kind. The context keeps the macros, functions and fixed values that the check evaluated, so a context is best used for one check only. It is an addition to ABI 3, which stays.
+- **Command.** `istle check` checks each file in a context of its own, shows the problems on the standard output, one for each place, then a line with the counts. A file whose name ends in `-test.ist` has `test` and `test-fault` as `istle test` has. The status is 0 without problems, 1 with any, 2 for a wrong command line. The word `check` as the first argument is taken; a program in a file with that name runs as `./check`.
+
+Checking in a separate pass over the forms as read would have to know every special form and macro again, and could not see what macros make. Running the whole program with its effects turned off is not possible, as plugins do the effects.
+
+**Consequences.**
+
+- A program that `istle check` accepts can still fault: a value of a wrong type, a name that only `define` forms in code not taken give, and anything that depends on what running computes.
+- The macros of the program run during the check, with whatever they do.
+- A name used in a branch that never runs is still a problem when it is not defined.
+- A language server and an editor can call `istle_check` on code that is being written.
+
 ## Open questions
 
 - [ ] The language's name. Decided: Istle, after a plant fibre (a nod to cooperative fibers); source files use the .ist extension and C symbols the istle_ prefix.

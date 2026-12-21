@@ -288,7 +288,9 @@ static istle_status read_and_evaluate(istle_context *context, struct module *mod
         struct module *outer = context->module;
         context->module = module;
         const struct string *text = source->value.as.string;
-        status = core_evaluate_source(context, module->path, text->bytes, text->length, NULL);
+        status = context->checker != NULL
+                     ? core_check_source(context, module->path, text->bytes, text->length)
+                     : core_evaluate_source(context, module->path, text->bytes, text->length, NULL);
         context->module = outer;
     }
     istle_scope_close(context, scope);
@@ -302,7 +304,7 @@ static istle_status check_exports(istle_context *context, const struct module *m
             return core_fault(context, "module %s exports %s, which it brought in with use",
                               module->path->name, entry->name->name);
         }
-        if (entry->exported && !entry->private_name->defined) {
+        if (entry->exported && !entry->private_name->defined && !entry->private_name->known) {
             return core_fault(context, "module %s exports %s, which it does not define",
                               module->path->name, entry->name->name);
         }
@@ -321,6 +323,10 @@ static istle_status load(istle_context *context, const struct symbol *source,
     }
     if (module != NULL && module->state == MODULE_LOADING) {
         return fault_cycle(context, module);
+    }
+    if (module != NULL && module->state == MODULE_FAILED && context->checker != NULL) {
+        context->checker->reported = true; /* ADR-047 */
+        return core_fault(context, "use: %s cannot be read", resolved->name);
     }
     if (context->module_reader == NULL) {
         return core_fault(context, "use: no module reader to read %s", resolved->name);
@@ -389,16 +395,21 @@ static istle_status bring_in(istle_context *context, const struct module *module
                               name->name);
         }
         struct symbol *target = name;
-        bool defined = name->defined;
+        bool defined = name->defined || name->known;
         if (context->module != NULL) {
             const struct module_name *own = find_name(context->module, name);
-            defined = name->shared || (own != NULL && own->private_name->defined);
+            defined = name->shared ||
+                      (own != NULL && (own->private_name->defined || own->private_name->known));
             struct module_name *entry = add_name(context, context->module, name);
             entry->brought_in = true;
             target = entry->private_name;
         }
         if (defined) {
             return core_fault(context, "use: %s is already defined", name->name);
+        }
+        if (!exported->private_name->defined) { /* known only, under istle_check */
+            target->known = true;
+            continue;
         }
         struct value value = core_retain(exported->private_name->global);
         if (exported->private_name->macro) {
@@ -410,6 +421,25 @@ static istle_status bring_in(istle_context *context, const struct module *module
     return ISTLE_OK;
 }
 
+/*
+ * Under istle_check, makes known the names that a use that failed would bring in, so that they do
+ * not show again as undefined (ADR-047).
+ */
+static void know_names(istle_context *context, const struct node *operands) {
+    for (const struct node *node = operands == NULL ? NULL : operands->rest; node != NULL;
+         node = node->rest) {
+        if (node->first.type == ISTLE_SYMBOL && node->first.as.symbol->special == NOT_SPECIAL) {
+            struct symbol *name = node->first.as.symbol;
+            if (context->module != NULL) {
+                struct module_name *entry = add_name(context, context->module, name);
+                entry->brought_in = true;
+                name = entry->private_name;
+            }
+            name->known = true;
+        }
+    }
+}
+
 istle_status core_use(istle_context *context, const struct symbol *source, const struct node *at) {
     const struct node *operands = at->first.as.list->rest;
     struct module *module = NULL;
@@ -417,11 +447,14 @@ istle_status core_use(istle_context *context, const struct symbol *source, const
     if (status == ISTLE_OK) {
         status = load(context, source, operands->first.as.string, &module);
     }
-    if (status == ISTLE_OK) {
+    if (status == ISTLE_OK && module != NULL) { /* load gives one unless it faults */
         status = bring_in(context, module, operands->rest);
     }
     if (status != ISTLE_OK) {
         core_locate_fault(context, at->position);
+        if (context->checker != NULL) {
+            know_names(context, operands);
+        }
     }
     return status;
 }
@@ -441,6 +474,25 @@ istle_status core_export(istle_context *context, const struct node *at) {
     if (status != ISTLE_OK) {
         core_locate_fault(context, at->position);
     }
+    return status;
+}
+
+istle_status core_check_module(istle_context *context, const struct symbol *path,
+                               const char *source, size_t length) {
+    struct module *module = istle_allocate(sizeof *module);
+    *module = (struct module){.next = context->modules, .path = path, .state = MODULE_LOADING};
+    context->modules = module;
+    struct module *outer = context->module;
+    context->module = module;
+    istle_status status = core_check_source(context, path, source, length);
+    context->module = outer;
+    if (status == ISTLE_OK) {
+        status = check_exports(context, module);
+    } else {
+        core_clear_fault(context); /* reported already */
+        status = ISTLE_OK;
+    }
+    module->state = status == ISTLE_OK ? MODULE_LOADED : MODULE_FAILED;
     return status;
 }
 

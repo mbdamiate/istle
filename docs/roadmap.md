@@ -52,6 +52,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P39 Pattern matching | P38, ADR-045 | **Done (2026-12-21)** |
 | P40 Deleting old events | P37, ADR-046 | **Done (2026-12-21)** |
 | P41 Grouping and totals | P40 | **Done (2026-12-21)** |
+| P42 Checking programs | P41, ADR-047 | **Done (2026-12-21)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -823,6 +824,30 @@ As in P34, no test cuts the power: they make each step of a deletion fail.
 - No program in `make bench` is slower.
 
 No program is slower: the medians of fifteen runs that alternated the versions are within 1% of those before. `reduce-by` takes 0.4 µs for each element, with 200,000 and with 2,000,000 of them (*Istle Benchmarks*).
+
+## P42 Checking programs
+
+**Goal:** finding what would fault in a program without running it (ADR-047).
+
+**Scope:**
+
+- `istle_check` in `include/istle.h` and `core/check.c`, over the reader, macro expansion and the compiler.
+- It finds what they refuse, undefined names, special forms and macros used as values, a `use` that would fault, and calls of functions written in Istle with a wrong count of arguments.
+- It evaluates only the `define` forms of macros, functions and fixed values, and says which forms it could not check.
+- `istle check file.ist ...`, with `test` and `test-fault` in files that end in `-test.ist`.
+- *Istle Reference* describes it, and `CLAUDE.md` lists the command.
+- The ABI stays at 3.
+- Left out: warnings of style (*A linter* in *Istle Ideas*), the language server, types, and checking code that a program evaluates by itself.
+
+**Done when:**
+
+- Each kind of problem, each form not checked, modules and files of tests have tests, on both evaluators.
+- The programs of the tests that run without a fault, the files of the projects, the plugins in Istle and the examples of the documents give no problem, which `make test` checks.
+- The fuzzer checks changed programs, and the check never faults or breaks.
+- `make stress`, `make fuzz` and `make tidy` pass.
+- No program in `make bench` is slower.
+
+The machine is the same code, byte for byte, and only the check, the reading of a module and the fault of an undefined name changed. In runs that alternated the versions before and after the phase, `loop.ist` took 0.126 s where it took 0.124 s, and `event-store.ist` 0.644 s where it took 0.632 s, within 2%, as much as the measurements vary when code only moves in the executable (P38). The others took the same time.
 
 ## Draft phases
 

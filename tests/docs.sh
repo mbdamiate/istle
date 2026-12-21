@@ -5,6 +5,7 @@
 # output. Each one runs alone, as a program of its own, in an empty directory, and what it prints is
 # compared with the block of output: stdout, then stderr, then a line with the exit status when it
 # is not zero, as tests/lang.sh does. A block marked lisp test holds tests, which istle test runs.
+# istle check must find no problem in an example that runs without a fault.
 
 set -u
 
@@ -65,6 +66,15 @@ for document in README.md docs/reference.md docs/tutorial.md docs/event-store.md
         if ! diff -u "$output/$name/$line.expected" "$output/$name/$line.actual" >&2; then
             echo "tests/docs: the example at $document:$line failed" >&2
             failures=$((failures + 1))
+        fi
+        # istle check finds no problem in a program that runs without a fault (ADR-047).
+        if [ -z "$command" ] && [ "$status" -eq 0 ]; then
+            checked=$(cd "$work" && "$istle" check "$source")
+            if [ "$checked" != "1 file, 0 problems" ]; then
+                echo "$checked" >&2
+                echo "tests/docs: istle check found problems in the example at $document:$line" >&2
+                failures=$((failures + 1))
+            fi
         fi
     done
 done

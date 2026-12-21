@@ -114,6 +114,29 @@ istle_status istle_evaluate(istle_context *context, const char *name, const char
  */
 istle_status istle_run(istle_context *context);
 
+/* What istle_check reports. */
+typedef enum {
+    ISTLE_PROBLEM,    /* something that would fault if the code ran */
+    ISTLE_NOT_CHECKED /* a top-level form that needs a value that only running computes */
+} istle_finding;
+
+/*
+ * Receives what istle_check finds: its kind, and a message that starts with the place, as that of a
+ * fault does. The message is valid only during the call.
+ */
+typedef void istle_check_report(istle_context *context, istle_finding finding, const char *message,
+                                void *data);
+
+/*
+ * Reads, expands and compiles the source without running it, and reports each problem that running
+ * it would fault on, in order (ADR-047). The modules that it uses are checked once each. Only the
+ * definitions of macros, of functions and of fixed values are evaluated, so the macros of the code
+ * can expand; the context keeps them, and is best used for a single check. Gives ISTLE_OK when the
+ * check ran, whatever it found, and ISTLE_FAULT, with a message, only if the report is NULL.
+ */
+istle_status istle_check(istle_context *context, const char *name, const char *source,
+                         size_t length, istle_check_report *report, void *data);
+
 /* The message of the latest fault, valid until the next call that takes the context. */
 const char *istle_fault_message(const istle_context *context);
 

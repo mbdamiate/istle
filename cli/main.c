@@ -95,8 +95,7 @@ static istle_status exit_program(istle_context *context, size_t count, const ist
     exit((int)status);
 }
 
-/* The names that the executable itself adds, but for program-arguments. */
-static istle_status command_line_init(istle_context *context) {
+istle_status cli_command_line_init(istle_context *context) {
     if (istle_plugin_declare(context, "command-line", ISTLE_ABI_VERSION) != ISTLE_OK ||
         istle_function_register(context, "exit", exit_program) != ISTLE_OK) {
         return ISTLE_FAULT;
@@ -155,7 +154,7 @@ istle_context *cli_create_context(istle_init *last_plugin, istle_status *status)
 static int run(const char *name, const char *source, size_t length, bool is_program,
                size_t argument_count, char **arguments) {
     istle_status status;
-    istle_context *context = cli_create_context(command_line_init, &status);
+    istle_context *context = cli_create_context(cli_command_line_init, &status);
     if (context == NULL) {
         return EXIT_FAILURE;
     }
@@ -188,13 +187,19 @@ int main(int argc, char **argv) {
         return run("istle", start_repl, strlen(start_repl), false, 0, NULL);
     }
     bool is_test = strcmp(argv[1], "test") == 0;
-    if (argv[1][0] == '-' || (is_test && (argc < 3 || argv[2][0] == '-'))) { /* kept for options */
+    bool is_check = strcmp(argv[1], "check") == 0;
+    if (argv[1][0] == '-' ||
+        ((is_test || is_check) && (argc < 3 || argv[2][0] == '-'))) { /* kept for options */
         fprintf(stderr, "usage: istle [file.ist [argument ...]]\n"
-                        "       istle test file.ist ...\n");
+                        "       istle test file.ist ...\n"
+                        "       istle check file.ist ...\n");
         return EXIT_USAGE;
     }
     if (is_test) {
         return cli_run_tests((size_t)argc - 2, argv + 2);
+    }
+    if (is_check) {
+        return cli_run_check((size_t)argc - 2, argv + 2);
     }
     return run_file(argv[1], (size_t)argc - 2, argv + 2);
 }

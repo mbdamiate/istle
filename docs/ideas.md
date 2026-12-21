@@ -362,7 +362,7 @@ Finding a plugin that keeps a value beyond its call without pinning it (ADR-010)
 
 ### Language server
 
-A server of the Language Server Protocol for `.ist` files, so that editors can show faults as code is written, go to where a name is defined, complete names and format code. It could reuse the reader, macro expansion and the resolution of local names (ADR-032), and the tooling of P24.
+A server of the Language Server Protocol for `.ist` files, so that editors can show faults as code is written, go to where a name is defined, complete names and format code. It could show what `istle_check` finds (ADR-047), and reuse the reader, macro expansion and the resolution of local names (ADR-032).
 
 ### Modes for editors
 
@@ -398,7 +398,7 @@ Showing which lines of a `.ist` program its tests reach, as `make coverage` does
 
 ### A linter
 
-Warnings for names that are never used, a `try` that does nothing and other suspicious forms.
+Warnings for names that are never used, a `try` that does nothing and other suspicious forms, which `istle check` leaves out, as it shows only what would fault (ADR-047).
 
 ### A documentation generator
 

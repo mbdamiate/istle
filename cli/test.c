@@ -108,8 +108,7 @@ static istle_status refuse_exit(istle_context *context, size_t count, const istl
     return istle_fault(context, "exit: a test cannot end the program");
 }
 
-/* The names that a file of tests has besides those of a program. */
-static istle_status tests_init(istle_context *context) {
+istle_status cli_tests_init(istle_context *context) {
     if (istle_plugin_declare(context, "tests", ISTLE_ABI_VERSION) != ISTLE_OK ||
         istle_function_register(context, "exit", refuse_exit) != ISTLE_OK ||
         istle_function_register(context, "register-test", register_test) != ISTLE_OK ||
@@ -192,7 +191,7 @@ static char *evaluate_file(const char *path, const char *source, size_t length,
                            const struct name *wanted) {
     registry.wanted = wanted;
     istle_status status;
-    istle_context *context = cli_create_context(tests_init, &status);
+    istle_context *context = cli_create_context(cli_tests_init, &status);
     if (context == NULL) {
         return join("", "cannot create a context");
     }

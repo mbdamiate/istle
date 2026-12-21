@@ -39,6 +39,15 @@ for source in *.ist; do
     check "$name" "$name.expected" "$source"
 done
 
+# istle check finds no problem in a program that runs without a fault (ADR-047).
+echo "1 file, 0 problems" >"$output/no-problems.expected"
+for source in *.ist; do
+    name=${source%.ist}
+    if ! grep -q '^exit status' "$name.expected"; then
+        check "$name-check" "$output/no-problems.expected" check "$source"
+    fi
+done
+
 for input in *.input; do
     name=${input%.input}
     check "$name" "$name.expected" <"$input"
@@ -81,6 +90,15 @@ check test-files command-line/test-files.expected test does-not-exist.ist \
 check test-as-program command-line/test-as-program.expected command-line/passing-test.ist
 (cd "$output" && echo '(print "a file named test" program-arguments)' >test)
 check test-file-name command-line/test-file-name.expected "$output/test" test
+
+# istle check, which runs nothing, and goes on after a file that it cannot read.
+check check-usage command-line/usage.expected check
+check check-option command-line/usage.expected check --option
+check check-problems command-line/check-problems.expected check command-line/check-problems.ist
+check check-files command-line/check-files.expected check does-not-exist.ist \
+    command-line/passing-test.ist command-line/arguments.ist modules/shapes.ist
+(cd "$output" && echo '(print "a file named check" program-arguments)' >check)
+check check-file-name command-line/check-file-name.expected "$output/check" check
 
 # A store that a second program opens.
 check event-store-programs command-line/event-store.expected command-line/event-store.ist "$istle"

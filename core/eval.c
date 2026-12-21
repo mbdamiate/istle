@@ -30,6 +30,9 @@ istle_status core_look_up(istle_context *context, struct value name, const struc
     if (symbol->special != NOT_SPECIAL) {
         return core_fault(context, "%s is a special form, not a value", symbol->name);
     }
+    if (!symbol->defined && symbol->known && context->checker != NULL) {
+        return core_fault_unknown_value(context, symbol);
+    }
     if (!symbol->defined) {
         return core_fault(context, "undefined name: %.*s", core_shown_length(symbol), symbol->name);
     }

@@ -112,6 +112,7 @@ istle_status cli_tests_init(istle_context *context) {
     if (istle_plugin_declare(context, "tests", ISTLE_ABI_VERSION) != ISTLE_OK ||
         istle_function_register(context, "exit", refuse_exit) != ISTLE_OK ||
         istle_function_register(context, "register-test", register_test) != ISTLE_OK ||
+        cli_check_source_init(context) != ISTLE_OK ||
         istle_global_define(context, "program-arguments", istle_vector(context, 0, NULL)) !=
             ISTLE_OK) {
         return ISTLE_FAULT;

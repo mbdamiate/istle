@@ -26,6 +26,9 @@ istle_status cli_tests_init(istle_context *context);
 /* istle test: runs the tests of these files (ADR-042), and returns the exit status. */
 int cli_run_tests(size_t count, char **paths);
 
+/* Registers check-source, which checks a source from Istle (ADR-048). */
+istle_status cli_check_source_init(istle_context *context);
+
 /* istle check: checks these files without running them (ADR-047), and returns the exit status. */
 int cli_run_check(size_t count, char **paths);
 

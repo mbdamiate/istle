@@ -1238,9 +1238,10 @@ greet.ist:4:8: undefined name: later
 - A call at the top level is checked against the function that the name holds then. A call inside a function is checked only when the name has one definition: a single `define`, or a function of a plugin that the program never defines again. Functions in C check their own arguments when they run.
 - Nothing runs but the `define` of a macro, of a `function` and of a fixed value, alone or in a `do`, so that macros can expand. The macros of the program run as they would. A macro that needs a value that only running gives, such as that of `(define factor (+ 1 2))`, leaves its form *not checked*, which shows and is not a problem.
 - The problems show in the order of their places, and those of a module once, with its own place. A file with an `export` is checked as a module.
-- A file whose name ends in `-test.ist` has `test` and `test-fault`, as under `istle test`, and every file has `exit` and `program-arguments`.
+- A file whose name ends in `-test.ist` has `test` and `test-fault`, as under `istle test`, and every file has `exit`, `check-source` and `program-arguments`.
 - A value of a wrong type, and everything else that depends on what running computes, still faults only when it runs. A name used in a branch that never runs is a problem all the same.
 - The exit status is 0 without problems, 1 when there are any, including a file that cannot be read, and 2 for a wrong command line. A program in a file named `check` runs as `./check`.
+- `check-source` does the same from a program, and *Istle Language Server* shows it in editors.
 - ADR-047 in *Istle ADRs* explains the rest.
 
 ## Plugin functions and values
@@ -1251,6 +1252,17 @@ greet.ist:4:8: undefined name: later
 | `repl` | `repl` | Reads expressions from standard input and prints their values until the input ends |
 
 The `istle` executable itself defines `program-arguments`, a vector of strings with what comes after the file on the command line. It is empty in the REPL. It also defines `exit`: `(exit status)` ends the program at once with the status, an integer from 0 to 255, from any fiber, without waiting for the others or closing streams. In the REPL it ends the session.
+
+`(check-source name source)`, also from the executable, checks a source, a string or a buffer, as `istle check` checks a file with that name, in a context of its own, so that nothing of one check stays for the next (ADR-048). It gives a vector with a table for each finding, in the order of their places: its `:kind`, `:problem` or `:not-checked`, its `:message` without the place, and the `:source`, `:line` and `:column` of the place, which are `nil` when the message has none. A name that ends in `-test.ist` has `test` and `test-fault`, and `use` finds modules from the directory of the name. A name or a source of another type is a fault.
+
+```lisp
+(print (map (function (finding) [(get finding :line) (get finding :message)])
+            (check-source "pair.ist" "(define pair (function (a b) [a b]))\n(pair 1)")))
+```
+
+```output
+[[2 "pair: expected 2 arguments, got 1"]]
+```
 
 The errors of the standard streams have the kinds `:read-failed` and `:write-failed`. Closing one of these streams leaves the descriptor of the process open. The `event-loop` plugin adds no names: it lets fibers wait for streams and for time without keeping the processor busy.
 

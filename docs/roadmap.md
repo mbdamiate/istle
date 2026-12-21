@@ -53,6 +53,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P40 Deleting old events | P37, ADR-046 | **Done (2026-12-21)** |
 | P41 Grouping and totals | P40 | **Done (2026-12-21)** |
 | P42 Checking programs | P41, ADR-047 | **Done (2026-12-21)** |
+| P43 Language server | P42, ADR-048 | **Done (2026-12-21)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -848,6 +849,28 @@ No program is slower: the medians of fifteen runs that alternated the versions a
 - No program in `make bench` is slower.
 
 The machine is the same code, byte for byte, and only the check, the reading of a module and the fault of an undefined name changed. In runs that alternated the versions before and after the phase, `loop.ist` took 0.126 s where it took 0.124 s, and `event-store.ist` 0.644 s where it took 0.632 s, within 2%, as much as the measurements vary when code only moves in the executable (P38). The others took the same time.
+
+## P43 Language server
+
+**Goal:** editors that show what `istle check` finds as code is written, through a server of the Language Server Protocol written in Istle (ADR-048).
+
+**Scope:**
+
+- `check-source` in the `istle` executable: `(check-source name source)` checks a source in a context of its own, as `istle check` does, and gives what it finds as a vector of tables.
+- `projects/language-server/`: a module that reads and writes messages of JSON-RPC framed by `Content-Length`, and answers `initialize`, `shutdown` and `exit`, keeps the text of each open document from `didOpen`, `didChange` with the whole text and `didClose`, and publishes its diagnostics; and a program that runs it on the standard streams.
+- A diagnostic goes from the place that the check gives to the end of that line.
+- *Istle Language Server* says how to run it and how to set up Neovim and VS Code; *Istle Reference* describes `check-source`, and `CLAUDE.md` lists the document.
+- The ABI stays at 3.
+- Left out: completing names, going to a definition, hover, formatting, changes sent in pieces, and an extension for an editor (*More from the language server* and *Modes for editors* in *Istle Ideas*).
+
+**Done when:**
+
+- `check-source` has tests for problems, forms not checked, modules, files of tests and a source that cannot be read, on both evaluators.
+- The module has tests for the framing of messages, each request and notification it handles, and diagnostics of text with characters beyond ASCII.
+- A whole session sent to the program on its standard input gives the expected messages, which `make test` checks.
+- `make tidy` passes, and no program in `make bench` is slower.
+
+Only the `istle` executable changed in C, and the machine is the same code. `loop.ist` took 0.123 s where it took 0.124 s, and `event-store.ist` 0.637 s where it took 0.644 s; the others took the same time. VS Code has no client of the protocol without an extension, so *Istle Language Server* sets up Neovim and Helix, which need none.
 
 ## Draft phases
 

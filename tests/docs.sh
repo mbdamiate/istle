@@ -17,7 +17,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 count=0
 failures=0
 
-for document in README.md docs/reference.md docs/tutorial.md docs/event-store.md; do
+for document in README.md docs/reference.md docs/tutorial.md docs/event-store.md docs/language-server.md; do
     [ -f "$root/$document" ] || continue
     name=$(basename "$document" .md)
     rm -rf "${output:?}/$name"

@@ -1,0 +1,155 @@
+; The language server (ADR-048), and check-source, which it shows.
+(use "language-server" take-message frame-message start-state handle-body diagnostics-of path-of)
+
+(define write-file
+  (function (path text)
+    (let (file (try (open-file path :write)))
+      (try (write-all file (buffer text)))
+      (try (close file)))))
+
+(define framed
+  (function (text) (buffer "Content-Length: " (text-of (length text)) "\r\n\r\n" text)))
+
+; What handling the JSON of a message gives, from a state.
+(define handle
+  (function (state value) (handle-body state (buffer (json-of value)))))
+
+; The messages to write that handling gives.
+(define written-of (function (handled) (get handled 1)))
+
+(define ranges
+  (function (diagnostics)
+    (map (function (diagnostic)
+           (let (range (get diagnostic :range))
+             [(get (get range :start) :line) (get (get range :start) :character)
+              (get (get range :end) :character)]))
+         diagnostics)))
+
+; --- check-source ---
+
+(test "gives each finding with its kind and place"
+  (let (findings (check-source "greet.ist" "(print later)\n(define later 1)\n(define m (macro () (template (unquote factor))))\n(define factor (+ 1 2))\n(m)"))
+    (assert (= (length findings) 2))
+    (assert (= (get findings 0)
+               (table :kind :problem :message "undefined name: later" :source "greet.ist"
+                      :line 1 :column 8)))
+    (assert (= (get (get findings 1) :kind) :not-checked))
+    (assert (= (get (get findings 1) :line) 5))))
+
+(test "checks a buffer, and a source that cannot be read"
+  (assert (= (check-source "fine.ist" (buffer "(print 1)")) []))
+  (assert (= (get (get (check-source "open.ist" "(print") 0) :message) "list is never closed")))
+
+(test "knows test and test-fault only in files of tests"
+  (assert (= (check-source "share-test.ist" "(test \"shares\" (assert true))") []))
+  (assert (= (get (get (check-source "share.ist" "(test \"shares\" (assert true))") 0) :message)
+             "undefined name: test")))
+
+(test "gives the place of a problem in a module that the source uses"
+  (write-file "helper.ist" "(export greet)\n(define greet (function () (prnt 1)))\n")
+  (let (finding (get (check-source "main.ist" "(use \"helper\" greet)\n(greet)") 0))
+    (assert (= (get finding :source) "helper.ist"))
+    (assert (= [(get finding :line) (get finding :column)] [2 29]))))
+
+(test "keeps nothing from one check to the next"
+  (check-source "one.ist" "(define kept 1)")
+  (assert (= (get (get (check-source "two.ist" "(print kept)") 0) :message) "undefined name: kept")))
+
+(test-fault "refuses a name that is not a string" "check-source: expected a name and a source"
+  (check-source :name "(print 1)"))
+
+(test-fault "refuses a source that is not text" "check-source: the source must be a string or a buffer"
+  (check-source "a.ist" 42))
+
+; --- Messages ---
+
+(test "takes a message only once it is whole"
+  (let (whole (framed "{\"a\":1}"))
+    (assert (= (take-message (buffer)) nil))
+    (assert (= (take-message (slice whole 0 10)) nil))
+    (assert (= (take-message (slice whole 0 (- (length whole) 1))) nil))
+    (assert (= (take-message (buffer whole "Content")) [(buffer "{\"a\":1}") (buffer "Content")]))))
+
+(test "reads the length whatever its case, among other headers"
+  (assert (= (first (take-message (buffer "content-type: x\r\nCONTENT-LENGTH:  2 \r\n\r\n{}")))
+             (buffer "{}"))))
+
+(test "refuses a header without a length or with a wrong one"
+  (assert (= (get (error-data (take-message (buffer "Other: 1\r\n\r\n{}"))) :kind) :invalid-message))
+  (assert (= (get (error-data (take-message (buffer "Content-Length: two\r\n\r\n{}"))) :kind) :invalid-message))
+  (assert (= (get (error-data (take-message (buffer "Content-Length: -1\r\n\r\n{}"))) :kind) :invalid-message))
+  (assert (= (get (error-data (take-message (buffer "Content-Length: 1" 255 "\r\n\r\n{}"))) :kind) :invalid-message)))
+
+(test "frames a value with the length of its bytes"
+  (assert (= (frame-message (table :text "é")) (framed "{\"text\":\"é\"}"))))
+
+(test "gives the path of a file URI"
+  (assert (= (path-of "file:///home/ada/my%20code/caf%C3%A9.ist") "/home/ada/my code/café.ist"))
+  (assert (= (path-of "file:///a/100%25%zz%") "/a/100%%zz%"))
+  (assert (= (path-of "file:///a/%FF.ist") "file:///a/%FF.ist"))
+  (assert (= (path-of "untitled:1") "untitled:1")))
+
+; --- Diagnostics ---
+
+(test "goes from the place of a finding to the end of its line"
+  (let (diagnostics (diagnostics-of "a.ist" "(print\r\n  1" "utf-16"))
+    (assert (= (ranges diagnostics) [[0 0 6]])))
+  (let (diagnostic (get (diagnostics-of "a.ist" "\n  (print later)\n" "utf-16") 0))
+    (assert (= (ranges [diagnostic]) [[1 9 15]]))
+    (assert (= (get diagnostic :severity) 1))
+    (assert (= (get diagnostic :message) "undefined name: later"))))
+
+(test "counts UTF-16 units, or code points when the client asks"
+  (let (text "(print \"olá 😀\" later \"😀\")")
+    (assert (= (ranges (diagnostics-of "a.ist" text "utf-16")) [[0 16 27]]))
+    (assert (= (ranges (diagnostics-of "a.ist" text "utf-32")) [[0 15 25]]))))
+
+(test "shows a form not checked as information"
+  (let (text "(define m (macro () (template (unquote factor))))\n(define factor (+ 1 2))\n(m)")
+    (assert (= (get (get (diagnostics-of "a.ist" text "utf-16") 0) :severity) 3))))
+
+(test "puts a finding in another file at the start, with its place"
+  (write-file "shapes.ist" "(export area)\n(define area (function () (prnt 1)))\n")
+  (let (diagnostic (get (diagnostics-of "main.ist" "(use \"shapes\" area)\n(area)" "utf-16") 0))
+    (assert (= (ranges [diagnostic]) [[0 0 19]]))
+    (assert (= (get diagnostic :message) "shapes.ist:2:28: undefined name: prnt"))))
+
+; --- Handling ---
+
+(test "takes code points when the client offers them"
+  (let ([state written] (handle start-state
+                          (table :jsonrpc "2.0" :id 1 :method "initialize"
+                                 :params (table :capabilities (table :general (table :positionEncodings ["utf-16" "utf-32"]))))))
+    (assert (= (get state :encoding) "utf-32"))
+    (assert (= (get (get (get (get written 0) :result) :capabilities) :positionEncoding) "utf-32")))
+  (let ([state written] (handle start-state (table :jsonrpc "2.0" :id 1 :method "initialize" :params (table))))
+    (assert (= (get state :encoding) "utf-16"))))
+
+(test "checks a document when it opens and changes, and forgets it when it closes"
+  (let (document (table :uri "file:///a.ist" :text "(print later)")
+        [state opened] (handle start-state (table :method "textDocument/didOpen" :params (table :textDocument document)))
+        [state changed] (handle state (table :method "textDocument/didChange"
+                                             :params (table :textDocument (table :uri "file:///a.ist")
+                                                            :contentChanges [(table :text "(print") (table :text "(print 1)")])))
+        [state closed] (handle state (table :method "textDocument/didClose"
+                                            :params (table :textDocument (table :uri "file:///a.ist")))))
+    (assert (= (get (get opened 0) :method) "textDocument/publishDiagnostics"))
+    (assert (= (length (get (get (get opened 0) :params) :diagnostics)) 1))
+    (assert (= (get (get (get changed 0) :params) :diagnostics) []))
+    (assert (= (get (get (get closed 0) :params) :diagnostics) []))
+    (assert (= (get state :documents) (table)))))
+
+(test "ends with 0 after a shutdown, and 1 without one"
+  (let ([state written] (handle start-state (table :jsonrpc "2.0" :id 7 :method "shutdown")))
+    (assert (= written [(table :jsonrpc "2.0" :id 7 :result nil)]))
+    (assert (= (get (first (handle state (table :method "exit"))) :exit) 0)))
+  (assert (= (get (first (handle start-state (table :method "exit"))) :exit) 1)))
+
+(test "answers what it does not know only when it is a request"
+  (assert (= (get (get (get (written-of (handle start-state (table :id 2 :method "textDocument/hover"))) 0) :error) :code)
+             -32601))
+  (assert (= (written-of (handle start-state (table :method "$/cancelRequest"))) [])))
+
+(test "answers a message that is not JSON or not a request"
+  (assert (= (get (get (get (written-of (handle-body start-state (buffer "{"))) 0) :error) :code) -32700))
+  (assert (= (get (get (get (written-of (handle start-state [1 2])) 0) :error) :code) -32600)))

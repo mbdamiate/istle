@@ -59,6 +59,31 @@ static void test_faults(void) {
     CHECK(gives(context, "(range 0 \"1\")", "t:1:1: get: expected an integer, got a string"));
     CHECK(gives(context, "(list\n (sort < [1 \"a\"]))",
                 "t:2:2: <: expected a string, got an integer"));
+    CHECK(gives(context, "(sum 5)", "t:1:1: rest: expected a list or a vector, got an integer"));
+    CHECK(gives(context, "(sum [\"a\"])", "t:1:1: +: expected a number, got a string"));
+    CHECK(
+        gives(context, "(minimum 5)", "t:1:1: first: expected a list or a vector, got an integer"));
+    CHECK(gives(context, "(minimum [nil])", "t:1:1: <: expected a number or a string, got nil"));
+    CHECK(gives(context, "(maximum [1 \"a\"])", "t:1:1: <: expected a number, got a string"));
+    istle_context_destroy(context);
+}
+
+static void test_faults_by_key(void) {
+    static const char *const calls[] = {"reduce-by first + 0", "group-by first", "count-by first"};
+    static const char *const names[] = {"reduce-by", "group-by", "count-by"};
+    istle_context *context = create_context();
+    for (size_t i = 0; i < sizeof calls / sizeof calls[0]; i++) {
+        char source[100];
+        char expected[100];
+        snprintf(source, sizeof source, "(%s 5)", calls[i]);
+        CHECK(gives(context, source, "t:1:1: rest: expected a list or a vector, got an integer"));
+        snprintf(source, sizeof source, "(%s [] nil)", calls[i]);
+        CHECK(gives(context, source, "t:1:1: has?: expected a table, got nil"));
+        snprintf(source, sizeof source, "(%s [] (table) 1)", calls[i]);
+        snprintf(expected, sizeof expected, "t:1:1: %s: expected at most one table of results",
+                 names[i]);
+        CHECK(gives(context, source, expected));
+    }
     istle_context_destroy(context);
 }
 
@@ -96,6 +121,7 @@ static void test_every_order(void) {
 int main(void) {
     RUN(test_needs_the_prelude);
     RUN(test_faults);
+    RUN(test_faults_by_key);
     RUN(test_names);
     RUN(test_every_order);
     return test_report("sequences");

@@ -14,6 +14,7 @@ Each program in `tests/bench/` exercises one part of the runtime and prints a re
 | `text.ist` | Joining 50,000 lines into a buffer, one at a time, and splitting the text back into lines and fields |
 | `json.ist` | Writing a document of 20,000 tables as JSON and reading it back, ten times |
 | `fibers.ist` | 500,000 values that pass through three channels and two fibers, which pause at every one |
+| `grouping.ist` | Totals by key of 200,000 tables with 1,000 keys, in one pass, in batches and by making the groups first |
 | `event-store.ist` | An event store (ADR-040) that 1,000 fibers write 20,000 events to, one at a time, which is then opened again and read twice |
 
 ## Results
@@ -59,6 +60,19 @@ P37 split the log into segments with an index each (ADR-043). `tests/bench/event
 - Almost all of the 0.58 s goes to reading the last segment, of up to 16 MB. An early program that only loaded entries took 10 ms for eight indexes with 1,000 histories each, 82 ms with 10,000 and 821 ms with 100,000.
 - With 20,000 events, which fit in one segment, writing by 1,000 fibers takes 0.34 s instead of 0.27 s, and reading takes up to a tenth longer: each event is now found through its segment. `event-store.ist` takes 0.71 s instead of 0.63 s, with both versions measured one after the other.
 - Reading a whole store of a million events still takes about 6 µs for each one.
+
+## Grouping
+
+P41 added functions that give a result for each key, written in Istle. On December 21, 2026, on the same machine, `grouping.ist` takes 0.591 s, with 85 MB, almost all of it for the 400,000 tables that it adds up. A program apart, with elements that are tables and 1,000 keys, timed each part:
+
+| Part | 200,000 elements | 2,000,000 elements | Per element |
+| --- | --- | --- | --- |
+| `reduce` alone, without keys | 33 ms | 340 ms | 0.17 µs |
+| `reduce-by` | 83 ms | 833 ms | 0.42 µs |
+| `group-by` | 105 ms | 1,251 ms | 0.5 to 0.6 µs |
+| Adding up each group of `group-by` | 52 ms | 553 ms | 0.3 µs |
+
+Reading an event from an event store takes 5 to 6 µs, more than ten times as long as adding it to a total. Writing these functions in C would need a way for plugins to call functions of Istle, which the API does not have (ADR-010).
 
 ## What P38 changed
 

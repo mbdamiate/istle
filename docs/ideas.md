@@ -78,6 +78,10 @@ Comparing and hashing records by the fields that matter, instead of by all of th
 
 Changing a value inside nested tables and vectors with one call, as `update-in` does in Clojure.
 
+### More from totals
+
+An average, results by key for the pairs of a table, and an aggregation that the event store runs by itself, which P41 left out.
+
 ## Runtime and performance
 
 ### Parallelism across CPU cores

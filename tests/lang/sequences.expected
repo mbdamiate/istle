@@ -17,3 +17,20 @@ true true
 40000 19999 15000
 other fiber
 [1 2]
+0 3.5 6
+nil 1 a
+nil 5 c
+2 [2 4] [5 3 1]
+true
+true
+true
+(table) (table) (table)
+true
+(table 1 false) (table 1 nil) (table 1 false)
+true true true
+true true
+(error :two "it is two") 2
+(error :two "it is two") 2
+(error :two "it is two") 2
+2
+true

@@ -1,0 +1,368 @@
+; An event store whose old events are deleted, one segment at a time (ADR-046).
+(use "event-store"
+  open-store close-store append-events read-history read-events follow-events verify-store
+  delete-events)
+(use "test-helpers"
+  store-path with-path delete-store event texts kind read-bytes write-bytes names-ending)
+
+; Nothing here needs the disk to be reached, so each trip only lets other fibers run, unless it is
+; told to wait. It can also stop a deletion at any of its steps, as a loss of power would.
+(define gate (cell nil))
+(define steps-left (cell nil))
+(define step
+  (function ()
+    (let (left (cell-value steps-left))
+      (if (not left)
+        nil
+        (if (= left 0)
+          (error :stopped "the power went away")
+          (do (set-cell steps-left (- left 1)) nil))))))
+(define wait-for-gate
+  (function ()
+    (do (pause) (when (cell-value gate) (let (opened (receive (cell-value gate))) nil)))))
+
+(define persist-file (function (file) (do (wait-for-gate) (step))))
+(define persist-directory (function (path) (do (wait-for-gate) (step))))
+(define real-rename-file rename-file)
+(define rename-file (function (from to) (do (try (step)) (real-rename-file from to))))
+(define real-delete-file delete-file)
+(define delete-file (function (path) (do (try (step)) (real-delete-file path))))
+
+(define settle (function () (each (function (i) (pause)) (range 0 50))))
+
+; Segments that close after two or three of these events.
+(define open-small (function (path) (open-store path (table :segment-size 150))))
+(define names ["ada" "grace" "café"])
+(define history-of (function (i) (get names (remainder i 3))))
+
+; The event at position i + 1 has the text i. The last history has only the first event of all.
+(define add-from
+  (function (store from to)
+    (each (function (i)
+            (let (version (try (append-events store (if (= i 0) "gone" (history-of i)) :any
+                                 [(event (text-of i))])))
+              nil))
+          (range from to))))
+
+(define logs (function (path) (try (names-ending path "log"))))
+(define start-of
+  (function (log) (number (slice log (- (length log) 24) (- (length log) 4)))))
+(define context-of (function (problem) (get (error-data problem) :context)))
+(define positions
+  (function (events) (map (function (event) (get event :position)) (try events))))
+(define copy-bytes
+  (function (path) (map (function (name) [name (try (read-bytes (string path "/" name)))])
+                        (try (list-directory path)))))
+(define put-back
+  (function (path files)
+    (do
+      (try (each (function (name) (real-delete-file (string path "/" name)))
+                 (try (list-directory path))))
+      (try (each (function ([name bytes]) (write-bytes (string path "/" name) bytes)) files)))))
+
+; Whether the store has the events from after a position up to a count and no others, read in every
+; way, with the versions that they always had.
+(define holds
+  (function (store deleted count)
+    (let (left (range (+ deleted 1) (+ count 1)))
+      (assert (= (positions (read-events store deleted 1000)) left))
+      (when (> deleted 0)
+        (let (refused (read-events store (- deleted 1) 1000))
+          (assert (= (kind refused) :deleted-events))
+          (assert (= (get (context-of refused) :after) deleted)))
+        (let (refused (read-history store "gone" 0 10))
+          (assert (= (kind refused) :deleted-events))
+          (assert (= (context-of refused) (table :history "gone" :after 1))))
+        (assert (= (read-history store "gone" 1 10) [])))
+      (each
+        (function (name)
+          (let (all (filter (function (i) (= (history-of i) name)) (range 1 count))
+                here (filter (function (i) (>= i deleted)) all)
+                before (- (length all) (length here))
+                events (try (read-history store name before 1000)))
+            (assert (= (texts events) (map text-of here)))
+            (assert (= (map (function (event) (get event :version)) events)
+                       (range (+ before 1) (+ (length all) 1))))
+            (when (> before 0)
+              (let (refused (read-history store name (- before 1) 1))
+                (assert (= (kind refused) :deleted-events))
+                (assert (= (context-of refused) (table :history name :after before)))))))
+        names)
+      (assert (= (verify-store store) nil))
+      true)))
+
+(define with-events
+  (function (count action)
+    (with-path
+      (function (path)
+        (let (store (try (open-small path)))
+          (try (add-from store 0 count))
+          (try (close-store store)))
+        (action path)))))
+
+; Opens the store, checks it, adds an event and closes it.
+(define goes-on
+  (function (path deleted count)
+    (let (store (try (open-small path)))
+      (holds store deleted count)
+      (try (add-from store count (+ count 1)))
+      (holds store deleted (+ count 1))
+      (close-store store))))
+
+; --- Deleting ---
+
+(test "deletes whole segments up to every position, and keeps the versions"
+  (with-events 20
+    (function (path)
+      (let (files (copy-bytes path)
+            starts (map start-of (logs path)))
+        (each
+          (function (position)
+            (put-back path files)
+            (let (deleted (- (reduce (function (last start)
+                                       (if (<= (- start 1) position) start last))
+                                     1 starts)
+                             1)
+                  store (try (open-small path)))
+              (assert (= (delete-events store position) deleted))
+              (assert (= (delete-events store 0) deleted))
+              (assert (= (length (logs path))
+                         (length (filter (function (start) (> start deleted)) starts))))
+              (holds store deleted 20)
+              (try (close-store store))
+              (assert (= (file-exists? (string path "/start")) (> deleted 0)))
+              (goes-on path deleted 20)))
+          (range 0 25))))))
+
+(test "deletes again and again, with new events in between"
+  (with-path
+    (function (path)
+      (let (store (try (open-small path)))
+        (loop (count 0)
+          (when (< count 60)
+            (try (add-from store count (+ count 10)))
+            (let (deleted (try (delete-events store (+ count 5))))
+              (assert (<= deleted (+ count 5)))
+              (assert (> deleted count))
+              (holds store deleted (+ count 10)))
+            (again (+ count 10))))
+        (let (deleted (try (delete-events store 0)))
+          (try (close-store store))
+          (goes-on path deleted 60))))))
+
+(test "goes on from the version of a history without events"
+  (with-events 10
+    (function (path)
+      (let (store (try (open-small path)))
+        (assert (> (try (delete-events store 5)) 0))
+        (assert (= (kind (append-events store "gone" 0 [(event "never")])) :wrong-version))
+        (try (close-store store)))
+      (let (store (try (open-small path)))
+        (assert (= (kind (append-events store "gone" 0 [(event "never")])) :wrong-version))
+        (assert (= (append-events store "gone" 1 [(event "back")]) 2))
+        (assert (= (texts (read-history store "gone" 1 10)) ["back"]))
+        (assert (= (kind (read-history store "gone" 0 10)) :deleted-events))
+        (close-store store)))))
+
+(test "leaves only the active segment when it is the first one"
+  (with-events 9
+    (function (path)
+      (let (store (try (open-store path (table :segment-size 1))))
+        (try (add-from store 9 10))
+        (assert (= (delete-events store 1000) 9))
+        (assert (= (length (logs path)) 1))
+        (holds store 9 10)
+        (assert (= (kind (open-small path)) :already-locked))
+        (try (add-from store 10 11))
+        (assert (= (kind (open-small path)) :already-locked))
+        (try (close-store store)))
+      (goes-on path 9 11))))
+
+; --- Other fibers ---
+
+(test "deletes while others write, follow, read and verify"
+  (with-path
+    (function (path)
+      (let (store (try (open-small path))
+            seen (cell [])
+            done (cell false)
+            follower (start follow-events store 0
+                       (function (event)
+                         (set-cell seen (append (cell-value seen) (get event :position)))
+                         nil))
+            verifier (start (function ()
+                              (loop ()
+                                (when (not (cell-value done))
+                                  (try (verify-store store)) (pause) (again)))))
+            deleter (start (function ()
+                             (loop ()
+                               (when (not (cell-value done))
+                                 ; Only what the follower has already seen.
+                                 (try (delete-events store (length (cell-value seen))))
+                                 (pause)
+                                 (again)))))
+            write-many (function (name)
+                         (each (function (version)
+                                 (assert (= (append-events store name version [(event "m")])
+                                            (+ version 1))))
+                               (range 0 20)))
+            writers (map (function (i) (start write-many (text-of i))) (range 0 10)))
+        (each wait writers)
+        (loop () (when (< (length (cell-value seen)) 200) (pause) (again)))
+        (set-cell done true)
+        (assert (= (wait verifier) nil))
+        (assert (= (wait deleter) nil))
+        (cancel follower)
+        (assert (= (cell-value seen) (range 1 201)))
+        (let (deleted (try (delete-events store 150)))
+          (assert (>= deleted 140))
+          (assert (= (positions (read-events store deleted 1000)) (range (+ deleted 1) 201)))
+          (try (close-store store))
+          (let (store (try (open-small path)))
+            (assert (= (positions (read-events store deleted 1000)) (range (+ deleted 1) 201)))
+            (assert (= (append-events store "7" 20 [(event "m")]) 21))
+            (assert (= (verify-store store) nil))
+            (close-store store)))))))
+
+(test "ends a follower that was left behind"
+  (with-events 20
+    (function (path)
+      (let (store (try (open-small path)))
+        (try (delete-events store 10))
+        (assert (= (kind (follow-events store 0 (function (event) nil))) :deleted-events))
+        (close-store store)))))
+
+(test "finishes after who asked is cancelled, and before the store closes"
+  (with-events 20
+    (function (path)
+      (let (store (try (open-small path))
+            asked (start delete-events store 10))
+        (set-cell gate (channel))
+        (settle)
+        (cancel asked)
+        (let (closing (start close-store store)
+              late (delete-events store 15))
+          (assert (= (kind late) :closed))
+          (let (held (cell-value gate)) (set-cell gate nil) (close held))
+          (assert (= (wait closing) nil))))
+      (let (deleted (- (start-of (first (logs path))) 1))
+        (assert (> deleted 0))
+        (goes-on path deleted 20)))))
+
+; --- What a loss of power leaves ---
+
+(test "opens a store whose deletion stopped at any step"
+  (with-events 20
+    (function (path)
+      (let (files (copy-bytes path))
+        (loop (steps 0 before true)
+          (put-back path files)
+          (let (store (try (open-small path))
+                stopped (do (set-cell steps-left steps) (delete-events store 10)))
+            (set-cell steps-left nil)
+            ; The store goes on after a failure, and a second program still finds it locked.
+            (assert (= (kind (open-small path)) :already-locked))
+            (try (add-from store 20 21))
+            (try (close-store store))
+            (let (store (try (open-small path))
+                  deleted (try (delete-events store 0)))
+              (holds store deleted 21)
+              (assert (or (= deleted 0) (>= deleted 8)))
+              ; Once a step deletes, the next ones do too.
+              (assert (or before (> deleted 0)))
+              (assert (= deleted (- (start-of (first (logs path))) 1)))
+              (try (close-store store))
+              (goes-on path deleted 21)
+              (when (error? stopped)
+                (assert (= (kind stopped) :stopped))
+                (again (+ steps 1) (= deleted 0))))))))))
+
+(test "tries again to delete the files that were left"
+  (with-events 20
+    (function (path)
+      (let (store (try (open-small path)))
+        (set-cell steps-left 4)
+        (assert (= (kind (delete-events store 10)) :stopped))
+        (set-cell steps-left nil)
+        (let (count (length (logs path))
+              deleted (try (delete-events store 0)))
+          (assert (> deleted 0))
+          (assert (< (length (logs path)) count))
+          (holds store deleted 20))
+        (close-store store)))))
+
+; --- Damage ---
+
+(define changed
+  (function (bytes at)
+    (buffer (slice bytes 0 at) (remainder (+ (get bytes at) 1) 256) (slice bytes (+ at 1)))))
+
+(define with-deleted
+  (function (action)
+    (with-events 20
+      (function (path)
+        (let (store (try (open-small path))
+              deleted (try (delete-events store 10)))
+          (try (close-store store))
+          (action path deleted))))))
+
+(test "refuses a start of the log that is missing, cut short or changed at any byte"
+  (with-deleted
+    (function (path deleted)
+      (let (start-file (string path "/start")
+            whole (try (read-bytes start-file))
+            refuses (function ()
+                      (let (files (copy-bytes path))
+                        (assert (= (kind (open-small path)) :damaged-log))
+                        (assert (= (copy-bytes path) files)))))
+        (real-delete-file start-file)
+        (refuses)
+        (each (function (size) (try (write-bytes start-file (slice whole 0 size))) (refuses))
+              (range 0 (length whole)))
+        (each (function (at) (try (write-bytes start-file (changed whole at))) (refuses))
+              (range 0 (length whole)))
+        (try (write-bytes start-file (buffer whole 0)))
+        (refuses)
+        (try (write-bytes start-file whole))
+        (goes-on path deleted 20)))))
+
+(test "refuses a store that lost any segment after its start, or all"
+  (with-deleted
+    (function (path deleted)
+      (let (files (copy-bytes path)
+            all (logs path))
+        (each
+          (function (log)
+            (real-delete-file log)
+            (assert (= (kind (open-small path)) :damaged-log))
+            (put-back path files))
+          all)
+        (each real-delete-file all)
+        (assert (= (kind (open-small path)) :damaged-log))
+        (assert (= (logs path) []))
+        (put-back path files)
+        (goes-on path deleted 20)))))
+
+(test "makes the indexes again without the deleted events"
+  (with-deleted
+    (function (path deleted)
+      (try (each real-delete-file (try (names-ending path "index"))))
+      (goes-on path deleted 20)
+      (let (store (try (open-small path)))
+        (try (each real-delete-file (try (names-ending path "index"))))
+        (holds store deleted 21)
+        (close-store store)))))
+
+(test "deletes only while the store is open"
+  (with-events 2
+    (function (path)
+      (let (store (try (open-small path)))
+        (try (close-store store))
+        (assert (= (kind (delete-events store 1)) :closed))))))
+
+(test-fault "refuses a position that is not one"
+  "expected an integer from 0 on, the last position to delete"
+  (let (path (store-path)
+        store (try (open-small path)))
+    (try (delete-store path))
+    (delete-events store -1)))

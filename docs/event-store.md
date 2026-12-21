@@ -1,6 +1,6 @@
 # Istle Event Store
 
-A database of events for programs with event sourcing, written in Istle. It keeps a log that only grows, with a history of events for each entity, such as an account or an order. A program loads it as a module; it is not part of the `istle` executable. ADR-040 and ADR-043 in *Istle ADRs* explain the format on disk and what the store promises.
+A database of events for programs with event sourcing, written in Istle. It keeps a log that grows at the end, with a history of events for each entity, such as an account or an order. A program loads it as a module; it is not part of the `istle` executable. ADR-040, ADR-043 and ADR-046 in *Istle ADRs* explain the format on disk and what the store promises.
 
 A block of code followed at once by its output is an example that runs in `make test`, alone, in an empty directory.
 
@@ -45,6 +45,7 @@ Copy `projects/event-store/` into the project, where only `event-store.ist` is n
 | `read-events` | `(read-events store after limit)`: a vector with the events of the whole store after a position, up to as many as the limit |
 | `follow-events` | `(follow-events store after action)`: calls the action with each event after a position, then with each new one as it comes, until it gives an error, and gives that error |
 | `verify-store` | `(verify-store store)`: reads every event that is on the disk, to find damage, and gives `nil` or an error |
+| `delete-events` | `(delete-events store position)`: deletes the closed segments whose events all have that position or an earlier one, and gives the position of the last event deleted so far, or 0 |
 
 The only option is `:segment-size`: from how many bytes on a file of the log gives way to the next, 16777216 by default.
 
@@ -70,6 +71,7 @@ The errors have these kinds, besides those of files:
 | --- | --- |
 | `:wrong-version` | The history does not have the expected version. The context has the `:history`, the `:expected` version and the real `:version` |
 | `:closed` | The store is closed |
+| `:deleted-events` | The next event to read was deleted. The context has `:after`, from which there still are events, and the `:history` when reading one |
 | `:already-locked` | Another program, or this one, has the store open |
 | `:persist-failed` | The disk failed. Some events may be lost, so the store takes no more until it is opened again, which shows what is left |
 | `:damaged-log` | The log is damaged before its last record, or one of its files is missing. No event was changed. The context has the `:path` and the `:offset` in the file |
@@ -165,6 +167,62 @@ The state of an entity comes from its events, with `reduce`. A program reads the
 - Cancel a follower before closing the store, or wait for it: closing ends it with an error of the kind `:closed`, which is a fault when nobody receives it.
 - When the store takes no more events because the disk failed, a follower ends with that error.
 
+## Deleting old events
+
+A store grows until the program deletes its oldest events. Before that, the program keeps what they say: here, an event with the balance takes the place of all the ones before it:
+
+```lisp
+(use "event-store/event-store"
+  open-store close-store append-events read-history delete-events)
+
+(define store (try (open-store "accounts" (table :segment-size 200))))
+(define event (function (type amount) (table :type type :data (buffer (text-of amount)))))
+
+(define events-left
+  (function (name)
+    (match (read-history store name 0 1000)
+      (error :deleted-events message (table :after after)) (read-history store name after 1000)
+      events events)))
+
+(define balance
+  (function (events)
+    (reduce
+      (function (total (table :type type :data data))
+        (let (amount (number (string data)))
+          (if (= type "balance") amount (+ total amount))))
+      0
+      events)))
+
+(each
+  (function (version)
+    (let (next (try (append-events store "ada" version [(event "deposited" 10)]))) nil))
+  (range 0 6))
+
+(let (events (try (events-left "ada"))
+      last-event (get events (- (length events) 1))
+      balance-now (event "balance" (balance events)))
+  (try (append-events store "ada" (get last-event :version) [balance-now]))
+  (print "deleted until" (try (delete-events store (get last-event :position)))))
+
+(try (append-events store "ada" 7 [(event "deposited" 5)]))
+(let (events (try (events-left "ada")))
+  (print (map (function (event) (get event :version)) events) (balance events)))
+(try (close-store store))
+```
+
+```output
+deleted until 6
+[7 8] 65
+```
+
+- Only whole closed segments go away, so some events before the position can stay, about 16 MB of them with the default size. A program that keeps a summary in a history must find the right state with or without the events before it, as `balance` does here.
+- The position counts for the whole store. Before deleting, add a summary to every history that has events until there, or be sure that nobody needs them.
+- The events that stay keep their versions and positions. A history that lost all of its events keeps its version too, so the next event goes on from there.
+- Reading or following from a deleted event is an error, never a silent start from a later one, which could give a wrong state. A follower reads slowly at times, so delete only what every follower has handled.
+- To delete by date, look for the position with `read-events` and the `:time` of the events. To keep the events somewhere else, read and write them there first.
+- This frees space. It does not remove the data of one person, as a law may ask: a segment has events of many histories, and the active one never goes away.
+- If deleting fails halfway, the events may already be gone from the store. The files left go away the next time the store opens or deletes.
+
 ## On disk
 
 A store is a directory with the log, split into files called segments:
@@ -173,8 +231,9 @@ A store is a directory with the log, split into files called segments:
 | --- | --- |
 | `00000000000000000001.log` | A segment of the log, named after the position of its first event |
 | `00000000000000000001.index` | Where each event of that segment is |
+| `start` | Only after deleting events: up to which position, and the last deleted version of each history |
 
-Only the last segment receives events. Once it has 16 MB, the next event opens another one. The others never change again, and each has an index. Copy the directory as a backup only while no program has the store open. The indexes can be left out: the store makes again any that is missing or damaged.
+Only the last segment receives events. Once it has 16 MB, the next event opens another one. The others never change again until they are deleted, and each has an index. Copy the directory as a backup only while no program has the store open. The indexes can be left out: the store makes again any that is missing or damaged. The file `start` cannot: without it, or with it damaged, a store with deleted events gives `:damaged-log`.
 
 When it opens, the store reads the indexes and the last segment. A million of small events takes about 0.6 seconds, and *Istle Benchmarks* has the measurements. What it keeps in memory for the closed segments grows with the histories in each one, not with their events.
 
@@ -203,8 +262,8 @@ nil
 
 Verify a store now and then, such as after restoring a backup, since new events can be written after damage that nobody has seen.
 
-The first version of the module, from before the log had segments, knows only the first file. Do not open a store that has more than one with it: it would write events with positions that are already taken. The other way around is fine, and an old store needs no conversion.
+The first version of the module, from before the log had segments, knows only the first file. Do not open a store that has more than one with it: it would write events with positions that are already taken. The other way around is fine, and an old store needs no conversion. A version from before `delete-events` refuses a store with deleted events, with `:damaged-log`.
 
 ## What it does not have
 
-One program uses a store at a time, on one machine. *Istle Ideas* keeps what may come later: projections and snapshots that the store manages, deleting old events, followers on other machines and Raft.
+One program uses a store at a time, on one machine. *Istle Ideas* keeps what may come later: projections and snapshots that the store manages, deleting a single history, followers on other machines and Raft.

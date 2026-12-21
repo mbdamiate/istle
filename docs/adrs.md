@@ -905,7 +905,7 @@ A timer could have been a channel of ticks or a resource of its own. An action t
 
 ## ADR-040 — Event store: one log, and events that are on the disk before anybody sees them
 
-**Status:** Superseded in part by ADR-043, which replaces opening a store and finding damage before the end of the log, and keeps the rest
+**Status:** Superseded in part by ADR-043, which replaces opening a store and finding damage before the end of the log, and by ADR-046, which lets old events be deleted. The rest holds
 
 **Context.** A program with event sourcing keeps what happened to each entity, in order, instead of its last state. It must know that an event it accepted survives a loss of power, that two fibers did not decide on the same state, and it must hear of new events without missing any. ADR-037, ADR-038 and ADR-039 gave the parts. The format on disk outlives any version of the code, so it is the choice that is hardest to reverse.
 
@@ -990,7 +990,7 @@ A module of tests in Istle would need a process for each test, as nothing in Ist
 
 ## ADR-043 — Event store in segments: indexes that can always be made again
 
-**Status:** Accepted
+**Status:** Superseded in part by ADR-046, which moves the lock of the store when its first segment is deleted, and lets the log start after position 1. The rest holds
 
 **Context.** Opening a store of ADR-040 reads its whole log, about six seconds for each million of small events, and its index takes memory for every event. Both grow for as long as the store lives. ADR-040 named the log after the position of its first event so that it could be split later.
 
@@ -1075,6 +1075,34 @@ A macro of the prelude could not make the names unique in templates (ADR-009), w
 - Results are in tail position, so `again` and tail calls work in them.
 - Patterns are tried one by one, and a pattern with `where` takes the value apart twice, once for the condition and once for the result.
 - Nothing says which shapes a `match` leaves out until a value of one arrives.
+
+## ADR-046 — Deleting old events: whole segments, and a start of the log on disk
+
+**Status:** Accepted
+
+**Context.** The log of an event store only grew. ADR-043 split it into files that can go away one at a time, but the versions of a history, its expected version and the lock of the store all depended on the first events being there.
+
+**Decision.** `(delete-events store position)` deletes the closed segments whose events all have that position or an earlier one, and gives the position of the last event deleted so far, or 0. The active segment always stays.
+
+- **Versions stay.** The events left keep their versions and positions, and a history without any goes on from its version. Starting again from 0 would let `append-events` accept a decision made on an old state.
+- **Reading what was deleted.** `read-history`, `read-events` and `follow-events` give `:deleted-events` when the next event was deleted, with the `:after` from which there still are events. Starting from the first one left would give a wrong state without a word.
+- **The start of the log.** A file named `start` says what was deleted. All numbers are big-endian (ADR-038).
+  - The header has 40 bytes: `ISTLECUT`, the version of the format in 32 bits, now 1, the position of the last deleted event in 64, the count of histories in 32, the size of the entries in 64 and their CRC-32C in 32, and the CRC-32C of these 36 bytes.
+  - An entry for each history with deleted events comes next: its name, with its size in 16 bits, and the version of its last deleted event in 64.
+- **Order.** The file is written as `start.new`, reaches the disk and is renamed. Once the directory is on the disk too, the segments leave the store and their files are deleted, the oldest first. A loss of power leaves either the store as it was, or segments before the start, which the next opening deletes.
+- **It cannot be made again.** Unlike an index, a `start` that is damaged, or missing when the first segment is not that of position 1, is `:damaged-log`, and nothing changes. A store that never deleted anything has no such file.
+- **The lock** is that of the first segment left. It is taken before the change, and the one of a deleted segment is kept until its file is gone. Whoever opens a store looks again, once it has a lock, whether that segment is still the first.
+- **Fibers.** Deleting waits for the indexes being written, and runs in a fiber of its own, so cancelling who asked leaves nothing half done. Others read and write meanwhile.
+
+A file only for the lock would never move, but the module of P37 does not know it, and could open the same store at the same time. Deleting to the exact event would mean writing a segment again.
+
+**Consequences.**
+
+- Up to a segment of events before the position stays, and data in the active segment cannot be deleted. This frees space, and is no way to remove the data of one person.
+- The name and the version of every history with deleted events stay forever, on the disk and in memory, and each deletion writes them all again.
+- What the deleted events said is for the program to keep before it deletes them, since the store does not look into data.
+- When deleting gives an error, the events may already be out of the store. Files that could not be deleted are tried again at the next `delete-events` or opening.
+- The module of P37 refuses a store without its first segment, as damage.
 
 ## Open questions
 

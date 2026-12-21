@@ -62,10 +62,6 @@ Reading Istle values from text without evaluating them, for files of configurati
 
 Sorting by a function that gives the key of each element, in a stable order.
 
-### Grouping and counting
-
-Grouping the elements of a sequence by a key, and counting how often each one appears.
-
 ### Code points and bytes as sequences
 
 Walking the code points of a string and the bytes of a buffer as sequences (ADR-023).
@@ -312,7 +308,7 @@ Playing and making sound.
 
 ### More arithmetic
 
-Minimum, maximum, absolute value, powers and the like, which P16 left out.
+Absolute value, powers and the like, which P16 left out.
 
 ### More from channels and cells
 
@@ -514,7 +510,7 @@ A server in the spirit of Redis, with fibers and channels, to measure Istle on a
 
 ### More from the event store
 
-What P34 and P37 left out of the event store (ADR-040, ADR-043): deleting old events or moving them away, one segment at a time, which must say what becomes of the versions of a history that lost its start, projections and snapshots that the store manages, reading a store that another program has open, following only some histories, events with UUIDs, compression, and a tool that looks at a damaged log and mends it. A server over the *Istle Event Store* would let other programs use it. Later, followers would copy the log of a leader, and Raft would choose the leader and confirm each write on most nodes. It could use *Files mapped in memory*, *Compression*, *Identifiers and fast hashes* and *Fibers across processes*.
+What P34, P37 and P40 left out of the event store (ADR-040, ADR-043, ADR-046): moving old segments to an archive that can still be read, deleting a single history, deleting by date or by itself by age or size, projections and snapshots that the store manages, reading a store that another program has open, following only some histories, events with UUIDs, compression, and a tool that looks at a damaged log and mends it. A server over the *Istle Event Store* would let other programs use it. Later, followers would copy the log of a leader, and Raft would choose the leader and confirm each write on most nodes. It could use *Files mapped in memory*, *Compression*, *Identifiers and fast hashes* and *Fibers across processes*.
 
 ### A queue of jobs
 

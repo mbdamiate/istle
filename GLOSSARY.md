@@ -190,7 +190,7 @@ _Avoid_: Timer, expiry
 ## Event store
 
 **Event**:
-Something that happened to an entity, kept forever once it is in an event store. It has a type and data, as a **buffer**.
+Something that happened to an entity. Once it is in an event store it never changes, and stays until the program deletes the oldest events. It has a type and data, as a **buffer**.
 _Avoid_: Message, change, record
 
 **History**:
@@ -206,7 +206,7 @@ The place of an event in the whole event store, counted from 1. In text and **bu
 _Avoid_: Offset, index
 
 **Segment**:
-One of the files that the log of an event store is split into. The active one, the last, takes the new events, and the others are closed.
+One of the files that the log of an event store is split into. The active one, the last, takes the new events, and the others are closed. Old events are deleted one closed segment at a time.
 _Avoid_: Chunk, partition, shard
 
 **Index**:

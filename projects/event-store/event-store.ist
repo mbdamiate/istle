@@ -1,11 +1,12 @@
-; An event store: a log on disk that only grows, with a history of events for each entity. Istle
-; Event Store shows how to use it. ADR-040 explains the records and what the store promises, and
-; ADR-043 the segments of the log and their indexes.
+; An event store: a log on disk that grows at the end, with a history of events for each entity.
+; Istle Event Store shows how to use it. ADR-040 explains the records and what the store promises,
+; ADR-043 the segments of the log and their indexes, and ADR-046 how old events are deleted.
 ;
 ; Writing to a file never pauses the fiber, and waiting for the disk does. So append-events checks
 ; the version, writes and updates the index with no other fiber in between, and only then waits.
 
-(export open-store close-store append-events read-history read-events follow-events verify-store)
+(export open-store close-store append-events read-history read-events follow-events verify-store
+        delete-events)
 
 ; --- The log on disk ---
 
@@ -91,6 +92,30 @@
    :history [:string :history-length]
    :before :unsigned-64
    :count :unsigned-64])
+
+; --- The start of the log on disk ---
+
+; Once old events were deleted, a file says up to which position, and the version that each history
+; with deleted events had there. Unlike an index, it cannot be made again. It is written whole under
+; another name and renamed, and only then the segments go away.
+(define start-path (function (directory) (string directory "/start")))
+
+(define start-version 1)
+(define start-name (buffer "ISTLECUT"))
+(define start-fields
+  [:name [:buffer 8]
+   :format :unsigned-32
+   :position :unsigned-64
+   :histories :unsigned-32
+   :entries-size :unsigned-64
+   :entries-checksum :unsigned-32])
+(define start-header [:fields [:buffer (binary-size start-fields)] :checksum :unsigned-32])
+(define start-header-size (binary-size start-header))
+
+(define start-entry
+  [:history-length :unsigned-16
+   :history [:string :history-length]
+   :version :unsigned-64])
 
 ; --- Errors and faults ---
 
@@ -207,16 +232,20 @@
 ;   :segments       the segments of the log, in order; the last one, which is active, takes events
 ;   :histories      for each history, its pieces in the segments that were indexed. A piece is a
 ;                   vector with the number of the segment, how many events came before, how many are
-;                   there, and where their places start among those kept by history in the index
+;                   there, and where their places start among those kept by history in the index.
+;                   The events that were deleted are a first piece with the number -1
 ;   :indexed        how many segments :histories covers. The others have their places in memory
 ;   :persisted      how many events are on the disk, the only ones that can be read
 ;   :persisted-end  the place in the active segment up to which its bytes are on the disk
 ;   :persisting     whether a fiber is taking events to the disk
 ;   :rolling        the fiber that opens the next segment, or nil
-;   :indexing       whether a fiber is writing the indexes of closed segments
+;   :indexing       whether a fiber is writing the indexes of closed segments, or deleting segments
+;   :locks          the open files with the lock of the store: the first segment, and before it
+;                   those that left the store but whose files may still be there
 ;   :problem        the error of the disk after which the store takes no more events, or nil
 ;   :open           whether the store is open
-;   :change         a channel that is closed, and replaced, when any of the last seven changes
+;   :change         a channel that is closed, and replaced, when any of these changes, from
+;                   :persisted on, except :locks
 ;
 ; A segment is a table too, whose cells hold:
 ;   :file           the open file while the segment is active, or nil
@@ -516,13 +545,81 @@
                            (open-file path :update))
       file file)))
 
-; The first segment, whose lock is the one of the store.
-(define open-first-log
+; Opens and locks the first segment, whose lock is the one of the store, and gives a vector with its
+; first position and the file. Another program may delete that segment before it is locked here, and
+; then the first one is another.
+(define lock-first-log
   (function (directory)
-    (let (path (log-path directory 1))
-      (if (or (file-exists? path) (empty? (try (log-starts directory))))
-        (open-log path)
-        (damaged path 0)))))
+    (let (first-start (function ()
+                        (let (starts (try (log-starts directory)))
+                          (if (empty? starts) nil (first starts)))))
+      (loop ()
+        (let (found (try (first-start)))
+          (if (and (not found) (file-exists? (start-path directory)))
+            (damaged (start-path directory) 0)
+            (let (start (or found 1)
+                  path (log-path directory start)
+                  file (if found (open-file path :update) (open-log path))
+                  locked (if (error? file) file (lock-file file)))
+              (if (= (try (first-start)) start)
+                (do (try locked) [start file])
+                (again)))))))))
+
+; What the start of the log says: a vector with the position of the last deleted event, or 0, and
+; the pieces of the histories that had events until there.
+(define read-start
+  (function (directory)
+    (let (path (start-path directory))
+      (if (not (file-exists? path))
+        [0 (table)]
+        (let (file (try (open-file path))
+              header (parse-binary start-header
+                       (or (try (read-at file 0 start-header-size)) (buffer))))
+          (if (or (error? header)
+                  (not (= (checksum (get header :fields)) (get header :checksum))))
+            (damaged path 0)
+            (let ((table :name name :format version :position position :histories histories
+                         :entries-size entries-size
+                         :entries-checksum entries-checksum)
+                    (try (parse-binary start-fields (get header :fields))))
+              (if (not (= name start-name))
+                (damaged path 0)
+                (if (not (= version start-version))
+                  (error :unknown-format "the start of the log has a format of another version"
+                         (table :path path :format version))
+                  (let (size (get (try (file-details path)) :size)
+                        bytes (or (try (read-at file start-header-size entries-size)) (buffer)))
+                    (if (not (and (= size (+ start-header-size entries-size))
+                                  (= (checksum bytes) entries-checksum)))
+                      (damaged path start-header-size)
+                      [position
+                       (reduce
+                         (function (pieces (table :history name :version version))
+                           (put pieces name [[-1 0 version nil]]))
+                         (table)
+                         (get (try (parse-binary
+                                     [:entries [:repeat histories [:record start-entry]]] bytes))
+                              :entries))])))))))))))
+
+(define or-missing
+  (function (deleted)
+    (match deleted
+      (error :not-found) nil
+      other other)))
+
+; Deletes the files of the segments before a position, the oldest first. Without its log, an index
+; would never be deleted, so it goes first.
+(define delete-files-before
+  (function (directory start)
+    (let (old (filter (function (found) (< found start)) (try (log-starts directory))))
+      (unless (empty? old)
+        (try (each
+               (function (found)
+                 (let (path (log-path directory found))
+                   (try (or-missing (delete-file (index-path-of path))))
+                   (or-missing (delete-file path))))
+               old))
+        (persist-directory directory)))))
 
 ; Opens a closed segment, which the next one follows at a position, and gives the histories with its
 ; pieces.
@@ -540,10 +637,11 @@
         (if (error? indexed) (index-segment segment number histories no-pause) indexed)
         (damaged path size)))))
 
-; Opens all the closed segments, and gives a vector with them and the pieces of each history.
+; Opens all the closed segments, and gives a vector with them and the pieces of each history, added
+; to those of the deleted events.
 (define open-closed
-  (function (directory starts)
-    (loop (number 0 segments [] histories (table))
+  (function (directory starts histories)
+    (loop (number 0 segments [] histories histories)
       (if (= number (- (length starts) 1))
         [segments histories]
         (let (start (get starts number)
@@ -595,27 +693,41 @@
     (unless (= (type-of path) :string) (fault "expected the path of the store, a string"))
     (let (segment-size (segment-size-of options))
       (try (or-existing (create-directory path)))
-      (let (lock (try (open-first-log path)))
-        (try (lock-file lock))
-        (let (starts (try (log-starts path))
-              [closed histories] (try (open-closed path starts))
-              start (last-of starts)
-              file (if (= start 1) lock (try (open-file (log-path path start) :update)))
-              active (try (open-active path file start histories)))
-          (table :directory path
-                 :segment-size segment-size
-                 :lock lock
-                 :segments (cell (append closed active))
-                 :histories (cell histories)
-                 :indexed (cell (length closed))
-                 :persisted (cell (+ start (state active :count) -1))
-                 :persisted-end (cell (state active :end))
-                 :persisting (cell false)
-                 :rolling (cell nil)
-                 :indexing (cell false)
-                 :problem (cell nil)
-                 :open (cell true)
-                 :change (cell (channel))))))))
+      (let ([locked-start lock] (try (lock-first-log path))
+            [deleted histories] (try (read-start path))
+            first-start (+ deleted 1)
+            starts (filter (function (start) (>= start first-start)) (try (log-starts path))))
+        (when (or (empty? starts) (not (= (first starts) first-start)))
+          (try (damaged (log-path path first-start) 0)))
+        ; Segments before the start of the log are left when deleting them was cut short. Their lock
+        ; is kept until they are gone, so that no other program finds one of them free.
+        (let (first-log (if (= locked-start first-start)
+                          lock
+                          (try (open-file (log-path path first-start) :update))))
+          (unless (= locked-start first-start) (try (lock-file first-log)))
+          (let ([closed histories] (try (open-closed path starts histories))
+                start (last-of starts)
+                file (if (= start first-start)
+                       first-log
+                       (try (open-file (log-path path start) :update)))
+                active (try (open-active path file start histories)))
+            (unless (= locked-start first-start)
+              (try (delete-files-before path first-start))
+              (try (close lock)))
+            (table :directory path
+                   :segment-size segment-size
+                   :locks (cell [first-log])
+                   :segments (cell (append closed active))
+                   :histories (cell histories)
+                   :indexed (cell (length closed))
+                   :persisted (cell (+ start (state active :count) -1))
+                   :persisted-end (cell (state active :end))
+                   :persisting (cell false)
+                   :rolling (cell nil)
+                   :indexing (cell false)
+                   :problem (cell nil)
+                   :open (cell true)
+                   :change (cell (channel)))))))))
 
 ; --- Writing ---
 
@@ -768,7 +880,15 @@
 
 ; --- Reading ---
 
-; The number of the last element of a vector that starts at a value or before it.
+; The position of the last event that was deleted, or 0.
+(define deleted-until
+  (function (store) (- (get (first (state store :segments)) :start) 1)))
+
+; The error of who asks for a deleted event, which says after which one there still are events.
+(define deleted-events
+  (function (context) (error :deleted-events "the next event was deleted" context)))
+
+; The number of the last element of a vector that starts at a value or before it, or 0.
 (define last-from
   (function (elements start-of value)
     (loop (low 0 high (length elements))
@@ -856,18 +976,21 @@
     (try (check-store store))
     (check-range after limit)
     (let (segments (state store :segments)
+          deleted (deleted-until store)
           end (range-end after limit (state store :persisted)))
       (if (= after end)
         []
-        (loop (number (last-from segments (function (segment) (get segment :start)) (+ after 1))
-               after after
-               events [])
-          (let (segment (get segments number)
-                before (- (get segment :start) 1)
-                to (smaller end (+ before (state segment :count)))
-                events (try (read-segment store number nil 0 (- after before) (- to before)
-                                          (+ after 1) events)))
-            (if (= to end) events (again (+ number 1) to events))))))))
+        (if (< after deleted)
+          (deleted-events (table :after deleted))
+          (loop (number (last-from segments (function (segment) (get segment :start)) (+ after 1))
+                 after after
+                 events [])
+            (let (segment (get segments number)
+                  before (- (get segment :start) 1)
+                  to (smaller end (+ before (state segment :count)))
+                  events (try (read-segment store number nil 0 (- after before) (- to before)
+                                            (+ after 1) events)))
+              (if (= to end) events (again (+ number 1) to events)))))))))
 
 ; How many events of a history can be read. Only the last ones can still be on their way to the
 ; disk.
@@ -889,10 +1012,12 @@
                after after
                events [])
           (let ([number before count offset] (get pieces i)
-                to (smaller end (+ before count))
-                events (try (read-segment store number history offset
-                                          (- after before) (- to before) (+ after 1) events)))
-            (if (= to end) events (again (+ i 1) to events))))))))
+                to (smaller end (+ before count)))
+            (if (< number 0)
+              (deleted-events (table :history history :after count))
+              (let (events (try (read-segment store number history offset
+                                              (- after before) (- to before) (+ after 1) events)))
+                (if (= to end) events (again (+ i 1) to events))))))))))
 
 (define follow-size 100)
 
@@ -914,22 +1039,143 @@
 
 ; --- Verifying ---
 
-; Reads every event that was on the disk when it began, letting other fibers run.
+; Reads every event that was on the disk when it began, letting other fibers run. They can delete
+; segments meanwhile, which changes the numbers of the others, so it goes on by position.
 (define verify-store
   (function (store)
     (try (check-store store))
-    (let (last (- (length (state store :segments)) 1)
-          last-end (state store :persisted-end))
-      (loop (number 0)
-        (when (<= number last)
-          (let (segment (get (state store :segments) number)
-                path (get segment :path)
-                size (if (= number last) last-end (state segment :end))
-                found (try (scan-log path (try (open-file path)) size (get segment :start)
-                             (function (name) (version-before store name number))
-                             (function () (do (pause) (check-store store))))))
-            (unless (= (get found :end) size) (try (damaged path (get found :end))))
-            (again (+ number 1))))))))
+    (let (last-start (get (active-of store) :start)
+          last-end (state store :persisted-end)
+          start-of (function (segment) (get segment :start))
+          number-of (function (position) (last-from (state store :segments) start-of position)))
+      (loop (position 1)
+        (let (segment (get (state store :segments) (number-of position))
+              start (start-of segment))
+          (when (<= start last-start)
+            (let (path (get segment :path)
+                  next (+ start (state segment :count))
+                  size (if (= start last-start) last-end (state segment :end))
+                  found (scan-log path (try (open-file path)) size start
+                          (function (name) (version-before store name (number-of start)))
+                          (function () (do (pause) (check-store store)))))
+              (try (check-store store))
+              ; What was read of a segment that is no longer there does not matter.
+              (when (> start (deleted-until store))
+                (unless (= (get (try found) :end) size)
+                  (try (damaged path (get found :end)))))
+              (when (< start last-start) (again next)))))))))
+
+; --- Deleting ---
+
+; The pieces of each history without the first segments. The events there become a single piece, as
+; read-start gives them.
+(define without-segments
+  (function (histories count step)
+    (let (names (keys histories))
+      (loop (i 0 histories histories)
+        (if (= i (length names))
+          histories
+          (let (name (get names i)
+                pieces (get histories name)
+                old (filter (function ([number]) (< number count)) pieces)
+                deleted (if (empty? old) [] [[-1 0 (version-after old) nil]]))
+            (when (= (remainder i chunk-size) 0) (try (step)))
+            (again (+ i 1)
+                   (put histories name
+                     (reduce
+                       (function (kept [number before events offset])
+                         (if (< number count)
+                           kept
+                           (append kept [(- number count) before events offset])))
+                       deleted
+                       pieces)))))))))
+
+(define write-start
+  (function (directory position histories step)
+    (let (path (start-path directory)
+          new-path (string path ".new")
+          entries (reduce
+                    (function (entries name)
+                      (let ([number before version] (first (get histories name)))
+                        (if (< number 0)
+                          (append entries (table :history name :version version))
+                          entries)))
+                    []
+                    (keys histories))
+          file (try (open-file new-path :write))
+          [end entries-checksum]
+            (try (write-values file start-header-size entries [:record start-entry] step))
+          fields (binary-of start-fields
+                   (table :name start-name
+                          :format start-version
+                          :position position
+                          :histories (length entries)
+                          :entries-size (- end start-header-size)
+                          :entries-checksum entries-checksum)))
+      (try (write-at file 0 (binary-of start-header
+                              (table :fields fields :checksum (checksum fields)))))
+      (try (persist-file file))
+      (try (close file))
+      (try (rename-file new-path path))
+      (persist-directory directory))))
+
+; Takes the first segments out of the store, once the start of the log says so on the disk. The lock
+; goes to the first segment left, and the ones before keep theirs until their files are gone.
+(define drop-segments
+  (function (store count)
+    (let (segment (get (state store :segments) count)
+          histories (try (without-segments (state store :histories) count pause))
+          file (or (state segment :file) (try (open-file (get segment :path)))))
+      (try (lock-file file))
+      (try (write-start (get store :directory) (- (get segment :start) 1) histories pause))
+      (update-state store :segments
+        (function (segments) (part-of segments count (length segments))))
+      (set-state store :histories histories)
+      (set-state store :indexed (- (state store :indexed) count))
+      (update-state store :locks (function (locks) (append locks file))))))
+
+(define delete-dropped
+  (function (store)
+    (let (locks (state store :locks))
+      (when (> (length locks) 1)
+        (try (delete-files-before (get store :directory) (+ (deleted-until store) 1)))
+        (set-state store :locks [(last-of locks)])
+        (each close (part-of locks 0 (- (length locks) 1)))))))
+
+; How many segments have only events up to a position, without the active one.
+(define segments-until
+  (function (store position)
+    (let (segments (state store :segments))
+      (loop (count 0)
+        (if (and (< (+ count 1) (length segments))
+                 (<= (- (get (get segments (+ count 1)) :start) 1) position))
+          (again (+ count 1))
+          count)))))
+
+; Runs in a fiber of its own, so that cancelling the one that asked leaves nothing half done. Gives
+; a vector with nil or the error, and then goes on to the segments that closed meanwhile.
+(define delete-until
+  (function (store position)
+    (let (count (segments-until store position)
+          dropped (if (= count 0) nil (drop-segments store count))
+          outcome (if (error? dropped) dropped (delete-dropped store)))
+      (start index-closed store)
+      [outcome])))
+
+; Deletes the closed segments with only events up to a position, and gives the position of the last
+; event deleted so far. The indexes that are being written come first.
+(define delete-events
+  (function (store position)
+    (try (check-store store))
+    (check-natural position "expected an integer from 0 on, the last position to delete")
+    (loop ()
+      (when (state store :indexing)
+        (wait-for-change store)
+        (try (check-store store))
+        (again)))
+    (set-state store :indexing true)
+    (try (get (wait (start delete-until store position)) 0))
+    (deleted-until store)))
 
 ; --- Closing ---
 
@@ -947,4 +1193,4 @@
             (wait-for-change store)
             (again)))
         (try (close (state (active-of store) :file)))
-        (close (get store :lock))))))
+        (each close (state store :locks))))))

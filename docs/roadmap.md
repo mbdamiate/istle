@@ -50,6 +50,8 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P37 Event store in segments | P36, ADR-043 | **Done (2026-12-21)** |
 | P38 Destructuring | P37, ADR-044 | **Done (2026-12-21)** |
 | P39 Pattern matching | P38, ADR-045 | **Done (2026-12-21)** |
+| P40 Deleting old events | P37, ADR-046 | **Done (2026-12-21)** |
+| P41 Grouping and totals | P40 | Draft |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -766,6 +768,44 @@ No program is slower. The first measurements said that `loop.ist` was 9% slower,
 
 No program is slower: in runs that alternated the versions before and after the phase, every median was within 1% of the one before, except that of `event-store.ist`, which was 2.5% faster.
 
+## P40 Deleting old events
+
+**Goal:** an event store that does not grow forever (ADR-046).
+
+**Scope,** all in `projects/event-store/`:
+
+- `delete-events` deletes the closed segments up to a position.
+- The versions of histories go on, even of those without events left.
+- Reading or following from a deleted event gives `:deleted-events`, which says from where there still are events.
+- A file on disk says where the log starts, and the lock moves to the first segment left.
+- *Istle Event Store* shows how to keep a summary before deleting.
+- `core/`, the plugins and `include/istle.h` do not change.
+- Left out: moving segments to an archive, deleting a single history, deleting by date, and deleting by itself by age or size.
+
+**Done when:**
+
+- A deletion that stops at any step opens with every event that should stay, and opening finishes it.
+- A history without events left goes on from its version, also after opening again.
+- Going on from the `:after` of the error neither misses nor repeats an event.
+- Deleting while other fibers write, read, follow, verify and index loses nothing.
+- A second program gets `:already-locked` before and after deleting.
+- Indexes are made again in a store with deleted events.
+- A damaged or missing `start` gives `:damaged-log`, and nothing changes.
+- `make stress`, `make fuzz` and `make tidy` pass.
+- No program in `make bench` is slower.
+
+As in P34, no test cuts the power: they make each step of a deletion fail.
+
+`event-store.ist` takes the same time as before, 0.646 s where it took 0.644 s, as the median of thirty runs that alternated the versions. No other program uses the code that changed. Deleting a segment with 222,000 events of 1,000 histories took 13 ms.
+
 ## Draft phases
 
-None yet.
+### P41 Grouping and totals
+
+**Goal:** grouping, counting and adding up many values quickly, from any source.
+
+**Scope,** to be decided when the phase starts:
+
+- In the `sequences` plugin: a result for each key in one pass, without keeping the groups in memory, besides grouping, counting, sums, minimum and maximum.
+- Going on from one batch to the next, for sources that do not fit in memory, with an example over the event store.
+- Written in Istle first, and in C only if measurements ask for it.

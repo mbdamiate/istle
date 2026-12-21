@@ -542,7 +542,7 @@ Counting characters would match what a person sees a little better, but every po
 
 - ADR-015 no longer holds that a resource is the only value whose state can change: cells and channels do too, as fibers already did.
 - A cell or a channel that holds itself, directly or through other values, is a cycle, which reference counting never frees. The context keeps a list of its cells and channels and empties them when it is destroyed, so a cycle lives until then, as ADR-005 accepts for rare cycles.
-- `wait`, `send` and `receive` have no limit of time, and a fiber cannot wait for several channels at once. Both wait for a phase that needs them. ADR-035 gives `wait` a limit, and a fiber stuck in `send` or `receive` can be waited for with one and cancelled.
+- `wait`, `send` and `receive` have no limit of time, and a fiber cannot wait for several channels at once. Both wait for a phase that needs them. ADR-035 gives `wait` a limit, and ADR-039 gives one to `send` and `receive`, and adds `receive-any`.
 - `set-cell` reuses nothing in place: the old value is released and the new one kept, as with any name.
 
 ## ADR-026 — JSON: how values and JSON correspond
@@ -793,6 +793,7 @@ A limit for every function that pauses, or a `within` that runs any code with a 
 
 **Consequences.**
 
+- `send` and `receive` have limits of their own since ADR-039.
 - A program can stop a read that stalls by reading in a fiber of its own, waiting for it with a limit, and cancelling it.
 - Code that is cancelled runs nothing more: a stream it was writing to can keep half of what it wrote, and what it held is closed only when nothing else refers to it. Code that runs when a fiber is cancelled waits for a need.
 - An error left in a fiber that was waiting for a cancelled one is still a fault if nobody else can receive it.
@@ -876,6 +877,33 @@ One function for each type and position would be simpler in C, but each program 
 - Writing a float in 32 bits rounds it, so it may not read back as the same one.
 - A checksum protects from accidents, not from someone who changes the bytes on purpose, who can compute it again.
 - If measurements show that checking the format at each call costs too much, a prepared format can come later without changing programs.
+
+## ADR-039 — Waiting: timers that repeat, limits for channels and many channels at once
+
+**Status:** Accepted
+
+**Context.** A program that does something every so often had to write its own loop over `sleep` (ADR-020), and one that adds the interval after each round drifts. ADR-025 left `send` and `receive` without a limit of time, and a fiber could wait for only one channel. ADR-035 gave a way around it, a fiber for each wait that another one cancels, but a value can arrive just before it is cancelled. An event store needs all three: a fiber that waits for work, for the time to write to the disk and for the order to stop.
+
+**Decision.**
+
+- **Repeating.** `(every milliseconds action)`, in the `clock` plugin and written in Istle, calls the action, a function without arguments, again and again in the fiber that calls it. `start` puts it in a fiber of its own, and `cancel` ends that one. It ends with the first error that the action gives, and gives that error. An interval below 1 is a fault.
+- **Its times.** The first call comes after one interval. The times are counted from the start, so they never drift, and those that pass while the action runs are skipped, so a slow action does not cause a burst of calls.
+- **Limits.** `(send channel value limit)` and `(receive channel limit)` receive an optional limit in milliseconds, with the rules of `wait` (ADR-035): when it runs out, they give an error of the kind `:timed-out`; 0 only tries, without pausing; a negative one is a fault, and so is one above 0 that would have to wait without an event loop. A value that `send` gave up on leaves the channel. With 0, `send` to a channel without room works only if a fiber already waits to receive.
+- **Many channels.** `(receive-any channels limit)`, in the core, receives from the first channel of a list or a vector that has something, or waits for all of them at once. It gives a vector with the channel and the value. The limit is optional, and gives the error itself, not in a vector. An empty sequence is a fault.
+- **Closed channels.** In `receive-any`, a channel that is closed and empty counts as having something: the error of the kind `:closed`. Closing a channel can therefore tell any number of fibers to stop.
+- **Order.** When several channels have something, the first in the sequence wins, always. A program gives priority by the order.
+- **Handing over.** `send` gives the value straight to the fiber that has waited the longest, which goes on at its next turn, and `send` does not pause then. Before, the value stayed in the channel until that fiber ran, so another one could take it first, or it could be left there with others still waiting if that fiber was cancelled. A fiber that is cancelled before it goes on gives the value back, to the next one that waits or to the front of the channel, even above the capacity.
+- **ABI.** It stays at 3, and plugins still cannot use channels.
+
+A timer could have been a channel of ticks or a resource of its own. An action that sends makes the first out of `every`, and the second could not be waited for along with channels. Choosing at random between channels, as Go does, starves none of them, but makes programs harder to test and gives no priority.
+
+**Consequences.**
+
+- A channel that always has values keeps `receive-any` from reaching those after it. A program that needs fairness changes the order by itself.
+- `try` does not see an error inside the vector of `receive-any`, so a program checks the value with `error?`.
+- An action that takes longer than its interval runs at most once for each interval that ends after it, and other fibers always run in between.
+- Waiting to send to several channels, and waiting for fibers or streams along with channels, wait for a need. A fiber that waits for one of those and sends what it gets to a channel does the same.
+- Values given back by several fibers cancelled at once can change places among themselves.
 
 ## Open questions
 

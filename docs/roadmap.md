@@ -43,6 +43,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P30 Durable files | P29, ADR-037 | **Done (2026-12-19)** |
 | P31 Binary data | P30, ADR-038 | **Done (2026-12-19)** |
 | P32 Names in full | P31, ADR-002 and ADR-009 revised | **Done (2026-12-20)** |
+| P33 Timers and waiting | P32, ADR-039 | **Done (2026-12-21)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -595,6 +596,29 @@ No test cuts the power: they check that the system is asked, and what happens wh
 - `fn`, `fill` and `fill-all` are ordinary names, and `'` is a fault that suggests `(quote ...)`.
 - No code or example uses the old names.
 - `make stress`, `make fuzz` and `make tidy` pass.
+
+## P33 Timers and waiting
+
+**Goal:** wait for time, work and the order to stop, all at once, as the idea of an event store needs (ADR-039).
+
+**Scope:**
+
+- `every`, in the `clock` plugin, calls a function again and again, at times that do not drift.
+- `send` and `receive` receive an optional limit of time.
+- `receive-any`, in the core, receives from the first of several channels that has something.
+- A value goes straight to the fiber that has waited the longest for it. This mends two defects: a value could be left in a channel with fibers waiting for it, when the one it woke was cancelled, and cancelling a fiber whose channel had just closed ended `istle` with a crash.
+- `include/istle.h` does not change, and the ABI stays at 3.
+- Left out: waiting to send to several channels, waiting for fibers or streams along with channels, and updating a cell with a function.
+
+**Done when:**
+
+- `every` skips the times that pass while its action runs, ends with the first error, and ends when its fiber is cancelled.
+- A limit that runs out, a cancelled fiber and a channel that closes during a wait lose no value and leak no memory, under AddressSanitizer, and leave no timer behind.
+- A fiber waits for work and for a channel that closes to stop it, with `receive-any`.
+- `make stress`, `make fuzz` and `make tidy` pass, the fuzzer with cases for the limits and `receive-any`.
+- `fibers.ist` is not slower in `make bench`.
+
+`fibers.ist` was to be no slower, and is 4% slower, with 3% in a run six times as long. Programs without channels are up to 3% slower too, and the profile shows the time in the machine, which did not change, rather than in the channels.
 
 ## Draft phases
 

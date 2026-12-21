@@ -24,4 +24,17 @@
       (print "tick" times)
       (sleep 10)
       (tick (- times 1)))))
-(start tick 3)
+(wait (start tick 3))
+
+; The same over and over, until the action gives an error or the fiber is cancelled.
+(define left (cell 3))
+(print
+  (every 5
+    (function ()
+      (if (= (cell-value left) 0)
+        (error :done "no more")
+        (do (print "every" (set-cell left (- (cell-value left) 1))) nil)))))
+(define ticks (channel))
+(define ticking (start every 5 (function () (send ticks :tick))))
+(print (receive ticks) (receive ticks))
+(cancel ticking)

@@ -64,7 +64,7 @@ The Makefile turns the source of `prelude`, `sequences` and `http`, such as `plu
 - **Examples in documents:** `tests/docs.sh` takes from `README.md`, *Istle Reference* and *Istle Tutorial* each block marked `lisp` that a block marked `output` follows, runs it alone in an empty directory and compares the output in the same way. `tests/reference_test.c` checks that *Istle Reference* names every global of the core and of the bundled plugins.
 - **Failures of I/O:** the tests provoke them with the operating system itself, such as a broken or full pipe, a limit on the size of files and a limit on descriptors. Nothing simulates system calls, so a failure that cannot be provoked has no test, like that of `getentropy`.
 - **Event loop:** `tests/fiber_test.c` runs fibers over pipes and sockets, with the real event loop, and also over simulated ones, which have a simulated clock.
-- **Clock:** `tests/clock_test.c` sleeps for real. Its upper limits are generous, because CI machines can be slow.
+- **Clock:** `tests/clock_test.c` sleeps for real, and so does its `every`. Its upper limits are generous, because CI machines can be slow.
 - **Randomness:** `tests/randomness_test.c` checks limits and rough frequencies of real random values, with margins so wide that chance alone practically never breaks them.
 - **Hash:** `tests/table_test.c` compares SipHash-1-3 with values from CPython, which uses the same function.
 - **Checksum:** `tests/binary_test.c` compares CRC-32C with the values that RFC 3720 publishes, and each entry of its table with the definition, one bit at a time.
@@ -92,7 +92,7 @@ It was preferred over libFuzzer, which Apple clang does not ship.
 
 ## Stress tests
 
-`make stress` runs `tests/stress.c`, with the sanitizers: thousands of fibers with timers and pipes, copies of many megabytes, a server with a hundred clients at once, contexts created and destroyed with fibers in the middle of a wait, a text of many lines split and read as numbers, a JSON document of several megabytes written and read back, hundreds of thousands of binary records with checksums, hundreds of TLS connections at once, a log that hundreds of fibers write to and wait for on the disk, and large tables and vectors compared with simple arrays. It checks results and never times, which it only shows.
+`make stress` runs `tests/stress.c`, with the sanitizers: thousands of fibers with timers and pipes, hundreds that send and receive with limits so short that many give up, copies of many megabytes, a server with a hundred clients at once, contexts created and destroyed with fibers in the middle of a wait, a text of many lines split and read as numbers, a JSON document of several megabytes written and read back, hundreds of thousands of binary records with checksums, hundreds of TLS connections at once, a log that hundreds of fibers write to and wait for on the disk, and large tables and vectors compared with simple arrays. It checks results and never times, which it only shows.
 
 ## Coverage
 

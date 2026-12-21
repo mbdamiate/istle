@@ -184,6 +184,9 @@ static const char *const interesting[] = {
     "(cell [])",
     "(channel)",
     "(channel 2)",
+    "(receive (channel) 3)",
+    "(send (channel) 1 3)",
+    "(receive-any [(channel) (channel 1)] 3)",
     "\"\"",
     "\"\\n\"",
     ":key",
@@ -638,6 +641,8 @@ static const char *const functions[] = {
     "channel",
     "send",
     "receive",
+    "receive-any",
+    "receive-any",
     "close",
     "parse-json",
     "json-of",
@@ -674,6 +679,7 @@ static const char *const arguments[] = {
     "(table)",
     "(cell 1)",
     "(channel 1)",
+    "[(channel) (channel 1)]",
     ":a",
     ":b",
     "(quote a)",
@@ -708,6 +714,8 @@ static const char *const arguments[] = {
     "(table :year 0 :month 1 :day 1 :hour 23)",
     "(random-generator 7)",
     "(start receive (channel))",
+    "(start send (channel) 1)",
+    "(start receive-any [(channel) (channel)] 5)",
     "(start pause)",
     "[:a :unsigned-8 :b [:buffer :a]]",
     "[:a :integer-16-little :b [:repeat 2 :float-32]]",
@@ -740,24 +748,30 @@ static void keep(istle_context *context, size_t index, istle_value value, struct
 }
 
 /*
- * wait with a limit of at most a few milliseconds: any integer can be the limit, and one such as a
- * time would wait for thousands of years for a fiber that never ends.
+ * wait, send, receive and receive-any with a limit of at most a few milliseconds: any integer can
+ * be the limit, and one such as a time would wait for thousands of years for what never comes.
  */
-static const char short_wait[] =
-    "(define whole-wait wait)"
-    "(define wait (function ((rest all))"
-    "  (if (= (length all) 1) (whole-wait (get all 0))"
-    "    (if (= (length all) 2)"
-    "      (let (limit (get all 1))"
-    "        (whole-wait (get all 0)"
-    "          (if (= (type-of limit) :integer) (remainder limit 10) limit)))"
-    "      (whole-wait)))))";
+static const char short_waits[] =
+    "(define shorten (function (whole place)"
+    "  (function ((rest all))"
+    "    (let (count (length all)"
+    "          limit (if (> count place) (get all place) nil)"
+    "          short (if (= (type-of limit) :integer) (remainder limit 10) limit))"
+    "      (if (= count 0) (whole)"
+    "        (if (= count 1) (whole (get all 0))"
+    "          (if (= count 2) (whole (get all 0) (if (= place 1) short (get all 1)))"
+    "            (if (= count 3) (whole (get all 0) (get all 1) short)"
+    "              (whole all all all all)))))))))"
+    "(define wait (shorten wait 1))"
+    "(define send (shorten send 2))"
+    "(define receive (shorten receive 1))"
+    "(define receive-any (shorten receive-any 1))";
 
 /* A value never changes, whatever is made from it, so its text stays the same. */
 static void run_calls(bool verbose) {
     istle_context *context = create_context(false, true);
-    require(istle_evaluate(context, "wait", short_wait, sizeof short_wait - 1, NULL) == ISTLE_OK,
-            "cannot limit wait");
+    require(istle_evaluate(context, "waits", short_waits, sizeof short_waits - 1, NULL) == ISTLE_OK,
+            "cannot limit the waits");
     struct value texts[VALUES];
     for (size_t i = 0; i < VALUES; i++) {
         texts[i] = core_nil();

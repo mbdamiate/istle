@@ -320,7 +320,7 @@ Minimum, maximum, absolute value, powers and the like, which P16 left out.
 
 ### More from channels and cells
 
-Waiting for several channels at once, a limit of time for `send` and `receive`, and updating a cell with a function, which P17 left out (ADR-025).
+Updating a cell with a function, which P17 left out (ADR-025), and waiting to send to several channels, or for fibers and streams along with channels, which P33 left out (ADR-039).
 
 ### More from modules
 
@@ -357,10 +357,6 @@ Indented output, reading a document from a stream in pieces, and keys as keyword
 ### More from text and dates
 
 Trimming and replacing text, which P15 left out, and the format of dates of HTTP and email and durations, which P23 left out.
-
-### Repeating timers
-
-Timers that fire again and again, which P11 left out.
 
 ### Checking plugins
 
@@ -522,7 +518,7 @@ A server in the spirit of Redis, with fibers and channels, to measure Istle on a
 
 ### An event store
 
-A database of events for applications with event sourcing and event-driven architecture: a log that only grows, kept in segments, with a stream of events for each entity, writes that check the version they expect, reads from a position, and subscriptions over channels (ADR-025). Projections and snapshots would build state from events, and keep the history of any moment. Later, followers would copy the log of a leader, and Raft would choose the leader and confirm each write on most nodes. Its logic would be written in Istle, and only what measurements show to be slow in C, such as writing the log, encoding events and the index. It depends on *Repeating timers*, and on *Identifiers and fast hashes* if events have UUIDs, builds on the durable files of ADR-037, the binary data and checksums of ADR-038 and the limits of time and cancelling of fibers of ADR-035, and could use *Files mapped in memory*, *Compression* and *Fibers across processes*.
+A database of events for applications with event sourcing and event-driven architecture: a log that only grows, kept in segments, with a stream of events for each entity, writes that check the version they expect, reads from a position, and subscriptions over channels (ADR-025). Projections and snapshots would build state from events, and keep the history of any moment. Later, followers would copy the log of a leader, and Raft would choose the leader and confirm each write on most nodes. Its logic would be written in Istle, and only what measurements show to be slow in C, such as writing the log, encoding events and the index. It depends on *Identifiers and fast hashes* only if events have UUIDs, builds on the durable files of ADR-037, the binary data and checksums of ADR-038, the limits of time and cancelling of fibers of ADR-035, and the timers and `receive-any` of ADR-039, and could use *Files mapped in memory*, *Compression* and *Fibers across processes*.
 
 ### A queue of jobs
 

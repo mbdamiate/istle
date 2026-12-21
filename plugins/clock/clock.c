@@ -79,16 +79,42 @@ static istle_status current_time(istle_context *context, size_t count, const ist
     return ISTLE_OK;
 }
 
+/* Faults unless every can work with these arguments. clock.ist does the rest. */
+static istle_status check_every(istle_context *context, size_t count, const istle_value *arguments,
+                                istle_value *result) {
+    (void)result;
+    int64_t milliseconds = 0;
+    if (count == 2 && istle_type_of(arguments[0]) == ISTLE_INTEGER &&
+        istle_get_integer(context, arguments[0], &milliseconds) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    if (milliseconds < 1) {
+        return istle_fault(context, "every: expected an integer, 1 or more milliseconds");
+    }
+    if (istle_type_of(arguments[1]) != ISTLE_FUNCTION) {
+        return istle_fault(context, "every: expected a function to call");
+    }
+    return ISTLE_OK;
+}
+
+static const unsigned char source[] = {
+#include "clock_source.inc"
+};
+
 istle_init istle_clock_init;
 
+/* The source gives every. It has no name, so that faults point to the program. */
 istle_status istle_clock_init(istle_context *context) {
+    istle_value every;
     int64_t unset = 0;
     atomic_compare_exchange_strong(&start, &unset, read_monotonic());
     if (istle_plugin_declare(context, "clock", ISTLE_ABI_VERSION) != ISTLE_OK ||
         istle_function_register(context, "sleep", sleep_for) != ISTLE_OK ||
         istle_function_register(context, "running-time", running_time) != ISTLE_OK ||
-        istle_function_register(context, "current-time", current_time) != ISTLE_OK) {
+        istle_function_register(context, "current-time", current_time) != ISTLE_OK ||
+        istle_function_register(context, "every", check_every) != ISTLE_OK ||
+        istle_evaluate(context, NULL, (const char *)source, sizeof source, &every) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    return ISTLE_OK;
+    return istle_global_define(context, "every", every);
 }

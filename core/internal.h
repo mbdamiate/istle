@@ -392,6 +392,16 @@ struct fiber_queue {
     size_t count;
 };
 
+/* The place of a fiber in the line of a channel, to receive from it. */
+struct receiver {
+    struct fiber *fiber;
+    struct channel *channel;
+    struct receiver *previous;
+    struct receiver *next;
+};
+
+enum send_outcome { SEND_ACCEPTED, SEND_CLOSED, SEND_TIMED_OUT };
+
 /* A function or an expression in progress, with its own stack (ADR-016 and ADR-017). */
 struct fiber {
     struct object object;
@@ -416,7 +426,18 @@ struct fiber {
     struct fiber_queue waiters;      /* fibers that wait for this one */
     istle_wait wait;                 /* for a descriptor; -1 when it waits for none */
     struct resource *awaited_stream; /* NULL when there is none; kept alive by the values */
-    struct channel *sending_to;      /* while a value it sent has not been accepted */
+
+    /*
+     * What it does with channels, which the call that it makes when it wakes keeps alive. It can
+     * wait to receive from many at once (ADR-039).
+     */
+    struct channel *sending_to; /* while a value it sent has not been accepted */
+    enum send_outcome send_outcome;
+    struct receiver one_receiver; /* used when it waits for a single channel */
+    struct receiver *receivers;   /* that one or an array; NULL when it waits for none */
+    size_t receiver_count;
+    struct channel *received_from; /* gave it a value, until it goes on; NULL when none did */
+    struct value received;
 
     size_t timer;         /* its place in the timers of the context, from 1; 0 when in none */
     int64_t deadline;     /* by the clock of the event loop */
@@ -427,9 +448,9 @@ struct fiber {
 };
 
 /*
- * Values sent through a channel (ADR-025), in a ring that grows. The first ones, up to the
- * capacity, have been accepted; each one after them belongs to a sender that waits, in the same
- * order as the senders.
+ * Values sent through a channel (ADR-025), in a ring that grows. The first ones have been accepted;
+ * each one after them belongs to a sender that waits, in the same order as the senders. A channel
+ * with values has no receivers in line, as each value goes to the first of them at once (ADR-039).
  */
 struct channel {
     struct object object;
@@ -439,9 +460,11 @@ struct channel {
     size_t room; /* of the ring */
     size_t start;
     size_t count;
+    size_t accepted; /* above the capacity only when a cancelled fiber gave its value back */
     bool closed;
     struct fiber_queue senders;
-    struct fiber_queue receivers;
+    struct receiver *first_receiver;
+    struct receiver *last_receiver;
 };
 
 /* The fibers that wait for a descriptor, and what the event loop was told to watch. */
@@ -972,6 +995,12 @@ void core_tree_step(istle_context *context, struct fiber *fiber);
 void core_fiber_enqueue(struct fiber_queue *queue, struct fiber *fiber);
 void core_fiber_wake(struct fiber *fiber);
 
+/* Wakes a fiber that is waiting after this many milliseconds. There must be an event loop. */
+void core_fiber_limit(istle_context *context, struct fiber *fiber, int64_t timeout);
+
+/* An error of the core, of a kind and with a message. */
+struct value core_make_error(istle_context *context, const char *kind, const char *message);
+
 /* The caller prepares it, and then runs it or puts it in the queue. */
 struct fiber *core_fiber_new(istle_context *context);
 void core_fiber_start(struct fiber *fiber); /* puts it in the queue, which takes it over */
@@ -1035,8 +1064,17 @@ istle_status core_fill_template(istle_context *context, struct value form,
 void core_register_state(istle_context *context);
 istle_status core_channel_close(istle_context *context, struct channel *channel);
 
-/* Takes back the value that a fiber left behind waits to send, if any, so nobody receives it. */
+/*
+ * Undoes what a fiber left behind was doing with channels: takes back the value that it waits to
+ * send, so nobody receives it, or gives back the one that it was given and never saw.
+ */
 void core_channel_withdraw(struct fiber *fiber);
+
+/* Does the same for a fiber whose limit of time ran out, before it wakes. */
+void core_channel_time_out(struct fiber *fiber);
+
+/* Takes the fiber out of the lines of the channels that it waits to receive from. */
+void core_channel_leave_lines(struct fiber *fiber);
 
 /* Frees what a cell or a channel holds, which is about to be freed itself. */
 void core_cell_free(struct cell *cell, void (*drop)(void *object, void *data), void *data);

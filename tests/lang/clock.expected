@@ -9,3 +9,8 @@ true
 tick 3
 tick 2
 tick 1
+every 2
+every 1
+every 0
+(error :done "no more")
+:tick :tick

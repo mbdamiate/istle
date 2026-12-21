@@ -1,0 +1,17 @@
+; The every of the clock plugin (ADR-039). The C part checks the arguments, under this name until the
+; value of this source takes its place. Only the core and the rest of the plugin are used here.
+;
+; The times are counted from the start, so they never drift. What is left of the current interval is
+; at least a millisecond, so other fibers always run in between, and the times that pass while the
+; action runs are skipped.
+
+(let (check-arguments every)
+  (function (milliseconds action)
+    (do
+      (check-arguments milliseconds action)
+      (let (start (running-time))
+        (loop (left milliseconds)
+          (do
+            (sleep left)
+            (try (action))
+            (again (- milliseconds (remainder (- (running-time) start) milliseconds)))))))))

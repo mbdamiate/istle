@@ -687,6 +687,67 @@ static void test_wait_limits(void) {
     istle_context_destroy(context);
 }
 
+/* Limits for channels, counted by the clock of the event loop too (ADR-039). */
+static void test_channel_limits(void) {
+    struct simulated simulated = {.time = 1000, .quiet = true};
+    istle_context *context = start_simulated(&simulated);
+    static const char late[] = "(error :timed-out \"no value arrived in time\")";
+    static const char unsent[] = "(error :timed-out \"nobody received the value in time\")";
+    CHECK(gives(context, "(define a (channel)) (define b (channel)) (receive a 30)", late));
+    CHECK(simulated.time == 1031);
+    CHECK(gives(context, "(receive-any [a b] 30)", late));
+    CHECK(simulated.time == 1062);
+    CHECK(gives(context, "(send a 1 30)", unsent));
+    CHECK(simulated.time == 1093);
+    /* Nothing stays in the channels, neither the value nor those who waited. */
+    CHECK(gives(context, "(receive a 0)", late));
+    CHECK(gives(context, "(send b 1 0)", unsent));
+
+    /* The value of the sender in the middle leaves, and the others keep their order. */
+    CHECK(gives(context,
+                "(define s (start send a 1)) (define t (start send a 2 10)) (define u (start send "
+                "a 3)) (define outcome (wait t)) [(receive a) (receive a) (wait s) (wait u)]",
+                "[1 3 nil nil]"));
+    CHECK(gives(context, "outcome", unsent));
+
+    /* A value in time leaves no timer behind. */
+    int64_t before = simulated.time;
+    CHECK(gives(context,
+                "(define r (start receive a 100000)) (define s (start receive-any [b a] 100000))"
+                "(define t (start send b 5 100000)) (pause) (send a 4) [(wait r) (wait t)]",
+                "[4 nil]"));
+    CHECK(gives(context, "(= (wait s) [b 5])", "true"));
+    CHECK(istle_run(context) == ISTLE_OK);
+    CHECK(simulated.time == before);
+    CHECK(gives(context,
+                "(define r (start receive a 9223372036854775807)) (pause) (send a 6)"
+                "(wait r)",
+                "6"));
+
+    /* Closing ends the wait, and cancelling takes the timer away. */
+    CHECK(gives(context,
+                "(define r (start receive-any [a b] 1000)) (define s (start receive a 1000))"
+                "(define t (start send (channel) 1 1000)) (pause) (cancel r) (cancel t) (close a)"
+                "(wait s)",
+                "(error :closed \"the channel is closed\")"));
+    CHECK(istle_run(context) == ISTLE_OK);
+    CHECK(simulated.time == before);
+    CHECK(gives(context, "(define r (start send b 1 1000)) (pause) (close b) (wait r)",
+                "t:1:11: send: the channel closed before anyone received the value"));
+    istle_context_destroy(context);
+
+    /* A value sent after the time ran out, but before the fiber goes on, is still received. */
+    simulated = (struct simulated){.quiet = true};
+    context = start_simulated(&simulated);
+    CHECK(gives(context,
+                "(define c (channel 1))"
+                "(define first-one (start (function () (do (pause-for -1 10 1) (send c :just)))))"
+                "(define second-one (start receive c 10))"
+                "(wait second-one)",
+                ":just"));
+    istle_context_destroy(context);
+}
+
 /* Cancelling ends any wait, and whoever waits for the fiber receives :cancelled (ADR-035). */
 static void test_cancel(void) {
     struct simulated simulated = {.quiet = true};
@@ -819,6 +880,7 @@ int main(void) {
     RUN(test_pause_misuse);
     RUN(test_wake);
     RUN(test_wait_limits);
+    RUN(test_channel_limits);
     RUN(test_cancel);
     RUN(test_cancel_inside);
     RUN(test_without_loop);

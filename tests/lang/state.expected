@@ -12,3 +12,6 @@ receiving
 sent
 1 (error :closed "the channel is closed") (error :closed "the channel is closed")
 :closed
+:timed-out :timed-out
+:timed-out
+[[:a :b :c] true]

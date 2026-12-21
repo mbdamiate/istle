@@ -102,11 +102,10 @@ The state of an entity comes from its events, with `reduce`. A program reads the
             left (- (balance events) amount))
         (if (< left 0)
           (error :no-funds "the balance is too low")
-          (let (outcome (append-events store name (length events)
-                          [(table :type "withdrawn" :data (buffer (text-of amount)))]))
-            (if (and (error? outcome) (= (get (error-data outcome) :kind) :wrong-version))
-              (again)
-              (do (try outcome) left))))))))
+          (match (append-events store name (length events)
+                   [(table :type "withdrawn" :data (buffer (text-of amount)))])
+            (error :wrong-version) (again)
+            outcome (do (try outcome) left)))))))
 
 (try (append-events store "ada" 0 [(table :type "deposited" :data (buffer "100"))]))
 

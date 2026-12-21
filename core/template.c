@@ -64,14 +64,19 @@ static istle_status add_pattern(struct filling *filling, struct value pattern) {
         add_name(filling, pattern.as.list->rest->first);
         return ISTLE_OK;
     }
-    if (!is_table && pattern.type != ISTLE_VECTOR) {
+    if (core_is_where_pattern(pattern)) {
+        pattern = pattern.as.list->rest->first;
+        is_table = core_is_table_pattern(pattern);
+    }
+    bool has_word = is_table || core_is_error_pattern(pattern);
+    if (!has_word && pattern.type != ISTLE_VECTOR) {
         add_name(filling, pattern);
         return ISTLE_OK;
     }
     if (core_enter(filling->context, "template") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    struct cursor cursor = core_cursor(is_table ? core_list(pattern.as.list->rest) : pattern);
+    struct cursor cursor = core_cursor(has_word ? core_list(pattern.as.list->rest) : pattern);
     struct value part;
     istle_status status = ISTLE_OK;
     while (status == ISTLE_OK && core_cursor_next(&cursor, &part)) {
@@ -83,7 +88,10 @@ static istle_status add_pattern(struct filling *filling, struct value pattern) {
     return status;
 }
 
-/* A gap that takes several elements stands for names along with their values. */
+/*
+ * A gap that takes several elements stands for names along with their values, or for the patterns
+ * of a match along with their results.
+ */
 static istle_status add_bindings(struct filling *filling, const struct node *bindings) {
     while (bindings != NULL) {
         if (core_special(bindings->first) != SPECIAL_UNQUOTE_SPLICING) {
@@ -106,7 +114,7 @@ static istle_status add_parameters(struct filling *filling, const struct node *p
     return ISTLE_OK;
 }
 
-/* Finds the names that let, loop and function bind in the form, outside gaps and quotes. */
+/* Finds the names that let, loop, match and function bind in the form, outside gaps and quotes. */
 static istle_status find_names(struct filling *filling, struct value form) {
     if (!core_is_sequence(form)) {
         return ISTLE_OK;
@@ -114,6 +122,10 @@ static istle_status find_names(struct filling *filling, struct value form) {
     enum special_form special = core_special(form);
     if (special == SPECIAL_QUOTE || is_gap(form)) {
         return ISTLE_OK;
+    }
+    if (special == SPECIAL_MATCH && form.as.list->rest != NULL &&
+        add_bindings(filling, form.as.list->rest->rest) != ISTLE_OK) {
+        return ISTLE_FAULT;
     }
     if (special != NOT_SPECIAL && form.as.list->rest != NULL &&
         form.as.list->rest->first.type == ISTLE_LIST) {

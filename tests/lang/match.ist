@@ -1,0 +1,76 @@
+; A match gives the result of the first pattern that the value fits.
+(define describe
+  (function (value)
+    (match value
+      1 :one
+      (or 2 3.5 "x" nil) :some
+      false :false
+      [] :empty
+      [:circle radius] radius
+      (where [:box a b] (= a b)) [:square a]
+      [:box a b] [a b]
+      [:many (rest others)] others
+      [[x] (table :y y)] [x y]
+      (table :kind :point :at [x y]) [x y]
+      (table :kind nil) :no-kind
+      (error :gone) :gone
+      (error (or :lost :late) message) message
+      (error kind message (table :path path)) [kind path]
+      (error kind message data) [kind message data]
+      (where number (= (type-of number) :integer)) (+ number 1)
+      (table) :table
+      other (type-of other))))
+(define show (function (values) (each (function (value) (print (describe value))) values)))
+
+(show [1 2 3.5 "x" nil false 7 1.0 "y" true :one])
+; Lists and vectors are alike, and need as many elements as the pattern has.
+(show [[] () [:circle 2] (quote (:circle 5)) [:circle] [:circle 1 2] [:box 1 1] [:box 1 2]
+       [:many] [:many 1 2] (quote (:many 1 2)) [[1] (table :y 2)]])
+; A table needs the keys, and may have others.
+(show [(table :kind :point :at [1 2] :color :red) (table :kind :point) (table :kind nil) (table)])
+(show [(error :gone "text") (error :late "too late") (error :a "text" (table :path "p"))
+       (error :a "text") (error :a "text" (table :line 1))])
+
+; The value is evaluated once, conditions only when the pattern fits, and results only when chosen.
+(define noisy (function (name value) (do (print name) value)))
+(print
+  (match (noisy "value" [1 2])
+    (where [a] (noisy "never" true)) (noisy "never" a)
+    (where [a b] (noisy "condition" (> a b))) (noisy "never" b)
+    [a b] (noisy "result" (+ a b))
+    other (noisy "never" other)))
+
+; A result is in tail position, and can start the loop around it again.
+(print (loop (left [1 2 3 4] total 0)
+  (match left
+    [] total
+    [a (rest others)] (again others (+ total a)))))
+(define count-down (function (n) (match n 0 :done other (count-down (- other 1)))))
+(print (count-down 200000))
+
+; An error can go on from the value and from a result.
+(define half
+  (function (value)
+    (match (try value)
+      0 (error :zero "nothing to halve")
+      n (/ n 2))))
+(print (half 4) (get (error-data (half 0)) :kind) (error? (half (error :lost "text"))))
+
+; Names of the program change nothing, and a match can be inside another.
+(print
+  (let (= nil get nil first nil error nil or nil)
+    (match [1 [2 3]]
+      [a b] (match b
+              [2 c] [a c]))))
+
+; A macro can take apart the code that it receives.
+(define swap
+  (macro (form)
+    (match form
+      [name a b] (list name b a)
+      other (error :invalid-form "expected a call with two arguments"))))
+(print (swap (- 1 10)))
+
+; A module can define names equal to the words of patterns.
+(use "modules/matching" shape-of)
+(print (shape-of (error :b "text")) (shape-of [2 3]) (shape-of (table :kind 4)) (shape-of [1]))

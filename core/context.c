@@ -255,21 +255,14 @@ istle_context *istle_context_create(const unsigned char seed[ISTLE_SEED_SIZE]) {
         const char *name;
         enum special_form form;
     } specials[] = {
-        {"define", SPECIAL_DEFINE},
-        {"function", SPECIAL_FUNCTION},
-        {"let", SPECIAL_LET},
-        {"loop", SPECIAL_LOOP},
-        {"again", SPECIAL_AGAIN},
-        {"if", SPECIAL_IF},
-        {"do", SPECIAL_DO},
-        {"quote", SPECIAL_QUOTE},
-        {"try", SPECIAL_TRY},
-        {"macro", SPECIAL_MACRO},
-        {"template", SPECIAL_TEMPLATE},
-        {"unquote", SPECIAL_UNQUOTE},
-        {"unquote-splicing", SPECIAL_UNQUOTE_SPLICING},
-        {"use", SPECIAL_USE},
-        {"export", SPECIAL_EXPORT},
+        {"define", SPECIAL_DEFINE},   {"function", SPECIAL_FUNCTION},
+        {"let", SPECIAL_LET},         {"loop", SPECIAL_LOOP},
+        {"match", SPECIAL_MATCH},     {"again", SPECIAL_AGAIN},
+        {"if", SPECIAL_IF},           {"do", SPECIAL_DO},
+        {"quote", SPECIAL_QUOTE},     {"try", SPECIAL_TRY},
+        {"macro", SPECIAL_MACRO},     {"template", SPECIAL_TEMPLATE},
+        {"unquote", SPECIAL_UNQUOTE}, {"unquote-splicing", SPECIAL_UNQUOTE_SPLICING},
+        {"use", SPECIAL_USE},         {"export", SPECIAL_EXPORT},
     };
     istle_context *context = istle_allocate(sizeof *context);
     *context = (istle_context){.seed = core_hash_seed(seed == NULL ? fixed_seed : seed),

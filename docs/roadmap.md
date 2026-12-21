@@ -49,6 +49,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P36 Tests in the language | P35, ADR-042 | **Done (2026-12-21)** |
 | P37 Event store in segments | P36, ADR-043 | **Done (2026-12-21)** |
 | P38 Destructuring | P37, ADR-044 | **Done (2026-12-21)** |
+| P39 Pattern matching | P38, ADR-045 | **Done (2026-12-21)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -741,6 +742,29 @@ Opening a million events takes 0.58 s and 12 MB, where it took 5.9 s and 48 MB. 
 - No program in `make bench` is slower.
 
 No program is slower. The first measurements said that `loop.ist` was 9% slower, though the code of the machine was the same: it had only moved in the executable. The build now aligns it (*Istle Tech Stack*), and every program takes within 2% of the time it took before, which is as much as the measurements vary.
+
+## P39 Pattern matching
+
+**Goal:** choosing what to do by the shape of a value, and naming its parts at once (ADR-045).
+
+**Scope:**
+
+- `match`, with patterns of vectors, tables, errors and fixed values, `or` and `where`, taken out during macro expansion.
+- Templates give unique names to the names in its patterns.
+- The event store, the `http` plugin and the `dates` plugin use it where it reads better.
+- *Istle Reference* and *Istle Tutorial* describe it.
+- `core/machine.c` and `include/istle.h` do not change, and the ABI stays at 3.
+- Left out: patterns for types, symbols as fixed values, names inside `or`, a warning about shapes left out, and choosing faster than one pattern at a time.
+
+**Done when:**
+
+- Each pattern, each fault, and `match` in macros, templates, modules and loops have tests, on both evaluators.
+- The fuzzer makes programs with `match`.
+- The tests of the event store and of the plugins check what they checked before.
+- `make stress`, `make fuzz` and `make tidy` pass.
+- No program in `make bench` is slower.
+
+No program is slower: in runs that alternated the versions before and after the phase, every median was within 1% of the one before, except that of `event-store.ist`, which was 2.5% faster.
 
 ## Draft phases
 

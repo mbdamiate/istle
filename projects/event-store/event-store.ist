@@ -501,14 +501,20 @@
     (try (write-at file 0 (header-bytes start)))
     (persist-file file)))
 
+; What creating a file or a directory gave, where finding it there already is no failure.
+(define or-existing
+  (function (created)
+    (match created
+      (error :already-exists) nil
+      other other)))
+
 (define open-log
   (function (path)
-    (let (file (open-file path :update))
-      (if (and (error? file) (= (kind-of file) :not-found))
-        (let (created (open-file path :create))
-          (when (and (error? created) (not (= (kind-of created) :already-exists))) (try created))
-          (open-file path :update))
-        file))))
+    (match (open-file path :update)
+      (error :not-found) (do
+                           (try (or-existing (open-file path :create)))
+                           (open-file path :update))
+      file file)))
 
 ; The first segment, whose lock is the one of the store.
 (define open-first-log
@@ -587,9 +593,8 @@
 (define open-store
   (function (path (rest options))
     (unless (= (type-of path) :string) (fault "expected the path of the store, a string"))
-    (let (segment-size (segment-size-of options)
-          created (create-directory path))
-      (when (and (error? created) (not (= (kind-of created) :already-exists))) (try created))
+    (let (segment-size (segment-size-of options))
+      (try (or-existing (create-directory path)))
       (let (lock (try (open-first-log path)))
         (try (lock-file lock))
         (let (starts (try (log-starts path))
@@ -678,15 +683,16 @@
           problem (confirm store
                     (function () (= (state store :persisted-end) (state segment :end))))
           next (or problem (create-next store)))
-      (if (error? next)
-        (when (= (kind-of next) :persist-failed) (set-state store :problem next))
-        (do
-          (set-state segment :file nil)
-          (update-state store :segments (function (segments) (append segments next)))
-          (set-state store :persisted-end header-size)
-          (unless (state store :indexing)
-            (set-state store :indexing true)
-            (start index-closed store))))
+      (match next
+        (error :persist-failed) (set-state store :problem next)
+        (error kind) nil
+        opened (do
+                 (set-state segment :file nil)
+                 (update-state store :segments (function (segments) (append segments opened)))
+                 (set-state store :persisted-end header-size)
+                 (unless (state store :indexing)
+                   (set-state store :indexing true)
+                   (start index-closed store))))
       (set-state store :rolling nil)
       (announce store)
       [(if (error? next) next nil)])))
@@ -728,11 +734,10 @@
 
 (define as-vector
   (function (events)
-    (if (= (type-of events) :vector)
-      events
-      (if (= (type-of events) :list)
-        (reduce append [] events)
-        (fault "expected the events in a list or a vector")))))
+    (match (type-of events)
+      :vector events
+      :list (reduce append [] events)
+      other (fault "expected the events in a list or a vector"))))
 
 (define append-events
   (function (store history expected events)

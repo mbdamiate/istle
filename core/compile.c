@@ -506,6 +506,9 @@ static struct ir *look_list(struct builder *builder, const struct node *list, st
         return look_let(builder, operands, where);
     case SPECIAL_LOOP:
         return look_loop(builder, operands, where);
+    case SPECIAL_MATCH: /* a wrong one, as expansion takes out the others */
+        core_check_match(context, operands);
+        break;
     case SPECIAL_AGAIN:
         return look_again(builder, operands, where);
     case SPECIAL_IF:

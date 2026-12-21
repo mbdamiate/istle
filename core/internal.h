@@ -905,6 +905,22 @@ istle_status core_check_name(istle_context *context, struct value name);
 istle_status core_check_parameters(istle_context *context, const char *form,
                                    const struct node *parameters);
 
+/* pattern.c: the vectors and tables that give names to the parts of a value (ADR-044) */
+
+bool core_is_pattern(struct value form); /* whether it is written as one, right or wrong */
+bool core_is_table_pattern(struct value form);
+bool core_is_rest_pattern(struct value form); /* (rest name), at the end of a vector */
+istle_status core_check_pattern(istle_context *context, struct value pattern);
+istle_status core_check_parameter_patterns(istle_context *context, const char *form,
+                                           const struct node *parameters);
+
+/*
+ * The let, loop, function or macro, which has a list of names, written without patterns. Gives NULL
+ * when it has none, or when one is wrong, which is a fault only where the form runs.
+ */
+struct node *core_simplify_patterns(istle_context *context, const struct node *call);
+void core_register_patterns(istle_context *context);
+
 /* Whether the operands of a let or a loop start with a list of names and values. */
 bool core_has_bindings(const struct node *operands);
 

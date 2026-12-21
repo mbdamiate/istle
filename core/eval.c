@@ -43,6 +43,10 @@ istle_status core_look_up(istle_context *context, struct value name, const struc
 
 istle_status core_check_name(istle_context *context, struct value name) {
     if (name.type != ISTLE_SYMBOL) {
+        /* Right patterns are gone by now, except where only a name is allowed. */
+        if (core_is_pattern(name) && core_check_pattern(context, name) != ISTLE_OK) {
+            return ISTLE_FAULT;
+        }
         return core_fault(context, "expected a name, got %s", core_type_name(name.type));
     }
     if (name.as.symbol->special != NOT_SPECIAL) {
@@ -59,6 +63,9 @@ static struct value parameter_name(const istle_context *context, struct value pa
 
 istle_status core_check_parameters(istle_context *context, const char *form,
                                    const struct node *parameters) {
+    if (core_check_parameter_patterns(context, form, parameters) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
     for (const struct node *node = parameters; node != NULL; node = node->rest) {
         struct value name = parameter_name(context, node->first);
         if (core_check_name(context, name) != ISTLE_OK) {

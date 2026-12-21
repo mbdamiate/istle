@@ -94,6 +94,9 @@ $(BUILD)/test/obj/%.o: %.c
 	@mkdir -p $(@D)
 	$(CC) $(ISTLE_CFLAGS) $(SANITIZE) -DCORE_ORACLE -c $< -o $@
 
+# Where the machine falls in the executable changes its speed by up to a tenth, so it is aligned.
+$(BUILD)/obj/core/machine.o: ISTLE_CFLAGS += -falign-functions=64
+
 # Warnings in third-party code are not ours to fix.
 $(BUILD)/obj/plugins/repl/line_editor.o $(BUILD)/test/obj/plugins/repl/line_editor.o: \
 	ISTLE_CFLAGS += -w

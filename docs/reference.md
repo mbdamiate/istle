@@ -84,6 +84,44 @@ Parameters and bindings are lists, because code is represented as lists (ADR-003
 - A body with no expressions gives `nil`.
 - The names of special forms cannot be given to anything else. The names of core functions can.
 
+### Patterns
+
+Where `let`, `loop`, `function` and `macro` take a name, they also take a pattern, which names the parts of a value. It is written the way the value is created:
+
+| Pattern | Takes apart |
+| --- | --- |
+| `[x y]` | A list or a vector, by the order of its elements |
+| `[x (rest others)]` | The same, with the elements left in a sequence of the same type |
+| `(table :key x "other" y)` | A table, by its keys |
+
+```lisp
+(define area
+  (function ((table :size [width height]))
+    (* width height)))
+
+(let ([first-box (rest others)] [(table :size [3 4]) (table :size [1 2])]
+      (table :size size :color color) first-box)
+  (print (area first-box) size color (length others)))
+
+(print
+  (loop ([a b] [0 1] left 10)
+    (if (= left 0) a (again [b (+ a b)] (- left 1)))))
+```
+
+```output
+12 [3 4] nil 1
+55
+```
+
+- Patterns can be inside patterns, but not in `(rest name)`, nor in `define`.
+- A part that the value does not have is `nil`, and those that the pattern does not name are ignored. To give another value to a part that is missing, use `or`.
+- A value of another type is a fault, even `nil` or an error: `pattern: expected a table, got nil`.
+- A key is a keyword, a string, an integer or a boolean. It is never evaluated.
+- A pattern needs at least one name, and cannot have the same one twice. Neither can the parameters of a function.
+- An argument for a pattern counts as one, and so does its value in `again`.
+- `(rest name)` in a pattern copies the elements left of a vector. In a loop over a long one, count positions instead, or use a list.
+- `expand` shows the code without the patterns. ADR-044 in *Istle ADRs* explains the rest.
+
 ## Core functions
 
 | Name | Meaning |
@@ -217,7 +255,7 @@ done
 - A macro, and any function it calls, must be defined in an earlier expression at the top level. Giving the name of a macro another value does not change the functions already defined.
 - A local name hides a macro with the same name.
 - A template is ordinary code: it can be used in functions too, and a macro can make its code without one.
-- The names that a template binds with `let` and `function` become unique, everywhere in the template except inside `quote`. Names given by `define` and names that come through gaps stay as they are.
+- The names that a template binds with `let`, `loop` and `function`, in patterns too, become unique, everywhere in the template except inside `quote`. Names given by `define` and names that come through gaps stay as they are.
 - To give the caller a name on purpose, put it in a gap: `(let ((unquote (quote it)) 1) ...)`.
 - Names that another macro binds are not seen by a template that calls it. Use `unique-symbol` for those.
 - In the names of a `let`, `unquote-splicing` stands for names along with their values.

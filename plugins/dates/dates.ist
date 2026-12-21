@@ -133,12 +133,13 @@
       date-text
       (function (time (rest options))
         (let (offset (check-offset "date-text" options)
-              date (fields-of "date-text" time offset)
+              (table :year year :month month :day day :hour hour :minute minute :second second
+                     :millisecond millisecond)
+                (fields-of "date-text" time offset)
               size (if (< offset 0) (- offset) offset))
-          (string (padded (get date :year) 4) "-" (padded (get date :month) 2) "-"
-                    (padded (get date :day) 2) "T" (padded (get date :hour) 2) ":"
-                    (padded (get date :minute) 2) ":" (padded (get date :second) 2) "."
-                    (padded (get date :millisecond) 3)
+          (string (padded year 4) "-" (padded month 2) "-" (padded day 2) "T"
+                    (padded hour 2) ":" (padded minute 2) ":" (padded second 2) "."
+                    (padded millisecond 3)
                     (if (= offset 0)
                       "Z"
                       (string (if (< offset 0) "-" "+") (padded (quotient size 60) 2) ":"

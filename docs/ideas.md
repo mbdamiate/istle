@@ -8,15 +8,11 @@ An idea that another document already describes is only pointed to here.
 
 ### Pattern matching
 
-A `match` form that picks a branch by the shape of a value, such as a list, a vector or a table, and gives names to its parts. It could be a macro (ADR-009), and needs syntax for patterns, decided with words over punctuation.
+A `match` form that picks a branch by the shape of a value, such as a list, a vector or a table, and gives names to its parts. It could be a macro (ADR-009), and use the patterns of ADR-044, which accept a value that lacks parts, with a way to ask for an exact shape.
 
 ### Contracts
 
 Checks of the arguments and results of a function, written in Istle, that fault when broken. A lighter alternative to typing.
-
-### Destructuring
-
-Giving names to the parts of a vector or a table at once, in `let`, `function` and `loop`, instead of one `get` at a time. It needs syntax, decided with words over punctuation.
 
 ### Templates as patterns
 

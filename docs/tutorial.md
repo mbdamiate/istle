@@ -14,27 +14,28 @@ A block of code followed at once by its output is an example that runs in `make 
 - [4. Conditions](#4-conditions)
 - [5. Sequences and text](#5-sequences-and-text)
 - [6. Tables](#6-tables)
+- [7. Taking values apart](#7-taking-values-apart)
 
 **Part 2: Thinking in functions**
 
-- [7. What changes](#7-what-changes)
-- [8. Expressions instead of statements](#8-expressions-instead-of-statements)
-- [9. New values instead of changes](#9-new-values-instead-of-changes)
-- [10. Recursion instead of loops](#10-recursion-instead-of-loops)
-- [11. Say what, not how](#11-say-what-not-how)
-- [12. Functions as values](#12-functions-as-values)
-- [13. Composition](#13-composition)
-- [14. Errors instead of exceptions](#14-errors-instead-of-exceptions)
-- [15. From classes to data and functions](#15-from-classes-to-data-and-functions)
-- [16. State without variables](#16-state-without-variables)
+- [8. What changes](#8-what-changes)
+- [9. Expressions instead of statements](#9-expressions-instead-of-statements)
+- [10. New values instead of changes](#10-new-values-instead-of-changes)
+- [11. Recursion instead of loops](#11-recursion-instead-of-loops)
+- [12. Say what, not how](#12-say-what-not-how)
+- [13. Functions as values](#13-functions-as-values)
+- [14. Composition](#14-composition)
+- [15. Errors instead of exceptions](#15-errors-instead-of-exceptions)
+- [16. From classes to data and functions](#16-from-classes-to-data-and-functions)
+- [17. State without variables](#17-state-without-variables)
 
 **Part 3: Going further**
 
-- [17. Macros](#17-macros)
-- [18. Modules](#18-modules)
-- [19. Tests](#19-tests)
-- [20. Fibers and channels](#20-fibers-and-channels)
-- [21. A complete program](#21-a-complete-program)
+- [18. Macros](#18-macros)
+- [19. Modules](#19-modules)
+- [20. Tests](#20-tests)
+- [21. Fibers and channels](#21-fibers-and-channels)
+- [22. A complete program](#22-a-complete-program)
 
 ## Part 1: The language
 
@@ -196,7 +197,7 @@ negative zero positive
 
 `when` and `unless` run several expressions when a condition is true, or false. `and`, `or` and `not` combine conditions, and `do` evaluates expressions in order and gives the last value.
 
-There is no loop here yet. Chapter 10 shows how to repeat.
+There is no loop here yet. Chapter 11 shows how to repeat.
 
 ### 5. Sequences and text
 
@@ -216,7 +217,7 @@ A sequence is a list or a vector, and the functions on sequences accept both and
 [0 1 2 3 4] [1 2 3 4]
 ```
 
-`sort` receives the function that says which of two elements comes first, so `<` puts the smallest first. `get` counts from zero, and gives `nil` when there is no such element. Chapter 11 presents the functions that go through a whole sequence.
+`sort` receives the function that says which of two elements comes first, so `<` puts the smallest first. `get` counts from zero, and gives `nil` when there is no such element. Chapter 12 presents the functions that go through a whole sequence.
 
 #### Text
 
@@ -267,7 +268,7 @@ No function changes a value. `put` and `remove` give a new table and leave the o
 [:a :x :c] [:a :b :c]
 ```
 
-Chapter 9 shows how to program this way.
+Chapter 10 shows how to program this way.
 
 The order of the keys of a table is not guaranteed and changes from one run to the next. To have them in order, sort them:
 
@@ -281,9 +282,42 @@ The order of the keys of a table is not guaranteed and changes from one run to t
 ["apples" "pears" "plums"]
 ```
 
+### 7. Taking values apart
+
+Often the first thing to do with a vector or a table is to name its parts. A pattern does it at once: write the value the way you would create it, with names where the parts are.
+
+```lisp
+(define ada (table :name "Ada" :born 1815 :languages ["English" "French"]))
+
+(let ((table :name name :languages [native (rest others)]) ada)
+  (print name "speaks" native "and" others))
+```
+
+```output
+Ada speaks English and ["French"]
+```
+
+A pattern can be wherever `let`, `loop` and `function` take a name. In a function, it says which parts of its argument matter:
+
+```lisp
+(define price-of
+  (function ((table :price price :quantity quantity))
+    (* price (or quantity 1))))
+
+(print (price-of (table :price 20 :quantity 3)) (price-of (table :price 20)))
+(print (map (function ([name age]) (string name ": " (text-of age))) [["Ada" 36] ["Grace" 85]]))
+```
+
+```output
+60 20
+["Ada: 36" "Grace: 85"]
+```
+
+A part that is missing is `nil`, as with `get`, and `or` gives another value for it. A value that is not a vector, a list or a table, as the pattern expects, is a fault.
+
 ## Part 2: Thinking in functions
 
-### 7. What changes
+### 8. What changes
 
 This part is for everyone, and above all for people who program in an object-oriented or procedural language. It starts from the habits you have, such as loops that update variables, objects that change, inheritance and exceptions, and shows what takes the place of each.
 
@@ -295,19 +329,19 @@ This table is the map of this part and of the next one:
 
 | What you do today | What you do in Istle | Chapter |
 | --- | --- | --- |
-| Run statements, then `return` | Write one expression, whose value is the answer | 8 |
-| Assign to a variable or a field | Make a new value, and give it a name | 9 |
-| Repeat with `for` and `while` | Call the function again in tail position, or use `loop` | 10 |
-| Loop over an array or a list | `map`, `filter`, `reduce` and `each` | 11 |
-| Pass an object for the sake of one method | Pass a function | 12 |
-| Call one method after another | Compose functions | 13 |
-| Throw and catch exceptions | Give errors as values, and propagate them with `try` | 14 |
-| Write a class | Keep the data in a table, and the functions in a module | 15 |
-| Override a method | Choose a function by the kind of the data | 15 |
-| Keep state in fields | Pass the state along, or keep it in a cell or a fiber | 16, 19 |
-| Generate code, or wait for a new version of the language | Write a macro | 17 |
+| Run statements, then `return` | Write one expression, whose value is the answer | 9 |
+| Assign to a variable or a field | Make a new value, and give it a name | 10 |
+| Repeat with `for` and `while` | Call the function again in tail position, or use `loop` | 11 |
+| Loop over an array or a list | `map`, `filter`, `reduce` and `each` | 12 |
+| Pass an object for the sake of one method | Pass a function | 13 |
+| Call one method after another | Compose functions | 14 |
+| Throw and catch exceptions | Give errors as values, and propagate them with `try` | 15 |
+| Write a class | Keep the data in a table, and the functions in a module | 16 |
+| Override a method | Choose a function by the kind of the data | 16 |
+| Keep state in fields | Pass the state along, or keep it in a cell or a fiber | 17, 21 |
+| Generate code, or wait for a new version of the language | Write a macro | 18 |
 
-### 8. Expressions instead of statements
+### 9. Expressions instead of statements
 
 In a procedural language, a statement does something and an expression is worth something. Istle has only expressions. `if` does not choose which lines run: it chooses which value it gives, so there is no need to declare a variable first and fill it in each branch.
 
@@ -350,7 +384,7 @@ There is no `return` either. The value of a function is that of the last express
 
 `let` is where the local variables went. It names the steps of a calculation, each one built from those before it, and the names never receive another value. They are names for values, not boxes to put values in.
 
-### 9. New values instead of changes
+### 10. New values instead of changes
 
 Nothing in Istle changes a number, a string, a vector or a table. `append`, `put`, `remove` and `sort` all give a new value and leave the old one alone. The first mistake of everyone who comes from other languages is to call one of them and expect the original to change:
 
@@ -419,11 +453,11 @@ What do you gain?
 
 - **No surprises.** When you pass a table to a function, it cannot come back different. There is no need for defensive copies.
 - **No order to remember.** `order` means the same on every line of the program.
-- **History for free.** The old value is still there, so undoing is just going back to it, as chapter 16 shows.
+- **History for free.** The old value is still there, so undoing is just going back to it, as chapter 17 shows.
 
 And is it slow to copy everything? Istle does not: a new table shares with the old one the parts that are equal, and a value that nobody else refers to is reused in place. You write as if everything were copied, and the runtime avoids the copies when nobody could notice.
 
-### 10. Recursion instead of loops
+### 11. Recursion instead of loops
 
 A `for` loop works by changing a counter and a total. Without variables to change, how do you repeat? By calling the function again, with other arguments.
 
@@ -608,7 +642,7 @@ Not every recursion should become a tail call. When the data is a tree, plain re
 
 Use a tail call or a `loop` when the number of steps grows with the amount of data, and plain recursion when it follows something nested.
 
-### 11. Say what, not how
+### 12. Say what, not how
 
 Most loops do one of a few things. Once you can write the recursion, you will rarely need to, because the prelude, a part of Istle written in Istle itself, already did it:
 
@@ -710,7 +744,7 @@ nil
 
 `find` is now yours, and you never have to write that loop again. This is how functional programs grow: what repeats becomes a function that receives what varies.
 
-### 12. Functions as values
+### 13. Functions as values
 
 In many object-oriented designs, an object exists only to carry one method: a comparator, a listener, a command, a strategy. In Istle you pass the function.
 
@@ -781,7 +815,7 @@ square 4 -> 16
 25
 ```
 
-### 13. Composition
+### 14. Composition
 
 Object-oriented programs grow by adding methods to classes. Functional ones grow by connecting small functions: the result of one is the argument of the next. To connect them you need nothing new, only calls inside calls:
 
@@ -795,7 +829,7 @@ Object-oriented programs grow by adding methods to classes. Functional ones grow
 ["the" "quick" "fox"]
 ```
 
-This reads from the inside out: lower case, then trim, then split. Chapter 17 shows how to write a long chain from top to bottom. When the same chain is needed as a function, make one that composes. Functions are values, so a chain of them is just a vector or a list, and running it is a `reduce`:
+This reads from the inside out: lower case, then trim, then split. Chapter 18 shows how to write a long chain from top to bottom. When the same chain is needed as a function, make one that composes. Functions are values, so a chain of them is just a vector or a list, and running it is a `reduce`:
 
 ```lisp
 (define pipeline
@@ -824,7 +858,7 @@ For functions to connect easily:
 - **Use common shapes of data.** Functions on vectors and tables work with each other. With a class for every concept, each needs its own methods.
 - **Give a function what to do, instead of a flag.** `(report orders paid?)` accepts any question, and `(report orders true)` only the ones you thought of.
 
-### 14. Errors instead of exceptions
+### 15. Errors instead of exceptions
 
 An exception jumps out of the function to somewhere you cannot see from the call. In Istle, a function that can fail *returns* an error, a value like any other. An error has a kind, a keyword that says what went wrong, and a message. `error?` tells it from other values, and `error-data` gives a table to read:
 
@@ -875,7 +909,7 @@ refused: the text is not a number
 
 `if` with `error?` is the `catch`, and the absence of `try` is what stops an error from going further. And an error is hard to lose by accident: one that nobody receives ends the program.
 
-Errors and composition fit together. The functions of the prelude on sequences stop at the first error and give it, so the `pipeline` of chapter 13, which is a `reduce`, already stops at the first step that fails:
+Errors and composition fit together. The functions of the prelude on sequences stop at the first error and give it, so the `pipeline` of chapter 14, which is a `reduce`, already stops at the first step that fails:
 
 ```lisp
 (define pipeline
@@ -924,7 +958,7 @@ Your functions can end the program too. `fault` refuses an argument that only a 
 
 `(average [])` would end the program with the message, and an assertion that is not met shows its own code. Ask who is wrong: if the world is, as with a file that is not there, give an error; if the program is, `fault`.
 
-### 15. From classes to data and functions
+### 16. From classes to data and functions
 
 A class joins three things: data, the functions that work on it, and a wall around both. In Istle they are separate, and you use each when you need it.
 
@@ -963,7 +997,7 @@ Nothing happened to `empty-account`, and a refused withdrawal cannot leave an ac
 
 #### The wall is a module
 
-Private methods are the names that a module, a file of its own, does not offer to the others. Chapter 18 puts these accounts in one.
+Private methods are the names that a module, a file of its own, does not offer to the others. Chapter 19 puts these accounts in one.
 
 The fields of the table stay visible, and this matters less than it seems. The main reason to hide fields is to stop others from changing them, and here nobody can.
 
@@ -1049,9 +1083,9 @@ A subclass usually wants most of what its parent has, with something added or re
 manager 20 [:door :safe]
 ```
 
-It works for a table of functions too: `(put-all default-services (table :notify silent))` overrides one method. And to run what the parent did plus something else, call its function from yours, as `announced` did in chapter 12.
+It works for a table of functions too: `(put-all default-services (table :notify silent))` overrides one method. And to run what the parent did plus something else, call its function from yours, as `announced` did in chapter 13.
 
-### 16. State without variables
+### 17. State without variables
 
 Programs do have state: a game has a score, a server has sessions. A functional program does not deny it. It writes down how one state leads to the next, as a function that receives the state and what happened and gives the new state. Everything that happened is then a sequence, and the final state is a `reduce`:
 
@@ -1137,15 +1171,15 @@ Sometimes passing the state along is not practical, as with a counter that dista
 3 1
 ```
 
-A cell in a closure is an object with a private field, and it brings back what objects bring: `next-ticket` gives a different answer each time. Use few, and near the edges. If you reach for a cell inside a calculation, there is almost always an accumulator that does the same. Chapter 20 shows another place for state that many use: a fiber that owns it.
+A cell in a closure is an object with a private field, and it brings back what objects bring: `next-ticket` gives a different answer each time. Use few, and near the edges. If you reach for a cell inside a calculation, there is almost always an accumulator that does the same. Chapter 21 shows another place for state that many use: a fiber that owns it.
 
 #### Keep the edges thin
 
-A useful rule for the whole program: read at the start, calculate in the middle, write at the end. The middle is made of pure functions, those that only turn arguments into a result. It is the larger part, and the easy one to test. The edges, which read files and print, have as few decisions as possible. Chapter 21 is built this way.
+A useful rule for the whole program: read at the start, calculate in the middle, write at the end. The middle is made of pure functions, those that only turn arguments into a result. It is the larger part, and the easy one to test. The edges, which read files and print, have as few decisions as possible. Chapter 22 is built this way.
 
 ## Part 3: Going further
 
-### 17. Macros
+### 18. Macros
 
 Functions take you a long way, but there is one thing they cannot do: decide whether their arguments are evaluated. By the time a function runs, they already were.
 
@@ -1199,7 +1233,7 @@ The macro uses the name `left`, and so does the caller, without trouble: the nam
 
 #### Code as data
 
-Since code is a list, the functions you already know work on it. Calls inside calls read from the inside out, as chapter 13 showed, and a macro can let you write the steps from top to bottom instead. This one takes each step and puts the code so far at its end, as the last argument. It is a `reduce` and an `append`, with no template at all:
+Since code is a list, the functions you already know work on it. Calls inside calls read from the inside out, as chapter 14 showed, and a macro can let you write the steps from top to bottom instead. This one takes each step and puts the code so far at its end, as the last argument. It is a `reduce` and an `append`, with no template at all:
 
 ```lisp
 (define through
@@ -1237,7 +1271,7 @@ Write a function first. A macro is not a value, so it cannot be passed to `map`,
 
 When you do write one, keep it small: let it arrange the code, and leave the work to a function that it calls.
 
-### 18. Modules
+### 19. Modules
 
 A program can be split into files. A module is a file that lists the names it offers with `export`, and keeps the others to itself. This is `accounts.ist`, which keeps `valid-amount?` private:
 
@@ -1267,7 +1301,7 @@ That program prints `50`. The names come in without a prefix. A module runs once
 
 A good module holds one kind of data and the functions that work on it, and exports as few names as it can.
 
-### 19. Tests
+### 20. Tests
 
 A pure function is easy to test: call it, and say what it must give. `assert` says it, and `test` gives it a name. Tests go in a file of their own, such as `deposit-test.ist`, which would bring in with `use` what it tests. This one has it all, so that it runs alone:
 
@@ -1316,9 +1350,9 @@ A wrong argument is often a fault, not an error, and a fault ends the program. `
 1 test, 0 failures
 ```
 
-Test the middle of the program, where the decisions are. If a function is hard to test, it probably touches the world, and chapter 16 says what to do with it.
+Test the middle of the program, where the decisions are. If a function is hard to test, it probably touches the world, and chapter 17 says what to do with it.
 
-### 20. Fibers and channels
+### 21. Fibers and channels
 
 A fiber is a function that runs alongside the others. `start` creates one and gives it back, and `wait` gives its value once it ends. Fibers take turns on one thread: a fiber runs until it waits, for another fiber or a channel for example, or calls `pause`.
 
@@ -1376,7 +1410,7 @@ This channel has room for 4 values, and `send` pauses when it is full, so the fi
 
 #### A fiber that owns the state
 
-Chapter 16 kept state that changes in a cell. The other way is to give it to a fiber, as a value of its loop, and let others send it messages. No other part of the program can touch the state, and the messages are dealt with one at a time:
+Chapter 17 kept state that changes in a cell. The other way is to give it to a fiber, as a value of its loop, and let others send it messages. No other part of the program can touch the state, and the messages are dealt with one at a time:
 
 ```lisp
 (define run-account
@@ -1428,7 +1462,7 @@ final: 150
 :cancelled
 ```
 
-### 21. A complete program
+### 22. A complete program
 
 This program receives the sales of a day as text, one per line, and reports the total of each product, along with the lines that it could not read. In a procedural language it would be one loop, with a table of totals, a list of problems and several `if`s inside. Here it is a few functions that each do one thing:
 
@@ -1441,17 +1475,18 @@ This program receives the sales of a day as text, one per line, and reports the 
 
 (define parse-sale
   (function (line)
-    (let (parts (map trim (split line ",")))
+    (let (parts (map trim (split line ","))
+          [product quantity price] parts)
       (if (= (length parts) 3)
-        (table :product (get parts 0)
-               :quantity (try (number (get parts 1)))
-               :price (try (number (get parts 2))))
+        (table :product product
+               :quantity (try (number quantity))
+               :price (try (number price)))
         (error :invalid-line "expected a product, a quantity and a price")))))
 
 (define add-sale
   (function (totals sale)
-    (let (product (get sale :product)
-          amount (* (get sale :quantity) (get sale :price)))
+    (let ((table :product product :quantity quantity :price price) sale
+          amount (* quantity price))
       (put totals product (+ amount (or (get totals product) 0))))))
 
 (define add-line
@@ -1493,7 +1528,7 @@ refused fig: expected a product, a quantity and a price
 
 Look for what you learned:
 
-- No value changes. `add-line` receives a summary and gives another, and it is the `next-state` of chapter 16 with another name.
+- No value changes. `add-line` receives a summary and gives another, and it is the `next-state` of chapter 17 with another name.
 - No loop is written by hand. `reduce` goes through the lines, and `map` through the products.
 - A line that cannot be read is a value. `parse-sale` uses `try` to give up at the first problem, and `add-line` decides what to do with it. Calling `parse-sale` with `map` would not do, because `map` stops at the first error.
 - Only the last line prints. To take the sales from somewhere else, or send the report elsewhere, change that line and the one before it.

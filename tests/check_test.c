@@ -235,6 +235,242 @@ static void test_without_report(void) {
     istle_context_destroy(context);
 }
 
+/* --- istle_check_names (ADR-049) --- */
+
+/* The names reported, but the built-ins, a line each, and how many built-ins came before them. */
+static char named[8192];
+static istle_name kept[256];
+static char kept_text[256][64];
+static size_t kept_count;
+static size_t built_in_count;
+static size_t number_count;
+static bool built_ins_first;
+static bool print_built_in_found;
+
+static const char *const kind_names[] = {"built-in",  "function", "macro", "value",
+                                         "parameter", "local",    "use"};
+
+static void collect_name(istle_context *context, const istle_name *name, void *data) {
+    (void)context;
+    (void)data;
+    number_count++;
+    if (name->kind == ISTLE_NAME_BUILT_IN) {
+        built_ins_first = built_ins_first && kept_count == 0;
+        built_in_count++;
+        if (strcmp(name->name, "map") == 0) {
+            print_built_in_found = name->parameters != NULL &&
+                                   strcmp(name->parameters, "(fn sequence)") == 0 &&
+                                   name->source == NULL && name->line == 0;
+        }
+        return;
+    }
+    size_t used = strlen(named);
+    char *line = named + used;
+    size_t room = sizeof named - used;
+    int written =
+        snprintf(line, room, "%s%s %s %s:%u:%u", used == 0 ? "" : "\n", kind_names[name->kind],
+                 name->name, name->source, name->line, name->column);
+    if (name->end_line != 0) {
+        written += snprintf(line + written, room - (size_t)written, " to %u:%u", name->end_line,
+                            name->end_column);
+    }
+    if (name->parameters != NULL) {
+        written += snprintf(line + written, room - (size_t)written, " %s", name->parameters);
+    }
+    if (name->exported) {
+        written += snprintf(line + written, room - (size_t)written, " exported");
+    }
+    if (name->kind == ISTLE_NAME_USE) {
+        size_t definition = name->definition;
+        if (definition == 0) {
+            snprintf(line + written, room - (size_t)written, " -> none");
+        } else if (definition <= built_in_count) {
+            snprintf(line + written, room - (size_t)written, " -> built-in");
+        } else {
+            const istle_name *target = &kept[definition - built_in_count - 1];
+            snprintf(line + written, room - (size_t)written, " -> %s:%u:%u", target->name,
+                     target->line, target->column);
+        }
+    } else if (kept_count < 256) {
+        snprintf(kept_text[kept_count], sizeof kept_text[0], "%s", name->name);
+        kept[kept_count] = *name;
+        kept[kept_count].name = kept_text[kept_count];
+        kept_count++;
+    }
+}
+
+/* Gives the names of the source with the modules, and compares them, with what the check found. */
+static bool names_found(struct library *library, const char *name, const char *source,
+                        const char *expected_names, const char *expected_findings) {
+    istle_context *context = istle_context_create(NULL);
+    CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
+    istle_set_module_reader(context, read_module, library);
+    named[0] = '\0';
+    found[0] = '\0';
+    kept_count = 0;
+    built_in_count = 0;
+    number_count = 0;
+    built_ins_first = true;
+    print_built_in_found = false;
+    CHECK(istle_check_names(context, name, source, strlen(source), collect, collect_name, NULL) ==
+          ISTLE_OK);
+    bool same = strcmp(named, expected_names) == 0 && strcmp(found, expected_findings) == 0;
+    if (!same) {
+        fprintf(stderr, "named:\n%s\nexpected:\n%s\nfound:\n%s\nexpected:\n%s\n", named,
+                expected_names, found, expected_findings);
+    }
+    CHECK(context->depth == 0 && context->checker == NULL && context->module == NULL);
+    istle_value result;
+    CHECK(istle_evaluate(context, NULL, "(+ 1 2)", 7, &result) == ISTLE_OK);
+    istle_context_destroy(context);
+    return same;
+}
+
+static bool names(const char *source, const char *expected) {
+    struct library library = {0};
+    return names_found(&library, "main.ist", source, expected, "");
+}
+
+static void test_names_of_globals(void) {
+    CHECK(names("(define pair (function (a b) [a b]))\n(define m (macro () 1))\n(define n 2)\n"
+                "(pair n (m))",
+                "function pair main.ist:1:9 (a b)\n"
+                "parameter a main.ist:1:25 to 1:33\n"
+                "parameter b main.ist:1:27 to 1:33\n"
+                "macro m main.ist:2:9 ()\n"
+                "value n main.ist:3:9\n"
+                "use a main.ist:1:31 -> a:1:25\n"
+                "use b main.ist:1:33 -> b:1:27\n"
+                "use pair main.ist:4:2 -> pair:1:9\n"
+                "use n main.ist:4:7 -> n:3:9"));
+    /* The built-ins come first, in the order of their names, with their parameters. */
+    CHECK(built_ins_first && built_in_count > 50 && print_built_in_found);
+    /* A use inside a function finds a definition after it, and a built-in has none. */
+    CHECK(names("(define f (function () (later)))\n(define later (function () (print 1)))",
+                "function f main.ist:1:9 ()\n"
+                "function later main.ist:2:9 ()\n"
+                "use later main.ist:1:25 -> later:2:9\n"
+                "use print main.ist:2:29 -> none"));
+    /* A name defined twice is used by its first definition; one not defined has none. */
+    CHECK(names_found(&(struct library){0}, "main.ist", "(define x 1) (define x 2) (print x y)",
+                      "value x main.ist:1:9\n"
+                      "value x main.ist:1:22\n"
+                      "use print main.ist:1:28 -> none\n"
+                      "use x main.ist:1:34 -> x:1:9\n"
+                      "use y main.ist:1:36 -> none",
+                      "P main.ist:1:36: undefined name: y"));
+}
+
+static void test_names_of_locals(void) {
+    CHECK(names("(let (x 1\n      y (+ x 1))\n  (loop (i 0)\n    (if (< i y) (again (+ i 1)) x)))",
+                "local x main.ist:1:7 to 4:33\n"
+                "local y main.ist:2:7 to 4:33\n"
+                "local i main.ist:3:10 to 4:33\n"
+                "use + main.ist:2:10 -> none\n"
+                "use x main.ist:2:12 -> x:1:7\n"
+                "use < main.ist:4:10 -> none\n"
+                "use i main.ist:4:12 -> i:3:10\n"
+                "use y main.ist:4:14 -> y:2:7\n"
+                "use + main.ist:4:25 -> none\n"
+                "use i main.ist:4:27 -> i:3:10\n"
+                "use x main.ist:4:33 -> x:1:7"));
+    /* A name is seen up to the last place inside the form that binds it, not after. */
+    CHECK(names("(define f (function (a (rest more)) (let (b a) b)))\n(f 1)",
+                "function f main.ist:1:9 (a (rest more))\n"
+                "parameter a main.ist:1:22 to 1:48\n"
+                "parameter more main.ist:1:30 to 1:48\n"
+                "local b main.ist:1:43 to 1:48\n"
+                "use a main.ist:1:45 -> a:1:22\n"
+                "use b main.ist:1:48 -> b:1:43\n"
+                "use f main.ist:2:2 -> f:1:9"));
+    /* A local name used by a function inside its scope. */
+    CHECK(names("(let (n 1) (function () n))", "local n main.ist:1:7 to 1:25\n"
+                                               "use n main.ist:1:25 -> n:1:7"));
+}
+
+static void test_names_of_patterns_and_macros(void) {
+    /* The names of a pattern, without those that it makes, and its parameters as written. */
+    CHECK(names("(define f (function ([a b]) (+ a b)))", "function f main.ist:1:9 ([a b])\n"
+                                                         "local a main.ist:1:23 to 1:34\n"
+                                                         "local b main.ist:1:25 to 1:34\n"
+                                                         "use + main.ist:1:30 -> none\n"
+                                                         "use a main.ist:1:32 -> a:1:23\n"
+                                                         "use b main.ist:1:34 -> b:1:25"));
+    CHECK(names("(match [1 2] [x y] x)", "local x main.ist:1:15 to 1:20\n"
+                                         "local y main.ist:1:17 to 1:20\n"
+                                         "use x main.ist:1:20 -> x:1:15"));
+    /* What a macro writes is not a use, and what it defines is at the place of the call. */
+    CHECK(names("(define define-one (macro (name) (template (define (unquote name) 1))))\n"
+                "(define-one one)\n(print one)",
+                "macro define-one main.ist:1:9 (name)\n"
+                "parameter name main.ist:1:28 to 1:61\n"
+                "value one main.ist:2:1\n"
+                "use name main.ist:1:61 -> name:1:28\n"
+                "use print main.ist:3:2 -> none\n"
+                "use one main.ist:3:8 -> one:2:1"));
+    /* What a macro is given in a list keeps its places. */
+    CHECK(names("(let (x 1) (when true (print x)))", "local x main.ist:1:7 to 1:30\n"
+                                                     "use print main.ist:1:24 -> none\n"
+                                                     "use x main.ist:1:30 -> x:1:7"));
+}
+
+static void test_names_of_modules(void) {
+    struct library library = {.files = geometry};
+    CHECK(names_found(&library, "program.ist", "(use \"geometry\" area)\n(area 2)",
+                      "function square geometry.ist:2:9 (x)\n"
+                      "parameter x geometry.ist:2:27 to 2:35\n"
+                      "function area geometry.ist:3:9 (side) exported\n"
+                      "parameter side geometry.ist:3:25 to 3:39\n"
+                      "function perimeter geometry.ist:4:9 (side) exported\n"
+                      "parameter side geometry.ist:4:30 to 4:41\n"
+                      "value scale geometry.ist:5:9 exported\n"
+                      "function unused geometry.ist:6:9 ()\n"
+                      "use area geometry.ist:1:9 -> area:3:9\n"
+                      "use perimeter geometry.ist:1:14 -> perimeter:4:9\n"
+                      "use scale geometry.ist:1:24 -> scale:5:9\n"
+                      "use * geometry.ist:2:31 -> none\n"
+                      "use x geometry.ist:2:33 -> x:2:27\n"
+                      "use x geometry.ist:2:35 -> x:2:27\n"
+                      "use square geometry.ist:3:32 -> square:2:9\n"
+                      "use side geometry.ist:3:39 -> side:3:25\n"
+                      "use * geometry.ist:4:37 -> none\n"
+                      "use side geometry.ist:4:41 -> side:4:30\n"
+                      "use first geometry.ist:5:16 -> none\n"
+                      "use list geometry.ist:5:23 -> none\n"
+                      "use missing geometry.ist:6:30 -> none\n"
+                      "use area program.ist:1:17 -> area:3:9\n"
+                      "use area program.ist:2:2 -> area:3:9",
+                      "P geometry.ist:6:30: undefined name: missing"));
+}
+
+static void count_without_source(istle_context *context, const istle_name *name, void *data) {
+    (void)context;
+    size_t *count = data;
+    if (name->kind == ISTLE_NAME_LOCAL && name->source == NULL && strcmp(name->name, "a") == 0) {
+        (*count)++;
+    }
+}
+
+static void test_names_of_unreadable_source(void) {
+    struct library library = {0};
+    CHECK(names_found(&library, "main.ist", "(define x (function (a) a)", "",
+                      "P main.ist:1:1: list is never closed"));
+    CHECK(number_count == 0);
+    /* An empty source still has the built-ins. */
+    CHECK(names("", ""));
+    CHECK(number_count > 50);
+    istle_context *context = istle_context_create(NULL);
+    CHECK(istle_check_names(context, "main.ist", "1", 1, NULL, NULL, NULL) == ISTLE_FAULT);
+    CHECK(strcmp(istle_fault_message(context),
+                 "istle_check_names: expected a function to report names to") == 0);
+    /* Without a report of problems, and without a name, which leaves the places without one. */
+    size_t without_source = 0;
+    CHECK(istle_check_names(context, NULL, "(let (a 1) a)", 13, NULL, count_without_source,
+                            &without_source) == ISTLE_OK);
+    CHECK(without_source == 1);
+    istle_context_destroy(context);
+}
+
 int main(void) {
     RUN(test_clean);
     RUN(test_reading);
@@ -245,5 +481,10 @@ int main(void) {
     RUN(test_modules);
     RUN(test_module_by_itself);
     RUN(test_without_report);
+    RUN(test_names_of_globals);
+    RUN(test_names_of_locals);
+    RUN(test_names_of_patterns_and_macros);
+    RUN(test_names_of_modules);
+    RUN(test_names_of_unreadable_source);
     return test_report("check");
 }

@@ -241,7 +241,200 @@ static istle_status check_source(istle_context *context, size_t count, const ist
     return ISTLE_OK;
 }
 
+/* --- names-in-source (ADR-049) --- */
+
+/* A name of names-in-source, kept until its context is gone. */
+struct kept_name {
+    istle_name name; /* whose strings are copies */
+};
+
+struct kept_names {
+    struct kept_name *items;
+    size_t count;
+    size_t capacity;
+};
+
+static char *copy_or_null(const char *text) {
+    if (text == NULL) {
+        return NULL;
+    }
+    size_t size = strlen(text) + 1;
+    char *copy = istle_allocate(size);
+    memcpy(copy, text, size);
+    return copy;
+}
+
+static void keep_name(istle_context *context, const istle_name *name, void *data) {
+    (void)context;
+    struct kept_names *names = data;
+    if (names->count == names->capacity) {
+        names->capacity = names->capacity == 0 ? 64 : names->capacity * 2;
+        names->items = istle_reallocate(names->items, names->capacity * sizeof *names->items);
+    }
+    istle_name copy = *name;
+    copy.name = copy_or_null(name->name);
+    copy.source = copy_or_null(name->source);
+    copy.parameters = copy_or_null(name->parameters);
+    names->items[names->count++] = (struct kept_name){copy};
+}
+
+static void free_names(struct kept_names *names) {
+    for (size_t i = 0; i < names->count; i++) {
+        istle_free((char *)names->items[i].name.name);
+        istle_free((char *)names->items[i].name.source);
+        istle_free((char *)names->items[i].name.parameters);
+    }
+    istle_free(names->items);
+}
+
+static istle_value text_or_nil(istle_context *context, const char *text) {
+    return text == NULL ? istle_nil(context) : text_value(context, text, strlen(text));
+}
+
+static istle_value place_or_nil(istle_context *context, uint32_t number) {
+    return number == 0 ? istle_nil(context) : istle_integer(context, number);
+}
+
+static const char *kind_name(istle_name_kind kind) {
+    switch (kind) {
+    case ISTLE_NAME_BUILT_IN:
+        return "built-in";
+    case ISTLE_NAME_FUNCTION:
+        return "function";
+    case ISTLE_NAME_MACRO:
+        return "macro";
+    case ISTLE_NAME_VALUE:
+        return "value";
+    case ISTLE_NAME_PARAMETER:
+        return "parameter";
+    case ISTLE_NAME_LOCAL:
+        return "local";
+    case ISTLE_NAME_USE:
+        break;
+    }
+    return "use";
+}
+
+static istle_value definition_value(istle_context *context, const istle_name *name) {
+    istle_value pairs[18] = {
+        keyword_value(context, "name"),       text_or_nil(context, name->name),
+        keyword_value(context, "kind"),       keyword_value(context, kind_name(name->kind)),
+        keyword_value(context, "source"),     text_or_nil(context, name->source),
+        keyword_value(context, "line"),       place_or_nil(context, name->line),
+        keyword_value(context, "column"),     place_or_nil(context, name->column),
+        keyword_value(context, "end-line"),   place_or_nil(context, name->end_line),
+        keyword_value(context, "end-column"), place_or_nil(context, name->end_column),
+        keyword_value(context, "parameters"), text_or_nil(context, name->parameters),
+        keyword_value(context, "exported"),   istle_boolean(context, name->exported),
+    };
+    return istle_table(context, 9, pairs);
+}
+
+static istle_value use_value(istle_context *context, const istle_name *name) {
+    istle_value pairs[10] = {
+        keyword_value(context, "name"),
+        text_or_nil(context, name->name),
+        keyword_value(context, "source"),
+        text_or_nil(context, name->source),
+        keyword_value(context, "line"),
+        place_or_nil(context, name->line),
+        keyword_value(context, "column"),
+        place_or_nil(context, name->column),
+        keyword_value(context, "definition"),
+        name->definition == 0 ? istle_nil(context)
+                              : istle_integer(context, (int64_t)name->definition - 1),
+    };
+    return istle_table(context, 5, pairs);
+}
+
+/* The definitions or the uses among the names, as a vector of tables. */
+static istle_value names_vector(istle_context *context, const struct kept_names *names, bool uses) {
+    istle_value *values = istle_allocate((names->count + 1) * sizeof *values);
+    size_t count = 0;
+    for (size_t i = 0; i < names->count; i++) {
+        const istle_name *name = &names->items[i].name;
+        if ((name->kind == ISTLE_NAME_USE) == uses) {
+            values[count++] = uses ? use_value(context, name) : definition_value(context, name);
+        }
+    }
+    istle_value result = istle_vector(context, count, values);
+    istle_free(values);
+    return result;
+}
+
+/*
+ * Gives the names of a source as istle check would check a file with its name, in a context of its
+ * own. Gives false, with the message, when the context cannot be made.
+ */
+static bool names_in_own_context(const char *name, const char *source, size_t length,
+                                 struct kept_names *names, char **fault_message) {
+    istle_status status;
+    istle_context *context =
+        cli_create_context(is_test_file(name) ? cli_tests_init : program_init, &status);
+    if (context == NULL) {
+        *fault_message = NULL;
+        return false;
+    }
+    if (status != ISTLE_OK) {
+        *fault_message = copy_or_null(istle_fault_message(context));
+        istle_context_destroy(context);
+        return false;
+    }
+    istle_check_names(context, name, source, length, NULL, keep_name, names);
+    istle_context_destroy(context);
+    return true;
+}
+
+/*
+ * (names-in-source name source): the definitions and the uses of names that the check of the source
+ * finds, as a table, and whether the source can be read.
+ */
+static istle_status names_in_source(istle_context *context, size_t count,
+                                    const istle_value *arguments, istle_value *result) {
+    const char *name_bytes;
+    size_t name_length;
+    const char *source;
+    size_t length;
+    if (count != 2 || istle_type_of(arguments[0]) != ISTLE_STRING ||
+        istle_get_string(context, arguments[0], &name_bytes, &name_length) != ISTLE_OK ||
+        memchr(name_bytes, '\0', name_length) != NULL) {
+        return istle_fault(context, "names-in-source: expected a name and a source");
+    }
+    istle_type type = istle_type_of(arguments[1]);
+    if ((type != ISTLE_STRING ||
+         istle_get_string(context, arguments[1], &source, &length) != ISTLE_OK) &&
+        (type != ISTLE_BUFFER ||
+         istle_get_buffer(context, arguments[1], &source, &length) != ISTLE_OK)) {
+        return istle_fault(context, "names-in-source: the source must be a string or a buffer");
+    }
+    char *name = istle_allocate(name_length + 1);
+    memcpy(name, name_bytes, name_length);
+    name[name_length] = '\0';
+    struct kept_names names = {NULL, 0, 0};
+    char *fault_message;
+    bool checked = names_in_own_context(name, source, length, &names, &fault_message);
+    istle_free(name);
+    if (!checked) {
+        istle_status status = istle_fault(
+            context,
+            fault_message != NULL ? fault_message : "names-in-source: cannot create a context");
+        istle_free(fault_message);
+        return status;
+    }
+    istle_value pairs[6] = {
+        keyword_value(context, "definitions"), names_vector(context, &names, false),
+        keyword_value(context, "uses"),        names_vector(context, &names, true),
+        keyword_value(context, "readable"),    istle_boolean(context, names.count > 0),
+    };
+    free_names(&names);
+    *result = istle_table(context, 3, pairs);
+    return ISTLE_OK;
+}
+
 istle_status cli_check_source_init(istle_context *context) {
+    if (istle_function_register(context, "names-in-source", names_in_source) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
     return istle_function_register(context, "check-source", check_source);
 }
 

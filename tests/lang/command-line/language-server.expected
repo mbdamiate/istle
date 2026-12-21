@@ -1,12 +1,22 @@
-Content-Length: 159
+Content-Length: 230
 
-{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"positionEncoding":"utf-16","textDocumentSync":{"change":1,"openClose":true}},"serverInfo":{"name":"istle"}}}Content-Length: 410
+{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"completionProvider":{},"definitionProvider":true,"hoverProvider":true,"positionEncoding":"utf-16","textDocumentSync":{"change":1,"openClose":true}},"serverInfo":{"name":"istle"}}}Content-Length: 410
 
-{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[{"message":"undefined name: prnt","range":{"end":{"character":53,"line":0},"start":{"character":32,"line":0}},"severity":1,"source":"istle"},{"message":"undefined name: later","range":{"end":{"character":13,"line":1},"start":{"character":7,"line":1}},"severity":1,"source":"istle"}],"uri":"file:///nowhere/my%20session.ist"}}Content-Length: 97
+{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[{"message":"undefined name: prnt","range":{"end":{"character":53,"line":0},"start":{"character":32,"line":0}},"severity":1,"source":"istle"},{"message":"undefined name: later","range":{"end":{"character":13,"line":1},"start":{"character":7,"line":1}},"severity":1,"source":"istle"}],"uri":"file:///nowhere/my%20session.ist"}}Content-Length: 102
 
-{"error":{"code":-32601,"message":"method not found: textDocument/hover"},"id":2,"jsonrpc":"2.0"}Content-Length: 279
+{"error":{"code":-32601,"message":"method not found: textDocument/formatting"},"id":2,"jsonrpc":"2.0"}Content-Length: 151
 
-{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[{"message":"😀: expected 1 argument, got 2","range":{"end":{"character":8,"line":1},"start":{"character":0,"line":1}},"severity":1,"source":"istle"}],"uri":"file:///nowhere/my%20session.ist"}}Content-Length: 93
+{"id":5,"jsonrpc":"2.0","result":{"range":{"end":{"character":13,"line":2},"start":{"character":8,"line":2}},"uri":"file:///nowhere/my%20session.ist"}}Content-Length: 139
+
+{"id":6,"jsonrpc":"2.0","result":{"contents":{"kind":"markdown","value":"```istle\nname\n```\n\nparameter, defined at line 1, column 26"}}}Content-Length: 110
+
+{"id":7,"jsonrpc":"2.0","result":{"isIncomplete":false,"items":[{"detail":"value","kind":6,"label":"later"}]}}Content-Length: 279
+
+{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[{"message":"😀: expected 1 argument, got 2","range":{"end":{"character":8,"line":1},"start":{"character":0,"line":1}},"severity":1,"source":"istle"}],"uri":"file:///nowhere/my%20session.ist"}}Content-Length: 267
+
+{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[{"message":"list is never closed","range":{"end":{"character":7,"line":1},"start":{"character":0,"line":1}},"severity":1,"source":"istle"}],"uri":"file:///nowhere/my%20session.ist"}}Content-Length: 141
+
+{"id":8,"jsonrpc":"2.0","result":{"contents":{"kind":"markdown","value":"```istle\n(😀 x)\n```\n\nfunction, defined at line 1, column 9"}}}Content-Length: 93
 
 {"error":{"code":-32700,"message":"the message is not valid JSON"},"id":null,"jsonrpc":"2.0"}Content-Length: 129
 

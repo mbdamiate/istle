@@ -77,7 +77,9 @@ static void report_findings(istle_context *context, size_t start) {
         qsort(findings, count, sizeof findings[0], compare_findings);
     }
     for (size_t i = 0; i < count; i++) {
-        checker->report(context, findings[i].kind, findings[i].message, checker->data);
+        if (checker->report != NULL) {
+            checker->report(context, findings[i].kind, findings[i].message, checker->data);
+        }
         istle_free(findings[i].message);
     }
     checker->finding_count = start;
@@ -306,6 +308,178 @@ static void forget_written(istle_context *context, const struct node *at) {
     }
 }
 
+/* --- Names (ADR-049) --- */
+
+struct names *core_recorded_names(const istle_context *context) {
+    const struct checker *checker = context->checker;
+    return checker != NULL && checker->names != NULL && checker->names->compiling ? checker->names
+                                                                                  : NULL;
+}
+
+/* Whether a template or a pattern made the name unique, which the source does not write. */
+static bool is_hidden(const struct symbol *symbol) {
+    return symbol->module == NULL && strchr(symbol->name, '.') != NULL;
+}
+
+static size_t shown_length(const struct symbol *symbol) {
+    return symbol->module != NULL ? (size_t)core_shown_length(symbol) : symbol->length;
+}
+
+static struct names *names_of(const istle_context *context) {
+    return context->checker == NULL ? NULL : context->checker->names;
+}
+
+static size_t add_record(struct name_records *records, struct name_record record) {
+    if (records->count == records->capacity) {
+        records->items = core_make_room(records->items, records->count, &records->capacity,
+                                        sizeof records->items[0]);
+    }
+    records->items[records->count++] = record;
+    return records->count;
+}
+
+/*
+ * The text of a list of parameters, as code writes it, or NULL when a pattern took the place of
+ * one with a name that the source does not write.
+ */
+static char *parameters_text(istle_context *context, struct value parameters) {
+    for (const struct node *node = parameters.as.list; node != NULL; node = node->rest) {
+        struct value parameter = node->first;
+        if (core_is_rest_parameter(context, parameter)) {
+            parameter = parameter.as.list->rest->first;
+        }
+        if (parameter.type == ISTLE_SYMBOL && is_hidden(parameter.as.symbol)) {
+            return NULL;
+        }
+    }
+    struct value text = core_to_text(parameters);
+    const struct string *string = text.as.string;
+    char *copy = istle_allocate(string->length + 1);
+    memcpy(copy, string->bytes, string->length);
+    copy[string->length] = '\0';
+    core_release(context, text);
+    return copy;
+}
+
+static char *copy_text(const char *text) {
+    size_t size = strlen(text) + 1;
+    char *copy = istle_allocate(size);
+    memcpy(copy, text, size);
+    return copy;
+}
+
+size_t core_record_definition(istle_context *context, istle_name_kind kind, struct value name,
+                              struct position place, struct value parameters) {
+    struct names *names = names_of(context);
+    if (names == NULL || name.type != ISTLE_SYMBOL || is_hidden(name.as.symbol)) {
+        return 0;
+    }
+    char *text = NULL;
+    for (size_t i = 0; i < names->written_count && parameters.type == ISTLE_LIST; i++) {
+        if (names->written[i].name == name.as.symbol) {
+            text = copy_text(names->written[i].text);
+            break;
+        }
+    }
+    if (text == NULL && parameters.type == ISTLE_LIST) {
+        text = parameters_text(context, parameters);
+    }
+    return add_record(&names->definitions, (struct name_record){.kind = kind,
+                                                                .symbol = name.as.symbol,
+                                                                .place = place,
+                                                                .parameters = text});
+}
+
+void core_record_end(istle_context *context, size_t definition, struct position end) {
+    struct names *names = names_of(context);
+    if (names != NULL && definition != 0) {
+        struct name_record *record = &names->definitions.items[definition - 1];
+        bool before = end.line < record->place.line ||
+                      (end.line == record->place.line && end.column < record->place.column);
+        record->end = before ? record->place : end; /* a form without a body ends at the name */
+    }
+}
+
+void core_record_use(istle_context *context, struct value name, struct position place,
+                     size_t definition) {
+    struct names *names = names_of(context);
+    if (names == NULL || name.type != ISTLE_SYMBOL || is_hidden(name.as.symbol) ||
+        place.source == NULL || place.macro != NULL) {
+        return;
+    }
+    add_record(&names->uses, (struct name_record){.kind = ISTLE_NAME_USE,
+                                                  .symbol = name.as.symbol,
+                                                  .place = place,
+                                                  .definition = definition,
+                                                  .global = name.depth == 0});
+}
+
+void core_record_alias(istle_context *context, const struct symbol *name,
+                       const struct symbol *target) {
+    struct names *names = names_of(context);
+    if (names == NULL) {
+        return;
+    }
+    names->aliases = core_make_room(names->aliases, names->alias_count, &names->alias_capacity,
+                                    sizeof names->aliases[0]);
+    names->aliases[names->alias_count++] = (struct alias){.name = name, .target = target};
+}
+
+static void forget_written_parameters(struct names *names) {
+    for (size_t i = 0; i < names->written_count; i++) {
+        istle_free(names->written[i].text);
+    }
+    names->written_count = 0;
+}
+
+/* Keeps the parameters of each define of a function or a macro that a form writes, alone or in a
+ * do. */
+static void keep_written_parameters(istle_context *context, struct names *names,
+                                    struct value form) {
+    enum special_form special = core_special(form);
+    if (special == SPECIAL_DO) {
+        for (const struct node *node = form.as.list->rest; node != NULL; node = node->rest) {
+            keep_written_parameters(context, names, node->first);
+        }
+        return;
+    }
+    if (special != SPECIAL_DEFINE || core_list_length(form.as.list) != 3 ||
+        form.as.list->rest->first.type != ISTLE_SYMBOL) {
+        return;
+    }
+    struct value value = form.as.list->rest->rest->first;
+    enum special_form kind = core_special(value);
+    if ((kind != SPECIAL_FUNCTION && kind != SPECIAL_MACRO) || value.as.list->rest == NULL ||
+        value.as.list->rest->first.type != ISTLE_LIST) {
+        return;
+    }
+    names->written = core_make_room(names->written, names->written_count, &names->written_capacity,
+                                    sizeof names->written[0]);
+    names->written[names->written_count++] = (struct written_parameters){
+        .name = form.as.list->rest->first.as.symbol,
+        .text = parameters_text(context, value.as.list->rest->first),
+    };
+}
+
+/* Records each name that the form of export or use writes, as a use. */
+static void record_operands(istle_context *context, const struct node *at, bool skip_path) {
+    if (names_of(context) == NULL) {
+        return;
+    }
+    struct node *renamed = context->module == NULL ? NULL : core_rename(context, at);
+    const struct node *operands = (renamed == NULL ? at : renamed)->first.as.list->rest;
+    if (skip_path && operands != NULL) {
+        operands = operands->rest;
+    }
+    for (; operands != NULL; operands = operands->rest) {
+        if (operands->first.type == ISTLE_SYMBOL &&
+            operands->first.as.symbol->special == NOT_SPECIAL) {
+            core_record_use(context, operands->first, operands->position, 0);
+        }
+    }
+    core_release_object(context, renamed);
+}
+
 /* --- Forms --- */
 
 /* Checks a form, renamed for its module, and gives its expanded copy, or NULL. */
@@ -332,12 +506,26 @@ static struct node *expand(istle_context *context, const struct node *at) {
 
 static void check_form(istle_context *context, const struct node *at, struct references *later) {
     struct node *renamed = context->module == NULL ? NULL : core_rename(context, at);
+    struct names *names = context->checker->names;
+    if (names != NULL) {
+        keep_written_parameters(context, names, (renamed == NULL ? at : renamed)->first);
+    }
     struct node *expanded = expand(context, renamed == NULL ? at : renamed);
     core_release_object(context, renamed);
     if (expanded == NULL) {
+        if (names != NULL) {
+            forget_written_parameters(names);
+        }
         return;
     }
+    if (names != NULL) {
+        names->compiling = true;
+    }
     struct code *code = core_compile(context, expanded);
+    if (names != NULL) {
+        names->compiling = false;
+        forget_written_parameters(names);
+    }
     struct references defined = {0};
     bool found = read_code(context, code, true, later, &defined);
     core_release_object(context, code);
@@ -368,10 +556,14 @@ static void check_use(istle_context *context, const struct symbol *name, const s
 istle_status core_check_source(istle_context *context, const struct symbol *name,
                                const char *source, size_t length) {
     struct node *program;
+    struct checker *checker = context->checker;
+    bool first = checker->sources++ == 0;
     istle_status status = core_read(context, name, source, length, &program);
     if (status != ISTLE_OK) {
-        struct checker *checker = context->checker;
-        checker->report(context, ISTLE_PROBLEM, context->fault, checker->data);
+        checker->unreadable = first;
+        if (checker->report != NULL) {
+            checker->report(context, ISTLE_PROBLEM, context->fault, checker->data);
+        }
         checker->reported = true;
         return ISTLE_FAULT;
     }
@@ -384,6 +576,8 @@ istle_status core_check_source(istle_context *context, const struct symbol *name
         } else if (special == SPECIAL_EXPORT) {
             if (core_export(context, node) != ISTLE_OK) {
                 keep_fault(context, ISTLE_PROBLEM, node->position);
+            } else {
+                record_operands(context, node, false);
             }
         } else {
             check_form(context, node, &later);
@@ -412,16 +606,12 @@ static bool exports(istle_context *context, const struct symbol *name, const cha
     return found;
 }
 
-istle_status istle_check(istle_context *context, const char *name, const char *source,
-                         size_t length, istle_check_report *report, void *data) {
-    core_clear_fault(context);
-    if (report == NULL) {
-        return core_fault(context, "istle_check: expected a function to report to");
-    }
-    struct checker checker = {.report = report, .data = data};
+/* Checks a source, as a module when it exports names, with the checker given. */
+static void check(istle_context *context, struct checker *checker, const char *name,
+                  const char *source, size_t length) {
     struct checker *outer_checker = context->checker;
     struct module *outer_module = context->module;
-    context->checker = &checker;
+    context->checker = checker;
     context->module = NULL;
     const struct symbol *source_name =
         name == NULL ? NULL : core_intern(context, name, strlen(name));
@@ -433,9 +623,238 @@ istle_status istle_check(istle_context *context, const char *name, const char *s
     } else {
         core_check_source(context, source_name, source, length);
     }
-    istle_free(checker.findings);
+    istle_free(checker->findings);
     context->checker = outer_checker;
     context->module = outer_module;
     core_clear_fault(context);
+}
+
+istle_status istle_check(istle_context *context, const char *name, const char *source,
+                         size_t length, istle_check_report *report, void *data) {
+    core_clear_fault(context);
+    if (report == NULL) {
+        return core_fault(context, "istle_check: expected a function to report to");
+    }
+    struct checker checker = {.report = report, .data = data};
+    check(context, &checker, name, source, length);
+    return ISTLE_OK;
+}
+
+/* --- Reporting names --- */
+
+static int compare_by_name(const void *a, const void *b) {
+    const struct name_record *first = a;
+    const struct name_record *second = b;
+    return strcmp(first->symbol->name, second->symbol->name);
+}
+
+/* Each global that is there before the check, and each special form, in the order of names. */
+static void record_built_ins(istle_context *context, struct names *names) {
+    for (size_t i = 0; i < context->bucket_count; i++) {
+        for (const struct symbol *symbol = context->buckets[i]; symbol != NULL;
+             symbol = symbol->next) {
+            if (is_hidden(symbol) || symbol->module != NULL ||
+                (symbol->special == NOT_SPECIAL && !(symbol->defined && symbol->shared))) {
+                continue;
+            }
+            char *parameters = NULL;
+            if (symbol->special == NOT_SPECIAL && is_written_in_istle(symbol->global)) {
+                parameters =
+                    parameters_text(context, core_list(symbol->global.as.function->parameters));
+            }
+            add_record(&names->definitions, (struct name_record){.kind = ISTLE_NAME_BUILT_IN,
+                                                                 .symbol = symbol,
+                                                                 .parameters = parameters});
+        }
+    }
+    if (names->definitions.count > 1) {
+        qsort(names->definitions.items, names->definitions.count,
+              sizeof names->definitions.items[0], compare_by_name);
+    }
+}
+
+/* A definition by its name, or by its place. */
+struct found {
+    const void *key;
+    uint32_t line;
+    uint32_t column;
+    size_t number; /* of the definition, from 1 */
+};
+
+static int compare_found(const void *a, const void *b) {
+    const struct found *first = a;
+    const struct found *second = b;
+    if (first->key != second->key) {
+        return (uintptr_t)first->key < (uintptr_t)second->key ? -1 : 1;
+    }
+    if (first->line != second->line) {
+        return first->line < second->line ? -1 : 1;
+    }
+    if (first->column != second->column) {
+        return first->column < second->column ? -1 : 1;
+    }
+    return first->number < second->number ? -1 : first->number > second->number;
+}
+
+static const struct found *find(const struct found *found, size_t count, struct found key,
+                                bool by_place) {
+    size_t low = 0;
+    size_t high = count;
+    while (low < high) { /* the first that is not before the key */
+        size_t middle = low + (high - low) / 2;
+        const struct found *at = &found[middle];
+        bool before = (uintptr_t)at->key != (uintptr_t)key.key
+                          ? (uintptr_t)at->key < (uintptr_t)key.key
+                      : !by_place            ? false
+                      : at->line != key.line ? at->line < key.line
+                                             : at->column < key.column;
+        if (before) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    if (low == count || found[low].key != key.key ||
+        (by_place && (found[low].line != key.line || found[low].column != key.column))) {
+        return NULL;
+    }
+    return &found[low];
+}
+
+/* The private name of a module that a name stands for, through each use that brought it in. */
+static const struct symbol *follow_aliases(const struct names *names, const struct symbol *name) {
+    for (size_t hops = 0; hops <= names->alias_count; hops++) {
+        const struct symbol *target = NULL;
+        for (size_t i = 0; i < names->alias_count && target == NULL; i++) {
+            if (names->aliases[i].name == name) {
+                target = names->aliases[i].target;
+            }
+        }
+        if (target == NULL) {
+            break;
+        }
+        name = target;
+    }
+    return name;
+}
+
+/*
+ * Finds the definitions of the uses of global names, and leaves out the uses at the place of a
+ * definition, which a pattern writes as it takes a value apart.
+ */
+static void link_uses(struct names *names) {
+    size_t count = names->definitions.count;
+    struct found *by_name = istle_allocate((count + 1) * sizeof *by_name);
+    struct found *by_place = istle_allocate((count + 1) * sizeof *by_place);
+    size_t named = 0;
+    size_t placed = 0;
+    for (size_t i = 0; i < count; i++) {
+        const struct name_record *definition = &names->definitions.items[i];
+        if (definition->kind == ISTLE_NAME_BUILT_IN) {
+            continue;
+        }
+        if (definition->kind == ISTLE_NAME_FUNCTION || definition->kind == ISTLE_NAME_MACRO ||
+            definition->kind == ISTLE_NAME_VALUE) {
+            by_name[named++] = (struct found){.key = definition->symbol, .number = i + 1};
+        }
+        by_place[placed++] = (struct found){.key = definition->place.source,
+                                            .line = definition->place.line,
+                                            .column = definition->place.column,
+                                            .number = i + 1};
+    }
+    qsort(by_name, named, sizeof by_name[0], compare_found);
+    qsort(by_place, placed, sizeof by_place[0], compare_found);
+    size_t kept = 0;
+    for (size_t i = 0; i < names->uses.count; i++) {
+        struct name_record use = names->uses.items[i];
+        struct found place = {
+            .key = use.place.source, .line = use.place.line, .column = use.place.column};
+        if (find(by_place, placed, place, true) != NULL) {
+            continue;
+        }
+        if (use.global) {
+            struct found name = {.key = follow_aliases(names, use.symbol)};
+            const struct found *found = find(by_name, named, name, false);
+            use.definition = found == NULL ? 0 : found->number;
+        }
+        names->uses.items[kept++] = use;
+    }
+    names->uses.count = kept;
+    istle_free(by_name);
+    istle_free(by_place);
+}
+
+/* Whether the module whose private name a global is exports it. */
+static bool is_exported(const struct name_record *record) {
+    const struct module *module = record->symbol->module;
+    if (module == NULL || record->kind == ISTLE_NAME_PARAMETER ||
+        record->kind == ISTLE_NAME_LOCAL || record->kind == ISTLE_NAME_USE) {
+        return false;
+    }
+    for (size_t i = 0; i < module->name_count; i++) {
+        if (module->names[i].private_name == record->symbol) {
+            return module->names[i].exported;
+        }
+    }
+    return false;
+}
+
+static void report_records(istle_context *context, const struct name_records *records,
+                           istle_names_report *report, void *data) {
+    for (size_t i = 0; i < records->count; i++) {
+        const struct name_record *record = &records->items[i];
+        size_t length = shown_length(record->symbol);
+        char *text = istle_allocate(length + 1);
+        memcpy(text, record->symbol->name, length);
+        text[length] = '\0';
+        istle_name name = {
+            .kind = record->kind,
+            .name = text,
+            .source = record->place.source == NULL ? NULL : record->place.source->name,
+            .line = record->place.line,
+            .column = record->place.column,
+            .end_line = record->kind == ISTLE_NAME_PARAMETER || record->kind == ISTLE_NAME_LOCAL
+                            ? record->end.line
+                            : 0,
+            .end_column = record->kind == ISTLE_NAME_PARAMETER || record->kind == ISTLE_NAME_LOCAL
+                              ? record->end.column
+                              : 0,
+            .parameters = record->parameters,
+            .definition = record->definition,
+            .exported = is_exported(record),
+        };
+        report(context, &name, data);
+        istle_free(text);
+    }
+}
+
+static void free_records(struct name_records *records) {
+    for (size_t i = 0; i < records->count; i++) {
+        istle_free(records->items[i].parameters);
+    }
+    istle_free(records->items);
+}
+
+istle_status istle_check_names(istle_context *context, const char *name, const char *source,
+                               size_t length, istle_check_report *report,
+                               istle_names_report *names_report, void *data) {
+    core_clear_fault(context);
+    if (names_report == NULL) {
+        return core_fault(context, "istle_check_names: expected a function to report names to");
+    }
+    struct names names = {0};
+    record_built_ins(context, &names);
+    struct checker checker = {.report = report, .names = &names, .data = data};
+    check(context, &checker, name, source, length);
+    if (!checker.unreadable) {
+        link_uses(&names);
+        report_records(context, &names.definitions, names_report, data);
+        report_records(context, &names.uses, names_report, data);
+    }
+    free_records(&names.definitions);
+    free_records(&names.uses);
+    forget_written_parameters(&names);
+    istle_free(names.written);
+    istle_free(names.aliases);
     return ISTLE_OK;
 }

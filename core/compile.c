@@ -53,6 +53,7 @@ struct ir_binding {
     struct ir_binding *next_made;
     uint32_t id;   /* among those of the code it belongs to */
     bool captured; /* read by a function made in its scope, which may read it later */
+    size_t name;   /* its definition among the names that the check records (ADR-049), or 0 */
 };
 
 /* Writes the instructions of a code. */
@@ -126,6 +127,8 @@ struct builder {
     struct ir_frame *frames;
     size_t frame_count;
     size_t frame_capacity;
+    bool recording;         /* whether the check records the names (ADR-049) */
+    struct position latest; /* the last place looked at, where a name that closes is last seen */
 };
 
 static struct ir *make(struct builder *builder, enum ir_kind kind, struct position position) {
@@ -189,8 +192,27 @@ static void open_frame(struct builder *builder, uint32_t count) {
 
 static void close_frames(struct builder *builder, uint32_t count) {
     for (uint32_t i = 0; i < count; i++) {
-        istle_free(builder->frames[--builder->frame_count].bindings);
+        struct ir_frame *frame = &builder->frames[--builder->frame_count];
+        for (uint32_t j = 0; builder->recording && j < frame->count; j++) {
+            core_record_end(builder->context, frame->bindings[j]->name, builder->latest);
+        }
+        istle_free(frame->bindings);
     }
+}
+
+/* Records the definition of the name of the innermost binding at its slot. */
+static void record_binding(struct builder *builder, uint32_t slot, istle_name_kind kind,
+                           struct value name, struct position place) {
+    const struct ir_frame *frame = &builder->frames[builder->frame_count - 1];
+    if (builder->recording && slot < frame->count && frame->bindings != NULL) {
+        frame->bindings[slot]->name =
+            core_record_definition(builder->context, kind, name, place, core_nil());
+    }
+}
+
+/* Whether the source writes the form at a place, which a macro did not make. */
+static bool is_written(struct position place) {
+    return place.source != NULL && place.macro == NULL;
 }
 
 /* The names of a loop, a frame each while they are bound, then all in one frame (ADR-032). */
@@ -203,7 +225,8 @@ static void join_frames(struct builder *builder, uint32_t count) {
     push_frame(builder, bindings, count);
 }
 
-static struct ir *local(struct builder *builder, struct value name, struct position position) {
+static struct ir *local(struct builder *builder, struct value name, struct position position,
+                        bool written) {
     struct ir *node = make(builder, IR_LOCAL, position);
     node->depth = name.depth;
     node->slot = name.slot;
@@ -211,6 +234,9 @@ static struct ir *local(struct builder *builder, struct value name, struct posit
         const struct ir_frame *frame = &builder->frames[builder->frame_count - name.depth];
         if (name.slot < frame->count) {
             struct ir_binding *binding = frame->bindings[name.slot];
+            if (builder->recording && written) {
+                core_record_use(builder->context, name, position, binding->name);
+            }
             if (frame->code == builder->code) {
                 node->of.binding = binding;
             } else {
@@ -277,6 +303,15 @@ static uint32_t look_function(struct builder *builder, const struct node *operan
     struct ir_code *outer = builder->code;
     builder->code = &code;
     open_frame(builder, count);
+    uint32_t slot = 0;
+    for (const struct node *node = function->parameters; builder->recording && node != NULL;
+         node = node->rest, slot++) {
+        const struct node *name = node;
+        if (core_is_rest_parameter(builder->context, node->first)) {
+            name = node->first.as.list->rest;
+        }
+        record_binding(builder, slot, ISTLE_NAME_PARAMETER, name->first, name->position);
+    }
     struct ir *root =
         look_body(builder, function->body, (struct where){.place = INSIDE_FUNCTION, .tail = true});
     close_frames(builder, 1);
@@ -309,6 +344,23 @@ static struct ir *check_function(struct builder *builder, const char *form,
     return fault(builder, position);
 }
 
+/* Records the definition of a global name, by its value as written. */
+static void record_global(struct builder *builder, const struct node *operands,
+                          struct where where) {
+    struct value value = operands->rest->first;
+    enum special_form special = core_special(value);
+    istle_name_kind kind = special == SPECIAL_FUNCTION ? ISTLE_NAME_FUNCTION
+                           : special == SPECIAL_MACRO  ? ISTLE_NAME_MACRO
+                                                       : ISTLE_NAME_VALUE;
+    struct value parameters = core_nil();
+    if (kind != ISTLE_NAME_VALUE && value.as.list->rest != NULL &&
+        value.as.list->rest->first.type == ISTLE_LIST) {
+        parameters = value.as.list->rest->first;
+    }
+    struct position place = operands->position.source != NULL ? operands->position : where.around;
+    core_record_definition(builder->context, kind, operands->first, place, parameters);
+}
+
 static struct ir *look_define(struct builder *builder, const struct node *operands,
                               struct where where) {
     istle_context *context = builder->context;
@@ -320,6 +372,9 @@ static struct ir *look_define(struct builder *builder, const struct node *operan
         struct ir *define = make(builder, IR_DEFINE, where.around);
         define->value = operands->first;
         struct value value = operands->rest->first;
+        if (builder->recording) {
+            record_global(builder, operands, where);
+        }
         if (core_special(value) == SPECIAL_MACRO) {
             define->flag = true;
             define->child = check_function(builder, "macro", value.as.list->rest, where.around);
@@ -350,6 +405,9 @@ static uint32_t look_bindings(struct builder *builder, struct ir *form, const st
         }
         add(&form->items, look(builder, bindings->rest, inner(where)));
         open_frame(builder, 1);
+        struct position place =
+            bindings->position.source != NULL ? bindings->position : where.around;
+        record_binding(builder, 0, ISTLE_NAME_LOCAL, bindings->first, place);
         count++;
     }
     return count;
@@ -469,6 +527,9 @@ static struct ir *look_call(struct builder *builder, const struct node *call, st
     node->value = function.type == ISTLE_SYMBOL ? function : core_nil();
     if (function.type == ISTLE_SYMBOL && function.depth == 0) {
         node->more.name_position = call->position.source != NULL ? call->position : where.around;
+        if (builder->recording && is_written(call->position)) {
+            core_record_use(builder->context, function, call->position, 0);
+        }
         /* A direct call, which checks when it runs that the name still holds the function. */
         const struct symbol *symbol = function.as.symbol;
         if (symbol->defined && !symbol->macro && symbol->special == NOT_SPECIAL &&
@@ -550,14 +611,22 @@ static struct ir *look_list(struct builder *builder, const struct node *list, st
 static struct ir *look(struct builder *builder, const struct node *at, struct where where) {
     if (at->position.source != NULL) {
         where.around = at->position;
+        struct position latest = builder->latest;
+        if (at->position.line > latest.line ||
+            (at->position.line == latest.line && at->position.column > latest.column)) {
+            builder->latest = at->position;
+        }
     }
     struct value form = at->first;
     if (form.type == ISTLE_SYMBOL && form.depth != 0) {
-        return local(builder, form, where.around);
+        return local(builder, form, where.around, is_written(at->position));
     }
     if (form.type == ISTLE_SYMBOL) {
         struct ir *global = make(builder, IR_GLOBAL, where.around);
         global->value = form;
+        if (builder->recording && is_written(at->position)) {
+            core_record_use(builder->context, form, at->position, 0);
+        }
         return global;
     }
     if (form.type == ISTLE_VECTOR) {
@@ -1014,7 +1083,8 @@ struct code *core_compile(istle_context *context, const struct node *at) {
     struct code *code = code_new();
     struct writer writer = {.context = context, .code = code};
     struct ir_code top = {.writer = &writer};
-    struct builder builder = {.context = context, .code = &top};
+    struct builder builder = {
+        .context = context, .code = &top, .recording = core_recorded_names(context) != NULL};
     struct ir *root = look(&builder, at, (struct where){.place = TOP_LEVEL, .tail = true});
     find_last_uses(&top, root);
     write(&writer, root);

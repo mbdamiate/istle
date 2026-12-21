@@ -1238,10 +1238,10 @@ greet.ist:4:8: undefined name: later
 - A call at the top level is checked against the function that the name holds then. A call inside a function is checked only when the name has one definition: a single `define`, or a function of a plugin that the program never defines again. Functions in C check their own arguments when they run.
 - Nothing runs but the `define` of a macro, of a `function` and of a fixed value, alone or in a `do`, so that macros can expand. The macros of the program run as they would. A macro that needs a value that only running gives, such as that of `(define factor (+ 1 2))`, leaves its form *not checked*, which shows and is not a problem.
 - The problems show in the order of their places, and those of a module once, with its own place. A file with an `export` is checked as a module.
-- A file whose name ends in `-test.ist` has `test` and `test-fault`, as under `istle test`, and every file has `exit`, `check-source` and `program-arguments`.
+- A file whose name ends in `-test.ist` has `test` and `test-fault`, as under `istle test`, and every file has `exit`, `check-source`, `names-in-source` and `program-arguments`.
 - A value of a wrong type, and everything else that depends on what running computes, still faults only when it runs. A name used in a branch that never runs is a problem all the same.
 - The exit status is 0 without problems, 1 when there are any, including a file that cannot be read, and 2 for a wrong command line. A program in a file named `check` runs as `./check`.
-- `check-source` does the same from a program, and *Istle Language Server* shows it in editors.
+- `check-source` does the same from a program, `names-in-source` gives the definitions and the uses of names that the check finds, and *Istle Language Server* shows both in editors.
 - ADR-047 in *Istle ADRs* explains the rest.
 
 ## Plugin functions and values
@@ -1262,6 +1262,31 @@ The `istle` executable itself defines `program-arguments`, a vector of strings w
 
 ```output
 [[2 "pair: expected 2 arguments, got 1"]]
+```
+
+`(names-in-source name source)` gives the definitions and the uses of names in a source, checked as `check-source` checks it, in a context of its own (ADR-049). It gives a table:
+
+- `:definitions`, a vector with a table for each definition: the built-ins first, in the order of their names, then the others in the order the check finds them. Each has its `:name`, its `:kind` (`:built-in`, `:function`, `:macro`, `:value`, `:parameter` or `:local`), the `:source`, `:line` and `:column` of the name, `nil` for a built-in; `:end-line` and `:end-column`, the last place where a parameter or a local name is seen, the start of the last element of the form that binds it, and `nil` for the others; `:parameters`, the parameters of a function or a macro written in Istle as text, or `nil`; and `:exported`, whether the module of a global exports it.
+- `:uses`, a vector with a table for each name that the source writes and code reads or calls, the names of `use` and `export` included: its `:name`, `:source`, `:line` and `:column`, and `:definition`, the position in `:definitions` of what it refers to, or `nil` for a built-in or a name not defined.
+- `:readable`, whether the source could be read. One that cannot gives no definitions and no uses.
+
+Names that a macro writes are not uses, and what a macro defines has the place of its call. The names of the modules that the source uses come with their places in those modules.
+
+```lisp
+(let (names (names-in-source "pair.ist" "(define pair (function (a b) [a b]))\n(pair 1 2)")
+      definitions (get names :definitions))
+  (each (function (found)
+          (let (definition (and (get found :definition) (get definitions (get found :definition))))
+            (print (get found :name) (get found :line) (get found :column) "->"
+                   (and definition (get definition :kind)) (and definition (get definition :line))
+                   (and definition (get definition :column)))))
+        (get names :uses)))
+```
+
+```output
+a 1 31 -> :parameter 1 25
+b 1 33 -> :parameter 1 27
+pair 2 2 -> :function 1 9
 ```
 
 The errors of the standard streams have the kinds `:read-failed` and `:write-failed`. Closing one of these streams leaves the descriptor of the process open. The `event-loop` plugin adds no names: it lets fibers wait for streams and for time without keeping the processor busy.

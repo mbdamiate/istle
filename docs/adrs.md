@@ -1153,6 +1153,34 @@ A server in C inside the executable would need a parser of JSON in C again and a
 - `check-source` reads the place from the text of the message, so the form of messages of the check must keep its place first.
 - Completing names, going to a definition and hover need more from the core than `istle_check` gives.
 
+## ADR-049 — Names for editors: definitions and uses from the check
+
+**Status:** Accepted
+
+**Context.** The language server shows what `istle check` finds (ADR-048), but cannot complete a name, go to where a name is defined or show what a name is, as the core gives it no places of definitions and no names in scope. The compiler already knows, for each local name, the binding it refers to, and the check already reads, expands and compiles every form of a source and of the modules that it uses (ADR-047).
+
+**Decision.** `istle_check_names` runs the same check as `istle_check`, and also reports each definition and each use of a name that it saw.
+
+- **Definitions.** Each `define` of a global (`ISTLE_NAME_FUNCTION`, `ISTLE_NAME_MACRO` or `ISTLE_NAME_VALUE`, by its value as written), each parameter of a function or a macro (`ISTLE_NAME_PARAMETER`), and each name of a `let`, a `loop` or a pattern (`ISTLE_NAME_LOCAL`), with its name as the source writes it and the place of the name. Names that a template or a pattern makes unique are left out.
+- **Visibility.** A local name gives the end of where it is seen: the last place inside the form that binds it, which the check finds as it compiles. The reader and the nodes do not change. A global name has none, as the whole source sees it.
+- **Exports.** A global of a module says whether the module exports it, so that an editor can offer the names that a `use` could bring in.
+- **Parameters.** A function or a macro gives its list of parameters as text, as the source writes it, for a define written in the source, and as its code has them otherwise, unless a pattern took the place of one there.
+- **Built-ins.** Before the source, each global that the core, a plugin or the embedder defined, and each special form, as `ISTLE_NAME_BUILT_IN`, without a place, in the order of their names, with the parameters of those written in Istle.
+- **Uses.** Each name that the source writes and code reads or calls, with its place and the definition that it refers to, counted from 1 in the order reported, or 0 for a built-in or a name not defined. A local name refers to its binding; a global name to its first definition in the sources checked, through the names that a `use` brings in to those of the module. The names of `use` and `export` are uses too. A use at the place of a definition, which a pattern writes as it takes a value apart, is left out. A name that a macro made is not a use; a definition that a macro made has the place of the macro call.
+- **Modules.** The definitions and uses of each module that the source uses come with the place in the module, once, as its problems do.
+- **Order.** The built-ins, then each definition, then each use, after the problems, which go to the report of `istle_check` when it is not NULL. A source that cannot be read gives no names at all, not even the built-ins, so that an editor can tell it from one without names.
+- **API.** `istle_check_names(context, name, source, length, report, names, data)` in `include/istle.h`, with `istle_name` and `istle_name_kind`. It is an addition to ABI 3, which stays. `istle_check` does not change.
+- **From Istle.** The `istle` executable defines `names-in-source`: `(names-in-source name source)` gives a table with `:definitions` and `:uses`, vectors of tables, and `:readable`, in a context of its own, as `check-source` does (ADR-048).
+
+Finding names in the forms as read, apart from the compiler, would have to know every special form and macro again, and could not see the names that macros bind. A field for the end of each list in the nodes would cost memory in every program, for the editor alone.
+
+**Consequences.**
+
+- The language server completes names, goes to a definition and shows what a name is, with places that follow the expansion of macros.
+- The end of where a local name is seen is the start of the last element of its form, not its closing parenthesis; the server extends it to the end of that line.
+- A source that cannot be read gives no names, so the server keeps those of the last text that could be.
+- A name that a macro writes as the argument of another form is not a use, and has no place of its own.
+
 ## Open questions
 
 - [ ] The language's name. Decided: Istle, after a plant fibre (a nod to cooperative fibers); source files use the .ist extension and C symbols the istle_ prefix.

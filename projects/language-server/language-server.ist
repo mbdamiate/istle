@@ -1,6 +1,7 @@
-; A server of the Language Server Protocol for .ist files, whose only feature is diagnostics: what
-; check-source finds in each open document (ADR-048).
-(export take-message frame-message start-state handle-body diagnostics-of path-of serve)
+; A server of the Language Server Protocol for .ist files: what check-source finds in each open
+; document (ADR-048), and going to definitions, hover and completion from what names-in-source
+; finds (ADR-049).
+(export take-message frame-message start-state handle-body diagnostics-of path-of uri-of serve)
 
 ; --- Messages ---
 
@@ -77,6 +78,30 @@
           (buffer before)
           parts)))))
 
+; The path with each byte that a URI cannot hold as it is written as %XX.
+(define encode-percent
+  (function (path)
+    (let (bytes (buffer path)
+          kept? (function (byte)
+                  (or (and (not (< byte 48)) (< byte 58))
+                      (and (not (< byte 65)) (< byte 91))
+                      (and (not (< byte 97)) (< byte 123))
+                      (= byte 45) (= byte 46) (= byte 47) (= byte 95) (= byte 126))))
+      (string
+        (loop (index 0 encoded (buffer))
+          (let (byte (get bytes index))
+            (if (= byte nil)
+              encoded
+              (again (+ index 1)
+                     (if (kept? byte)
+                       (buffer encoded byte)
+                       (buffer encoded "%" (get hex-digits (quotient byte 16))
+                               (get hex-digits (remainder byte 16))))))))))))
+
+; The file: URI of a path.
+(define uri-of
+  (function (path) (string "file://" (encode-percent path))))
+
 ; The path of a file: URI, or the URI itself when it is not one.
 (define path-of
   (function (uri)
@@ -110,6 +135,43 @@
 
 (define position
   (function (line character) (table :line line :character character)))
+
+; The column, counted from 1 in code points, of the character at a position in a line, as the
+; encoding counts.
+(define column-of
+  (function (line character encoding)
+    (loop (index 0 points 0 units 0)
+      (let (byte (get line index))
+        (if (or (= byte nil)
+                (= byte 13)
+                (and (not (continuation? byte)) (not (< units character))))
+          (+ points 1)
+          (again (+ index 1)
+                 (if (continuation? byte) points (+ points 1))
+                 (+ units (units-of byte encoding))))))))
+
+; Where the character at a column, counted from 1 in code points, starts in the bytes of a line.
+(define index-of-column
+  (function (line column)
+    (loop (index 0 points 0)
+      (let (byte (get line index))
+        (if (or (= byte nil) (and (not (continuation? byte)) (= points (- column 1))))
+          index
+          (again (+ index 1) (if (continuation? byte) points (+ points 1))))))))
+
+; How many code points a string has.
+(define points-of
+  (function (text)
+    (let (bytes (buffer text))
+      (loop (index 0 count 0)
+        (let (byte (get bytes index))
+          (if (= byte nil)
+            count
+            (again (+ index 1) (if (continuation? byte) count (+ count 1)))))))))
+
+; The lines of a text, as buffers.
+(define lines-of
+  (function (text) (split (buffer text) (buffer "\n"))))
 
 ; --- Diagnostics ---
 
@@ -145,14 +207,226 @@
                               []
                               (diagnostics-of (path-of uri) text (get state :encoding))))))))
 
+
+; --- Names ---
+
+(define first-of
+  (function (sequence) (if (empty? sequence) nil (get sequence 0))))
+
+(define delimiters (buffer " \t\r\n()[]{}\";"))
+
+(define name-byte?
+  (function (byte) (and byte (= (position-of delimiters (buffer byte)) nil))))
+
+; The name written around a column of a line, counted from 1 in code points, as the bytes where it
+; starts and ends and its text, or nil where there is none.
+(define word-at
+  (function (line column)
+    (let (at (index-of-column line column)
+          start (loop (index at)
+                  (if (and (< 0 index) (name-byte? (get line (- index 1)))) (again (- index 1)) index))
+          end (loop (index at) (if (name-byte? (get line index)) (again (+ index 1)) index))
+          text (string (slice line start end)))
+      (if (or (= start end) (error? text)) nil [start end text]))))
+
+(define global?
+  (function (definition)
+    (let (kind (get definition :kind))
+      (or (= kind :function) (= kind :macro) (= kind :value)))))
+
+; Whether a definition or a use is written at a column of a line of the document at the path,
+; up to the end of its name.
+(define written-at?
+  (function (entry path line column)
+    (and (= (get entry :source) path)
+         (= (get entry :line) line)
+         (not (< column (get entry :column)))
+         (not (< (+ (get entry :column) (points-of (get entry :name))) column)))))
+
+; The definition of a name by its text: a global of the document, one that a module exports, or a
+; built-in.
+(define definition-named
+  (function (names path text)
+    (let (named (filter (function (definition) (= (get definition :name) text)) (get names :definitions)))
+      (or (first-of (filter (function (definition) (and (global? definition) (= (get definition :source) path))) named))
+          (first-of (filter (function (definition) (get definition :exported)) named))
+          (first-of (filter (function (definition) (= (get definition :kind) :built-in)) named))))))
+
+; The definition that the name at a column of a line of the document stands for, or nil.
+(define definition-at
+  (function (names path line column word)
+    (let (definitions (get names :definitions)
+          here? (function (entry) (written-at? entry path line column))
+          defined (first-of (filter here? definitions))
+          used (first-of (filter here? (get names :uses))))
+      (if defined
+        defined
+        (if (and used (get used :definition))
+          (get definitions (get used :definition))
+          (if word (definition-named names path (get word 2)) nil))))))
+
+; The lines of a file, or nil when it cannot be read.
+(define file-lines
+  (function (path)
+    (let (file (open-file path :read))
+      (if (error? file)
+        nil
+        (let (bytes (read-all file))
+          (close file)
+          (if (error? bytes) nil (split bytes (buffer "\n"))))))))
+
+; The range of the name of a definition in its lines, which may be nil.
+(define name-range
+  (function (definition lines encoding)
+    (let (index (- (get definition :line) 1)
+          line (and lines (get lines index))
+          start (get definition :column)
+          end (+ start (points-of (get definition :name))))
+      (table :start (position index (if line (character-of line start encoding) (- start 1)))
+             :end (position index (if line (character-of line end encoding) (- end 1)))))))
+
+; Where a definition is, as a location of the protocol, or nil for a built-in.
+(define location-of
+  (function (state uri path definition)
+    (let (source (get definition :source))
+      (if (= source nil)
+        nil
+        (let (here (= source path)
+              lines (if here (lines-of (get (get state :documents) uri)) (file-lines source)))
+          (table :uri (if here uri (uri-of source))
+                 :range (name-range definition lines (get state :encoding))))))))
+
+; How a definition is called, with its parameters when it has them.
+(define signature-of
+  (function (definition)
+    (let (parameters (get definition :parameters)
+          name (get definition :name))
+      (if (= parameters nil)
+        name
+        (if (= parameters "()")
+          (string "(" name ")")
+          (string "(" name " " (slice parameters 1)))))))
+
+(define kind-words
+  (table :function "function" :macro "macro" :value "value" :parameter "parameter"
+         :local "local name" :built-in "built-in"))
+
+; What hover shows of a definition: how it is called, its kind and where it is.
+(define description-of
+  (function (definition path)
+    (let (source (get definition :source)
+          kind (get kind-words (get definition :kind))
+          place (if (= source nil)
+                  ""
+                  (string ", defined "
+                          (if (= source path) "" (string "in " source " "))
+                          "at line " (text-of (get definition :line))
+                          ", column " (text-of (get definition :column)))))
+      (string "```istle\n" (signature-of definition) "\n```\n\n" kind place))))
+
+; The names visible at a column of a line of the document, each once: its local names, its
+; globals, those that modules export, and the built-ins.
+(define visible-names
+  (function (names path line column)
+    (let (visible? (function (definition)
+                     (let (kind (get definition :kind))
+                       (if (or (= kind :parameter) (= kind :local))
+                         (and (= (get definition :source) path)
+                              (or (< (get definition :line) line)
+                                  (and (= (get definition :line) line)
+                                       (< (+ (get definition :column) (points-of (get definition :name))) column)))
+                              (not (< (get definition :end-line) line)))
+                         (if (global? definition)
+                           (or (= (get definition :source) path) (get definition :exported))
+                           true))))
+          ordered (concatenate
+                    (reverse (filter (function (definition) (not (global? definition)))
+                                     (filter (function (definition) (not (= (get definition :kind) :built-in)))
+                                             (get names :definitions))))
+                    (filter global? (get names :definitions))
+                    (filter (function (definition) (= (get definition :kind) :built-in))
+                            (get names :definitions))))
+      (get (reduce
+             (function (found definition)
+               (let ([seen kept] found
+                     name (get definition :name))
+                 (if (or (has? seen name) (not (visible? definition)))
+                   found
+                   [(put seen name true) (append kept definition)])))
+             [(table) []]
+             ordered)
+           1))))
+
+(define completion-kinds
+  (table :function 3 :macro 3 :value 6 :parameter 6 :local 6))
+
+(define completion-item
+  (function (definition)
+    (table :label (get definition :name)
+           :kind (or (get completion-kinds (get definition :kind))
+                     (if (get definition :parameters) 3 6))
+           :detail (string (get kind-words (get definition :kind))
+                           (if (get definition :parameters)
+                             (string " " (signature-of definition))
+                             "")))))
+
+; The line, as a buffer, and the column, from 1 in code points, of the position of a request.
+(define place-of
+  (function (state uri parameters)
+    (let (lines (lines-of (or (get (get state :documents) uri) ""))
+          line-number (or (value-at parameters ["position" "line"]) 0)
+          line (or (get lines line-number) (buffer)))
+      [line (+ line-number 1)
+       (column-of line (or (value-at parameters ["position" "character"]) 0) (get state :encoding))])))
+
+(define definition-request
+  (function (state uri parameters)
+    (let (names (get (get state :names) uri)
+          path (path-of uri)
+          [line line-number column] (place-of state uri parameters)
+          definition (and names (definition-at names path line-number column (word-at line column))))
+      (if definition (location-of state uri path definition) nil))))
+
+(define hover-request
+  (function (state uri parameters)
+    (let (names (get (get state :names) uri)
+          path (path-of uri)
+          [line line-number column] (place-of state uri parameters)
+          word (word-at line column)
+          definition (and names (definition-at names path line-number column word)))
+      (if definition
+        (table :contents (table :kind "markdown" :value (description-of definition path)))
+        nil))))
+
+(define completion-request
+  (function (state uri parameters)
+    (let (names (get (get state :names) uri)
+          path (path-of uri)
+          [line line-number column] (place-of state uri parameters)
+          word (word-at line column)
+          prefix (if word (string (slice line (get word 0) (index-of-column line column))) "")
+          prefix (if (error? prefix) "" prefix))
+      (table :isIncomplete false
+             :items (if names
+                      (map completion-item
+                           (filter (function (definition) (= (position-of (get definition :name) prefix) 0))
+                                   (visible-names names path line-number column)))
+                      [])))))
+
 ; --- Handling ---
 
 (define start-state
-  (table :documents (table) :shut-down false :encoding "utf-16" :exit nil))
+  (table :documents (table) :names (table) :shut-down false :encoding "utf-16" :exit nil))
 
+; The state with the text of a document, and its names unless the text cannot be read, when those
+; of the last text that could be stay.
 (define with-document
   (function (state uri text)
-    (put state :documents (put (get state :documents) uri text))))
+    (let (names (names-in-source (path-of uri) text)
+          state (put state :documents (put (get state :documents) uri text)))
+      (if (get names :readable)
+        (put state :names (put (get state :names) uri names))
+        state))))
 
 (define initialize
   (function (state id parameters)
@@ -163,7 +437,10 @@
       [(put state :encoding encoding)
        [(response id
           (table :capabilities (table :positionEncoding encoding
-                                      :textDocumentSync (table :openClose true :change 1))
+                                      :textDocumentSync (table :openClose true :change 1)
+                                      :definitionProvider true
+                                      :hoverProvider true
+                                      :completionProvider (table))
                  :serverInfo (table :name "istle")))]])))
 
 ; A message, as a table, gives the new state and the messages to write.
@@ -192,11 +469,18 @@
                                 (with-document state uri (get (get changes (- (length changes) 1)) "text"))))
                     [state [(publish state uri)]])
                   (if (and (= method "textDocument/didClose") uri)
-                    (let (state (put state :documents (remove (get state :documents) uri)))
+                    (let (state (put (put state :documents (remove (get state :documents) uri))
+                                     :names (remove (get state :names) uri)))
                       [state [(publish state uri)]])
-                    (if request
-                      [state [(error-response id -32601 (string "method not found: " (text-of method)))]]
-                      [state []])))))))))))
+                    (if (and (= method "textDocument/definition") uri)
+                      [state [(response id (definition-request state uri parameters))]]
+                      (if (and (= method "textDocument/hover") uri)
+                        [state [(response id (hover-request state uri parameters))]]
+                        (if (and (= method "textDocument/completion") uri)
+                          [state [(response id (completion-request state uri parameters))]]
+                          (if request
+                            [state [(error-response id -32601 (string "method not found: " (text-of method)))]]
+                            [state []]))))))))))))))
 
 ; The body of a message, as bytes, gives the new state and the messages to write.
 (define handle-body

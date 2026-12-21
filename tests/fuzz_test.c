@@ -577,6 +577,31 @@ static void check_report(istle_context *context, istle_finding finding, const ch
     (*(size_t *)data)++;
 }
 
+/* What istle_check_names reported: the definitions so far, and whether a use came. */
+struct reported_names {
+    size_t definitions;
+    bool uses;
+};
+
+/* Each definition comes before the uses, and each use refers to one that came (ADR-049). */
+static void names_report(istle_context *context, const istle_name *name, void *data) {
+    (void)context;
+    struct reported_names *reported = data;
+    require(name->name != NULL && name->name[0] != '\0', "a name has no text");
+    if (name->kind == ISTLE_NAME_USE) {
+        reported->uses = true;
+        require(name->definition <= reported->definitions, "a use refers to no definition");
+        require(name->source != NULL && name->line > 0 && name->column > 0, "a use has no place");
+        return;
+    }
+    require(!reported->uses, "a definition came after a use");
+    reported->definitions++;
+    bool local = name->kind == ISTLE_NAME_PARAMETER || name->kind == ISTLE_NAME_LOCAL;
+    require(!local || name->end_line > name->line ||
+                (name->end_line == name->line && name->end_column >= name->column),
+            "a local name ends before its place");
+}
+
 /* Checks the program without running it (ADR-047), which must leave the context working. */
 static void check_on(const struct string *source, bool tree_walker) {
     istle_context *context = create_context(tree_walker, false);
@@ -589,6 +614,17 @@ static void check_on(const struct string *source, bool tree_walker) {
     istle_value result;
     require(istle_evaluate(context, "after", "42", 2, &result) == ISTLE_OK,
             "the context no longer works after the check");
+    istle_context_destroy(context);
+    /* And gives the names in it, from a context of their own. */
+    context = create_context(tree_walker, false);
+    struct reported_names reported = {0, false};
+    require(istle_check_names(context, "fuzz", source->bytes, source->length, NULL, names_report,
+                              &reported) == ISTLE_OK,
+            "the names of the check faulted");
+    require(context->depth == 0 && context->checker == NULL && context->module == NULL,
+            "the names of the check left the context wrong");
+    require(istle_evaluate(context, "after", "42", 2, &result) == ISTLE_OK,
+            "the context no longer works after the names of the check");
     istle_context_destroy(context);
 }
 

@@ -54,6 +54,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P41 Grouping and totals | P40 | **Done (2026-12-21)** |
 | P42 Checking programs | P41, ADR-047 | **Done (2026-12-21)** |
 | P43 Language server | P42, ADR-048 | **Done (2026-12-21)** |
+| P44 Names in the editor | P43, ADR-049 | **Done (2026-12-21)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -871,6 +872,32 @@ The machine is the same code, byte for byte, and only the check, the reading of 
 - `make tidy` passes, and no program in `make bench` is slower.
 
 Only the `istle` executable changed in C, and the machine is the same code. `loop.ist` took 0.123 s where it took 0.124 s, and `event-store.ist` 0.637 s where it took 0.644 s; the others took the same time. VS Code has no client of the protocol without an extension, so *Istle Language Server* sets up Neovim and Helix, which need none.
+
+## P44 Names in the editor
+
+**Goal:** completing names, going to a definition and showing what a name is, in editors, from definitions and uses that the check reports (ADR-049).
+
+**Scope:**
+
+- `istle_check_names` in `include/istle.h` and `core/check.c`, with the compiler: the built-ins, each definition of a global, a parameter or a local name with its place, the end of where each local name is seen and the parameters of each function, whether a module exports each global, and each use of a name with the definition it refers to, in the source and in the modules that it uses.
+- `names-in-source` in the `istle` executable: `(names-in-source name source)` gives a table with `:definitions` and `:uses`.
+- The language server answers `textDocument/definition`, `textDocument/completion` and `textDocument/hover`. The hover shows the kind of the name, its parameters and where it is defined, without documentation in code.
+- While a document cannot be read, the server uses the names of the last text of it that could.
+- *Istle Reference* describes `names-in-source`, and *Istle Language Server* the new features.
+- The ABI stays at 3.
+- Left out: documentation in code, formatting, changes sent in pieces, finding references and renaming (*Documentation in code* and *More from the language server* in *Istle Ideas*).
+
+**Done when:**
+
+- `tests/check_test.c` has tests for each kind of definition, uses of locals, of globals, of built-ins and of names brought in by `use`, the end of where a local name is seen, names made by macros and patterns, and a source that cannot be read.
+- `names-in-source` has tests for the same, on both evaluators.
+- The module of the server has tests for each new request, at names inside a function, at globals, at names of modules and at built-ins, with characters beyond ASCII, and for a text that cannot be read.
+- A whole session sent to the program on its standard input, with the new requests, gives the expected messages, which `make test` checks.
+- The fuzzer gets the names of changed programs, and that never faults or breaks.
+- `make stress`, `make fuzz` and `make tidy` pass.
+- No program in `make bench` is slower.
+
+The machine is the same code, byte for byte; only the check, the compiler while it checks, `use` while it checks, and the executable changed. In six rounds that alternated the versions, `loop.ist` took 0.127 s where it took 0.123 s, `calls.ist` 0.152 s where it took 0.149 s and `fibers.ist` 0.214 s where it took 0.210 s; the others were within 1.3%. An unused function added to `main`, which only moves the code of the machine, gives the same times, 0.126 s and 0.152 s, so they come from where the code lands in the executable, as in P38 and P42. Completion offers the names that a module exports, so `istle_name` says whether a global of a module is exported, and `names-in-source` whether the source could be read, beyond what was planned.
 
 ## Draft phases
 

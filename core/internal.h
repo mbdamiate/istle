@@ -1142,15 +1142,81 @@ struct finding {
     size_t order; /* in which it was found, between two at the same place */
 };
 
+/* A definition or a use of a name that istle_check_names reports (ADR-049). */
+struct name_record {
+    istle_name_kind kind;
+    const struct symbol *symbol; /* the name */
+    struct position place;       /* NULL source for a built-in */
+    struct position end;         /* of a local name: the last place where it is seen */
+    char *parameters;            /* of a function or a macro, as text; or NULL */
+    size_t definition;           /* of a use: of a local name, the definition, from 1; or 0 */
+    bool global;                 /* of a use: whether of a global name, found once the check ends */
+};
+
+struct name_records {
+    struct name_record *items;
+    size_t count;
+    size_t capacity;
+};
+
+/* A name that use brought in, with the private name of the module that it stands for. */
+struct alias {
+    const struct symbol *name;
+    const struct symbol *target;
+};
+
+/* The parameters of a define of a function or a macro, as the form being checked writes them. */
+struct written_parameters {
+    const struct symbol *name;
+    char *text;
+};
+
+struct names {
+    struct name_records definitions; /* the built-ins first */
+    struct name_records uses;
+    struct alias *aliases;
+    size_t alias_count;
+    size_t alias_capacity;
+    struct written_parameters *written; /* of the form being compiled */
+    size_t written_count;
+    size_t written_capacity;
+    bool compiling; /* whether the check is compiling a form, whose names it then records */
+};
+
 struct checker {
-    istle_check_report *report;
+    istle_check_report *report; /* NULL to leave the problems out */
+    struct names *names;        /* under istle_check_names; NULL otherwise */
     void *data;
     struct finding *findings; /* of the sources being checked, each after those that use it */
     size_t finding_count;
     size_t finding_capacity;
     bool reported;               /* whether the fault of the latest use was already reported */
+    size_t sources;              /* started, the first of them being the one given */
+    bool unreadable;             /* whether the source given cannot be read */
     const struct symbol *needed; /* a name that is only known, whose value code needed */
 };
+
+/* The names that the check records, while it compiles a form; NULL otherwise. */
+struct names *core_recorded_names(const istle_context *context);
+
+/*
+ * Records a definition of a name at a place, with its parameters, a list of them when it is a
+ * function or a macro and nil otherwise. Gives its number, from 1, or 0 when the name is not
+ * recorded.
+ */
+size_t core_record_definition(istle_context *context, istle_name_kind kind, struct value name,
+                              struct position place, struct value parameters);
+
+/* Sets the last place where a local name that was recorded is seen. */
+void core_record_end(istle_context *context, size_t definition, struct position end);
+
+/* Records a use of a local name at a place, with its definition, or else of a global name. */
+void core_record_use(istle_context *context, struct value name, struct position place,
+                     size_t definition);
+
+/* Records that a name that use brought in stands for the private name of a module. */
+void core_record_alias(istle_context *context, const struct symbol *name,
+                       const struct symbol *target);
 
 /* The fault of a name that istle_check knows but did not give a value. */
 istle_status core_fault_unknown_value(istle_context *context, const struct symbol *symbol);

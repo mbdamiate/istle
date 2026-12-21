@@ -1,8 +1,8 @@
 # Status
 
-**Current phase:** none in progress. P43 Language server is done.
+**Current phase:** none in progress. P44 Names in the editor is done.
 
-**Next step:** choose the next phase with the user, from *Istle Ideas*, and draft it in *Istle Roadmap*. No phase is drafted yet. *More from the language server* (completing names, going to a definition, hover) needs positions of definitions and the names in scope from the core (ADR-048).
+**Next step:** choose the next phase with the user, from *Istle Ideas*, and draft it in *Istle Roadmap*. No phase is drafted yet. *Documentation in code* would let hover show what a name does (ADR-049).
 
 **Pending decisions:** none
 

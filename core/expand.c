@@ -269,8 +269,22 @@ static istle_status expand_binding_form(struct expander *expander, const struct 
                : expand_function(expander, call, result);
 }
 
+/* A wrong match stays as it is, so that the fault where it runs is about what the source has. */
+static istle_status expand_match(struct expander *expander, const struct node *call,
+                                 struct position position, struct node **result) {
+    struct node *simplified = core_simplify_match(expander->context, call, position);
+    if (simplified == NULL) {
+        core_retain_object((struct node *)call);
+        *result = (struct node *)call;
+        return ISTLE_OK;
+    }
+    istle_status status = expand_binding_form(expander, simplified, result);
+    core_release_object(NULL, simplified);
+    return status;
+}
+
 static istle_status expand_code(struct expander *expander, const struct node *call,
-                                struct node **result) {
+                                struct position position, struct node **result) {
     bool has_list = call->rest != NULL && call->rest->first.type == ISTLE_LIST;
     switch (core_special(core_list((struct node *)call))) {
     case SPECIAL_QUOTE:
@@ -285,6 +299,8 @@ static istle_status expand_code(struct expander *expander, const struct node *ca
             return expand_binding_form(expander, call, result);
         }
         break;
+    case SPECIAL_MATCH:
+        return expand_match(expander, call, position, result);
     case SPECIAL_DEFINE: /* the name is global, as no function or let can hold a define */
         if (call->rest != NULL) {
             struct node *value;
@@ -302,9 +318,9 @@ static istle_status expand_code(struct expander *expander, const struct node *ca
 }
 
 static istle_status expand_list(struct expander *expander, enum text text, const struct node *list,
-                                struct node **result) {
+                                struct position position, struct node **result) {
     if (text == CODE) {
-        return expand_code(expander, list, result);
+        return expand_code(expander, list, position, result);
     }
     enum special_form special = core_special(core_list((struct node *)list));
     bool gap =
@@ -348,7 +364,7 @@ static istle_status expand(struct expander *expander, enum text text, struct val
             status = expand_macro(expander, form.as.list, position, result);
         } else {
             struct node *list;
-            status = expand_list(expander, text, form.as.list, &list);
+            status = expand_list(expander, text, form.as.list, *position, &list);
             if (status == ISTLE_OK) {
                 *result = core_list(list);
             }

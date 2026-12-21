@@ -6,9 +6,9 @@ An idea that another document already describes is only pointed to here.
 
 ## Language
 
-### Pattern matching
+### More from pattern matching
 
-A `match` form that picks a branch by the shape of a value, such as a list, a vector or a table, and gives names to its parts. It could be a macro (ADR-009), and use the patterns of ADR-044, which accept a value that lacks parts, with a way to ask for an exact shape.
+Names and patterns inside `or`, patterns for each type, symbols as fixed values, a warning about shapes that a `match` leaves out, and finding the pattern without trying each one in order, which P39 left out (ADR-045).
 
 ### Contracts
 

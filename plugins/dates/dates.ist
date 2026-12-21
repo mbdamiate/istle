@@ -33,9 +33,10 @@
 
       days-in-month
       (function (year month)
-        (if (= month 2)
-          (if (leap-year? year) 29 28)
-          (if (or (= month 4) (= month 6) (= month 9) (= month 11)) 30 31)))
+        (match month
+          2 (if (leap-year? year) 29 28)
+          (or 4 6 9 11) 30
+          other 31))
 
       ; The days since 1970-01-01 of a date that exists.
       days-of
@@ -79,11 +80,10 @@
 
       check-offset
       (function (name options)
-        (if (empty? options)
-          0
-          (if (= (length options) 1)
-            (check-field name :offset (first options) -1439 1439)
-            (fault (string name ": expected a time and perhaps an offset")))))
+        (match options
+          [] 0
+          [offset] (check-field name :offset offset -1439 1439)
+          others (fault (string name ": expected a time and perhaps an offset"))))
 
       ; The time of the fields of a date, at an offset, which have been checked.
       time-of-fields

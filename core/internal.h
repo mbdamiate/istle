@@ -96,6 +96,7 @@ enum special_form {
     SPECIAL_FUNCTION,
     SPECIAL_LET,
     SPECIAL_LOOP,
+    SPECIAL_MATCH,
     SPECIAL_AGAIN,
     SPECIAL_IF,
     SPECIAL_DO,
@@ -909,7 +910,9 @@ istle_status core_check_parameters(istle_context *context, const char *form,
 
 bool core_is_pattern(struct value form); /* whether it is written as one, right or wrong */
 bool core_is_table_pattern(struct value form);
-bool core_is_rest_pattern(struct value form); /* (rest name), at the end of a vector */
+bool core_is_error_pattern(struct value form); /* only in match, as the next one */
+bool core_is_where_pattern(struct value form); /* (where pattern condition) */
+bool core_is_rest_pattern(struct value form);  /* (rest name), at the end of a vector */
 istle_status core_check_pattern(istle_context *context, struct value pattern);
 istle_status core_check_parameter_patterns(istle_context *context, const char *form,
                                            const struct node *parameters);
@@ -919,6 +922,16 @@ istle_status core_check_parameter_patterns(istle_context *context, const char *f
  * when it has none, or when one is wrong, which is a fault only where the form runs.
  */
 struct node *core_simplify_patterns(istle_context *context, const struct node *call);
+
+/* Checks the operands of a match (ADR-045). */
+istle_status core_check_match(istle_context *context, const struct node *operands);
+
+/*
+ * The match written as a let around an if for each pattern, or NULL when it is wrong. A value that
+ * fits none of them is a fault at the position.
+ */
+struct node *core_simplify_match(istle_context *context, const struct node *call,
+                                 struct position position);
 void core_register_patterns(istle_context *context);
 
 /* Whether the operands of a let or a loop start with a list of names and values. */

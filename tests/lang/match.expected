@@ -1,0 +1,42 @@
+:one
+:some
+:some
+:some
+:some
+:false
+8
+:float
+:string
+:boolean
+:keyword
+:empty
+:empty
+2
+5
+:vector
+:vector
+[:square 1]
+[1 2]
+[]
+[1 2]
+(1 2)
+[1 2]
+[1 2]
+:table
+:no-kind
+:table
+:gone
+too late
+[:a "p"]
+[:a "text" nil]
+[:a "text" (table :line 1)]
+value
+condition
+result
+3
+10
+:done
+2.0 :zero true
+[1 3]
+9
+[:error 1] [:where [3] [2]] [4 3] :other

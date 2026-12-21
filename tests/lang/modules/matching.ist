@@ -1,0 +1,13 @@
+; A module with names equal to the words of patterns, which keep their meaning there.
+(define or 1)
+(define error (function (a) [a]))
+(define where 2)
+(define table 3)
+(define shape-of
+  (function (value)
+    (match value
+      (error (or :a :b)) [:error or]
+      (where [a (rest others)] (= a where)) [:where others (error a)]
+      (table :kind kind) [kind table]
+      other :other)))
+(export shape-of)

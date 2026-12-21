@@ -137,6 +137,87 @@ static void test_faults_in_patterns(void) {
               "t:1:153: in macro m: pattern is nested too deeply"));
 }
 
+static void test_match(void) {
+    CHECK(gives("(expand (quote (match v [1 a] a other 2)))",
+                "(let (whole.1 v) (if (fits.pattern whole.1 (quote [1 a])) "
+                "(let (a (take.element whole.1 1)) a) (let (other whole.1) 2)))"));
+    CHECK(gives("(expand (quote (match v (where [a] b) c)))",
+                "(let (whole.1 v) (if (if (fits.pattern whole.1 (quote [a])) "
+                "(let (a (take.element whole.1 0)) b)) (let (a (take.element whole.1 0)) c) "
+                "(no.match whole.1)))"));
+    CHECK(gives("(expand (quote (match v (error [1] [a]) a other other)))",
+                "(let (whole.1 v) (if (fits.pattern whole.1 (quote (error [1] [a]))) "
+                "(let (whole.2 (take.error whole.1 1) a (take.element whole.2 0)) a) "
+                "(let (other whole.1) other)))"));
+    /* A wrong one stays as it is. */
+    CHECK(gives("(expand (quote (match v (or a) 1)))", "(match v (or a) 1)"));
+    /* Names hide macros in results and conditions, but not in the value. */
+    CHECK(gives("(define m (macro () 1)) (match m2 [m] 1)", "t:1:32: undefined name: m2"));
+    CHECK(
+        gives("(define m (macro () 1)) (match [(function () 2)] (where [m] (= (m) 2)) (m))", "2"));
+    /* Templates give unique names to the parts, and the words of patterns keep their meaning. */
+    CHECK(gives("(define m (macro (v body) (template (match (unquote v) (where [x (table :k y)] x) "
+                "[x y (unquote body)] (error x) [x (unquote body)])))) "
+                "(let (x 8 y 9) [(m [1 (table :k 2)] [x y]) (m (error :a \"b\") x)])",
+                "[[1 2 [8 9]] [:a 8]]"));
+    CHECK(gives("(define m (macro (v) (template (let (or 1 error 2 where 3 table 4 rest 5) "
+                "(match (unquote v) (error (or :a :b)) error (where [a (rest b)] a) "
+                "[or where rest b] (table) table))))) [(m (error :b \"\")) (m [1 2]) (m (table))]",
+                "[2 [1 3 5 [2]] 4]"));
+    CHECK(gives("(define m (macro (v (rest branches)) (template (match (unquote v) "
+                "(unquote-splicing branches) other [:other other])))) [(m 1 1 :one) (m 2 1 :one)]",
+                "[:one [:other 2]]"));
+    /* What expand gives can call the functions of match, which check their arguments. */
+    CHECK(gives(
+        "(define call (macro ((rest arguments)) (prepend (first (get (get (expand (quote "
+        "(match v 1 1))) 2) 1)) arguments))) [(call [1] []) (call 1 ()) (call 1 (quote (a b)))]",
+        "[false false false]"));
+    CHECK(gives("(define call (macro ((rest arguments)) (prepend (first (get (get (expand (quote "
+                "(match v 1 1))) 2) 1)) arguments))) (call)",
+                "t:1:117: in macro call: pattern: expected 2 arguments, got 0"));
+}
+
+static void test_faults_in_match(void) {
+    CHECK(gives("(match 5 1 2)", "t:1:1: match: no pattern for 5"));
+    CHECK(gives("(match \"a\" [] 2)", "t:1:1: match: no pattern for \"a\""));
+    CHECK(gives("(match [:line 3] [:box] 2)", "t:1:1: match: no pattern for [:line 3]"));
+    CHECK(gives("(match)", "t:1:1: match: expected a value, then patterns and their results"));
+    CHECK(gives("(match 1)", "t:1:1: match: expected a value, then patterns and their results"));
+    CHECK(gives("(match 1 2)", "t:1:10: match: expected a result after each pattern"));
+    CHECK(gives("(match 1 a 2 3 4)", "t:1:10: match: no value reaches the patterns after a"));
+    CHECK(gives("(match 1 [a a] 2)", "t:1:10: pattern: repeated name: a"));
+    CHECK(gives("(match 1 (or) 2)", "t:1:10: pattern: or expected at least one value"));
+    CHECK(gives("(match 1 (or 1 [2]) 2)",
+                "t:1:10: pattern: or expected only fixed values, such as numbers, strings and "
+                "keywords, got a vector"));
+    CHECK(gives("(match 1 (a b) 2)",
+                "t:1:10: pattern: expected a name, a fixed value or a pattern, got a list"));
+    CHECK(gives("(match 1 [(where a a)] 2)", "t:1:10: pattern: expected (where pattern condition), "
+                                             "which cannot be inside another pattern"));
+    CHECK(gives("(match 1 (where a) 2)", "t:1:10: pattern: expected (where pattern condition), "
+                                         "which cannot be inside another pattern"));
+    CHECK(gives("(match 1 (error) 2)", "t:1:10: pattern: expected (error kind message data), where "
+                                       "the last two are optional"));
+    CHECK(gives("(match 1 (table :a) 2)", "t:1:10: pattern: expected a pattern after each key"));
+    CHECK(
+        gives("(match 1 [(rest a) b] 2)", "t:1:10: pattern: (rest name) must be the last element"));
+    CHECK(gives("(match 1 if 2)", "t:1:10: if is a special form and cannot be redefined"));
+    CHECK(gives("(let (match 1) 2)", "t:1:1: match is a special form and cannot be redefined"));
+    CHECK(gives("match", "t:1:1: match is a special form, not a value"));
+    /* Only match has these patterns. */
+    CHECK(gives("(let ((error a) 1) a)", "t:1:1: expected a name, got a list"));
+    CHECK(gives("(let ([1] [1]) 1)", "t:1:1: expected a name, got an integer"));
+    /* Code that never runs never faults, and a wrong match says so rather than again. */
+    CHECK(gives("(if false (match) 2)", "2"));
+    CHECK(gives("(loop (i 0) (match i a (again 1) b 2))",
+                "t:1:22: match: no value reaches the patterns after a"));
+    CHECK(gives("(loop (i 0) (match (again 1) a a))",
+                "t:1:20: again: only allowed in tail position of loop"));
+    CHECK(gives("(define deep (function (n form) (if (= n 0) form (deep (- n 1) [form]))))"
+                "(define m (macro () (template (match 1 (unquote (deep 100000 1)) 2)))) (m)",
+                "t:1:145: in macro m: pattern is nested too deeply"));
+}
+
 static void test_templates(void) {
     CHECK(gives("(template a)", "a"));
     CHECK(gives("(template (a (unquote (+ 1 2)) [b (unquote 4)] ()))", "(a 3 [b 4] ())"));
@@ -284,6 +365,8 @@ int main(void) {
     RUN(test_expansion);
     RUN(test_patterns);
     RUN(test_faults_in_patterns);
+    RUN(test_match);
+    RUN(test_faults_in_match);
     RUN(test_templates);
     RUN(test_unique_names);
     RUN(test_positions);

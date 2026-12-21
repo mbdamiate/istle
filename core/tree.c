@@ -555,6 +555,9 @@ static enum step start_list(struct evaluator *evaluator, const struct node *list
         return start_let(evaluator, list->rest);
     case SPECIAL_LOOP:
         return start_loop(evaluator, list->rest);
+    case SPECIAL_MATCH: /* a wrong one, as expansion takes out the others */
+        core_check_match(context, list->rest);
+        return STEP_FAULT;
     case SPECIAL_AGAIN:
         return start_again(evaluator, list->rest);
     case SPECIAL_IF:

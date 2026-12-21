@@ -1,8 +1,8 @@
 # Status
 
-**Current phase:** none in progress. P38 Destructuring is done.
+**Current phase:** none in progress. P39 Pattern matching is done.
 
-**Next step:** choose the next phase with the user, from *Istle Ideas*, and draft it in *Istle Roadmap*. No phase is drafted yet. The patterns of ADR-044 open the way to *Pattern matching*, and the segments of P37 to deleting old events, in *More from the event store*.
+**Next step:** choose the next phase with the user, from *Istle Ideas*, and draft it in *Istle Roadmap*. No phase is drafted yet. The segments of P37 open the way to deleting old events, in *More from the event store*, which was the runner-up when P39 was chosen.
 
 **Pending decisions:** none
 

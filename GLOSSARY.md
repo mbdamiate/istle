@@ -89,7 +89,7 @@ _Avoid_: Null, none
 ## Evaluation
 
 **Pattern**:
-A **vector** or a **table** written where a name would be, whose names stand for the parts of a value.
+What a **value** should look like, written the way it is created, with names that stand for its parts. In `match`, it also says which values fit it.
 _Avoid_: Destructuring form, binding form
 
 **Special form**:

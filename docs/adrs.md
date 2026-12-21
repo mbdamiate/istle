@@ -1048,6 +1048,34 @@ A word of its own for tables, as in `(fields status body)`, would be shorter whe
 - `(rest name)` copies the elements left of a vector, so a loop that takes one element of a long vector at a time copies it at each turn. On a list it costs nothing.
 - A pattern costs what the `let` with a `get` for each part did.
 
+## ADR-045 — Choosing by shape: `match`
+
+**Status:** Accepted
+
+**Context.** Code that receives values of several shapes chose between them with nested `if`, `type-of`, `error?` and `get`, and only then named the parts. The patterns of ADR-044 name parts but choose nothing: a part that is missing is `nil`, and a value of another type is a fault.
+
+**Decision.** `(match value pattern result ...)` is a special form that evaluates the value once, tries the patterns in order, and gives the result of the first one that fits, with its names. The pairs are written one after the other, as in `let` and `table`.
+
+- **Exact shapes.** `[a b]` fits only two elements, in a list or a vector, and `[a (rest others)]` one or more. `(table :key name)` needs the key, even if its value is `nil`, and ignores the others. `[]` fits an empty sequence and `(table)` any table.
+- **Fixed values.** Keywords, strings, numbers, booleans and `nil` in a pattern fit what is equal to them (ADR-003), and `(or 4 6 9)` fits any of several. A symbol is always a new name, never a comparison.
+- **Errors.** `(error kind message data)` takes an error apart, and the last two can be left out. A name alone fits errors too, as in `let`.
+- **Conditions.** `(where pattern condition)`, only around the whole pattern, adds a condition that sees the names inside.
+- **Mistakes.** A value that fits no pattern is a fault that shows it. So is a name alone before the last pattern, which is how someone who expects a comparison with a name would write it. As in ADR-044, a pattern written wrongly is a fault when the form runs.
+- **Only in `match`.** `let`, `loop`, `function` and `macro` keep the patterns of ADR-044.
+
+Macro expansion takes the form out. The value gets a unique name, and each pattern becomes an `if` that asks an internal function whether the value fits the pattern, given as data, and then a `let` that names the parts as ADR-044 does. The machine knows nothing of it, and the compiler and its oracle only report a `match` that was written wrongly.
+
+A macro of the prelude could not make the names unique in templates (ADR-009), which must know what binds a name. Lists for the pairs, as in `(pattern result...)`, would allow several expressions in a result, but `do` does that already. Patterns as loose as those of `let` could not tell `[a]` from `[a b]`. `when`, for conditions, is already a macro with another meaning. Giving `nil` when nothing fits would hide a shape that nobody thought of.
+
+**Consequences.**
+
+- `match` can no longer be the name of anything else.
+- The same pattern is stricter in `match` than in `let`.
+- `error`, `or` and `where` are words in the patterns of `match`, even where a program gives those names to something else.
+- Results are in tail position, so `again` and tail calls work in them.
+- Patterns are tried one by one, and a pattern with `where` takes the value apart twice, once for the condition and once for the result.
+- Nothing says which shapes a `match` leaves out until a value of one arrives.
+
 ## Open questions
 
 - [ ] The language's name. Decided: Istle, after a plant fibre (a nod to cooperative fibers); source files use the .ist extension and C symbols the istle_ prefix.

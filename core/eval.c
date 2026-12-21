@@ -157,7 +157,8 @@ static istle_status check_again(istle_context *context, const struct node *at, b
     case SPECIAL_UNQUOTE:
     case SPECIAL_UNQUOTE_SPLICING:
     case SPECIAL_MACRO:
-        break; /* not code that runs here */
+    case SPECIAL_MATCH: /* a wrong one, as expansion takes out the others */
+        break;          /* not code that runs here */
     case SPECIAL_AGAIN:
         if (!tail || count == SIZE_MAX) {
             status = core_fault(context, "again: only allowed in tail position of loop");

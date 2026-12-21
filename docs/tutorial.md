@@ -315,6 +315,46 @@ A pattern can be wherever `let`, `loop` and `function` take a name. In a functio
 
 A part that is missing is `nil`, as with `get`, and `or` gives another value for it. A value that is not a vector, a list or a table, as the pattern expects, is a fault.
 
+#### Choosing by the shape
+
+When a value can come in several shapes, `match` takes the value and then pairs of a pattern and a result. It gives the result of the first pattern that the value fits:
+
+```lisp
+(define area
+  (function (shape)
+    (match shape
+      [:square side] (* side side)
+      [:box width height] (* width height)
+      (table :area known) known
+      other 0)))
+
+(print (area [:square 3]) (area [:box 2 5]) (area (table :area 7)) (area "a cloud"))
+```
+
+```output
+9 10 7 0
+```
+
+Here a pattern can also have values, such as `:square`, which must be equal to the ones in that place. A name accepts anything, so `other`, at the end, is for all that is left. Without it, a value that fits no pattern is a fault, which is what you want when no other shape should ever come.
+
+In `match`, a pattern asks for the exact shape: `[:box width height]` does not fit a vector with two elements or with four, and a table must have the keys. `(or ...)` accepts any of several values, and `where` adds a condition:
+
+```lisp
+(define days-in
+  (function (month leap-year)
+    (match month
+      2 (if leap-year 29 28)
+      (or 4 6 9 11) 30
+      (where number (and (>= number 1) (<= number 12))) 31
+      other nil)))
+
+(print (days-in 2 true) (days-in 4 false) (days-in 12 false) (days-in 13 false))
+```
+
+```output
+29 30 31 nil
+```
+
 ## Part 2: Thinking in functions
 
 ### 8. What changes
@@ -892,9 +932,9 @@ Programs create their own with `error`. `try` says, at the exact place, "if this
 
 (define show
   (function (result)
-    (if (error? result)
-      (print "refused:" (get (error-data result) :message))
-      (print "total:" result))))
+    (match result
+      (error kind message) (print "refused:" message)
+      total (print "total:" total))))
 
 (show (line-total 250 "4"))
 (show (line-total 250 "-1"))
@@ -907,7 +947,7 @@ refused: a quantity must be a positive integer
 refused: the text is not a number
 ```
 
-`if` with `error?` is the `catch`, and the absence of `try` is what stops an error from going further. And an error is hard to lose by accident: one that nobody receives ends the program.
+`match` with a pattern `(error kind message)` is the `catch`, which can also choose by the kind, as in `(error :not-found)`. The absence of `try` is what stops an error from going further. And an error is hard to lose by accident: one that nobody receives ends the program.
 
 Errors and composition fit together. The functions of the prelude on sequences stop at the first error and give it, so the `pipeline` of chapter 14, which is a `reduce`, already stops at the first step that fails:
 

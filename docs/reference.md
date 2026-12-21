@@ -48,6 +48,7 @@ ADR-002 in *Istle ADRs* explains these rules.
 | `let` | `(let (x 1 y 2) body...)` | Names values locally |
 | `loop` | `(loop (x 1 y 2) body...)` | Names values locally, as `let` does, and evaluates the body, which `again` can start again |
 | `again` | `(again value ...)` | Gives the names of the innermost loop new values and starts its body again |
+| `match` | `(match value pattern result ...)` | Gives the result of the first pattern that the value fits |
 | `if` | `(if condition then else)` | Chooses between two expressions; `else` is optional and defaults to `nil` |
 | `do` | `(do expression...)` | Evaluates in order and returns the last value |
 | `quote` | `(quote form)` | Returns code as data |
@@ -121,6 +122,50 @@ Where `let`, `loop`, `function` and `macro` take a name, they also take a patter
 - An argument for a pattern counts as one, and so does its value in `again`.
 - `(rest name)` in a pattern copies the elements left of a vector. In a loop over a long one, count positions instead, or use a list.
 - `expand` shows the code without the patterns. ADR-044 in *Istle ADRs* explains the rest.
+
+### Choosing by shape
+
+`match` compares a value with each pattern, in order, and gives the result of the first one that it fits, where the names of the pattern stand for the parts of the value:
+
+| Pattern | Fits |
+| --- | --- |
+| `name` | Any value, even an error |
+| `:circle`, `"text"`, `4`, `true`, `nil` | A value equal to this one, as `=` compares them |
+| `[x y]`, `[]` | A list or a vector with exactly these elements |
+| `[x (rest others)]` | A list or a vector with at least the elements before `rest` |
+| `(table :key x)`, `(table)` | A table with these keys, and perhaps others |
+| `(error kind message data)` | An error; the message and the data can be left out |
+| `(or 4 6 9)` | A value equal to one of these, which cannot be names or other patterns |
+| `(where pattern condition)` | What the pattern inside fits, if the condition counts as true |
+
+```lisp
+(define area
+  (function (shape)
+    (match shape
+      [:circle radius] (* 3 radius radius)
+      (where [:box width height] (= width height)) (* width width)
+      [:box width height] (* width height)
+      (table :kind (or :point :line)) 0
+      (error :missing) nil
+      other (error :unknown-shape (string "not a shape: " (text-of other))))))
+
+(print (map area [[:circle 2] [:box 3 3] [:box 3 4] (table :kind :point :at [1 2])]))
+(print (area (error :missing "no shape")) (area [:box 3]))
+```
+
+```output
+[12 9 12 0]
+nil (error :unknown-shape "not a shape: [:box 3]")
+```
+
+- The value is evaluated once, and only the chosen result is. The result is in tail position, so it can be an `again`. For several expressions, use `do`.
+- A value that fits no pattern is a fault: `match: no pattern for [:line 3]`. A name as the last pattern accepts everything else.
+- A name always accepts the value and never compares it with what the name already stands for. For that, use `where`: `(where x (= x limit))`. A name alone before the last pattern is a fault, since nothing would reach the ones after it.
+- Patterns are stricter here than in `let`: `[x y]` does not fit three elements, and `(table :key x)` does not fit a table without the key, though a key whose value is `nil` counts.
+- Patterns can be inside vectors, tables and errors. `where` can only be around the whole pattern, and its condition sees the names inside it.
+- In an error without data, the data is `nil`. A name fits errors too, so put the patterns of errors before it, or use `(match (try value) ...)`.
+- An integer and a float are never equal: `1` does not fit `1.0`.
+- `error`, `or` and `where` are words of the patterns of `match` only. ADR-045 in *Istle ADRs* explains the rest.
 
 ## Core functions
 
@@ -255,7 +300,7 @@ done
 - A macro, and any function it calls, must be defined in an earlier expression at the top level. Giving the name of a macro another value does not change the functions already defined.
 - A local name hides a macro with the same name.
 - A template is ordinary code: it can be used in functions too, and a macro can make its code without one.
-- The names that a template binds with `let`, `loop` and `function`, in patterns too, become unique, everywhere in the template except inside `quote`. Names given by `define` and names that come through gaps stay as they are.
+- The names that a template binds with `let`, `loop`, `match` and `function`, in patterns too, become unique, everywhere in the template except inside `quote`. Names given by `define` and names that come through gaps stay as they are.
 - To give the caller a name on purpose, put it in a gap: `(let ((unquote (quote it)) 1) ...)`.
 - Names that another macro binds are not seen by a template that calls it. Use `unique-symbol` for those.
 - In the names of a `let`, `unquote-splicing` stands for names along with their values.

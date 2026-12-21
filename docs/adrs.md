@@ -1130,6 +1130,29 @@ Checking in a separate pass over the forms as read would have to know every spec
 - A name used in a branch that never runs is still a problem when it is not defined.
 - A language server and an editor can call `istle_check` on code that is being written.
 
+## ADR-048 — A language server written in Istle
+
+**Status:** Accepted
+
+**Context.** `istle check` finds what would fault in a file (ADR-047), but only when it is run. Editors show such problems as code is written through the Language Server Protocol: JSON-RPC messages on the standard streams of a process, each after a header with its `Content-Length`. The `json` plugin, the standard streams and the text functions already do most of that work in Istle.
+
+**Decision.** The language server is a program written in Istle, in `projects/language-server/`, and its only feature is diagnostics.
+
+- **Checking from Istle.** The `istle` executable defines `check-source`: `(check-source name source)` checks the source, a string or a buffer, as `istle check` checks a file with that name, in a context of its own that it then destroys, so nothing of one check stays for the next. It gives a vector with a table for each finding: its `:kind` (`:problem` or `:not-checked`), its `:message` without the place, and the `:source`, `:line` and `:column` of the place, or `nil` for those three when the message has none, which is then whole. The place is read from the start of the message, as `istle_check` gives it.
+- **Messages.** The server reads a header up to an empty line, takes the `Content-Length`, reads that many bytes as JSON, and writes each answer with the same framing. It answers `initialize` with full synchronization of text and `shutdown` with `nil`, ends at `exit` with status 0 after a `shutdown` and 1 without one, answers other requests with the error `MethodNotFound`, and ignores other notifications.
+- **Documents.** It keeps the whole text of each open document, from `didOpen` and from the last change of `didChange`, checks it at once with the path of its `file:` URI as the name, and publishes its diagnostics; `didClose` forgets it and publishes none.
+- **Diagnostics.** A finding in the document becomes a diagnostic from its place to the end of its line, an error for a problem and information for a form not checked. A finding without a place, or with that of another file, such as a module that the document uses, goes at the start of the document. Positions count UTF-16 code units, as the protocol asks, unless the client offers to count code points (`utf-32`), which the check counts too.
+- **Running.** `istle projects/language-server/main.ist` starts the server; editors are told the command in *Istle Language Server*, with no extension of their own.
+
+A server in C inside the executable would need a parser of JSON in C again and a loop of its own, while one in Istle uses what programs use, and shows what is missing there.
+
+**Consequences.**
+
+- Each change checks the whole document again, with every module that it uses. That is fast for the files of today, and could check less later.
+- Macros of the document run at each check (ADR-047), in the process of the server.
+- `check-source` reads the place from the text of the message, so the form of messages of the check must keep its place first.
+- Completing names, going to a definition and hover need more from the core than `istle_check` gives.
+
 ## Open questions
 
 - [ ] The language's name. Decided: Istle, after a plant fibre (a nod to cooperative fibers); source files use the .ist extension and C symbols the istle_ prefix.

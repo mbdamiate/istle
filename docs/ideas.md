@@ -360,13 +360,13 @@ Finding a plugin that keeps a value beyond its call without pinning it (ADR-010)
 
 ## Tools
 
-### Language server
+### More from the language server
 
-A server of the Language Server Protocol for `.ist` files, so that editors can show faults as code is written, go to where a name is defined, complete names and format code. It could show what `istle_check` finds (ADR-047), and reuse the reader, macro expansion and the resolution of local names (ADR-032).
+Completing names, going to where a name is defined, showing the documentation of a name on hover, formatting, and changes sent in pieces, which P43 left out (ADR-048). The first three need positions of definitions and the list of names in scope from the core, beyond what `istle_check` reports (ADR-047).
 
 ### Modes for editors
 
-Highlighting and indentation for VS Code, Vim and Emacs, less than a language server and before it.
+Highlighting and indentation for VS Code, Vim and Emacs, and an extension that starts the language server (ADR-048).
 
 ### Debugger
 
@@ -486,7 +486,7 @@ Measuring requests per second and latency under many connections (ADR-028).
 
 ### An editor extended in Istle
 
-A text editor in the spirit of Emacs, whose commands, keys and modes are written in Istle and can be changed while it runs. A small core in C would draw text and read keys, as a plugin, and everything else would be code in Istle, with fibers for work that waits. It would show how Istle embeds in a program, and could use the language server above.
+A text editor in the spirit of Emacs, whose commands, keys and modes are written in Istle and can be changed while it runs. A small core in C would draw text and read keys, as a plugin, and everything else would be code in Istle, with fibers for work that waits. It would show how Istle embeds in a program, and could use the language server (ADR-048).
 
 ### A web framework
 

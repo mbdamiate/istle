@@ -1,0 +1,233 @@
+; A server of the Language Server Protocol for .ist files, whose only feature is diagnostics: what
+; check-source finds in each open document (ADR-048).
+(export take-message frame-message start-state handle-body diagnostics-of path-of serve)
+
+; --- Messages ---
+
+; The value of the Content-Length header, nil without one, or an error.
+(define content-length
+  (function (header)
+    (reduce
+      (function (found line)
+        (let (colon (position-of line ":"))
+          (if (and colon (= (lower-case (trim (slice line 0 colon))) "content-length"))
+            (number (trim (slice line (+ colon 1))))
+            found)))
+      nil
+      (split header "\r\n"))))
+
+; The body of the first whole message in the bytes received and the bytes after it, nil while the
+; message is not whole, or an error when its header is not valid.
+(define take-message
+  (function (received)
+    (let (end (position-of received (buffer "\r\n\r\n")))
+      (if (= end nil)
+        nil
+        (let (header (string (slice received 0 end))
+              size (if (error? header) header (content-length header))
+              start (+ end 4))
+          (if (or (= (type-of size) :integer) (error? size))
+            (if (or (error? size) (< size 0))
+              (error :invalid-message "the Content-Length is not a number of bytes")
+              (if (< (length received) (+ start size))
+                nil
+                [(slice received start (+ start size)) (slice received (+ start size))]))
+            (error :invalid-message "a message has no Content-Length")))))))
+
+; A value written as JSON, after its header.
+(define frame-message
+  (function (value)
+    (let (body (buffer (json-of value)))
+      (buffer "Content-Length: " (text-of (length body)) "\r\n\r\n" body))))
+
+(define response
+  (function (id result) (table :jsonrpc "2.0" :id id :result result)))
+
+(define error-response
+  (function (id code message)
+    (table :jsonrpc "2.0" :id id :error (table :code code :message message))))
+
+(define notification
+  (function (method parameters) (table :jsonrpc "2.0" :method method :params parameters)))
+
+; The value at a path of keys inside tables, or nil where one is missing.
+(define value-at
+  (function (value path)
+    (reduce
+      (function (found key) (if (= (type-of found) :table) (get found key) nil))
+      value
+      path)))
+
+; --- Places ---
+
+(define hex-digits (buffer "0123456789abcdef"))
+
+; The text with each %XX written as its byte, or an error when that is not UTF-8.
+(define decode-percent
+  (function (text)
+    (let ([before (rest parts)] (split (buffer text) (buffer "%")))
+      (string
+        (reduce
+          (function (decoded part)
+            (let (high (and (< 1 (length part)) (position-of hex-digits (lower-case (slice part 0 1))))
+                  low (and high (position-of hex-digits (lower-case (slice part 1 2)))))
+              (if low
+                (buffer decoded (+ (* high 16) low) (slice part 2))
+                (buffer decoded "%" part))))
+          (buffer before)
+          parts)))))
+
+; The path of a file: URI, or the URI itself when it is not one.
+(define path-of
+  (function (uri)
+    (let (path (if (= (position-of uri "file://") 0) (decode-percent (slice uri 7)) uri))
+      (if (error? path) uri path))))
+
+(define continuation?
+  (function (byte) (and (not (< byte 128)) (< byte 192))))
+
+; How many units of the encoding a byte starts: a character beyond the Basic Multilingual Plane is
+; two in UTF-16.
+(define units-of
+  (function (byte encoding)
+    (if (continuation? byte)
+      0
+      (if (and (not (< byte 240)) (= encoding "utf-16")) 2 1))))
+
+; The position in a line, as the encoding counts, before the character at a column counted from 1
+; in code points, or at the end of the line when the column is nil.
+(define character-of
+  (function (line column encoding)
+    (loop (index 0 points 0 units 0)
+      (let (byte (get line index))
+        (if (or (= byte nil)
+                (= byte 13)
+                (and column (= points (- column 1)) (not (continuation? byte))))
+          units
+          (again (+ index 1)
+                 (if (continuation? byte) points (+ points 1))
+                 (+ units (units-of byte encoding))))))))
+
+(define position
+  (function (line character) (table :line line :character character)))
+
+; --- Diagnostics ---
+
+; A finding of check-source as a diagnostic of the document at the path, whose lines are buffers.
+(define diagnostic
+  (function (finding path lines encoding)
+    (let (here (and (= (get finding :source) path) (get finding :line))
+          index (if here (minimum [(- (get finding :line) 1) (- (length lines) 1)]) 0)
+          line (get lines index)
+          message (if (or here (= (get finding :line) nil))
+                    (get finding :message)
+                    (string (get finding :source) ":" (text-of (get finding :line)) ":"
+                            (text-of (get finding :column)) ": " (get finding :message))))
+      (table :range (table :start (position index (if here (character-of line (get finding :column) encoding) 0))
+                           :end (position index (character-of line nil encoding)))
+             :severity (if (= (get finding :kind) :problem) 1 3)
+             :source "istle"
+             :message message))))
+
+; The diagnostics of a text, checked with the path as its name, with positions in the encoding.
+(define diagnostics-of
+  (function (path text encoding)
+    (let (lines (split (buffer text) (buffer "\n")))
+      (map (function (finding) (diagnostic finding path lines encoding))
+           (check-source path text)))))
+
+(define publish
+  (function (state uri)
+    (let (text (get (get state :documents) uri))
+      (notification "textDocument/publishDiagnostics"
+        (table :uri uri
+               :diagnostics (if (= text nil)
+                              []
+                              (diagnostics-of (path-of uri) text (get state :encoding))))))))
+
+; --- Handling ---
+
+(define start-state
+  (table :documents (table) :shut-down false :encoding "utf-16" :exit nil))
+
+(define with-document
+  (function (state uri text)
+    (put state :documents (put (get state :documents) uri text))))
+
+(define initialize
+  (function (state id parameters)
+    (let (offered (or (value-at parameters ["capabilities" "general" "positionEncodings"]) [])
+          encoding (if (empty? (filter (function (name) (= name "utf-32")) offered))
+                     "utf-16"
+                     "utf-32"))
+      [(put state :encoding encoding)
+       [(response id
+          (table :capabilities (table :positionEncoding encoding
+                                      :textDocumentSync (table :openClose true :change 1))
+                 :serverInfo (table :name "istle")))]])))
+
+; A message, as a table, gives the new state and the messages to write.
+(define handle-message
+  (function (state message)
+    (let (method (get message "method")
+          id (get message "id")
+          request (has? message "id")
+          parameters (get message "params")
+          uri (value-at parameters ["textDocument" "uri"]))
+      (if (= method "exit")
+        [(put state :exit (if (get state :shut-down) 0 1)) []]
+        (if (and request (get state :shut-down))
+          [state [(error-response id -32600 "the server is shut down")]]
+          (if (= method "initialize")
+            (initialize state id parameters)
+            (if (= method "shutdown")
+              [(put state :shut-down true) [(response id nil)]]
+              (if (and (= method "textDocument/didOpen") uri)
+                (let (state (with-document state uri (value-at parameters ["textDocument" "text"])))
+                  [state [(publish state uri)]])
+                (if (and (= method "textDocument/didChange") uri)
+                  (let (changes (or (get parameters "contentChanges") [])
+                        state (if (empty? changes)
+                                state
+                                (with-document state uri (get (get changes (- (length changes) 1)) "text"))))
+                    [state [(publish state uri)]])
+                  (if (and (= method "textDocument/didClose") uri)
+                    (let (state (put state :documents (remove (get state :documents) uri)))
+                      [state [(publish state uri)]])
+                    (if request
+                      [state [(error-response id -32601 (string "method not found: " (text-of method)))]]
+                      [state []])))))))))))
+
+; The body of a message, as bytes, gives the new state and the messages to write.
+(define handle-body
+  (function (state body)
+    (let (message (parse-json body))
+      (if (error? message)
+        [state [(error-response nil -32700 "the message is not valid JSON")]]
+        (if (and (= (type-of message) :table) (= (type-of (get message "method")) :string))
+          (handle-message state message)
+          [state [(error-response (and (= (type-of message) :table) (get message "id"))
+                                  -32600 "the message is not a request or a notification")]])))))
+
+; --- Running ---
+
+; Answers the messages of the input on the output until exit, and gives the status to end with: 0
+; after a shutdown, 1 otherwise.
+(define serve
+  (function (input output)
+    (loop (state start-state received (buffer))
+      (let (taken (take-message received))
+        (if (error? taken)
+          (do (print-to standard-error (get (error-data taken) :message)) 1)
+          (if (= taken nil)
+            (let (bytes (read input))
+              (if (or (= bytes nil) (error? bytes))
+                1
+                (again state (buffer received bytes))))
+            (let ([body after] taken
+                  [state written] (handle-body state body))
+              (if (error? (write-all output (join (map frame-message written) (buffer))))
+                1
+                (if (= (get state :exit) nil)
+                  (again state after)
+                  (get state :exit))))))))))

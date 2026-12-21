@@ -1,0 +1,23 @@
+Content-Length: 83
+
+{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"capabilities": {}}}Content-Length: 57
+
+{"jsonrpc": "2.0", "method": "initialized", "params": {}}Content-Length: 269
+
+{"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": "file:///nowhere/my%20session.ist", "languageId": "istle", "version": 1, "text": "(define greet (function (name) (prnt \"olá 😀\" name)))\n(print later)\r\n(define later 1)\n"}}}Content-Length: 73
+
+{"jsonrpc": "2.0", "id": 2, "method": "textDocument/hover", "params": {}}Content-Length: 239
+
+{"jsonrpc": "2.0", "method": "textDocument/didChange", "params": {"textDocument": {"uri": "file:///nowhere/my%20session.ist", "version": 2}, "contentChanges": [{"text": "(print"}, {"text": "(define 😀 (function (x) x))\n(😀 1 2)\n"}]}}Content-Length: 8
+
+not jsonContent-Length: 68
+
+{"jsonrpc": "2.0", "method": "$/cancelRequest", "params": {"id": 2}}Content-Length: 126
+
+{"jsonrpc": "2.0", "method": "textDocument/didClose", "params": {"textDocument": {"uri": "file:///nowhere/my%20session.ist"}}}Content-Length: 49
+
+{"jsonrpc": "2.0", "id": 3, "method": "shutdown"}Content-Length: 65
+
+{"jsonrpc": "2.0", "id": 4, "method": "initialize", "params": {}}Content-Length: 36
+
+{"jsonrpc": "2.0", "method": "exit"}

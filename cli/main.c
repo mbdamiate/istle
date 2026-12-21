@@ -97,7 +97,8 @@ static istle_status exit_program(istle_context *context, size_t count, const ist
 
 istle_status cli_command_line_init(istle_context *context) {
     if (istle_plugin_declare(context, "command-line", ISTLE_ABI_VERSION) != ISTLE_OK ||
-        istle_function_register(context, "exit", exit_program) != ISTLE_OK) {
+        istle_function_register(context, "exit", exit_program) != ISTLE_OK ||
+        cli_check_source_init(context) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     return ISTLE_OK;

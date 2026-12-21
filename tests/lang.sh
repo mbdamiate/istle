@@ -100,6 +100,10 @@ check check-files command-line/check-files.expected check does-not-exist.ist \
 (cd "$output" && echo '(print "a file named check" program-arguments)' >check)
 check check-file-name command-line/check-file-name.expected "$output/check" check
 
+# A session of the language server, with the framing of the protocol (ADR-048).
+check language-server command-line/language-server.expected \
+    ../../projects/language-server/main.ist <command-line/language-server.input
+
 # A store that a second program opens.
 check event-store-programs command-line/event-store.expected command-line/event-store.ist "$istle"
 

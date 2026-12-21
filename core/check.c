@@ -68,8 +68,11 @@ static int compare_findings(const void *a, const void *b) {
 /* Reports, in the order of their places, what was found since the count was this one. */
 static void report_findings(istle_context *context, size_t start) {
     struct checker *checker = context->checker;
-    struct finding *findings = checker->findings + start;
     size_t count = checker->finding_count - start;
+    if (count == 0) {
+        return; /* findings may still be NULL */
+    }
+    struct finding *findings = checker->findings + start;
     if (count > 1) {
         qsort(findings, count, sizeof findings[0], compare_findings);
     }

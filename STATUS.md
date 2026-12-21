@@ -1,8 +1,8 @@
 # Status
 
-**Current phase:** none in progress. P43 Language server is done.
+**Current phase:** P44 Names in the editor, on the branch `p44-names-in-the-editor` (ADR-049).
 
-**Next step:** choose the next phase with the user, from *Istle Ideas*, and draft it in *Istle Roadmap*. No phase is drafted yet. *More from the language server* (completing names, going to a definition, hover) needs positions of definitions and the names in scope from the core (ADR-048).
+**Next step:** report definitions and uses from the check in `core/`, then `names-in-source` in the executable, then definition, completion and hover in the language server.
 
 **Pending decisions:** none
 

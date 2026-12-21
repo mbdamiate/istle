@@ -362,7 +362,7 @@ Finding a plugin that keeps a value beyond its call without pinning it (ADR-010)
 
 ### More from the language server
 
-Completing names, going to where a name is defined, showing the documentation of a name on hover, formatting, and changes sent in pieces, which P43 left out (ADR-048). The first three need positions of definitions and the list of names in scope from the core, beyond what `istle_check` reports (ADR-047).
+Formatting, changes sent in pieces, finding the references of a name and renaming it, which P43 and P44 left out (ADR-048, ADR-049). The last two can use the uses that `istle_check_names` reports.
 
 ### Modes for editors
 

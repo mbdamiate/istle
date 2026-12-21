@@ -1,15 +1,26 @@
 ; An event store: a log on disk that only grows, with a history of events for each entity. Istle
-; Event Store shows how to use it, and ADR-040 explains the format and what the store promises.
+; Event Store shows how to use it. ADR-040 explains the records and what the store promises, and
+; ADR-043 the segments of the log and their indexes.
 ;
 ; Writing to a file never pauses the fiber, and waiting for the disk does. So append-events checks
 ; the version, writes and updates the index with no other fiber in between, and only then waits.
 
-(export open-store close-store append-events read-history read-events follow-events)
+(export open-store close-store append-events read-history read-events follow-events verify-store)
 
-; --- The format on disk ---
+; --- The log on disk ---
 
-(define log-name "00000000000000000001.log")
+; A segment of the log is a file named after the position of its first event.
+(define log-name
+  (function (start)
+    (let (digits (text-of start))
+      (string (slice "00000000000000000000" (length digits)) digits ".log"))))
+
+(define log-path (function (directory start) (string directory "/" (log-name start))))
+(define index-path-of
+  (function (path) (string (slice path 0 (- (length path) 4)) ".index")))
+
 (define format-version 1)
+(define default-segment-size 16777216)
 
 (define header-start [:name [:buffer 8] :format :unsigned-32 :first-position :unsigned-64])
 (define header [:start [:buffer 20] :checksum :unsigned-32])
@@ -38,9 +49,11 @@
                       :data [:buffer :data-length]]]]])
 
 (define header-bytes
-  (function ()
+  (function (first-position)
     (let (start (binary-of header-start
-                  (table :name header-name :format format-version :first-position 1)))
+                  (table :name header-name
+                         :format format-version
+                         :first-position first-position)))
       (binary-of header (table :start start :checksum (checksum start))))))
 
 (define record-bytes
@@ -51,6 +64,33 @@
                                       :length (length bytes)
                                       :checksum (checksum bytes (checksum size))))
               bytes))))
+
+; --- The index on disk ---
+
+; A closed segment has an index beside it, which only saves reading the segment: it can always be
+; made again. After the header comes an entry for each history with events there, then the place in
+; the log of each event, in 64 bits: first in the order of the log, then history by history, in the
+; order of the entries. The places have no checksum, since a wrong one leads to another record.
+(define index-version 1)
+(define index-name (buffer "ISTLEIDX"))
+(define index-start
+  [:name [:buffer 8]
+   :format :unsigned-32
+   :first-position :unsigned-64
+   :count :unsigned-64
+   :log-size :unsigned-64
+   :histories :unsigned-32
+   :entries-size :unsigned-64
+   :entries-checksum :unsigned-32])
+(define index-header [:start [:buffer (binary-size index-start)] :checksum :unsigned-32])
+(define index-header-size (binary-size index-header))
+
+; The events of a history in the segment: how many it had before, and how many it has there.
+(define index-entry
+  [:history-length :unsigned-16
+   :history [:string :history-length]
+   :before :unsigned-64
+   :count :unsigned-64])
 
 ; --- Errors and faults ---
 
@@ -80,9 +120,9 @@
 ; record: one that is cut short or whose bytes changed.
 (define record-at
   (function (file size place)
-    (if (> (+ place frame-size) size)
+    (if (> place (- size frame-size))
       nil
-      (let (head (parse-binary frame (try (read-at file place frame-size)))
+      (let (head (parse-binary frame (or (try (read-at file place frame-size)) (buffer)))
             next (if (error? head) 0 (+ place frame-size (get head :length))))
         (if (or (error? head) (not (= (get head :marker) marker)) (> next size))
           nil
@@ -108,201 +148,560 @@
             false
             (again (+ from (- search-size (length marker) -1)))))))))
 
-; --- Opening ---
-
 (define damaged
   (function (path place)
     (error :damaged-log "the log is damaged before its end" (table :path path :offset place))))
 
-; The names of a new log reach the disk before its header does, so a log with a header has both.
-(define create-log
-  (function (directory file)
-    (do
-      (try (persist-directory (string directory "/..")))
-      (try (persist-directory directory))
-      (try (resize-file file 0))
-      (try (write-at file 0 (header-bytes)))
-      (persist-file file))))
-
-(define open-log
-  (function (path)
-    (let (file (open-file path :update))
-      (if (and (error? file) (= (kind-of file) :not-found))
-        (let (created (open-file path :create))
-          (do
-            (when (and (error? created) (not (= (kind-of created) :already-exists))) (try created))
-            (open-file path :update)))
-        file))))
-
-; Checks the header, and creates the log when it is new or its creation was cut short, which leaves
-; nothing after the header.
-(define check-header
-  (function (directory path file size)
+(define read-header
+  (function (file)
     (let (bytes (or (try (read-at file 0 header-size)) (buffer))
-          value (parse-binary header bytes)
-          whole (and (not (error? value))
-                     (= (checksum (get value :start)) (get value :checksum)))
-          start (if whole (parse-binary header-start (get value :start)) nil))
-      (if whole
-        (if (or (error? start) (not (= (get start :name) header-name)))
-          (damaged path 0)
-          (if (= (get start :format) format-version)
-            nil
-            (error :unknown-format "the log has a format of another version"
-                   (table :path path :format (get start :format)))))
-        (if (<= size header-size)
-          (create-log directory file)
-          (damaged path 0))))))
+          value (parse-binary header bytes))
+      (if (or (error? value) (not (= (checksum (get value :start)) (get value :checksum))))
+        nil
+        (parse-binary header-start (get value :start))))))
 
-; Reads every record and gives the index. A damaged record is cut off when no whole one comes after
-; it, since that is what a loss of power leaves; otherwise it is an error and nothing changes.
-(define read-log
-  (function (path file size)
-    (loop (place header-size places [] histories (table))
-      (if (= place size)
-        [place places histories]
-        (let (record (try (record-at file size place)))
-          (if record
-            (let (name (get record :history)
-                  positions (or (get histories name) [])
-                  count (length (get record :events)))
-              (if (and (> count 0)
-                       (= (get record :position) (+ (length places) 1))
-                       (= (get record :version) (+ (length positions) 1)))
-                (again (get record :next)
-                       (add-copies places place count)
-                       (put histories name (add-range positions (length places) count)))
-                (damaged path place)))
-            (if (try (record-after? file size place))
-              (damaged path place)
-              (do
-                (try (resize-file file place))
-                [place places histories]))))))))
+(define check-header
+  (function (path file start)
+    (let (value (try (read-header file)))
+      (if (or (not value) (not (= (get value :name) header-name)))
+        (damaged path 0)
+        (if (not (= (get value :format) format-version))
+          (error :unknown-format "the log has a format of another version"
+                 (table :path path :format (get value :format)))
+          (if (= (get value :first-position) start) nil (damaged path 0)))))))
+
+; Reads the records of a segment up to the first that is not whole, and gives a table with the
+; place where they :end, the :places of the events and, for each of the :histories, a vector with
+; how many events it had before and the places of those here. A record out of order is an error. A
+; function gives the version that a history had before the segment, and a step is called now and
+; then, to let other fibers run.
+(define scan-log
+  (function (path file size start version-before step)
+    (try (check-header path file start))
+    (loop (place header-size places [] histories (table) records 1)
+      (let (record (try (record-at file size place)))
+        (if (not record)
+          (table :end place :places places :histories histories)
+          (let (name (get record :history)
+                entry (or (get histories name) [(version-before name) []])
+                count (length (get record :events)))
+            (when (= (remainder records 100) 0) (try (step)))
+            (if (and (> count 0)
+                     (= (get record :position) (+ start (length places)))
+                     (= (get record :version) (+ (get entry 0) (length (get entry 1)) 1)))
+              (again (get record :next)
+                     (add-copies places place count)
+                     (put histories name [(get entry 0) (add-copies (get entry 1) place count)])
+                     (+ records 1))
+              (damaged path place))))))))
 
 (define add-copies
   (function (places place count)
     (loop (places places left count)
       (if (= left 0) places (again (append places place) (- left 1))))))
 
-(define add-range
-  (function (positions last count)
-    (loop (positions positions i 1)
-      (if (> i count) positions (again (append positions (+ last i)) (+ i 1))))))
-
-; A store is a table. Its cells hold:
-;   :end        where the next record goes
-;   :places     for each event, by its position, the place of its record in the file
-;   :histories  for each history, the positions of its events
-;   :persisted  how many events are on the disk, the only ones that can be read
-;   :persisting whether a fiber is taking events to the disk
-;   :problem    the error of the disk after which the store takes no more events, or nil
-;   :open       whether the store is open
-;   :change     a channel that is closed, and replaced, when any of the last four changes
-(define open-store
-  (function (path)
-    (do
-      (unless (= (type-of path) :string) (fault "expected the path of the store, a string"))
-      (let (created (create-directory path))
-        (when (and (error? created) (not (= (kind-of created) :already-exists))) (try created)))
-      (let (log-path (string path "/" log-name)
-            file (try (open-log log-path)))
-        (do
-          (try (lock-file file))
-          (try (check-header path log-path file (get (try (file-details log-path)) :size)))
-          (let (index (try (read-log log-path file (get (try (file-details log-path)) :size))))
-            (do
-              ; A program that ended without a loss of power may leave records that never reached
-              ; the disk.
-              (try (persist-file file))
-              (table :file file
-                     :path log-path
-                     :end (cell (get index 0))
-                     :places (cell (get index 1))
-                     :histories (cell (get index 2))
-                     :persisted (cell (length (get index 1)))
-                     :persisting (cell false)
-                     :problem (cell nil)
-                     :open (cell true)
-                     :change (cell (channel))))))))))
-
 ; --- State ---
 
-(define state (function (store name) (cell-value (get store name))))
+; A store is a table. Its cells hold:
+;   :segments       the segments of the log, in order; the last one, which is active, takes events
+;   :histories      for each history, its pieces in the segments that were indexed. A piece is a
+;                   vector with the number of the segment, how many events came before, how many are
+;                   there, and where their places start among those kept by history in the index
+;   :indexed        how many segments :histories covers. The others have their places in memory
+;   :persisted      how many events are on the disk, the only ones that can be read
+;   :persisted-end  the place in the active segment up to which its bytes are on the disk
+;   :persisting     whether a fiber is taking events to the disk
+;   :rolling        the fiber that opens the next segment, or nil
+;   :indexing       whether a fiber is writing the indexes of closed segments
+;   :problem        the error of the disk after which the store takes no more events, or nil
+;   :open           whether the store is open
+;   :change         a channel that is closed, and replaced, when any of the last seven changes
+;
+; A segment is a table too, whose cells hold:
+;   :file           the open file while the segment is active, or nil
+;   :end            where the next record goes, or how long the closed log is
+;   :count          how many events it has
+;   :places         for each event, the place of its record, or nil when only the index has it
+;   :histories      for each history, what scan-log gives, or nil as well
+;   :places-start   where the places start in the index
+
+(define state (function (owner name) (cell-value (get owner name))))
 
 ; Gives nil, not the value, which can be an error that nobody receives.
 (define set-state
-  (function (store name value)
-    (let (kept (set-cell (get store name) value)) nil)))
+  (function (owner name value)
+    (let (kept (set-cell (get owner name) value)) nil)))
 
 ; Gives a value of the store to a function and keeps what it gives. The cell lets go of the value
 ; first, so that the function can change it in place.
 (define update-state
-  (function (store name change)
-    (let (cell (get store name)
+  (function (owner name change)
+    (let (cell (get owner name)
           value (cell-value cell))
-      (do (set-cell cell nil)
-          (set-cell cell (change value))))))
+      (set-cell cell nil)
+      (set-cell cell (change value)))))
 
 (define check-store
   (function (store)
-    (do
-      (unless (and (= (type-of store) :table) (has? store :histories)) (fault "expected a store"))
-      (if (state store :open) nil (error :closed "the store is closed")))))
+    (unless (and (= (type-of store) :table) (has? store :segments)) (fault "expected a store"))
+    (if (state store :open) nil (error :closed "the store is closed"))))
 
 (define announce
   (function (store)
     (let (change (state store :change))
-      (do (set-state store :change (channel))
-          (close change)))))
+      (set-state store :change (channel))
+      (close change))))
 
 (define wait-for-change
   (function (store)
     (let (closed (receive (state store :change))) nil)))
 
-(define positions-of
+(define make-segment
+  (function (path start file)
+    (table :path path
+           :start start
+           :file (cell file)
+           :end (cell header-size)
+           :count (cell 0)
+           :places (cell [])
+           :histories (cell (table))
+           :places-start (cell 0))))
+
+(define last-of (function (vector) (get vector (- (length vector) 1))))
+(define active-of (function (store) (last-of (state store :segments))))
+
+(define fill-segment
+  (function (segment found)
+    (set-state segment :end (get found :end))
+    (set-state segment :count (length (get found :places)))
+    (set-state segment :places (get found :places))
+    (set-state segment :histories (get found :histories))))
+
+(define version-after
+  (function (pieces)
+    (if (empty? pieces) 0 (let (piece (last-of pieces)) (+ (get piece 1) (get piece 2))))))
+
+(define pieces-of
   (function (store history)
-    (or (get (state store :histories) history) [])))
+    (let (segments (state store :segments))
+      (loop (number (state store :indexed) pieces (or (get (state store :histories) history) []))
+        (if (= number (length segments))
+          pieces
+          (let (entry (get (state (get segments number) :histories) history))
+            (again (+ number 1)
+                   (if entry
+                     (append pieces [number (get entry 0) (length (get entry 1)) nil])
+                     pieces))))))))
+
+; Most histories that grow have events in the active segment already.
+(define version-of
+  (function (store history)
+    (let (entry (get (state (active-of store) :histories) history))
+      (if entry
+        (+ (get entry 0) (length (get entry 1)))
+        (version-after (pieces-of store history))))))
+
+; The version that a history had before a segment.
+(define version-before
+  (function (store history number)
+    (version-after
+      (filter (function (piece) (< (get piece 0) number)) (pieces-of store history)))))
+
+; --- Indexes ---
+
+(define no-pause (function () nil))
+(define chunk-size 1000)
+
+(define smaller (function (a b) (if (< a b) a b)))
+
+(define part-of
+  (function (values from to)
+    (loop (i from part [])
+      (if (>= i to) part (again (+ i 1) (append part (get values i)))))))
+
+; Writes values in chunks from a place on, and gives a vector with the place after them and their
+; checksum.
+(define write-values
+  (function (file place values type step)
+    (loop (from 0 place place sum 0)
+      (if (>= from (length values))
+        [place sum]
+        (let (to (smaller (+ from chunk-size) (length values))
+              bytes (binary-of [:values [:repeat (- to from) type]]
+                               (table :values (part-of values from to))))
+          (try (write-at file place bytes))
+          (try (step))
+          (again to (+ place (length bytes)) (checksum bytes sum)))))))
+
+(define entries-of
+  (function (segment step)
+    (let (histories (state segment :histories)
+          names (keys histories))
+      (loop (i 0 entries [])
+        (if (= i (length names))
+          entries
+          (let (name (get names i)
+                entry (get histories name))
+            (when (= (remainder i chunk-size) 0) (try (step)))
+            (again (+ i 1)
+                   (append entries
+                     (table :history name
+                            :before (get entry 0)
+                            :count (length (get entry 1)))))))))))
+
+(define places-by-history
+  (function (segment entries step)
+    (let (histories (state segment :histories))
+      (loop (i 0 places [])
+        (if (= i (length entries))
+          places
+          (do
+            (when (= (remainder i chunk-size) 0) (try (step)))
+            (again (+ i 1)
+                   (reduce append places
+                           (get (get histories (get (get entries i) :history)) 1)))))))))
+
+; The header goes last, so that an index cut short has none. Nothing waits for it to reach the
+; disk: one that a loss of power damages is made again.
+(define write-index
+  (function (segment entries step)
+    (let (file (try (open-file (index-path-of (get segment :path)) :write))
+          places (state segment :places)
+          written (try (write-values file index-header-size entries [:record index-entry] step))
+          middle (try (write-values file (get written 0) places :unsigned-64 step))
+          by-history (try (places-by-history segment entries step))
+          end (try (write-values file (get middle 0) by-history :unsigned-64 step))
+          start (binary-of index-start
+                  (table :name index-name
+                         :format index-version
+                         :first-position (get segment :start)
+                         :count (length places)
+                         :log-size (state segment :end)
+                         :histories (length entries)
+                         :entries-size (- (get written 0) index-header-size)
+                         :entries-checksum (get written 1))))
+      (try (write-at file 0 (binary-of index-header
+                              (table :start start :checksum (checksum start)))))
+      (try (close file))
+      (set-state segment :places-start (get written 0)))))
+
+(define not-whole (error :damaged-index "the index is not whole"))
+
+; Gives the entries of the index of a closed segment, and takes from it what the segment needs.
+; Any error means that the index has to be made again.
+(define read-index
+  (function (segment log-size)
+    (let (path (index-path-of (get segment :path))
+          file (try (open-file path))
+          bytes (or (try (read-at file 0 index-header-size)) (buffer))
+          head (try (parse-binary index-header bytes)))
+      (if (not (= (checksum (get head :start)) (get head :checksum)))
+        not-whole
+        (let (start (try (parse-binary index-start (get head :start)))
+              places-start (+ index-header-size (get start :entries-size))
+              size (+ places-start (* 16 (get start :count))))
+          (if (not (and (= (get start :name) index-name)
+                        (= (get start :format) index-version)
+                        (= (get start :first-position) (get segment :start))
+                        (= (get start :log-size) log-size)
+                        (= (get (try (file-details path)) :size) size)))
+            not-whole
+            (let (bytes (or (try (read-at file index-header-size (get start :entries-size)))
+                            (buffer)))
+              (if (not (= (checksum bytes) (get start :entries-checksum)))
+                not-whole
+                (let (entries (try (parse-binary
+                                     [:entries [:repeat (get start :histories)
+                                                [:record index-entry]]]
+                                     bytes)))
+                  (set-state segment :end log-size)
+                  (set-state segment :count (get start :count))
+                  (set-state segment :places nil)
+                  (set-state segment :histories nil)
+                  (set-state segment :places-start places-start)
+                  (get entries :entries))))))))))
+
+; Adds the pieces of a segment to those of each history. The versions must go on from the ones
+; before.
+(define add-pieces
+  (function (histories number entries step)
+    (loop (i 0 offset 0 histories histories)
+      (if (= i (length entries))
+        histories
+        (let (entry (get entries i)
+              name (get entry :history)
+              count (get entry :count)
+              pieces (or (get histories name) []))
+          (when (= (remainder i chunk-size) 0) (try (step)))
+          (if (= (version-after pieces) (get entry :before))
+            (again (+ i 1)
+                   (+ offset count)
+                   (put histories name (append pieces [number (get entry :before) count offset])))
+            not-whole))))))
+
+; Writes the index of a segment whose places are in memory, and gives the histories with its
+; pieces. The places stay in memory when the index cannot be written. They leave it at the end,
+; with no pause until the caller keeps the histories.
+(define index-segment
+  (function (segment number histories step)
+    (let (entries (try (entries-of segment step))
+          written (write-index segment entries step)
+          histories (try (add-pieces histories number entries step)))
+      (unless (error? written)
+        (set-state segment :places nil)
+        (set-state segment :histories nil))
+      histories)))
+
+; Indexes the closed segments, one at a time.
+(define index-closed
+  (function (store)
+    (loop ()
+      (let (number (state store :indexed)
+            segments (state store :segments))
+        (if (= number (- (length segments) 1))
+          (do (set-state store :indexing false) (announce store))
+          (let (histories (index-segment (get segments number) number
+                                         (state store :histories) pause))
+            (set-state store :histories histories)
+            (set-state store :indexed (+ number 1))
+            (again)))))))
+
+; Reads a whole closed segment, whose index is missing or wrong.
+(define scan-closed
+  (function (segment size version-before)
+    (let (path (get segment :path)
+          file (try (open-file path))
+          found (try (scan-log path file size (get segment :start) version-before no-pause)))
+      (if (= (get found :end) size)
+        (fill-segment segment found)
+        (damaged path (get found :end))))))
+
+; --- Opening ---
+
+; The first positions of the segments in a directory, in order. Other files do not matter.
+(define log-starts
+  (function (directory)
+    (filter
+      (function (start) start)
+      (map
+        (function (name)
+          (let (start (number (first (split name "."))))
+            (if (and (= (type-of start) :integer) (= name (log-name start))) start nil)))
+        (try (list-directory directory))))))
+
+; The names of a new log reach the disk before its header does, so a log with a header has both.
+(define create-log
+  (function (directory file start)
+    (when (= start 1) (try (persist-directory (string directory "/.."))))
+    (try (persist-directory directory))
+    (try (resize-file file 0))
+    (try (write-at file 0 (header-bytes start)))
+    (persist-file file)))
+
+(define open-log
+  (function (path)
+    (let (file (open-file path :update))
+      (if (and (error? file) (= (kind-of file) :not-found))
+        (let (created (open-file path :create))
+          (when (and (error? created) (not (= (kind-of created) :already-exists))) (try created))
+          (open-file path :update))
+        file))))
+
+; The first segment, whose lock is the one of the store.
+(define open-first-log
+  (function (directory)
+    (let (path (log-path directory 1))
+      (if (or (file-exists? path) (empty? (try (log-starts directory))))
+        (open-log path)
+        (damaged path 0)))))
+
+; Opens a closed segment, which the next one follows at a position, and gives the histories with its
+; pieces.
+(define open-closed-segment
+  (function (segment number next histories)
+    (let (path (get segment :path)
+          size (get (try (file-details path)) :size)
+          entries (read-index segment size)
+          indexed (if (error? entries) entries (add-pieces histories number entries no-pause)))
+      (when (error? indexed)
+        (try (scan-closed segment size
+               (function (name) (version-after (or (get histories name) []))))))
+      ; Otherwise a log lost its last records, or a whole one between the two is missing.
+      (if (= (+ (get segment :start) (state segment :count)) next)
+        (if (error? indexed) (index-segment segment number histories no-pause) indexed)
+        (damaged path size)))))
+
+; Opens all the closed segments, and gives a vector with them and the pieces of each history.
+(define open-closed
+  (function (directory starts)
+    (loop (number 0 segments [] histories (table))
+      (if (= number (- (length starts) 1))
+        [segments histories]
+        (let (start (get starts number)
+              segment (make-segment (log-path directory start) start nil)
+              next (get starts (+ number 1))
+              histories (try (open-closed-segment segment number next histories)))
+          (again (+ number 1) (append segments segment) histories))))))
+
+; Reads the last segment, which takes the new events. A damaged record is cut off when no whole one
+; comes after it, since that is what a loss of power leaves; otherwise it is an error and nothing
+; changes. A segment whose creation was cut short, which leaves nothing after the header, is
+; created again.
+(define open-active
+  (function (directory file start histories)
+    (let (path (log-path directory start)
+          segment (make-segment path start file)
+          size (get (try (file-details path)) :size))
+      (if (file-exists? (index-path-of path))
+        ; Only a closed segment has an index, so the one after it is missing.
+        (damaged path size)
+        (if (and (<= size header-size) (not (try (read-header file))))
+          (do (try (create-log directory file start)) segment)
+          (let (found (try (scan-log path file size start
+                             (function (name) (version-after (or (get histories name) [])))
+                             no-pause))
+                end (get found :end))
+            (when (< end size)
+              (when (try (record-after? file size end)) (try (damaged path end)))
+              (try (resize-file file end)))
+            ; A program that ended without a loss of power may leave records that never reached
+            ; the disk.
+            (try (persist-file file))
+            (fill-segment segment found)
+            segment))))))
+
+(define segment-size-of
+  (function (options)
+    (let (options (if (empty? options) (table) (first options)))
+      (unless (= (type-of options) :table) (fault "expected the options of the store, a table"))
+      (if (has? options :segment-size)
+        (let (size (get options :segment-size))
+          (unless (and (= (type-of size) :integer) (> size 0))
+            (fault "the :segment-size must be an integer from 1 on"))
+          size)
+        default-segment-size))))
+
+(define open-store
+  (function (path (rest options))
+    (unless (= (type-of path) :string) (fault "expected the path of the store, a string"))
+    (let (segment-size (segment-size-of options)
+          created (create-directory path))
+      (when (and (error? created) (not (= (kind-of created) :already-exists))) (try created))
+      (let (lock (try (open-first-log path)))
+        (try (lock-file lock))
+        (let (starts (try (log-starts path))
+              closed (try (open-closed path starts))
+              start (last-of starts)
+              file (if (= start 1) lock (try (open-file (log-path path start) :update)))
+              active (try (open-active path file start (get closed 1))))
+          (table :directory path
+                 :segment-size segment-size
+                 :lock lock
+                 :segments (cell (append (get closed 0) active))
+                 :histories (cell (get closed 1))
+                 :indexed (cell (length (get closed 0)))
+                 :persisted (cell (+ start (state active :count) -1))
+                 :persisted-end (cell (state active :end))
+                 :persisting (cell false)
+                 :rolling (cell nil)
+                 :indexing (cell false)
+                 :problem (cell nil)
+                 :open (cell true)
+                 :change (cell (channel))))))))
 
 ; --- Writing ---
 
 ; Takes the events to the disk until none is left on the way. Those written during a trip share the
-; next one, however many fibers wrote them.
+; next one, however many fibers wrote them. The active segment stays the same meanwhile.
 (define persist
   (function (store)
-    (loop ()
-      (let (count (length (state store :places))
-            outcome (persist-file (get store :file)))
-        (do
+    (let (segment (active-of store))
+      (loop ()
+        (let (count (state segment :count)
+              end (state segment :end)
+              outcome (persist-file (state segment :file)))
           (if (error? outcome)
             (set-state store :problem outcome)
-            (set-state store :persisted count))
-          (if (or (error? outcome) (= count (length (state store :places))))
+            (do
+              (set-state store :persisted (+ (get segment :start) count -1))
+              (set-state store :persisted-end end)))
+          (if (or (error? outcome) (= end (state segment :end)))
             (do (set-state store :persisting false) (announce store))
             (do (announce store) (again))))))))
 
-; Waits until an event is on the disk, and gives the problem if it will never be. The trips are in a
-; fiber of their own: cancelling one that appends must not keep others from seeing its events.
+; Waits until a function says that what the caller needs is on the disk, and gives the problem if
+; it will never be. The trips are in a fiber of their own: cancelling one that appends must not keep
+; others from seeing its events.
 (define confirm
-  (function (store position)
-    (do
-      (unless (or (<= position (state store :persisted)) (state store :persisting))
-        (set-state store :persisting true)
-        (start persist store))
-      (loop ()
-        (if (<= position (state store :persisted))
-          nil
-          (or (state store :problem)
-              (do (wait-for-change store) (again))))))))
+  (function (store done?)
+    (loop ()
+      (if (done?)
+        nil
+        (or (state store :problem)
+            (do
+              (unless (state store :persisting)
+                (set-state store :persisting true)
+                (start persist store))
+              (wait-for-change store)
+              (again)))))))
 
-; Writes one record and adds it to the index. A record that did not fit is taken back, so that the
-; next one finds nothing after it.
+; Whether a version of a history is on the disk. Closed segments always are.
+(define persisted?
+  (function (store history version)
+    (let (entry (get (state (active-of store) :histories) history))
+      (or (not entry)
+          (<= version (get entry 0))
+          (< (get (get entry 1) (- version (get entry 0) 1)) (state store :persisted-end))))))
+
+(define full?
+  (function (store)
+    (let (segment (active-of store))
+      (and (> (state segment :count) 0) (>= (state segment :end) (get store :segment-size))))))
+
+(define create-next
+  (function (store)
+    (let (start (+ (state store :persisted) 1)
+          path (log-path (get store :directory) start)
+          file (try (open-log path)))
+      (try (create-log (get store :directory) file start))
+      (make-segment path start file))))
+
+; Opens the next segment once the active one is on the disk, so that only the last segment can be
+; cut short by a loss of power. Nobody writes meanwhile. Gives a vector with nil or the error, which
+; nobody may be left to receive.
+(define roll
+  (function (store)
+    (let (segment (active-of store)
+          problem (confirm store
+                    (function () (= (state store :persisted-end) (state segment :end))))
+          next (or problem (create-next store)))
+      (if (error? next)
+        (when (= (kind-of next) :persist-failed) (set-state store :problem next))
+        (do
+          (set-state segment :file nil)
+          (update-state store :segments (function (segments) (append segments next)))
+          (set-state store :persisted-end header-size)
+          (unless (state store :indexing)
+            (set-state store :indexing true)
+            (start index-closed store))))
+      (set-state store :rolling nil)
+      (announce store)
+      [(if (error? next) next nil)])))
+
+(define wait-for-next-segment
+  (function (store)
+    (unless (state store :rolling) (set-state store :rolling (start roll store)))
+    (get (wait (state store :rolling)) 0)))
+
+; Writes one record and adds it to the places in memory. A record that did not fit is taken back,
+; so that the next one finds nothing after it.
 (define write-record
   (function (store history version events)
-    (let (file (get store :file)
-          end (state store :end)
-          last (length (state store :places))
+    (let (segment (active-of store)
+          file (state segment :file)
+          end (state segment :end)
           count (length events)
-          bytes (record-bytes (table :position (+ last 1)
+          bytes (record-bytes (table :position (+ (get segment :start) (state segment :count))
                                      :version (+ version 1)
                                      :time (current-time)
                                      :history history
@@ -310,17 +709,19 @@
           outcome (write-at file end bytes))
       (if (error? outcome)
         (let (cut (resize-file file end))
-          (do (when (error? cut)
-                (set-state store :problem cut)
-                (announce store))
-              outcome))
+          (when (error? cut)
+            (set-state store :problem cut)
+            (announce store))
+          outcome)
         (do
-          (set-state store :end (+ end (length bytes)))
-          (update-state store :places (function (places) (add-copies places end count)))
-          (update-state store :histories
+          (set-state segment :end (+ end (length bytes)))
+          (set-state segment :count (+ (state segment :count) count))
+          (update-state segment :places (function (places) (add-copies places end count)))
+          (update-state segment :histories
             (function (histories)
-              (put histories history
-                   (add-range (or (get histories history) []) last count))))
+              (let (entry (or (get histories history) [version []]))
+                (put histories history
+                     [(get entry 0) (add-copies (get entry 1) end count)]))))
           nil)))))
 
 (define as-vector
@@ -333,64 +734,110 @@
 
 (define append-events
   (function (store history expected events)
-    (do
-      (try (check-store store))
-      (check-text history "the name of a history must be a string of up to 65535 bytes")
-      (unless (= expected :any)
-        (check-natural expected "the expected version must be an integer from 0 on, or :any"))
-      (let (events (as-vector events))
-        (do
-          (each check-event events)
-          (try (state store :problem))
-          (let (version (length (positions-of store history))
-                matches (or (= expected :any) (= expected version)))
-            (do
-              (when (and matches (not (empty? events)))
-                (try (write-record store history version events)))
+    (try (check-store store))
+    (check-text history "the name of a history must be a string of up to 65535 bytes")
+    (unless (= expected :any)
+      (check-natural expected "the expected version must be an integer from 0 on, or :any"))
+    (let (events (as-vector events))
+      (each check-event events)
+      (loop ()
+        (try (check-store store))
+        (try (state store :problem))
+        (let (version (version-of store history)
+              matches (or (= expected :any) (= expected version))
+              writes (and matches (not (empty? events))))
+          (if (and writes (full? store))
+            ; Other fibers may write before this one goes on, so everything is checked again.
+            (do (try (wait-for-next-segment store)) (again))
+            (let (now (if writes (+ version (length events)) version))
+              (when writes (try (write-record store history version events)))
               ; Also when the version is another one: whoever gets that error reads the history
               ; again, and must find there the events that it was missing.
-              (let (positions (positions-of store history)
-                    now (length positions))
-                (do
-                  (unless (empty? positions) (try (confirm store (get positions (- now 1)))))
-                  (if matches
-                    now
-                    (error :wrong-version "the history has another version"
-                           (table :history history :expected expected :version version))))))))))))
+              (try (confirm store (function () (persisted? store history now))))
+              (if matches
+                now
+                (error :wrong-version "the history has another version"
+                       (table :history history :expected expected :version version))))))))))
 
 ; --- Reading ---
 
-; The events at some positions, given by a function from an index. The record read last is kept,
-; since the next event is often in it too.
+; The number of the last element of a vector that starts at a value or before it.
+(define last-from
+  (function (elements start-of value)
+    (loop (low 0 high (length elements))
+      (if (<= (- high low) 1)
+        low
+        (let (middle (quotient (+ low high) 2))
+          (if (<= (start-of (get elements middle)) value)
+            (again middle high)
+            (again low middle)))))))
+
+; The places of some events of a segment, counted from 0: among all of them, or among those of a
+; history, which start at an offset in the index.
+(define places-in
+  (function (segment history offset from to)
+    (if (state segment :places)
+      (part-of (if history (get (get (state segment :histories) history) 1) (state segment :places))
+               from to)
+      (let (file (try (open-file (index-path-of (get segment :path))))
+            before (if history (+ (state segment :count) offset) 0)
+            place (+ (state segment :places-start) (* 8 (+ before from)))
+            bytes (or (try (read-at file place (* 8 (- to from)))) (buffer)))
+        (get (try (parse-binary [:values [:repeat (- to from) :unsigned-64]] bytes)) :values)))))
+
+; Adds the events at some places to a vector, where the first one has a version, when there is a
+; history, or else a position. Gives the first place that does not have its event instead. The
+; record read last is kept, since the next event is often in it too.
 (define events-at
-  (function (store position-at from to)
-    (let (file (get store :file)
-          end (state store :end)
-          places (state store :places))
-      (loop (i from place -1 record nil events [])
-        (if (= i to)
+  (function (segment places history first-number events)
+    (let (file (or (state segment :file) (try (open-file (get segment :path))))
+          size (state segment :end)
+          number-name (if history :version :position))
+      (loop (i 0 place -1 record nil events events)
+        (if (= i (length places))
           events
-          (let (position (position-at i)
-                next-place (get places (- position 1))
-                record (if (= place next-place) record (try (record-at file end next-place))))
-            (if record
-              (let (index (- position (get record :position))
-                    event (get (get record :events) index))
-                (again (+ i 1) next-place record
-                       (append events
-                         (table :history (get record :history)
-                                :version (+ (get record :version) index)
-                                :position position
-                                :time (get record :time)
-                                :type (get event :type)
-                                :data (get event :data)))))
-              (damaged (get store :path) next-place))))))))
+          (let (next-place (get places i)
+                record (if (= place next-place) record (try (record-at file size next-place)))
+                index (if record (- (+ first-number i) (get record number-name)) -1)
+                event (if (and (>= index 0)
+                               (or (not history) (= (get record :history) history)))
+                        (get (get record :events) index)
+                        nil))
+            (if event
+              (again (+ i 1) next-place record
+                     (append events
+                       (table :history (get record :history)
+                              :version (+ (get record :version) index)
+                              :position (+ (get record :position) index)
+                              :time (get record :time)
+                              :type (get event :type)
+                              :data (get event :data))))
+              next-place)))))))
+
+; Adds some events of a segment to a vector. When the index leads nowhere, reading the log says
+; which of the two is damaged. If it is the index, it is made again, and the places stay in memory.
+(define read-segment
+  (function (store number history offset from to first-number events)
+    (let (segment (get (state store :segments) number))
+      (loop ()
+        (let (places (places-in segment history offset from to)
+              found (if (error? places)
+                      nil
+                      (try (events-at segment places history first-number events))))
+          (if (= (type-of found) :vector)
+            found
+            (if (state segment :places)
+              (damaged (get segment :path) found)
+              (do
+                (try (scan-closed segment (state segment :end)
+                       (function (name) (version-before store name number))))
+                (let (written (write-index segment (entries-of segment no-pause) no-pause)) nil)
+                (again)))))))))
 
 (define check-range
   (function (after limit)
-    (do
-      (check-natural after "expected an integer from 0 on, the last event already read")
-      (check-natural limit "the limit must be an integer from 0 on"))))
+    (check-natural after "expected an integer from 0 on, the last event already read")
+    (check-natural limit "the limit must be an integer from 0 on")))
 
 ; Where a range of up to the limit ends, without going past the end or a sum that does not fit.
 (define range-end
@@ -399,55 +846,89 @@
 
 (define read-events
   (function (store after limit)
-    (do
-      (try (check-store store))
-      (check-range after limit)
-      (events-at store (function (i) (+ i 1)) after
-                 (range-end after limit (state store :persisted))))))
+    (try (check-store store))
+    (check-range after limit)
+    (let (segments (state store :segments)
+          end (range-end after limit (state store :persisted)))
+      (if (= after end)
+        []
+        (loop (number (last-from segments (function (segment) (get segment :start)) (+ after 1))
+               after after
+               events [])
+          (let (segment (get segments number)
+                before (- (get segment :start) 1)
+                to (smaller end (+ before (state segment :count)))
+                events (try (read-segment store number nil 0 (- after before) (- to before)
+                                          (+ after 1) events)))
+            (if (= to end) events (again (+ number 1) to events))))))))
 
 ; How many events of a history can be read. Only the last ones can still be on their way to the
 ; disk.
 (define readable
-  (function (store positions)
-    (let (persisted (state store :persisted))
-      (loop (count (length positions))
-        (if (or (= count 0) (<= (get positions (- count 1)) persisted))
-          count
-          (again (- count 1)))))))
+  (function (store history version)
+    (loop (version version)
+      (if (or (= version 0) (persisted? store history version)) version (again (- version 1))))))
 
 (define read-history
   (function (store history after limit)
-    (do
-      (try (check-store store))
-      (check-text history "the name of a history must be a string of up to 65535 bytes")
-      (check-range after limit)
-      (let (positions (positions-of store history))
-        (events-at store (function (i) (get positions i)) after
-                   (range-end after limit (readable store positions)))))))
+    (try (check-store store))
+    (check-text history "the name of a history must be a string of up to 65535 bytes")
+    (check-range after limit)
+    (let (pieces (pieces-of store history)
+          end (range-end after limit (readable store history (version-after pieces))))
+      (if (= after end)
+        []
+        (loop (i (last-from pieces (function (piece) (get piece 1)) after)
+               after after
+               events [])
+          (let (piece (get pieces i)
+                before (get piece 1)
+                to (smaller end (+ before (get piece 2)))
+                events (try (read-segment store (get piece 0) history (get piece 3)
+                                          (- after before) (- to before) (+ after 1) events)))
+            (if (= to end) events (again (+ i 1) to events))))))))
 
 (define follow-size 100)
 
 (define follow-events
   (function (store after action)
-    (do
-      (try (check-store store))
-      (check-natural after "expected an integer from 0 on, the last event already read")
-      (unless (= (type-of action) :function) (fault "expected a function that receives an event"))
-      (loop (after after)
-        (let (events (try (read-events store after follow-size)))
-          (if (empty? events)
-            (do
-              (try (state store :problem))
-              (wait-for-change store)
-              (again after))
-            (do
-              (try (each (function (event) (do (try (check-store store)) (action event))) events))
-              (again (+ after (length events))))))))))
+    (try (check-store store))
+    (check-natural after "expected an integer from 0 on, the last event already read")
+    (unless (= (type-of action) :function) (fault "expected a function that receives an event"))
+    (loop (after after)
+      (let (events (try (read-events store after follow-size)))
+        (if (empty? events)
+          (do
+            (try (state store :problem))
+            (wait-for-change store)
+            (again after))
+          (do
+            (try (each (function (event) (do (try (check-store store)) (action event))) events))
+            (again (+ after (length events)))))))))
+
+; --- Verifying ---
+
+; Reads every event that was on the disk when it began, letting other fibers run.
+(define verify-store
+  (function (store)
+    (try (check-store store))
+    (let (last (- (length (state store :segments)) 1)
+          last-end (state store :persisted-end))
+      (loop (number 0)
+        (when (<= number last)
+          (let (segment (get (state store :segments) number)
+                path (get segment :path)
+                size (if (= number last) last-end (state segment :end))
+                found (try (scan-log path (try (open-file path)) size (get segment :start)
+                             (function (name) (version-before store name number))
+                             (function () (do (pause) (check-store store))))))
+            (unless (= (get found :end) size) (try (damaged path (get found :end))))
+            (again (+ number 1))))))))
 
 ; --- Closing ---
 
-; Takes no more events, waits for those on their way to the disk, and closes the file, which gives
-; up its lock.
+; Takes no more events, waits for those on their way to the disk and for the indexes, and closes
+; the files, which gives up the lock.
 (define close-store
   (function (store)
     (if (error? (check-store store))
@@ -456,6 +937,8 @@
         (set-state store :open false)
         (announce store)
         (loop ()
-          (if (state store :persisting)
-            (do (wait-for-change store) (again))
-            (close (get store :file))))))))
+          (when (or (state store :persisting) (state store :rolling) (state store :indexing))
+            (wait-for-change store)
+            (again)))
+        (try (close (state (active-of store) :file)))
+        (close (get store :lock))))))

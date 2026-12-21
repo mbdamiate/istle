@@ -1,6 +1,6 @@
 # Istle Event Store
 
-A database of events for programs with event sourcing, written in Istle. It keeps a log that only grows, with a history of events for each entity, such as an account or an order. A program loads it as a module; it is not part of the `istle` executable. ADR-040 in *Istle ADRs* explains the format on disk and what the store promises.
+A database of events for programs with event sourcing, written in Istle. It keeps a log that only grows, with a history of events for each entity, such as an account or an order. A program loads it as a module; it is not part of the `istle` executable. ADR-040 and ADR-043 in *Istle ADRs* explain the format on disk and what the store promises.
 
 A block of code followed at once by its output is an example that runs in `make test`, alone, in an empty directory.
 
@@ -38,12 +38,15 @@ Copy `projects/event-store/` into the project, where only `event-store.ist` is n
 
 | Name | Meaning |
 | --- | --- |
-| `open-store` | `(open-store path)`: opens the store in a directory, creating it when it is not there, and gives the store. The parent of the directory must exist |
-| `close-store` | `(close-store store)`: waits for the events on their way to the disk, closes the store and gives `nil` |
+| `open-store` | `(open-store path options)`: opens the store in a directory, creating it when it is not there, and gives the store. The parent of the directory must exist. The options, a table, are optional |
+| `close-store` | `(close-store store)`: waits for the events on their way to the disk, writes the indexes that are missing, closes the store and gives `nil` |
 | `append-events` | `(append-events store history expected events)`: adds the events of a list or a vector at the end of a history, all of them or none, waits until they are on the disk, and gives the new version of the history |
 | `read-history` | `(read-history store history after limit)`: a vector with the events of a history after a version, up to as many as the limit |
 | `read-events` | `(read-events store after limit)`: a vector with the events of the whole store after a position, up to as many as the limit |
 | `follow-events` | `(follow-events store after action)`: calls the action with each event after a position, then with each new one as it comes, until it gives an error, and gives that error |
+| `verify-store` | `(verify-store store)`: reads every event that is on the disk, to find damage, and gives `nil` or an error |
+
+The only option is `:segment-size`: from how many bytes on a file of the log gives way to the next, 16777216 by default.
 
 An event to append is a table with a `:type`, a string, and its `:data`, a buffer that the store does not look into: JSON, binary data or anything else. An event that was read also has:
 
@@ -69,7 +72,7 @@ The errors have these kinds, besides those of files:
 | `:closed` | The store is closed |
 | `:already-locked` | Another program, or this one, has the store open |
 | `:persist-failed` | The disk failed. Some events may be lost, so the store takes no more until it is opened again, which shows what is left |
-| `:damaged-log` | The log is damaged before its last record. Nothing was changed. The context has the `:path` and the `:offset` in the file |
+| `:damaged-log` | The log is damaged before its last record, or one of its files is missing. No event was changed. The context has the `:path` and the `:offset` in the file |
 | `:unknown-format` | The log was written by a version of the store with another format |
 
 ## Deciding with the expected version
@@ -165,12 +168,44 @@ The state of an entity comes from its events, with `reduce`. A program reads the
 
 ## On disk
 
-A store is a directory with one file, `00000000000000000001.log`. Copy it as a backup only while no program has the store open.
+A store is a directory with the log, split into files called segments:
 
-When it opens, the store reads the whole log to build its index in memory, which takes about five seconds for each million of small events. *Istle Benchmarks* has the measurements.
+| File | Content |
+| --- | --- |
+| `00000000000000000001.log` | A segment of the log, named after the position of its first event |
+| `00000000000000000001.index` | Where each event of that segment is |
 
-If the end of the log was cut short or damaged, as a loss of power leaves it, opening the store cuts off the last record. The store promises to keep every event that `append-events` confirmed, but a disk that damages the last record later cannot be told from a write that never ended. Damage anywhere before that is `:damaged-log`, and the file stays as it is, for a person to look at.
+Only the last segment receives events. Once it has 16 MB, the next event opens another one. The others never change again, and each has an index. Copy the directory as a backup only while no program has the store open. The indexes can be left out: the store makes again any that is missing or damaged.
+
+When it opens, the store reads the indexes and the last segment. A million of small events takes about 0.6 seconds, and *Istle Benchmarks* has the measurements. What it keeps in memory for the closed segments grows with the histories in each one, not with their events.
+
+If the end of the last segment was cut short or damaged, as a loss of power leaves it, opening the store cuts off the last record. The store promises to keep every event that `append-events` confirmed, but a disk that damages the last record later cannot be told from a write that never ended.
+
+Damage anywhere before that is `:damaged-log`, and the log stays as it is, for a person to look at. In the last segment, opening the store finds it. In the others, reading the damaged event does, and so does `verify-store`, which reads the whole log while other fibers run:
+
+```lisp
+(use "event-store/event-store" open-store close-store append-events verify-store)
+
+(define store (try (open-store "audit" (table :segment-size 1000))))
+(define event (table :type "noted" :data (buffer 1 2 3)))
+
+(each (function (i) (print (append-events store "ada" i [event event])))
+      [0 2 4])
+(print (verify-store store))
+(try (close-store store))
+```
+
+```output
+2
+4
+6
+nil
+```
+
+Verify a store now and then, such as after restoring a backup, since new events can be written after damage that nobody has seen.
+
+The first version of the module, from before the log had segments, knows only the first file. Do not open a store that has more than one with it: it would write events with positions that are already taken. The other way around is fine, and an old store needs no conversion.
 
 ## What it does not have
 
-One program uses a store at a time, on one machine. *Istle Ideas* keeps what may come later: projections and snapshots that the store manages, several segments, deleting old events, an index on disk, followers on other machines and Raft.
+One program uses a store at a time, on one machine. *Istle Ideas* keeps what may come later: projections and snapshots that the store manages, deleting old events, followers on other machines and Raft.

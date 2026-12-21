@@ -1,0 +1,425 @@
+; A log in many segments, with an index for each closed one (ADR-043).
+(use "event-store"
+  open-store close-store append-events read-history read-events follow-events verify-store)
+(use "test-helpers"
+  with-path event texts kind log-of read-bytes write-bytes names-ending)
+
+; Nothing here needs the disk to be reached, so each trip only lets other fibers run, unless it is
+; told to wait or to fail.
+(define gate (cell nil))
+(define broken (cell false))
+(define persist-file
+  (function (file)
+    (pause)
+    (when (cell-value gate) (let (opened (receive (cell-value gate))) nil))
+    (if (cell-value broken) (error :persist-failed "the disk failed") nil)))
+(define persist-directory (function (path) (pause) nil))
+
+; A disk where no index, or no new segment, can be written.
+(define refused (cell nil))
+(define real-open-file open-file)
+(define open-file
+  (function (path (rest mode))
+    (if (empty? mode)
+      (real-open-file path)
+      (if (and (cell-value refused) (position-of path (cell-value refused)))
+        (error :open-failed "refused")
+        (real-open-file path (first mode))))))
+
+(define settle (function () (each (function (i) (pause)) (range 0 20))))
+
+; Segments that close after two or three of these events.
+(define small (table :segment-size 150))
+(define open-small (function (path) (open-store path small)))
+(define names ["ada" "grace" "café"])
+(define history-of (function (i) (get names (remainder i 3))))
+
+(define add-from
+  (function (store from to)
+    (each (function (i)
+            (let (version (try (append-events store (history-of i) :any [(event (text-of i))])))
+              nil))
+          (range from to))))
+
+(define logs (function (path) (try (names-ending path "log"))))
+(define indexes (function (path) (try (names-ending path "index"))))
+
+; Whether the store has these events and no others, read in every way.
+(define holds
+  (function (store count)
+    (let (all (range 0 count))
+      (assert (= (texts (read-events store 0 1000)) (map text-of all)))
+      (assert (= (map (function (event) (get event :position)) (try (read-events store 0 1000)))
+                 (range 1 (+ count 1))))
+      (each
+        (function (name)
+          (let (events (try (read-history store name 0 1000))
+                expected (filter (function (i) (= (history-of i) name)) all))
+            (assert (= (texts events) (map text-of expected)))
+            (assert (= (map (function (event) (get event :version)) events)
+                       (range 1 (+ (length expected) 1))))
+            (assert (= (map (function (event) (get event :position)) events)
+                       (map (function (i) (+ i 1)) expected)))))
+        names)
+      true)))
+
+; Calls the action with the path of a closed store with this many events.
+(define with-events
+  (function (count action)
+    (with-path
+      (function (path)
+        (let (store (try (open-small path)))
+          (try (add-from store 0 count))
+          (try (close-store store)))
+        (action path)))))
+
+; Opens the store, checks and verifies its events, adds one more, and closes it.
+(define goes-on
+  (function (path count)
+    (let (store (try (open-small path)))
+      (holds store count)
+      (assert (= (verify-store store) nil))
+      (try (add-from store count (+ count 1)))
+      (holds store (+ count 1))
+      (close-store store))))
+
+(define changed
+  (function (bytes at)
+    (buffer (slice bytes 0 at) (remainder (+ (get bytes at) 1) 256) (slice bytes (+ at 1)))))
+
+; --- Many segments ---
+
+(test "reads across segments, before and after opening again"
+  (with-path
+    (function (path)
+      (let (store (try (open-small path)))
+        (try (add-from store 0 20))
+        (holds store 20)
+        (assert (= (texts (read-events store 7 6)) ["7" "8" "9" "10" "11" "12"]))
+        (assert (= (texts (read-history store "ada" 2 3)) ["6" "9" "12"]))
+        (assert (= (read-events store 20 10) []))
+        (try (close-store store)))
+      (assert (> (length (logs path)) 5))
+      (assert (= (length (indexes path)) (- (length (logs path)) 1)))
+      (goes-on path 20))))
+
+(test "names each segment after its first event"
+  (with-events 8
+    (function (path)
+      (let (store (try (open-small path)))
+        (each
+          (function (log)
+            (let (start (number (slice log (- (length log) 24) (- (length log) 4))))
+              (assert (= (get (first (try (read-events store (- start 1) 1))) :position) start))))
+          (take (- (length (logs path)) 1) (logs path)))
+        (close-store store)))))
+
+(test "never splits the events of one call"
+  (with-path
+    (function (path)
+      (let (store (try (open-store path (table :segment-size 1)))
+            many (map (function (i) (event (text-of i))) (range 0 50)))
+        (assert (= (append-events store "ada" 0 many) 50))
+        (assert (= (length (logs path)) 1))
+        (assert (= (append-events store "ada" 50 many) 100))
+        (assert (= (length (logs path)) 2))
+        (assert (= (texts (read-history store "ada" 48 4)) ["48" "49" "0" "1"]))
+        (close-store store)))))
+
+(test "keeps the expected version across segments"
+  (with-events 20
+    (function (path)
+      (let (store (try (open-small path)))
+        (assert (= (kind (append-events store "ada" 6 [(event "never")])) :wrong-version))
+        (assert (= (append-events store "ada" 7 [(event "right")]) 8))
+        (close-store store)))))
+
+; The log of a store that never had segments is only a large first one.
+(test "goes on in new segments with a store of a single log"
+  (with-path
+    (function (path)
+      (let (store (try (open-store path)))
+        (try (add-from store 0 30))
+        (try (close-store store)))
+      (assert (= (length (logs path)) 1))
+      (goes-on path 30)
+      (assert (= (length (logs path)) 2))
+      (assert (= (length (indexes path)) 1)))))
+
+(test "indexes more entries than fit in one chunk"
+  (with-path
+    (function (path)
+      (let (store (try (open-small path))
+            name (function (i) (string "history-" (text-of i))))
+        (each (function (i)
+                (let (version (try (append-events store (name i) 0 [(event (text-of i))]))) nil))
+              (range 0 5))
+        (try (append-events store "many" 0
+               (map (function (i) (event (text-of i))) (range 0 2500))))
+        (try (append-events store "after" 0 [(event "last")]))
+        (try (close-store store)))
+      (let (store (try (open-small path)))
+        (assert (= (texts (read-history store "many" 1999 2)) ["1999" "2000"]))
+        (assert (= (texts (read-history store "many" 2499 5)) ["2499"]))
+        (assert (= (texts (read-events store 2504 5)) ["2499" "last"]))
+        (close-store store)))))
+
+; --- Many fibers ---
+
+(test "gives each event once while segments change"
+  (with-path
+    (function (path)
+      (let (store (try (open-small path))
+            seen (cell [])
+            follower (start follow-events store 0
+                       (function (event)
+                         (set-cell seen (append (cell-value seen) (get event :position)))
+                         nil))
+            verifier (start (function ()
+                              (loop (i 0) (when (< i 20) (try (verify-store store)) (pause)
+                                                         (again (+ i 1))))))
+            write-many (function (name)
+                         (each (function (version)
+                                 (assert (= (append-events store name version [(event "m")])
+                                            (+ version 1))))
+                               (range 0 20)))
+            writers (map (function (i) (start write-many (text-of i))) (range 0 10)))
+        (each wait writers)
+        (assert (= (wait verifier) nil))
+        (loop () (when (< (length (cell-value seen)) 200) (pause) (again)))
+        (cancel follower)
+        (assert (= (cell-value seen) (range 1 201)))
+        (assert (= (length (try (read-history store "7" 0 100))) 20))
+        (close-store store))
+      (let (store (try (open-small path)))
+        (assert (= (length (try (read-events store 0 1000))) 200))
+        (assert (= (length (try (read-history store "7" 0 100))) 20))
+        (assert (= (verify-store store) nil))
+        (close-store store)))))
+
+(test "lets one fiber win when many wait for the next segment"
+  (with-path
+    (function (path)
+      (let (store (try (open-store path (table :segment-size 1))))
+        (try (append-events store "before" 0 [(event "b")]))
+        (let (fibers (map (function (i) (start append-events store "race" 0 [(event "r")]))
+                          (range 0 10))
+              won (reduce (function (won fiber) (if (error? (wait fiber)) won (+ won 1))) 0 fibers))
+          (assert (= won 1)))
+        (assert (= (length (try (read-history store "race" 0 10))) 1))
+        (close-store store)))))
+
+(test "opens the next segment after its writer is cancelled"
+  (with-events 2
+    (function (path)
+      (let (store (try (open-store path (table :segment-size 1)))
+            writer (start append-events store "ada" :any [(event "never")]))
+        (set-cell gate (channel))
+        (settle)
+        (cancel writer)
+        (let (held (cell-value gate)) (set-cell gate nil) (close held))
+        (settle)
+        (try (add-from store 2 3))
+        (holds store 3)
+        (close-store store)))))
+
+(test "refuses who waits for the next segment when the store closes"
+  (with-events 2
+    (function (path)
+      (let (store (try (open-store path (table :segment-size 1)))
+            writer (start append-events store "ada" :any [(event "late")]))
+        (pause)
+        (assert (= (close-store store) nil))
+        (assert (= (kind (wait writer)) :closed)))
+      (goes-on path 2))))
+
+; --- Failures while the segments change ---
+
+(test "goes on after the next segment could not be created"
+  (with-events 2
+    (function (path)
+      (let (store (try (open-store path (table :segment-size 1))))
+        (set-cell refused ".log")
+        (assert (= (kind (append-events store "ada" :any [(event "never")])) :open-failed))
+        (set-cell refused nil)
+        (try (add-from store 2 3))
+        (holds store 3)
+        (close-store store)))))
+
+(test "refuses events after the disk failed in the next segment"
+  (with-events 2
+    (function (path)
+      (let (store (try (open-store path (table :segment-size 1))))
+        (set-cell broken true)
+        (assert (= (kind (append-events store "ada" :any [(event "never")])) :persist-failed))
+        (set-cell broken false)
+        (assert (= (kind (append-events store "ada" :any [(event "never")])) :persist-failed))
+        (holds store 2)
+        (try (close-store store)))
+      (goes-on path 2))))
+
+(test "works without the indexes that could not be written, and writes them later"
+  (with-path
+    (function (path)
+      (let (store (try (open-small path)))
+        (set-cell refused ".index")
+        (try (add-from store 0 20))
+        (settle)
+        (holds store 20)
+        (try (close-store store)))
+      (assert (= (indexes path) []))
+      (let (store (try (open-small path)))
+        (holds store 20)
+        (try (close-store store)))
+      (assert (= (indexes path) []))
+      (set-cell refused nil)
+      (goes-on path 20)
+      (assert (>= (length (indexes path)) (- (length (logs path)) 1))))))
+
+; --- What a loss of power leaves ---
+
+; Where a segment changes: the new log is there with any part of its header, and the index of the
+; one before with any part of its bytes, or not at all.
+(test "opens a store whose last segment has any part of its header"
+  (with-events 9
+    (function (path)
+      (let (last (string path "/00000000000000000010.log")
+            header (cell nil)
+            store (try (open-store path (table :segment-size 1))))
+        (try (append-events store "ada" :any [(event "9")]))
+        (try (close-store store))
+        (set-cell header (slice (try (read-bytes last)) 0 24))
+        (each
+          (function (size)
+            (try (write-bytes last (slice (cell-value header) 0 size)))
+            (let (store (try (open-small path)))
+              (holds store 9)
+              (try (close-store store)))
+            (assert (= (try (read-bytes last)) (cell-value header))))
+          (range 0 25))
+        (goes-on path 9)))))
+
+(define check-index
+  (function (path index bytes)
+    (try (write-bytes index bytes))
+    (let (store (try (open-small path)))
+      (holds store 8)
+      (try (close-store store)))))
+
+(test "makes again an index that is missing, cut short or changed at any byte"
+  (with-events 8
+    (function (path)
+      (let (index (get (indexes path) 1)
+            whole (try (read-bytes index)))
+        (try (delete-file index))
+        (let (store (try (open-small path)))
+          (holds store 8)
+          (try (close-store store)))
+        (assert (= (length (try (read-bytes index))) (length whole)))
+        (each (function (size) (check-index path index (slice whole 0 size)))
+              (range 0 (length whole)))
+        (each (function (at) (check-index path index (changed whole at)))
+              (range 0 (length whole)))
+        (check-index path index (buffer whole 0))
+        (goes-on path 8)))))
+
+(test "does not trust the index of another segment"
+  (with-events 8
+    (function (path)
+      (try (write-bytes (get (indexes path) 1) (try (read-bytes (first (indexes path))))))
+      (goes-on path 8))))
+
+(test "goes on when the indexes disappear while it is open"
+  (with-events 20
+    (function (path)
+      (let (store (try (open-small path)))
+        (try (each delete-file (indexes path)))
+        (holds store 20)
+        (holds store 20)
+        (close-store store)))))
+
+; --- Damage ---
+
+(test "finds any byte changed in a closed segment when it verifies, and changes nothing"
+  (with-events 8
+    (function (path)
+      (let (log (get (logs path) 1)
+            whole (try (read-bytes log)))
+        (each
+          (function (at)
+            (try (write-bytes log (changed whole at)))
+            (let (store (try (open-small path))
+                  outcome (verify-store store))
+              (assert (= (kind outcome) :damaged-log))
+              (assert (= (get (get (error-data outcome) :context) :path) log))
+              (try (close-store store)))
+            (assert (= (try (read-bytes log)) (changed whole at))))
+          (range 0 (length whole)))))))
+
+(test "says that an event is damaged when it is read, and still reads the others"
+  (with-events 20
+    (function (path)
+      (let (log (get (logs path) 1)
+            whole (try (read-bytes log))
+            damaged (- (length whole) 1))
+        (try (write-bytes log (changed whole damaged)))
+        (let (store (try (open-small path))
+              next (get (logs path) 2)
+              count (- (number (slice next (- (length next) 24) (- (length next) 4))) 1)
+              outcome (read-events store 0 100))
+          (assert (= (kind outcome) :damaged-log))
+          (assert (= (get (get (error-data outcome) :context) :path) log))
+          (assert (= (length (try (read-events store 0 (- count 1)))) (- count 1)))
+          (assert (= (length (try (read-events store count 100))) (- 20 count)))
+          (close-store store))))))
+
+(test "refuses a damaged closed segment without its index"
+  (with-events 8
+    (function (path)
+      (let (log (get (logs path) 1)
+            whole (try (read-bytes log))
+            index (get (indexes path) 1))
+        (try (delete-file index))
+        (each
+          (function (at)
+            (try (write-bytes log (changed whole at)))
+            (assert (= (kind (open-small path)) :damaged-log)))
+          (range 0 (length whole)))
+        ; Also when it only lost its end, which is not what a loss of power leaves here.
+        (each
+          (function (size)
+            (try (write-bytes log (slice whole 0 size)))
+            (assert (= (kind (open-small path)) :damaged-log)))
+          (range 0 (length whole)))
+        (assert (= (file-exists? index) false))))))
+
+(test "refuses a store that lost any of its segments"
+  (with-events 8
+    (function (path)
+      (each
+        (function (log)
+          (let (bytes (try (read-bytes log)))
+            (try (delete-file log))
+            (assert (= (kind (open-small path)) :damaged-log))
+            (assert (= (file-exists? log) false))
+            (try (write-bytes log bytes))))
+        (logs path))
+      (goes-on path 8))))
+
+(test "ignores files with other names"
+  (with-events 8
+    (function (path)
+      (each (function (name) (try (write-bytes (string path "/" name) (buffer "other"))))
+            ["notes" "5.log" "1e5.log" "0000000000000000000é.log" "00000000000000000002.log.old"])
+      (goes-on path 8))))
+
+(test "verifies only while the store is open"
+  (with-events 8
+    (function (path)
+      (let (store (try (open-small path)))
+        (assert (= (verify-store store) nil))
+        (try (close-store store))
+        (assert (= (kind (verify-store store)) :closed))))))
+
+(test-fault "refuses a size of segment that is not one" "segments-test.ist"
+  (open-store "never" (table :segment-size 0)))

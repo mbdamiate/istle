@@ -1,8 +1,8 @@
 # Status
 
-**Current phase:** none in progress. P36 Tests in the language is done.
+**Current phase:** none in progress. P37 Event store in segments is done.
 
-**Next step:** choose the next phase with the user, from *Istle Ideas*, and draft it in *Istle Roadmap*. No phase is drafted yet. *More from the event store* now has tests in Istle to grow on, P34 also left *Many fibers on one descriptor*, and P36 left *More from tests*.
+**Next step:** choose the next phase with the user, from *Istle Ideas*, and draft it in *Istle Roadmap*. No phase is drafted yet. *Destructuring* was the runner-up when P37 was chosen: the event store and the `http` plugin have more than a hundred lines that take a table apart with `get`. Segments also open the way to deleting old events, in *More from the event store*.
 
 **Pending decisions:** none
 

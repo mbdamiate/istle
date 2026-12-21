@@ -1,5 +1,8 @@
 ; An event store that 1,000 fibers write to, one event at a time, which is then opened again and
 ; read (ADR-040). Most of the time of writing is the disk.
+;
+; An argument, which make bench does not give, shows how long each part takes. It says how many
+; events each fiber writes: 1000 make a store of a million events, in eight segments (ADR-043).
 
 (use "../../projects/event-store/event-store"
   open-store close-store append-events read-history read-events)
@@ -7,9 +10,9 @@
 (define path (string "/tmp/istle-bench-" (text-of (random-integer 0 1000000000000)) ".store"))
 (define data (buffer "{\"account\":\"account-1\",\"amount\":1200,\"currency\":\"BRL\",\"note\":\"rent\"}"))
 (define histories 1000)
-(define rounds 20)
+(define rounds
+  (if (empty? program-arguments) 20 (try (number (first program-arguments)))))
 
-; Shows how long each part takes when the program gets an argument, which make bench does not give.
 (define timed
   (function (name action)
     (let (start (running-time)
@@ -48,5 +51,5 @@
         (let (events (try (read-events store after 100)))
           (if (empty? events) after (again (+ after (length events)))))))))
 (try (close-store store))
-(try (delete-file (string path "/00000000000000000001.log")))
+(try (each (function (name) (delete-file (string path "/" name))) (try (list-directory path))))
 (try (delete-directory path))

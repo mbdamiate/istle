@@ -1,6 +1,6 @@
 ; What the tests of the event store share.
 (export log-of store-path with-path with-store event texts kind size-of delete-store read-log-bytes
-        write-log-bytes)
+        write-log-bytes read-bytes write-bytes names-ending)
 (use "event-store" open-store close-store)
 
 ; Two runs of the tests can go at the same time in one directory, so each store has a name of its own.
@@ -14,14 +14,27 @@
 (define kind (function (value) (if (error? value) (get (error-data value) :kind) :no-error)))
 (define size-of (function (path) (get (try (file-details (log-of path))) :size)))
 
-(define read-log-bytes (function (path) (read-all (try (open-file (log-of path))))))
-(define write-log-bytes
+(define read-bytes (function (path) (read-all (try (open-file path)))))
+(define write-bytes
   (function (path bytes)
-    (let (file (try (open-file (log-of path) :write)))
+    (let (file (try (open-file path :write)))
       (do (try (write-all file bytes)) (close file)))))
+(define read-log-bytes (function (path) (read-bytes (log-of path))))
+(define write-log-bytes (function (path bytes) (write-bytes (log-of path) bytes)))
+
+; The paths of the files of a store that end in .log or in .index, in order.
+(define names-ending
+  (function (path ending)
+    (map (function (name) (string path "/" name))
+         (filter (function (name) (= (get (split name ".") 1) ending))
+                 (try (list-directory path))))))
 
 (define delete-store
-  (function (path) (do (try (delete-file (log-of path))) (delete-directory path))))
+  (function (path)
+    (do
+      (try (each (function (name) (delete-file (string path "/" name)))
+                 (try (list-directory path))))
+      (delete-directory path))))
 
 ; Gives what the action gives for the path of a new store, which it closes, and deletes the store. A
 ; test that faults leaves its store behind.

@@ -46,6 +46,20 @@ The times vary by a fifth or more from one hour to the next on this machine, so 
 - Much of the time goes to the system: reaching the disk, writing and reading, with one write and two reads for each record. Nothing in the module stands out as worth writing in C.
 - At first, each fiber waited for the disk by itself, and `event-store.ist` took 0.688 s. A profile showed that fibers waiting for the same descriptor walk through each other, so now a single fiber reaches the disk and tells the others.
 
+### In segments
+
+P37 split the log into segments with an index each (ADR-043). `tests/bench/event-store.ist` with 1000 as its argument writes a million events of 131 bytes, in 1,000 histories, which take eight segments. On the same day and machine, opening that store in a new process, as the median of three runs:
+
+| Version | Time to open | Memory |
+| --- | --- | --- |
+| P34, a single log | 5.86 s | 48.5 MB |
+| P37 | 0.58 s | 12.4 MB |
+| P37, making every index again | 6.90 s | not measured |
+
+- Almost all of the 0.58 s goes to reading the last segment, of up to 16 MB. An early program that only loaded entries took 10 ms for eight indexes with 1,000 histories each, 82 ms with 10,000 and 821 ms with 100,000.
+- With 20,000 events, which fit in one segment, writing by 1,000 fibers takes 0.34 s instead of 0.27 s, and reading takes up to a tenth longer: each event is now found through its segment. `event-store.ist` takes 0.71 s instead of 0.63 s, with both versions measured one after the other.
+- Reading a whole store of a million events still takes about 6 µs for each one.
+
 ## What P28 changed
 
 The runtimes of P26, P27 and P28 ran on the same machine, alternating at each run. Each time is the median of fifteen runs. The peak of memory of each program is at most 6% above that after P27.

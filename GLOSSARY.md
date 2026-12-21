@@ -201,6 +201,14 @@ _Avoid_: Revision, sequence number
 The place of an event in the whole event store, counted from 1. In text and **buffers**, it is a place counted in bytes from 0 instead.
 _Avoid_: Offset, index
 
+**Segment**:
+One of the files that the log of an event store is split into. The active one, the last, takes the new events, and the others are closed.
+_Avoid_: Chunk, partition, shard
+
+**Index**:
+What tells an event store where the events of a closed **segment** are. It can always be made again from the segment. For a sequence, it is the place of an element, counted from 0.
+_Avoid_: Catalog
+
 ## Macros
 
 **Macro**:

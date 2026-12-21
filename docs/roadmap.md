@@ -47,6 +47,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P34 Event store | P33, ADR-040 | **Done (2026-12-21)** |
 | P35 Faults and assertions | P34, ADR-041 | **Done (2026-12-21)** |
 | P36 Tests in the language | P35, ADR-042 | **Done (2026-12-21)** |
+| P37 Event store in segments | P36, ADR-043 | **Done (2026-12-21)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -693,6 +694,29 @@ No test cuts the power: they cut and change the file, and replace the function t
 - No program in `make bench` is slower.
 
 Every program takes the same time as before.
+
+## P37 Event store in segments
+
+**Goal:** an event store that opens quickly and takes little memory, however long its log is (ADR-043).
+
+**Scope,** all in `projects/event-store/`:
+
+- The log is split into segments, and each closed one has an index on disk, which is made again when it is missing or damaged.
+- `open-store` takes a `:segment-size`, and `verify-store` reads every event to find damage.
+- A store of P34 opens as it is, and goes on in new segments.
+- `core/`, the plugins and `include/istle.h` do not change, except for defects.
+- Left out: deleting or moving away old events, projections, snapshots, compression, a server and followers on other machines.
+
+**Done when:**
+
+- A store with a single log, as P34 makes, opens and goes on in new segments.
+- A change of segment cut at any point opens with every event that was confirmed.
+- Deleting or damaging any index loses no event and gives no error.
+- Damage in a closed segment is found when its event is read and by `verify-store`.
+- Reading and following go through the segments without missing or repeating an event.
+- Opening a million events takes less than a second.
+
+Opening a million events takes 0.58 s and 12 MB, where it took 5.9 s and 48 MB. Writing with many fibers is about a quarter slower. As in P34, no test cuts the power.
 
 ## Draft phases
 

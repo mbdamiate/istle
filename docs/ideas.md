@@ -518,7 +518,7 @@ A server in the spirit of Redis, with fibers and channels, to measure Istle on a
 
 ### More from the event store
 
-What P34 left out of the event store (ADR-040): several segments, so that old events can be deleted or moved away, an index on disk, so that a large store opens at once, projections and snapshots that the store manages, reading a store that another program has open, following only some histories, events with UUIDs, compression, and a tool that looks at a damaged log and mends it. A server over the *Istle Event Store* would let other programs use it. Later, followers would copy the log of a leader, and Raft would choose the leader and confirm each write on most nodes. It could use *Files mapped in memory*, *Compression*, *Identifiers and fast hashes* and *Fibers across processes*.
+What P34 and P37 left out of the event store (ADR-040, ADR-043): deleting old events or moving them away, one segment at a time, which must say what becomes of the versions of a history that lost its start, projections and snapshots that the store manages, reading a store that another program has open, following only some histories, events with UUIDs, compression, and a tool that looks at a damaged log and mends it. A server over the *Istle Event Store* would let other programs use it. Later, followers would copy the log of a leader, and Raft would choose the leader and confirm each write on most nodes. It could use *Files mapped in memory*, *Compression*, *Identifiers and fast hashes* and *Fibers across processes*.
 
 ### A queue of jobs
 

@@ -905,7 +905,7 @@ A timer could have been a channel of ticks or a resource of its own. An action t
 
 ## ADR-040 — Event store: one log, and events that are on the disk before anybody sees them
 
-**Status:** Accepted
+**Status:** Superseded in part by ADR-043, which replaces opening a store and finding damage before the end of the log, and keeps the rest
 
 **Context.** A program with event sourcing keeps what happened to each entity, in order, instead of its last state. It must know that an event it accepted survives a loss of power, that two fibers did not decide on the same state, and it must hear of new events without missing any. ADR-037, ADR-038 and ADR-039 gave the parts. The format on disk outlives any version of the code, so it is the choice that is hardest to reverse.
 
@@ -987,6 +987,38 @@ A module of tests in Istle would need a process for each test, as nothing in Ist
 - A comparison in `assert` is evaluated by the code of the macro, so a fault in the comparison itself, such as one between a string and a number, points to the `assert`.
 - The two macros call a function, `register-test`, which is a global under `istle test` too. It belongs to the command, and programs do not use it.
 - `core/` and the ABI do not change: the command uses what any embedder has.
+
+## ADR-043 — Event store in segments: indexes that can always be made again
+
+**Status:** Accepted
+
+**Context.** Opening a store of ADR-040 reads its whole log, about six seconds for each million of small events, and its index takes memory for every event. Both grow for as long as the store lives. ADR-040 named the log after the position of its first event so that it could be split later.
+
+**Decision.** The log is split into segments, and each one that is closed has an index on disk. This replaces what ADR-040 says about opening a store, and about damage before the end of the log. Everything else there holds.
+
+- **Segments.** The active segment, the last one, takes the new events. Once it has 16 MB or more, the next append opens another. A record is never split, so a segment can be larger. `(open-store path (table :segment-size bytes))` chooses another size for the segments to come. The format of the log does not change, and a store of ADR-040 is one with a single segment.
+- **Changing segment.** Those that append wait until the active segment is whole on the disk, and then until the next one is there with its header. So only the last segment can end in a record cut short by a loss of power. Damage in any other is always `:damaged-log`.
+- **The log is the truth.** An index only saves reading its segment. One that is missing, damaged or of another version is made again, without an error. It is written after the change of segment, by a fiber that lets others run, and nothing waits for it to reach the disk. If it cannot be written, its places stay in memory and the store goes on.
+- **The index file.** It has the name of its segment, with `.index`. All numbers are big-endian (ADR-038).
+  - The header has 56 bytes: `ISTLEIDX`, the version of the format in 32 bits, now 1, the first position, the count of events and the size of the log in 64 each, the count of histories in 32, the size of the entries in 64 and their CRC-32C in 32, and the CRC-32C of these 52 bytes. It is written last.
+  - An entry for each history comes next: its name, with its size in 16 bits, how many events it had before the segment and how many it has there, in 64 bits each.
+  - Then the place in the log of each event, in 64 bits: first in the order of the log, and once more history by history, in the order of the entries.
+- **Places without a checksum.** A record has a checksum, its position, its history and its version, so a wrong place never gives a wrong event. It makes the store read the segment, and make the index again.
+- **In memory.** For the closed segments, only the entries: which segments a history is in, from which version and how many events. The places are read from the index when events are.
+- **Opening.** The store reads the entries of each index and the whole last segment. It checks that the segments follow each other and have their sizes, and that none is missing, but not the records of the closed ones.
+- **Verifying.** `(verify-store store)` reads every event that is on the disk, lets other fibers run, and gives `nil` or `:damaged-log`. It changes nothing.
+- **The lock** of the store is still that of its first segment.
+
+Checking every record when opening would give up what the indexes gain. A checksum for the places would have to be computed over all of them to read one.
+
+**Consequences.**
+
+- Damage in a closed segment shows only when its events are read or the store is verified. Until then, the store takes new events after it.
+- Opening takes as long as the last segment, and as the count of histories in each of the others. A store whose histories have one or two events each gains little, in time and in memory.
+- Every 16 MB, those that append wait a few more trips to the disk.
+- Making an index again reads its segment without letting other fibers run, for less than a second with the default size.
+- An index takes 16 bytes for each event, besides the entries.
+- The module of P34 knows only the first segment. If it opens a store with more, it appends events with repeated positions there, which this one then refuses as damage. It must not be used on them.
 
 ## Open questions
 

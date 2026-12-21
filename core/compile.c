@@ -203,8 +203,9 @@ static void close_frames(struct builder *builder, uint32_t count) {
 /* Records the definition of the name of the innermost binding at its slot. */
 static void record_binding(struct builder *builder, uint32_t slot, istle_name_kind kind,
                            struct value name, struct position place) {
-    if (builder->recording) {
-        builder->frames[builder->frame_count - 1].bindings[slot]->name =
+    const struct ir_frame *frame = &builder->frames[builder->frame_count - 1];
+    if (builder->recording && slot < frame->count && frame->bindings != NULL) {
+        frame->bindings[slot]->name =
             core_record_definition(builder->context, kind, name, place, core_nil());
     }
 }

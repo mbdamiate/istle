@@ -1,8 +1,8 @@
 # Status
 
-**Current phase:** P44 Names in the editor, on the branch `p44-names-in-the-editor` (ADR-049).
+**Current phase:** none in progress. P44 Names in the editor is done.
 
-**Next step:** report definitions and uses from the check in `core/`, then `names-in-source` in the executable, then definition, completion and hover in the language server.
+**Next step:** choose the next phase with the user, from *Istle Ideas*, and draft it in *Istle Roadmap*. No phase is drafted yet. *Documentation in code* would let hover show what a name does (ADR-049).
 
 **Pending decisions:** none
 

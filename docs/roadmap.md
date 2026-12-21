@@ -54,7 +54,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P41 Grouping and totals | P40 | **Done (2026-12-21)** |
 | P42 Checking programs | P41, ADR-047 | **Done (2026-12-21)** |
 | P43 Language server | P42, ADR-048 | **Done (2026-12-21)** |
-| P44 Names in the editor | P43, ADR-049 | In progress |
+| P44 Names in the editor | P43, ADR-049 | **Done (2026-12-21)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -896,6 +896,8 @@ Only the `istle` executable changed in C, and the machine is the same code. `loo
 - The fuzzer gets the names of changed programs, and that never faults or breaks.
 - `make stress`, `make fuzz` and `make tidy` pass.
 - No program in `make bench` is slower.
+
+The machine is the same code, byte for byte; only the check, the compiler while it checks, `use` while it checks, and the executable changed. In six rounds that alternated the versions, `loop.ist` took 0.127 s where it took 0.123 s, `calls.ist` 0.152 s where it took 0.149 s and `fibers.ist` 0.214 s where it took 0.210 s; the others were within 1.3%. An unused function added to `main`, which only moves the code of the machine, gives the same times, 0.126 s and 0.152 s, so they come from where the code lands in the executable, as in P38 and P42. Completion offers the names that a module exports, so `istle_name` says whether a global of a module is exported, and `names-in-source` whether the source could be read, beyond what was planned.
 
 ## Draft phases
 

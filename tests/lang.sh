@@ -69,11 +69,21 @@ check http-server-invalid-port command-line/http-server-invalid-port.expected \
 
 check copy command-line/copy.expected command-line/copy.ist command-line/copy.ist "$output/copy.txt"
 
-# A store that a second program opens, and a wrong argument, whose store stays in the output directory.
+# istle test, which goes on after a failure and after a file that it cannot run.
+check test-usage command-line/usage.expected test
+check test-option command-line/usage.expected test --option
+check test-passing command-line/passing-test.expected test command-line/passing-test.ist
+check test-failing command-line/failing-test.expected test command-line/failing-test.ist
+check test-files command-line/test-files.expected test does-not-exist.ist \
+    command-line/none-test.ist command-line/faulty-test.ist command-line/repeated-test.ist \
+    command-line/empty-test.ist command-line/name-test.ist command-line/text-test.ist \
+    command-line/passing-test.ist
+check test-as-program command-line/test-as-program.expected command-line/passing-test.ist
+(cd "$output" && echo '(print "a file named test" program-arguments)' >test)
+check test-file-name command-line/test-file-name.expected "$output/test" test
+
+# A store that a second program opens.
 check event-store-programs command-line/event-store.expected command-line/event-store.ist "$istle"
-rm -rf "${output:?}/fault.store"
-check event-store-fault command-line/event-store-fault.expected \
-    command-line/event-store-fault.ist "$output/fault.store"
 
 echo "lang: $count tests, $failures failures"
 [ "$failures" -eq 0 ]

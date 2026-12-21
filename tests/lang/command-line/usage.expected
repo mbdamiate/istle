@@ -1,2 +1,3 @@
 usage: istle [file.ist [argument ...]]
+       istle test file.ist ...
 exit status 2

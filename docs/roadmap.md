@@ -46,6 +46,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P33 Timers and waiting | P32, ADR-039 | **Done (2026-12-21)** |
 | P34 Event store | P33, ADR-040 | **Done (2026-12-21)** |
 | P35 Faults and assertions | P34, ADR-041 | **Done (2026-12-21)** |
+| P36 Tests in the language | P35, ADR-042 | **Done (2026-12-21)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -668,6 +669,30 @@ No test cuts the power: they cut and change the file, and replace the function t
 - No program in `make bench` is slower.
 
 `fibers.ist` is 1% slower, and the others take the same time.
+
+## P36 Tests in the language
+
+**Goal:** tests of code in Istle, written in Istle, where one that fails does not stop the others (ADR-042).
+
+**Scope:**
+
+- `istle test file.ist ...`, with the macros `test` and `test-fault`.
+- `assert` shows the values of a comparison that does not hold.
+- The tests of the event store use them, and live in `projects/event-store/`. Only those that need a second program stay in `tests/lang/`.
+- `tests/docs.sh` runs examples of tests, and *Istle Tutorial* has a chapter on them.
+- `core/` and `include/istle.h` do not change, and the ABI stays at 3.
+- Left out: directories, choosing tests by name, a limit of time and running tests in parallel.
+
+**Done when:**
+
+- A test that fails does not keep the next ones from running, and no test sees the state of another.
+- Each way to fail has a test, and so has each exit status.
+- `assert` evaluates each side of a comparison once.
+- The tests of the event store check what they checked before, on both evaluators.
+- `make stress`, `make fuzz` and `make tidy` pass.
+- No program in `make bench` is slower.
+
+Every program takes the same time as before.
 
 ## Draft phases
 

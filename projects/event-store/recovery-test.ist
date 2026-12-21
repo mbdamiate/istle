@@ -1,0 +1,114 @@
+; An event store opened again after its log was cut short or damaged (ADR-040).
+(use "event-store" open-store close-store append-events read-events)
+(use "test-helpers" with-path event texts kind size-of read-log-bytes write-log-bytes)
+
+; This opens the store hundreds of times, and nothing here depends on the disk being reached.
+(define persist-file (function (file) nil))
+(define persist-directory (function (path) nil))
+
+; A log with three records, the last one with two events, and its sizes after the header and after
+; each record.
+(define made
+  (try
+    (with-path
+      (function (path)
+        (let (store (try (open-store path))
+              empty (size-of path)
+              first (do (try (append-events store "ada" 0 [(event "a1")])) (size-of path))
+              second (do (try (append-events store "grace" 0 [(event "g1")])) (size-of path))
+              third (do (try (append-events store "ada" 1 [(event "a2") (event "a3")]))
+                        (size-of path)))
+          (try (close-store store))
+          [(try (read-log-bytes path)) [empty first second third]])))))
+(define whole (get made 0))
+(define sizes (get made 1))
+
+; Opens the store with these bytes as its log, and gives its events, or the kind of the error.
+(define events-with
+  (function (path bytes)
+    (do
+      (try (write-log-bytes path bytes))
+      (let (store (open-store path))
+        (if (error? store)
+          (kind store)
+          (let (found (texts (read-events store 0 100)))
+            (do (try (close-store store)) found)))))))
+
+; Calls the action with the path of a store that exists.
+(define with-log
+  (function (action)
+    (with-path
+      (function (path)
+        (do (try (close-store (try (open-store path)))) (action path))))))
+
+(define events-in-log
+  (function (bytes) (with-log (function (path) (events-with path bytes)))))
+
+; How many events are whole in the first bytes of the log.
+(define events-in
+  (function (size)
+    (if (>= size (get sizes 3)) 4 (if (>= size (get sizes 2)) 2 (if (>= size (get sizes 1)) 1 0)))))
+
+(test "opens a log cut at any byte with every whole record"
+  (with-log
+    (function (path)
+      (loop (size 0)
+        (when (<= size (length whole))
+          (assert (= (events-with path (slice whole 0 size))
+                     (take (events-in size) ["a1" "g1" "a2" "a3"])))
+          (again (+ size 1)))))))
+
+(test "goes on after the cut, with the versions and positions that were left"
+  (with-log
+    (function (path)
+      (do
+        (try (write-log-bytes path (slice whole 0 (- (length whole) 1))))
+        (let (store (try (open-store path)))
+          (assert (= (size-of path) (get sizes 2)))
+          (assert (= (append-events store "ada" 1 [(event "again")]) 2))
+          (try (close-store store)))
+        (let (store (try (open-store path)))
+          (assert (= (texts (read-events store 0 100)) ["a1" "g1" "again"]))
+          (close-store store))))))
+
+(define changed
+  (function (at)
+    (buffer (slice whole 0 at) (remainder (+ (get whole at) 1) 256) (slice whole (+ at 1)))))
+
+(test "refuses a log with any byte changed before the last record, and leaves it as it was"
+  (with-log
+    (function (path)
+      (loop (at 0)
+        (when (< at (get sizes 2))
+          (let (bytes (changed at))
+            (assert (= (events-with path bytes) :damaged-log))
+            (assert (= (try (read-log-bytes path)) bytes)))
+          (again (+ at 1)))))))
+
+; It cannot be told from a record cut short.
+(test "drops the last record with any byte changed"
+  (with-log
+    (function (path)
+      (loop (at (get sizes 2))
+        (when (< at (length whole))
+          (assert (= (events-with path (changed at)) ["a1" "g1"]))
+          (again (+ at 1)))))))
+
+(define zeros
+  (function (count) (reduce (function (bytes i) (buffer bytes 0)) (buffer) (range 0 count))))
+
+(test "drops what a loss of power can leave at the end"
+  (assert (= (events-in-log (buffer whole (zeros 100))) ["a1" "g1" "a2" "a3"]))
+  (assert (= (events-in-log (buffer whole "IST" 245 "IST" 245)) ["a1" "g1" "a2" "a3"]))
+  (assert (= (events-in-log (zeros (get sizes 0))) [])))
+
+; It is whole, but not the one that comes next.
+(test "refuses a record that repeats"
+  (assert (= (events-in-log (buffer whole (slice whole (get sizes 0) (get sizes 1))))
+             :damaged-log)))
+
+(test "refuses a log of another version"
+  (let (start (buffer (slice whole 0 11) 2 (slice whole 12 20)))
+    (assert (= (events-in-log (buffer start (binary-of [:checksum :unsigned-32]
+                                              (table :checksum (checksum start)))))
+               :unknown-format))))

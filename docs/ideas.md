@@ -384,9 +384,9 @@ Showing where a program spends its time and what it allocates, by function and b
 
 Recording calls and switches between fibers, to see what a concurrent program did.
 
-### Tests in the language
+### More from tests
 
-A way to write tests in Istle, such as a `test` form or a module of tests, with a command that runs the tests of a project and reports what failed. Examples in documents already run in `make test`.
+Finding the files of tests in a directory, choosing tests by name, a limit of time for each test, running them in parallel, and code that runs after a test even when it faults, which P36 left out (ADR-042).
 
 ### Property tests
 

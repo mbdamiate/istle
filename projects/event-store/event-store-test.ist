@@ -1,0 +1,121 @@
+; The functions of the event store, with one fiber (ADR-040).
+(use "event-store"
+  open-store close-store append-events read-history read-events)
+(use "test-helpers" store-path with-path with-store event texts kind delete-store)
+
+; --- Versions ---
+
+(test "gives the version of the history after the events"
+  (with-store store
+    (assert (= (append-events store "ada" 0 [(event "a1") (event "a2")]) 2))
+    (assert (= (append-events store "grace" :any (list (event "g1"))) 1))
+    (assert (= (append-events store "ada" 2 [(event "a3")]) 3))))
+
+(test "refuses another version, and says which one there is"
+  (with-store store
+    (try (append-events store "ada" 0 [(event "a1") (event "a2") (event "a3")]))
+    (let (refused (append-events store "ada" 2 [(event "never")]))
+      (assert (= (kind refused) :wrong-version))
+      (assert (= (get (get (error-data refused) :context) :version) 3)))
+    (assert (= (kind (append-events store "new" 1 [(event "never")])) :wrong-version))
+    (assert (= (texts (read-events store 0 10)) ["a1" "a2" "a3"]))))
+
+(test "only checks the version without events"
+  (with-store store
+    (try (append-events store "ada" 0 [(event "a1") (event "a2") (event "a3")]))
+    (assert (= (append-events store "ada" 3 []) 3))
+    (assert (= (kind (append-events store "ada" 1 [])) :wrong-version))
+    (assert (= (append-events store "new" 0 []) 0))))
+
+; --- Reading ---
+
+(define append-some
+  (function (store)
+    (do
+      (try (append-events store "ada" 0 [(event "a1") (event "a2")]))
+      (try (append-events store "grace" 0 [(event "g1")]))
+      (append-events store "ada" 2 [(event "a3")]))))
+
+(test "reads a history after a version, up to a limit"
+  (with-store store
+    (try (append-some store))
+    (assert (= (texts (read-history store "ada" 0 10)) ["a1" "a2" "a3"]))
+    (assert (= (texts (read-history store "ada" 1 1)) ["a2"]))
+    (assert (= (read-history store "ada" 3 10) []))
+    (assert (= (read-history store "ada" 99 10) []))
+    (assert (= (read-history store "new" 0 10) []))))
+
+(test "reads every history after a position, up to a limit"
+  (with-store store
+    (try (append-some store))
+    (assert (= (texts (read-events store 0 9223372036854775807)) ["a1" "a2" "g1" "a3"]))
+    (assert (= (texts (read-events store 1 2)) ["a2" "g1"]))
+    (assert (= (read-events store 0 0) []))
+    (assert (= (read-events store 4 10) []))))
+
+(test "says where and when each event happened"
+  (with-store store
+    (try (append-some store))
+    (let (last (first (try (read-events store 3 1))))
+      (assert (= (get last :history) "ada"))
+      (assert (= (get last :version) 3))
+      (assert (= (get last :position) 4))
+      (assert (= (get last :type) "noted"))
+      (assert (<= (get last :time) (current-time))))))
+
+(test "keeps any bytes, and names that are not ASCII"
+  (with-store store
+    (try (append-events store "café" 0 [(table :type "é" :data (buffer 0 255 245 "IST"))
+                                        (table :type "" :data (buffer))]))
+    (assert (= (map (function (event) [(get event :type) (get event :data)])
+                    (try (read-history store "café" 0 10)))
+               [["é" (buffer 0 255 245 73 83 84)] ["" (buffer)]]))))
+
+; --- Closing and opening again ---
+
+(test "cannot be open twice"
+  (with-path
+    (function (path)
+      (let (store (try (open-store path)))
+        (assert (= (kind (open-store path)) :already-locked))
+        (close-store store)))))
+
+(test "refuses everything once closed"
+  (with-store store
+    (try (close-store store))
+    (assert (= (close-store store) nil))
+    (assert (= (kind (read-events store 0 1)) :closed))
+    (assert (= (kind (read-history store "ada" 0 1)) :closed))
+    (assert (= (kind (append-events store "ada" :any [])) :closed))))
+
+(test "goes on where it stopped when opened again"
+  (with-path
+    (function (path)
+      (do
+        (let (store (try (open-store path)))
+          (try (append-some store))
+          (try (append-events store "café" 0 [(event "c1") (event "c2")]))
+          (try (close-store store)))
+        (let (store (try (open-store path)))
+          (assert (= (texts (read-history store "ada" 0 10)) ["a1" "a2" "a3"]))
+          (assert (= (length (try (read-events store 0 10))) 6))
+          (assert (= (append-events store "ada" 3 [(event "a4")]) 4))
+          (close-store store))))))
+
+(test "does not create the directory above"
+  (with-path
+    (function (path)
+      (do
+        (try (close-store (try (open-store path))))
+        (assert (= (kind (open-store (string path "/missing/store"))) :not-found))))))
+
+; --- Wrong arguments ---
+
+; A wrong argument is a fault, which says where the program made it. A test that faults cannot
+; delete its store afterwards, so this one does it before, with the file still open.
+(test-fault "refuses data that is not a buffer, and points to the program"
+  "event-store-test.ist:121:5: the :data of an event must be a buffer"
+  (let (path (store-path)
+        store (try (open-store path)))
+    (try (delete-store path))
+    (append-events store "ada" 0 [(table :type "noted" :data "a string")])))

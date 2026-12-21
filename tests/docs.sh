@@ -4,7 +4,7 @@
 # An example is a block marked lisp followed at once, after blank lines only, by a block marked
 # output. Each one runs alone, as a program of its own, in an empty directory, and what it prints is
 # compared with the block of output: stdout, then stderr, then a line with the exit status when it
-# is not zero, as tests/lang.sh does.
+# is not zero, as tests/lang.sh does. A block marked lisp test holds tests, which istle test runs.
 
 set -u
 
@@ -40,7 +40,11 @@ for document in README.md docs/reference.md docs/tutorial.md docs/event-store.md
         state == "after" && /^$/ { next }
         state == "after" && /^```output$/ { state = "output"; text = ""; next }
         state == "after" { state = "" }
-        /^```lisp$/ { state = "code"; code = ""; start = NR; next }
+        /^```lisp( test)?$/ {
+            state = "code"; code = ""; start = NR
+            if ($2 == "test") { printf "" > (directory "/" start ".test") }
+            next
+        }
     ' "$root/$document" || exit 1
     for source in "$output/$name"/*.ist; do
         [ -f "$source" ] || continue
@@ -48,7 +52,11 @@ for document in README.md docs/reference.md docs/tutorial.md docs/event-store.md
         count=$((count + 1))
         work="$output/$name/$line.run"
         mkdir -p "$work"
-        (cd "$work" && "$istle" "$source" >"$work/stdout" 2>"$work/stderr")
+        command=
+        if [ -f "$output/$name/$line.test" ]; then
+            command=test
+        fi
+        (cd "$work" && "$istle" $command "$source" >"$work/stdout" 2>"$work/stderr")
         status=$?
         cat "$work/stdout" "$work/stderr" >"$output/$name/$line.actual"
         if [ "$status" -ne 0 ]; then

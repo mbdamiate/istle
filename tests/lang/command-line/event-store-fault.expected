@@ -1,2 +1,0 @@
-command-line/event-store-fault.ist:5:1: the :data of an event must be a buffer
-exit status 1

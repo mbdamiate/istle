@@ -12,7 +12,7 @@ A block of code followed at once by its output is an example that runs in `make 
 3
 ```
 
-Other blocks of code show a part of a program and do not run.
+Other blocks of code show a part of a program and do not run. Those with tests run with `istle test`.
 
 ## Names
 
@@ -300,11 +300,12 @@ An assertion says what must be true at that point of a program:
 3
 ```
 
-Without the message, a condition that is not met shows its code: `main.ist:3:5: in macro assert: assertion failed: (> people 0)`.
+Without the message, a condition that is not met shows its code, and a comparison also shows the two values: `main.ist:3:5: in macro assert: assertion failed: (> people 0): got -1 and 0`.
 
 - `or`, `and`, `when`, `unless` and `assert` are macros, and the others are functions. `or` and `and` evaluate nothing after the expression that decides.
 - The last expression of `or`, `and`, `when` and `unless` is in tail position.
-- `assert` points to itself, in a module too, and lists the calls that led to it. It cannot be turned off, and evaluates its message only when it fails. It uses `text-of`, of the `text` plugin; the rest of the prelude does not.
+- `assert` points to itself, in a module too, and lists the calls that led to it. It cannot be turned off, and evaluates its message only when it fails. It uses the `text` plugin; the rest of the prelude does not.
+- The comparisons that show their values are `=`, `<`, `>`, `<=` and `>=` with two arguments. Each side is evaluated once.
 - An error counts as true for `or`, `and`, `when` and `unless`, as it does for `if`. Use `try` to propagate it: `(and (try (load path)) 1)`.
 - `map` and `filter` give a sequence of the same type they receive.
 - The functions on sequences stop at the first error that the function they call gives, and give that error.
@@ -1054,6 +1055,51 @@ a
 - Writing to a child that closed its input gives `:write-failed`. The streams of a child are written as `<process-input>`, `<process-output>` and `<process-error>`, and the process as `<process>`.
 - The errors of `start-process` have the kinds `:not-found`, for a program or a directory that does not exist, `:permission-denied`, `:start-failed`, `:invalid-path`, for a program or a directory with a null byte, and `:invalid-argument`, for an argument or a variable with one. A variable whose value is not valid UTF-8 gives `:invalid-text`.
 - A wait learns that the child ended up to 50 ms late.
+
+## Tests
+
+`istle test file.ist ...` runs the tests of one or more files. These two macros exist only there:
+
+| Name | Meaning |
+| --- | --- |
+| `test` | `(test name body...)`: a test, which fails if the body faults or gives an error |
+| `test-fault` | `(test-fault name text body...)`: a test that passes only if the body ends in a fault whose message contains the text |
+
+```lisp test
+(define share
+  (function (total people)
+    (assert (> people 0) "nobody to share with")
+    (quotient total people)))
+
+(test "shares in equal parts"
+  (assert (= (share 12 4) 3))
+  (assert (= (share 13 4) 3)))
+
+(test-fault "refuses to share with nobody" "nobody to share with"
+  (share 12 0))
+```
+
+```output
+2 tests, 0 failures
+```
+
+A test that fails shows its name and why:
+
+```text
+failed: share-test.ist: shares in equal parts
+  share-test.ist:7:3: in macro assert: assertion failed: (= (share 12 4) 4): got 3 and 4
+2 tests, 1 failure
+```
+
+- Each test runs alone, in a file that was just evaluated again for it, so it does not see what another one changed. Keep slow work out of the top level of the file.
+- The test ends when the fibers that it started have ended. A fault in one of them, or an error that nobody received, makes it fail.
+- `exit` is a fault in a test, and `program-arguments` is empty.
+- The names are strings, and two tests of a file with the same name are a fault. A test cannot be inside another, but a function can define tests: `(each (function (n) (test (string "case " (text-of n)) ...)) [1 2 3])`.
+- The text of `test-fault` can be any part of the message as a program shows it, with the place and the calls.
+- A test that faults does not go on to clean up, so its files stay behind.
+- The exit status is 0 when every test passed, 1 when something failed and 2 for a wrong command line. A file that cannot be read or evaluated, or that has no tests, counts as a failure, and the next files still run.
+- A test that never ends stops the command. Ctrl-C ends it.
+- ADR-042 in *Istle ADRs* explains the rest.
 
 ## Plugin functions and values
 

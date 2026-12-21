@@ -1,8 +1,8 @@
 # Status
 
-**Current phase:** none in progress. P33 Timers and waiting is done; its pull request, from the branch `p33-timers-and-waiting`, waits for the merge.
+**Current phase:** none in progress. P33 Timers and waiting is done and merged.
 
-**Next step:** merge it once CI is green, then choose the next phase with the user, from *Istle Ideas* or Windows, and draft it in *Istle Roadmap*. No phase is drafted yet. *An event store* now has everything that it depends on, except UUIDs, if its events use them.
+**Next step:** choose the next phase with the user, from *Istle Ideas* or Windows, and draft it in *Istle Roadmap*. No phase is drafted yet. *An event store* now has everything that it depends on, except UUIDs, if its events use them.
 
 **Pending decisions:**
 

@@ -618,7 +618,7 @@ No test cuts the power: they check that the system is asked, and what happens wh
 - `make stress`, `make fuzz` and `make tidy` pass, the fuzzer with cases for the limits and `receive-any`.
 - `fibers.ist` is not slower in `make bench`.
 
-`fibers.ist` was to be no slower, and is 4% slower, with 3% in a run six times as long. Programs without channels are up to 3% slower too, and the profile shows the time in the machine, which did not change, rather than in the channels.
+`fibers.ist` was to be no slower, and is 4% slower, with 3% in a run six times as long. Programs without channels lost up to 3% as well, but only from where the compiler placed the code: with functions and loops aligned to 64 bytes, they take the same time as before, and `fibers.ist` is still 4% slower.
 
 ## Draft phases
 

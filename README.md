@@ -90,6 +90,22 @@ A program can be split into files. A module exports some of its names and keeps 
 (greet "world")
 ```
 
+`istle test` runs the tests of a file, each one on its own, and shows those that fail:
+
+```lisp test
+; double-test.ist
+(define double (function (x) (* 2 x)))
+(test "doubles" (assert (= (double 4) 8)))
+```
+
+```output
+1 test, 0 failures
+```
+
+```sh
+./build/istle test double-test.ist
+```
+
 With no file, `istle` starts a REPL, where Ctrl-C discards the current input and Ctrl-D leaves:
 
 ```text

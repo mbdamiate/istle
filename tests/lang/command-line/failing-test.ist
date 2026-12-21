@@ -1,0 +1,17 @@
+; Each way that a test can fail (ADR-042). None of them keeps the next one from running.
+(define broken (function () (error :broken "it does not work")))
+
+(test "does not hold"
+  (print "what a test prints shows")
+  (assert (= (+ 1 2) 4)))
+(test "gives an error" (broken))
+(test "propagates an error" (try (broken)) (print "never"))
+(test "discards an error" (broken) nil)
+(test "faults in a fiber" (start (function () (do (sleep 1) (fault "too late")))) nil)
+(test "leaves an error in a fiber" (start broken) nil)
+(test "exits" (exit 0))
+(test "has a test inside" (test "inside" nil))
+(test-fault "does not fault" "expected text" nil)
+(test-fault "faults with another message" "expected text" (fault "another text"))
+(test-fault "gives an error instead" "it does not work" (broken))
+(test "passes" (assert true))

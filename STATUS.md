@@ -1,8 +1,8 @@
 # Status
 
-**Current phase:** none in progress. P35 Faults and assertions is done.
+**Current phase:** none in progress. P36 Tests in the language is done.
 
-**Next step:** choose the next phase with the user, from *Istle Ideas*, and draft it in *Istle Roadmap*. No phase is drafted yet. *Tests in the language* could now use `assert`, and P34 left *Many fibers on one descriptor* and *More from the event store*.
+**Next step:** choose the next phase with the user, from *Istle Ideas*, and draft it in *Istle Roadmap*. No phase is drafted yet. *More from the event store* now has tests in Istle to grow on, P34 also left *Many fibers on one descriptor*, and P36 left *More from tests*.
 
 **Pending decisions:** none
 

@@ -117,6 +117,10 @@ _Avoid_: Error, panic, crash
 **Assertion**:
 A condition that a program states to be true at some point. One that is not is a **fault**.
 
+**Test**:
+A piece of code with a name that checks a program, and passes when it ends without a **fault** or an **error**. Each one runs alone.
+_Avoid_: Case, spec, suite
+
 **Propagate**:
 To return an **error** received from a call to one's own caller, as `try` does.
 _Avoid_: Throw, raise

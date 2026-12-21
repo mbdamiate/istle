@@ -6,7 +6,7 @@ A block of code followed at once by its output is an example that runs in `make 
 
 ## Start
 
-Copy `projects/event-store/` into the project, and bring in the names that the program needs:
+Copy `projects/event-store/` into the project, where only `event-store.ist` is needed and the other files are its tests, and bring in the names that the program needs:
 
 ```lisp
 (use "event-store/event-store" open-store close-store append-events read-history)

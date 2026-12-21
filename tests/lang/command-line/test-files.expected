@@ -1,0 +1,16 @@
+failed: does-not-exist.ist
+  cannot read the file: No such file or directory
+failed: command-line/none-test.ist
+  the file has no tests
+failed: command-line/faulty-test.ist
+  command-line/faulty-test.ist:1:19: undefined name: undefined-name
+failed: command-line/repeated-test.ist
+  command-line/repeated-test.ist:3:1: in macro test: test: the file already has a test with the name: one
+failed: command-line/empty-test.ist
+  command-line/empty-test.ist:1:1: in macro test: uncaught error: (error :invalid-form "test: expected a name and a body")
+failed: command-line/name-test.ist
+  command-line/name-test.ist:1:1: in macro test: test: the name must be a string
+failed: command-line/text-test.ist
+  command-line/text-test.ist:1:1: in macro test-fault: test-fault: the text of the fault must be a string
+13 tests, 7 failures
+exit status 1

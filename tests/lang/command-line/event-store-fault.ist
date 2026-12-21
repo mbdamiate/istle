@@ -1,5 +1,0 @@
-; A wrong argument is a fault, which says where the program made it (ADR-040).
-(use "../../../projects/event-store/event-store" open-store append-events)
-
-(define store (try (open-store (first program-arguments))))
-(append-events store "ada" 0 [(table :type "noted" :data "a string")])

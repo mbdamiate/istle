@@ -946,7 +946,7 @@ A server would let programs in other languages use the store, but can be written
 - **`fault`.** `(fault message)`, a function of the core, ends the program with a fault that has this message, a string. Nothing can intercept it, as any other fault, so it has no kind and no context, which nobody could read.
 - **Where it points.** When a module calls it, the fault points to the innermost call in progress that came from outside that module, and the calls inside the module are left out of the list, as those of plugins are (ADR-018). In a program, or when no such call is in progress, it points to itself. Only modules have an outside: a function of the program that a module calls is still the program.
 - **`:here`.** `(fault message :here)` points to itself and lists every call, for a module that finds a defect of its own.
-- **`assert`.** `(assert condition message)` is a macro of the prelude that faults with `:here` when the condition gives `false`, `nil` or an error. An error counts as true (ADR-014), so an assertion that let it pass would lose it without a word. The message is optional, and defaults to the code of the condition. No option turns assertions off.
+- **`assert`.** `(assert condition message)` is a macro of the prelude that faults with `:here` when the condition gives `false`, `nil` or an error. An error counts as true (ADR-014), so an assertion that let it pass would lose it without a word. The message is optional, and defaults to the code of the condition, followed since ADR-042 by the values that a comparison compared. No option turns assertions off.
 - **Names in text.** The private names of a module (ADR-027) are written without their number, by `print` and `text-of` too, so that the code in an assertion reads as its source does.
 - **Uses.** The event store (ADR-040) and the plugins `dates` and `http` use `fault` where they discarded an error.
 
@@ -959,6 +959,34 @@ Pointing always to the `fault` itself would need no rule, but would show the use
 - Two private names of different modules can look the same when printed, and are still different.
 - `assert` needs `text-of`, of the `text` plugin. An embedder that loads the prelude without it can use everything else.
 - The ABI does not change: code in C already had `istle_fault`.
+
+## ADR-042 — Tests: a command, and a fresh context for each test
+
+**Status:** Accepted
+
+**Context.** ADR-041 gave programs `assert`, but a failed assertion is a fault, which ends the program: a file of assertions stops at the first one that fails, and nothing in Istle can go on after it, or check that a fault happens. The tests of the event store (ADR-040) printed values, for a shell script to compare with a file written by hand.
+
+**Decision.** The `istle` executable runs tests: `istle test file.ist ...`. The word `test` as the first argument is taken; a program in a file with that name runs as `./test`.
+
+- **Writing.** `(test name body...)` and `(test-fault name text body...)` are macros that define a test each. They exist only under `istle test`, so programs have no new names, and a file of tests is not a program.
+- **Isolation.** The file is evaluated once to learn the names of its tests, then once more for each test, in a new context that runs only that one. A fault ends a context, not the command, and no test sees what another did.
+- **Passing.** A test passes when its body ends with any value but an error, and the fibers left end too. An error, a fault, in any fiber, and `exit` make it fail.
+- **Faults.** `test-fault` passes only when the test ends in a fault whose message, as a program would show it, contains the text. The message has the place, so a test can check that a module blames its caller.
+- **Names.** Two tests of a file cannot have the same name, which is a fault. The name and the body are ordinary code, so a function can define tests in a loop.
+- **Output.** Only the failures show, then a line with the counts. The status is 0 when nothing failed, 1 when something did and 2 for a wrong command line. A file that cannot be read, that faults when evaluated or that has no tests is a failure, and the command goes on with the next file.
+- **Values in `assert`.** Without a message, an assertion on `=`, `<`, `>`, `<=` or `>=` with two arguments shows what each one gave: `assertion failed: (= (add 1 2) 4): got 3 and 4`. This holds in every program.
+
+A module of tests in Istle would need a process for each test, as nothing in Istle can intercept a fault, and would not know which `istle` runs it. An `assert-equal` would show the values too, but adds a name that says what `assert` already does.
+
+**Consequences.**
+
+- The top level of a file runs once more than it has tests, so slow work there costs more than in a test.
+- A test that never ends, such as one that leaves a server open, stops the command there.
+- A test that faults does not reach the code that would clean up after it, and files stay behind.
+- What a test prints shows among the failures.
+- A comparison in `assert` is evaluated by the code of the macro, so a fault in the comparison itself, such as one between a string and a number, points to the `assert`.
+- The two macros call a function, `register-test`, which is a global under `istle test` too. It belongs to the command, and programs do not use it.
+- `core/` and the ABI do not change: the command uses what any embedder has.
 
 ## Open questions
 

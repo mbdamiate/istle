@@ -10,7 +10,7 @@ Scope rule: keep it as small as possible and ship something runnable early. The 
 |----------|-------|
 | `STATUS.md` | Work in progress: current phase, next step, blockers. **Read it first in every session.** |
 | `docs/roadmap.md` (*Istle Roadmap*) | Phases, dependencies, done criteria, milestones, and phase status (**Done (date)**). |
-| `docs/adrs.md` (*Istle ADRs*) | Architecture decisions (ADR-001 to ADR-041) and open questions. |
+| `docs/adrs.md` (*Istle ADRs*) | Architecture decisions (ADR-001 to ADR-042) and open questions. |
 | `docs/tech-stack.md` (*Istle Tech Stack*) | Compilers, build tool, sanitizers, test and fuzz tools, with versions. |
 | `docs/reference.md` (*Istle Reference*) | The rules of names (ADR-002), then every special form and built-in function. Its examples run in `make test`. |
 | `docs/tutorial.md` (*Istle Tutorial*) | Teaches the core of the language and how to think in functions, chapter by chapter. Its examples run in `make test`. |
@@ -54,6 +54,7 @@ File names: convention files at the root in capitals (`README.md`, `CLAUDE.md`, 
 - `make bench`: time the benchmarks in `tests/bench/`, as *Istle Benchmarks* describes.
 - `make format-check`: check formatting with clang-format.
 - `make ci-linux-arm64`, `make ci-linux-x86_64`, `make ci-macos-arm64`, `make ci-macos-x86_64`: CI on the commit at `HEAD`, for the system and architecture in the name; Linux runs in the container of `ci/Dockerfile`. `make ci-logs` and `ci/logs.sh` read their logs in `build/ci/`.
+- `./build/istle test file.ist ...`: run the tests of these files, written with `test` and `test-fault` (ADR-042).
 - `./build/istle file.ist [argument ...]`: run a program; `./build/istle` with no file starts the REPL.
 
 The build tool and flags are recorded in *Istle Tech Stack*; change them there first.
@@ -79,5 +80,5 @@ The build tool and flags are recorded in *Istle Tech Stack*; change them there f
 - Plugin API (ADR-010): values are opaque handles; plugins never see internal structs. Each plugin exports one init function that registers its functions and types, and declares the ABI version it was built for. Plugins never touch reference counts: values live until the plugin call returns, and a value kept beyond the call is pinned and later unpinned explicitly.
 - No abbreviations in C names: `length`, `context`, `result`, never `len`, `ctx`, `res`. The exceptions are loop counters (`i`, `j`), the two sides of an operation (`a`, `b`), `argc` and `argv`, and names that come from C, the operating system or a library.
 - Every allocation goes through the core allocator, never raw `malloc` in plugins.
-- Tests: C unit tests in `tests/` named after the file they cover (`tests/reader_test.c`); language-level tests as `.ist` files in `tests/lang/` with their expected output next to them; examples in documents as a block marked `lisp` followed at once by a block marked `output`, which `tests/docs.sh` runs.
+- Tests: C unit tests in `tests/` named after the file they cover (`tests/reader_test.c`); language-level tests as `.ist` files in `tests/lang/` with their expected output next to them; tests of the programs in `projects/<name>/` as files there that end in `-test.ist`, which `istle test` runs; examples in documents as a block marked `lisp`, or `lisp test` for tests, followed at once by a block marked `output`, which `tests/docs.sh` runs.
 - Formatting by clang-format (`.clang-format` at the root); Markdown is formatted by hand.

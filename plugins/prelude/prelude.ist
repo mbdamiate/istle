@@ -29,22 +29,42 @@
     (template (if (unquote condition) nil (do (unquote-splicing body))))))
 
 ; The code holds the functions themselves, so a name of the caller cannot get in the way. An error
-; counts as true, but a condition that gives one was not met either. Only this macro needs text-of,
-; so the prelude loads without the plugin of text.
+; counts as true, but a condition that gives one was not met either. Without a message, a comparison
+; shows the two values that it compared, each evaluated once. Only this macro needs the plugin of
+; text, so the prelude loads without it.
 (define assert
   (macro (condition (rest message))
     (if (empty? (rest message))
       (let (text (if (empty? message)
                    (string "assertion failed: " (text-of condition))
-                   (first message)))
-        (template
-          (let (value (unquote condition))
-            (if (if value ((unquote error?) value) true)
-              ((unquote fault)
-                (if value
-                  ((unquote string) (unquote text) ": got " ((unquote text-of) value))
-                  (unquote text))
-                :here)))))
+                   (first message))
+            name (if (= (type-of condition) :list)
+                   (if (= (length condition) 3) (first condition)))
+            comparison (or (= name (quote =)) (= name (quote <)) (= name (quote >))
+                           (= name (quote <=)) (= name (quote >=)))
+            ; As in source code, so that a string has its quotes.
+            show (function (value)
+                   (let (text (text-of [value])) (slice text 1 (- (length text) 1)))))
+        (if (and (empty? message) comparison)
+          (template
+            (let (a (unquote (first (rest condition)))
+                  b (unquote (first (rest (rest condition))))
+                  value ((unquote name) a b))
+              (if (if value ((unquote error?) value) true)
+                ((unquote fault)
+                  (if value
+                    ((unquote string) (unquote text) ": got " ((unquote text-of) value))
+                    ((unquote string) (unquote text) ": got " ((unquote show) a)
+                                      " and " ((unquote show) b)))
+                  :here))))
+          (template
+            (let (value (unquote condition))
+              (if (if value ((unquote error?) value) true)
+                ((unquote fault)
+                  (if value
+                    ((unquote string) (unquote text) ": got " ((unquote text-of) value))
+                    (unquote text))
+                  :here))))))
       (error :invalid-form "assert: expected a condition and at most one message"))))
 
 (define not (function (value) (if value false true)))

@@ -1,6 +1,6 @@
 # Istle Tutorial
 
-This tutorial teaches the core of Istle, from the first program to a complete one. Part 1 presents the language. Part 2 teaches how to think in functions, and is written for people who come from object-oriented and procedural languages. Part 3 goes on to macros, modules and fibers. Each chapter builds on the ones before it.
+This tutorial teaches the core of Istle, from the first program to a complete one. Part 1 presents the language. Part 2 teaches how to think in functions, and is written for people who come from object-oriented and procedural languages. Part 3 goes on to macros, modules, tests and fibers. Each chapter builds on the ones before it.
 
 Almost everything here belongs to the core. The rest is the little that makes it useful: `print`, and a few functions on sequences and text. *Istle Reference* describes every name in full.
 
@@ -32,8 +32,9 @@ A block of code followed at once by its output is an example that runs in `make 
 
 - [17. Macros](#17-macros)
 - [18. Modules](#18-modules)
-- [19. Fibers and channels](#19-fibers-and-channels)
-- [20. A complete program](#20-a-complete-program)
+- [19. Tests](#19-tests)
+- [20. Fibers and channels](#20-fibers-and-channels)
+- [21. A complete program](#21-a-complete-program)
 
 ## Part 1: The language
 
@@ -1136,11 +1137,11 @@ Sometimes passing the state along is not practical, as with a counter that dista
 3 1
 ```
 
-A cell in a closure is an object with a private field, and it brings back what objects bring: `next-ticket` gives a different answer each time. Use few, and near the edges. If you reach for a cell inside a calculation, there is almost always an accumulator that does the same. Chapter 19 shows another place for state that many use: a fiber that owns it.
+A cell in a closure is an object with a private field, and it brings back what objects bring: `next-ticket` gives a different answer each time. Use few, and near the edges. If you reach for a cell inside a calculation, there is almost always an accumulator that does the same. Chapter 20 shows another place for state that many use: a fiber that owns it.
 
 #### Keep the edges thin
 
-A useful rule for the whole program: read at the start, calculate in the middle, write at the end. The middle is made of pure functions, those that only turn arguments into a result. It is the larger part, and the easy one to test. The edges, which read files and print, have as few decisions as possible. Chapter 20 is built this way.
+A useful rule for the whole program: read at the start, calculate in the middle, write at the end. The middle is made of pure functions, those that only turn arguments into a result. It is the larger part, and the easy one to test. The edges, which read files and print, have as few decisions as possible. Chapter 21 is built this way.
 
 ## Part 3: Going further
 
@@ -1266,7 +1267,58 @@ That program prints `50`. The names come in without a prefix. A module runs once
 
 A good module holds one kind of data and the functions that work on it, and exports as few names as it can.
 
-### 19. Fibers and channels
+### 19. Tests
+
+A pure function is easy to test: call it, and say what it must give. `assert` says it, and `test` gives it a name. Tests go in a file of their own, such as `deposit-test.ist`, which would bring in with `use` what it tests. This one has it all, so that it runs alone:
+
+```lisp test
+(define deposit
+  (function (balance amount)
+    (if (> amount 0)
+      (+ balance amount)
+      (error :invalid-amount "an amount must be positive"))))
+
+(test "adds the amount to the balance"
+  (assert (= (deposit 100 50) 150)))
+
+(test "refuses an amount that is not positive"
+  (assert (error? (deposit 100 0)))
+  (assert (error? (deposit 100 -5))))
+```
+
+```output
+2 tests, 0 failures
+```
+
+Run it with `./build/istle test deposit-test.ist`. If `deposit` forgot to add, the first test would fail and show both values, and the second would still run:
+
+```text
+failed: deposit-test.ist: adds the amount to the balance
+  deposit-test.ist:8:3: in macro assert: assertion failed: (= (deposit 100 50) 150): got 100 and 150
+2 tests, 1 failure
+```
+
+Each test starts from a file evaluated again, so the order of the tests does not matter, even when they change a cell.
+
+A wrong argument is often a fault, not an error, and a fault ends the program. `test-fault` expects one, with a part of its message:
+
+```lisp test
+(define share
+  (function (total people)
+    (assert (> people 0) "nobody to share with")
+    (quotient total people)))
+
+(test-fault "needs somebody" "nobody to share with"
+  (share 10 0))
+```
+
+```output
+1 test, 0 failures
+```
+
+Test the middle of the program, where the decisions are. If a function is hard to test, it probably touches the world, and chapter 16 says what to do with it.
+
+### 20. Fibers and channels
 
 A fiber is a function that runs alongside the others. `start` creates one and gives it back, and `wait` gives its value once it ends. Fibers take turns on one thread: a fiber runs until it waits, for another fiber or a channel for example, or calls `pause`.
 
@@ -1376,7 +1428,7 @@ final: 150
 :cancelled
 ```
 
-### 20. A complete program
+### 21. A complete program
 
 This program receives the sales of a day as text, one per line, and reports the total of each product, along with the lines that it could not read. In a procedural language it would be one loop, with a table of totals, a list of problems and several `if`s inside. Here it is a few functions that each do one thing:
 

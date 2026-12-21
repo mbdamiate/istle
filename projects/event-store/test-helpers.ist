@@ -1,7 +1,9 @@
 ; What the tests of the event store share.
-(export log-of store-path event texts kind size-of delete-store read-log-bytes write-log-bytes)
+(export log-of store-path with-path with-store event texts kind size-of delete-store read-log-bytes
+        write-log-bytes)
+(use "event-store" open-store close-store)
 
-; Two runs of the tests can go at the same time in this directory, so each has names of its own.
+; Two runs of the tests can go at the same time in one directory, so each store has a name of its own.
 (define store-path
   (function () (string "event-store-" (text-of (random-integer 0 1000000000000)) ".store")))
 
@@ -20,3 +22,23 @@
 
 (define delete-store
   (function (path) (do (try (delete-file (log-of path))) (delete-directory path))))
+
+; Gives what the action gives for the path of a new store, which it closes, and deletes the store. A
+; test that faults leaves its store behind.
+(define with-path
+  (function (action)
+    (let (path (store-path)
+          outcome (action path))
+      (try (delete-store path))
+      outcome)))
+
+; The same for the store itself, already open, which this closes.
+(define with-store
+  (macro (store (rest body))
+    (template
+      (with-path
+        (function (path)
+          (let ((unquote store) (try (open-store path))
+                outcome (do (unquote-splicing body)))
+            (try (close-store (unquote store)))
+            outcome))))))

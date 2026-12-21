@@ -49,8 +49,8 @@ static void test_expansion(void) {
     istle_context *context = istle_context_create(NULL);
     CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
     CHECK(gives(context, "t", "(expand (quote (or a (or b value))))",
-                "(let (value.2 a) (if value.2 value.2 "
-                "(let (value.3 b) (if value.3 value.3 value))))"));
+                "(let (value.7 a) (if value.7 value.7 "
+                "(let (value.8 b) (if value.8 value.8 value))))"));
     istle_context_destroy(context);
 }
 
@@ -68,7 +68,7 @@ static void test_assert(void) {
     CHECK(gives(context, "t", "[(assert true) (assert 0) (assert (= 1 1) (first 1))]",
                 "[nil nil nil]"));
     CHECK(gives(context, "t", "(assert (= 1\n 2))",
-                "t:1:1: in macro assert: assertion failed: (= 1 2)"));
+                "t:1:1: in macro assert: assertion failed: (= 1 2): got 1 and 2"));
     CHECK(gives(context, "t", "[(assert nil)]", "t:1:2: in macro assert: assertion failed: nil"));
     CHECK(gives(context, "t", "(assert false (string \"a\" \"b\"))", "t:1:1: in macro assert: ab"));
     /* An error is not what the condition asked for, unless it asks for one. */
@@ -84,7 +84,31 @@ static void test_assert(void) {
                 "(cell-value c)",
                 "1"));
     CHECK(gives(context, "t", "(let (fault 1 value 2 error? 3 string 4) (assert (= value 3)))",
-                "t:1:42: in macro assert: assertion failed: (= value 3)"));
+                "t:1:42: in macro assert: assertion failed: (= value 3): got 2 and 3"));
+    /* A comparison shows both sides, each evaluated once and in order. */
+    CHECK(gives(context, "t",
+                "(define c (cell [])) (define note (function (n) (do (set-cell c (append "
+                "(cell-value c) n)) n))) [(assert (= (note 1) (note 1))) (assert (< (note 2) "
+                "(note 3))) (assert (> 2 1)) (assert (<= 1 1)) (assert (>= 1 1)) (cell-value c)]",
+                "[nil nil nil nil nil [1 1 2 3]]"));
+    CHECK(gives(context, "t", "(assert (>= (length [1]) (+ 1 1)))",
+                "t:1:1: in macro assert: assertion failed: (>= (length [1]) (+ 1 1)): "
+                "got 1 and 2"));
+    CHECK(gives(context, "t", "(assert (= \"1\" 1))",
+                "t:1:1: in macro assert: assertion failed: (= \"1\" 1): got \"1\" and 1"));
+    CHECK(gives(context, "t", "(assert (= 1 2) \"adding\")", "t:1:1: in macro assert: adding"));
+    CHECK(gives(context, "t", "(let (a 1 b 2) (assert (= b a)))",
+                "t:1:16: in macro assert: assertion failed: (= b a): got 2 and 1"));
+    /* An error on one side is a value to compare. */
+    CHECK(gives(context, "t", "(assert (= (error :a \"b\") 1))",
+                "t:1:1: in macro assert: assertion failed: (= (error :a \"b\") 1): "
+                "got (error :a \"b\") and 1"));
+    /* What is not a comparison of two values is evaluated as it is. */
+    CHECK(gives(context, "t", "(assert (not true))",
+                "t:1:1: in macro assert: assertion failed: (not true)"));
+    CHECK(gives(context, "t", "[(assert [1 2 3]) (assert \"abc\")]", "[nil nil]"));
+    CHECK(gives(context, "t", "(let (= (function (a b) (error :a \"b\"))) (assert (= 1 1)))",
+                "t:1:42: in macro assert: assertion failed: (= 1 1): got (error :a \"b\")"));
     CHECK(gives(context, "t", "(assert)", "t:1:1: assert: expected at least 1 argument, got 0"));
     CHECK(gives(context, "t", "(assert 1 2 3)",
                 "t:1:1: in macro assert: uncaught error: (error :invalid-form "

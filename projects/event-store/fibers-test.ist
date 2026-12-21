@@ -1,0 +1,190 @@
+; Many fibers that use one event store, and a disk that fails (ADR-040).
+(use "event-store"
+  open-store close-store append-events read-history read-events follow-events)
+(use "test-helpers" with-path with-store event texts kind)
+
+; The disk, which can be told to wait, to fail or to be full. The store uses the values of these
+; names.
+(define real-persist-file persist-file)
+(define asked (cell 0))
+(define gate (cell nil))
+(define broken (cell false))
+(define persist-file
+  (function (file)
+    (do
+      (set-cell asked (+ (cell-value asked) 1))
+      (when (cell-value gate) (let (opened (receive (cell-value gate))) nil))
+      (if (cell-value broken) (error :persist-failed "the disk failed") (real-persist-file file)))))
+(define hold-disk (function () (set-cell gate (channel))))
+(define release-disk
+  (function () (let (held (cell-value gate)) (do (set-cell gate nil) (close held)))))
+
+(define real-write-at write-at)
+(define full (cell false))
+(define write-at
+  (function (file position bytes)
+    (if (cell-value full)
+      (do (try (real-write-at file position (slice bytes 0 30)))
+          (error :write-failed "no space left"))
+      (real-write-at file position bytes))))
+
+(define settle (function () (each (function (i) (pause)) (range 0 10))))
+
+; What each fiber gave, errors too, which map would stop at.
+(define wait-all
+  (function (fibers)
+    (loop (left fibers outcomes [])
+      (if (empty? left) outcomes (again (rest left) (append outcomes (wait (first left))))))))
+
+; Adds this many events to the store, in a history of their own.
+(define fill
+  (function (store count)
+    (append-events store "before" 0 (map (function (i) (event (text-of i))) (range 0 count)))))
+
+; --- The expected version ---
+
+(test "lets one fiber win, of many with the same version"
+  (with-store store
+    (let (outcomes
+           (wait-all
+             (map (function (i) (start append-events store "race" 0 [(event (text-of i))]))
+                  (range 0 20))))
+      (assert (= (length (filter error? outcomes)) 19))
+      (assert (= (length (filter (function (value) (= value 1)) outcomes)) 1)))
+    (assert (= (length (try (read-history store "race" 0 100))) 1))))
+
+(define add-retrying
+  (function (store text)
+    (loop (tries 1)
+      (let (version (length (try (read-history store "retry" 0 1000)))
+            outcome (append-events store "retry" version [(event text)]))
+        (if (error? outcome)
+          (if (= (kind outcome) :wrong-version) (again (+ tries 1)) outcome)
+          tries)))))
+
+(test "lets every fiber win when each tries again"
+  (with-store store
+    (let (added (wait-all (map (function (i) (start add-retrying store (text-of i))) (range 0 20))))
+      (assert (= (length (filter error? added)) 0)))
+    (assert (= (sort < (map number (texts (read-history store "retry" 0 100)))) (range 0 20)))))
+
+; --- The disk first ---
+
+(test "shows an event only once it is on the disk, and shares the trips"
+  (with-store store
+    (let (write-many (function ()
+                       (map (function (i) (start append-events store "held" :any [(event "h")]))
+                            (range 0 50))))
+      (set-cell asked 0)
+      (hold-disk)
+      (let (writers (write-many)
+            settled (settle)
+            others (write-many))
+        (settle)
+        (assert (= (read-history store "held" 0 100) []))
+        (release-disk)
+        (each wait writers)
+        (each wait others)))
+    (assert (= (length (try (read-history store "held" 0 100))) 100))
+    (assert (= (cell-value asked) 2))))
+
+(test "keeps the event of a fiber cancelled while it waits"
+  (with-store store
+    (hold-disk)
+    (let (writer (start append-events store "cancelled" 0 [(event "kept")]))
+      (settle)
+      (cancel writer))
+    (let (late (start append-events store "cancelled" 0 [(event "never")]))
+      (settle)
+      (release-disk)
+      (assert (= (kind (wait late)) :wrong-version)))
+    (assert (= (texts (read-history store "cancelled" 0 10)) ["kept"]))))
+
+; --- Followers ---
+
+(test "gives a follower each event once and in order, from the past on, while others write"
+  (with-store store
+    (try (fill store 10))
+    (let (seen (cell [])
+          note (function (event)
+                 (do
+                   (when (= (remainder (get event :position) 7) 0) (pause))
+                   (set-cell seen (append (cell-value seen) (get event :position)))
+                   nil))
+          follower (start follow-events store 5 note)
+          add-many (function (name)
+                     (each (function (i)
+                             (do (try (append-events store name :any [(event "m") (event "n")]))
+                                 nil))
+                           (range 0 60))))
+      (each wait (map (function (i) (start add-many (text-of i))) (range 0 5)))
+      (assert (= (length (try (read-events store 0 100000))) 610))
+      (loop () (when (< (length (cell-value seen)) 605) (do (sleep 1) (again))))
+      (cancel follower)
+      (assert (= (cell-value seen) (range 6 611))))))
+
+(test "stops following at the first error of the action"
+  (with-store store
+    (try (fill store 1))
+    (assert (= (kind (follow-events store 0 (function (event) (error :enough "enough"))))
+               :enough))))
+
+(test "waits for the events on their way when it closes, and ends the followers"
+  (with-path
+    (function (path)
+      (do
+        (let (store (try (open-store path))
+              follower (start follow-events store 0 (function (event) nil)))
+          (hold-disk)
+          (let (writer (start append-events store "closing" 0 [(event "in time")])
+                settled (settle)
+                closing (start close-store store))
+            (settle)
+            (assert (= (kind (wait closing 0)) :timed-out))
+            (assert (= (kind (append-events store "closing" :any [(event "too late")])) :closed))
+            (release-disk)
+            (assert (= (wait closing) nil))
+            (assert (= (wait writer) 1))
+            (assert (= (kind (wait follower)) :closed))))
+        (let (store (try (open-store path)))
+          (assert (= (texts (read-history store "closing" 0 10)) ["in time"]))
+          (close-store store))))))
+
+; --- A disk that fails ---
+
+(test "refuses events after the disk failed, until it is opened again"
+  (with-path
+    (function (path)
+      (do
+        (let (store (try (open-store path)))
+          (try (fill store 1))
+          (let (follower (start follow-events store 1 (function (event) nil)))
+            (settle)
+            (set-cell broken true)
+            (assert (= (kind (append-events store "broken" 0 [(event "lost?")])) :persist-failed))
+            (set-cell broken false)
+            (assert (= (kind (append-events store "broken" :any [(event "refused")]))
+                       :persist-failed))
+            (assert (= (kind (wait follower)) :persist-failed)))
+          (assert (= (read-history store "broken" 0 10) []))
+          (assert (= (length (try (read-events store 0 10))) 1))
+          (try (close-store store)))
+        (let (store (try (open-store path)))
+          (assert (= (texts (read-history store "broken" 0 10)) ["lost?"]))
+          (assert (= (append-events store "broken" 1 [(event "works again")]) 2))
+          (close-store store))))))
+
+; The record is taken back, and the next one goes in its place.
+(test "goes on after a disk that was full"
+  (with-path
+    (function (path)
+      (do
+        (let (store (try (open-store path)))
+          (set-cell full true)
+          (assert (= (kind (append-events store "full" 0 [(event "too much")])) :write-failed))
+          (set-cell full false)
+          (assert (= (append-events store "full" 0 [(event "fits")]) 1))
+          (try (close-store store)))
+        (let (store (try (open-store path)))
+          (assert (= (texts (read-history store "full" 0 10)) ["fits"]))
+          (close-store store))))))

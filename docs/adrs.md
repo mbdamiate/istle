@@ -1020,6 +1020,34 @@ Checking every record when opening would give up what the indexes gain. A checks
 - An index takes 16 bytes for each event, besides the entries.
 - The module of P34 knows only the first segment. If it opens a store with more, it appends events with repeated positions there, which this one then refuses as damage. It must not be used on them.
 
+## ADR-044 — Patterns: names for the parts of a value
+
+**Status:** Accepted
+
+**Context.** Code that receives a vector or a table starts by naming its parts, with one `get` for each. The event store and the `http` plugin did it in dozens of places, often through a name such as `head` or `entry` that serves for nothing else. New syntax follows words over punctuation (ADR-002).
+
+**Decision.** Where `let`, `loop`, `function` and `macro` take a name, they also take a pattern, written the way the value is created:
+
+- **Vectors.** `[a b]` names the elements of a list or a vector. `(rest name)`, at the end, names the elements left, in a sequence of the same type.
+- **Tables.** `(table :key name ...)` names the values of keys. A key is a keyword, a string, an integer or a boolean, never an expression.
+- **Nesting.** A pattern can be wherever a name can, inside patterns too, except in `(rest name)`.
+- **What is missing.** A part that the value does not have is `nil`, as `get` gives, and parts that the pattern does not name are ignored. The value itself must be of the right type: anything else, `nil` and errors included, is a fault.
+- **Mistakes.** A pattern without names, or with the same name twice, is a fault when the form runs, and so is a parameter repeated in a pattern of the same function.
+- **Loops.** `again` gives one value for each pattern, which is taken apart again at each turn.
+- **Not in `define`,** which makes one global at a time.
+
+Macro expansion takes the patterns out: the value gets a unique name, and a `let` names each part with a call of an internal function. So the resolution of names, the compiler, the machine and its oracle see only names, and `expand` shows the code without patterns. The names of the internal functions have a dot, which no source can write, so a program that hides `get` does not change what patterns do. Templates (ADR-009) give unique names to the names in their patterns.
+
+A word of its own for tables, as in `(fields status body)`, would be shorter when names and keys are the same, but it would need another rule for the rest of the cases. A value for parts that are missing would be more syntax for what `or` does.
+
+**Consequences.**
+
+- Whoever can create a value can take it apart, with no new words.
+- A vector shorter than its pattern goes on as `nil`. Asking for an exact shape is left to pattern matching.
+- In a pattern, `table` and `rest` are words and not the functions, even where a program gives those names to something else.
+- `(rest name)` copies the elements left of a vector, so a loop that takes one element of a long vector at a time copies it at each turn. On a list it costs nothing.
+- A pattern costs what the `let` with a `get` for each part did.
+
 ## Open questions
 
 - [ ] The language's name. Decided: Istle, after a plant fibre (a nod to cooperative fibers); source files use the .ist extension and C symbols the istle_ prefix.

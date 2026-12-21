@@ -23,7 +23,7 @@
 - Always, when linking too: `-pthread`, for the `networking` and `files` plugins
 - Always when linking: `-lm`, for the rounding functions of the core, which Linux keeps in a library of its own
 - For the `tls` plugin and when linking: the flags of OpenSSL, from `pkg-config openssl`, or else `-I` and `-L` of Homebrew's `openssl`, then `-lssl -lcrypto`
-- `make`: `-O2 -g`
+- `make`: `-O2 -g`, and `-falign-functions=64` for `core/machine.c`: without it, any change elsewhere moves the machine in the executable, and *Istle Benchmarks* saw that make a program up to 9% slower
 - `make test`: `-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -g -O1 -DCORE_ORACLE`, which also builds the tree walker that checks the machine (ADR-033). `make tidy` defines `CORE_ORACLE` too, so that it reads the tree walker as well.
 
 `make test` also builds linenoise with the sanitizers. Both builds silence its warnings with `-w`.

@@ -88,6 +88,10 @@ _Avoid_: Null, none
 
 ## Evaluation
 
+**Pattern**:
+A **vector** or a **table** written where a name would be, whose names stand for the parts of a value.
+_Avoid_: Destructuring form, binding form
+
 **Special form**:
 A form with its own evaluation rule, recognised by its name, such as `if`. It is not a **value**.
 _Avoid_: Keyword, statement

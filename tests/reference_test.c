@@ -83,7 +83,9 @@ static void test_every_global_is_in_the_reference(void) {
     for (size_t i = 0; i < context->bucket_count; i++) {
         for (const struct symbol *symbol = context->buckets[i]; symbol != NULL;
              symbol = symbol->next) {
-            if (!symbol->defined || !symbol->shared || symbol->module != NULL) {
+            /* No program can write a name with a dot, such as those of patterns (ADR-044). */
+            if (!symbol->defined || !symbol->shared || symbol->module != NULL ||
+                strchr(symbol->name, '.') != NULL) {
                 continue;
             }
             count++;

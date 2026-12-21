@@ -1,0 +1,58 @@
+; A vector where a name would be gives names to the elements of a list or a vector.
+(let ([a b] [1 2]) (print a b))
+(let ([a b] (quote (1 2))) (print a b))
+(let ([a b c] [1] [d] [2 3]) (print a b c d))
+(let ([a (rest others)] [1 2 3]) (print a others))
+(let ([a (rest others)] (quote (1 2 3))) (print a others))
+(let ([a b (rest others)] [1]) (print a b others))
+(let ([(rest all)] (quote ())) (print all))
+
+; A table gives names to the values of its keys.
+(define response (table :status 200 "content-type" "text" 1 "one" true "yes" :body nil))
+(let ((table :status status "content-type" type 1 one true yes :missing missing) response)
+  (print status type one yes missing))
+
+; Patterns hold others, and each value sees the names before it.
+(let ([(table :name name :size [width height]) (rest others)]
+        [(table :name "box" :size [3 4]) 5 6]
+      area (* width height)
+      [a] [area])
+  (print name area others a))
+(let (a 1 [a b] [2 a] a (+ a b)) (print a))
+
+; Functions take apart their arguments, along with other parameters.
+(define distance
+  (function ([x1 y1] (table :x x2 :y y2) scale (rest others))
+    [(* scale (+ (- x2 x1) (- y2 y1))) others]))
+(print (distance [1 2] (table :x 4 :y 6) 10 :more))
+(print (map (function ([key value]) (string key "=" value)) [["a" "1"] ["b" "2"]]))
+(print ((function ([a]))  [1]))
+
+; Each turn of a loop takes its value apart again.
+(print (loop ([a b] [0 1] left 10)
+  (if (= left 0) a (again [b (+ a b)] (- left 1)))))
+(print (loop ([x (rest others)] [1 2 3] total 0)
+  (if x (again others (+ total x)) total)))
+(print (loop ([a b] [1 2] c (+ a b) (table :d d) (table :d c) e d) [a b c d e]))
+; The last of two names with the same text is the one that counts.
+(print (loop ([a b] [1 2] a (+ a 10) c a) (if (< c 20) (again [0 b] a (+ c 9)) [a b c])))
+(print (loop (a 1 [a] [(+ a 1)]) a))
+(define functions
+  (loop ([i] [0] all [])
+    (if (< i 3) (again [(+ i 1)] (append all (function () i))) all)))
+(print (map (function (f) (f)) functions))
+
+; A value in a pattern can fail, and a macro takes apart the code it is given.
+(define second-of (function (path) (let ([a b] (try path)) b)))
+(print (second-of [1 2]) (error? (second-of (error :not-found "none"))))
+(define with
+  (macro ([name value] (rest body))
+    (template (let ((unquote name) (unquote value)) (unquote-splicing body)))))
+(print (with (x 5) (+ x 1)) (with ([x y] [1 2]) (+ x y)))
+
+; The names of core functions can be hidden without changing what patterns do.
+(let (get nil first nil table 1 [a] [2] (table :b b) response) (print a b table))
+
+; A module can define names equal to the words of patterns.
+(use "modules/taking" parts-of)
+(print (parts-of [1 2 3] (table :c 4)))

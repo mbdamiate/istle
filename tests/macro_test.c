@@ -3,7 +3,7 @@
 
 #include <string.h>
 
-/* Covers core/expand.c and core/template.c. */
+/* Covers core/expand.c, core/pattern.c and core/template.c. */
 
 #define UNLESS                                                                                     \
     "(define unless (macro (c (rest body)) (template (if (unquote c) nil (do (unquote-splicing "   \
@@ -74,6 +74,67 @@ static void test_expansion(void) {
     CHECK(gives("(define deep (function (n form) (if (= n 0) form (deep (- n 1) (list form)))))"
                 "(expand (deep 100000 1))",
                 "t:1:79: macro expansion is nested too deeply"));
+}
+
+static void test_patterns(void) {
+    CHECK(gives("(expand (quote (let ([a b] v) a)))",
+                "(let (whole.1 v a (take.element whole.1 0) b (take.element whole.1 1)) a)"));
+    CHECK(gives("(expand (quote (function ((table :k a) (rest c)) a)))",
+                "(function (whole.1 (rest c)) (let (a (take.value whole.1 :k)) a))"));
+    /* Parts are names like any other, so they hide macros. */
+    CHECK(gives("(define m (macro () 1)) (let ([m] [(function () 2)]) (m))", "2"));
+    CHECK(gives("(define m (macro ([name value]) (template (let ((unquote name) (unquote value)) "
+                "(unquote name))))) (m (x 3))",
+                "3"));
+    /* Templates give unique names to the parts, and the words of patterns keep their meaning. */
+    CHECK(gives("(define m (macro (body) (template (let ([x (table :k y)] [1 (table :k 2)]) "
+                "[x y (unquote body)])))) (let (x 8 y 9) (m [x y]))",
+                "[1 2 [8 9]]"));
+    CHECK(gives("(define m (macro (v) (template (let (rest 5 table 6 [a (rest b)] (unquote v)) "
+                "[rest table a b])))) (m [1 2])",
+                "[5 6 1 [2]]"));
+    CHECK(gives("(define m (macro (v) (template (let (table 6 (table :k k) (unquote v)) "
+                "[table k])))) (m (table :k 1))",
+                "[6 1]"));
+    CHECK(gives("(define m (macro (names v) (template (let ([(unquote-splicing names)] "
+                "(unquote v)) (list (unquote-splicing names)))))) (m (a b) [1 2])",
+                "(1 2)"));
+    CHECK(gives("(define m (macro (parts v) (template (let ((table (unquote-splicing parts) :c c) "
+                "(unquote v)) [a c])))) (m (:a a) (table :a 1 :c 2))",
+                "[1 2]"));
+    /* What expand gives can call the functions of patterns, which check their arguments. */
+    CHECK(gives("(define call (macro ((rest arguments)) (prepend (first (get (get (expand (quote "
+                "(let ([a] v) a))) 1) 3)) arguments))) (call)",
+                "t:1:119: in macro call: pattern: expected 2 arguments, got 0"));
+}
+
+static void test_faults_in_patterns(void) {
+    CHECK(gives("(let ([a] nil) a)", "t:1:8: pattern: expected a list or a vector, got nil"));
+    CHECK(gives("(let ((table :a a) [1]) a)", "t:1:17: pattern: expected a table, got a vector"));
+    CHECK(gives("(let ([] [1]) 1)", "t:1:1: pattern: expected at least one name"));
+    CHECK(gives("(let ((table) 1) 1)", "t:1:1: pattern: expected at least one name"));
+    CHECK(gives("(let ([a [b a]] [1 [2 3]]) a)", "t:1:1: pattern: repeated name: a"));
+    CHECK(gives("(let ([a 1] [1 2]) a)", "t:1:1: expected a name, got an integer"));
+    CHECK(gives("(let ([if] [1]) 1)", "t:1:1: if is a special form and cannot be redefined"));
+    CHECK(gives("(let ([(rest a) b] [1]) a)",
+                "t:1:1: pattern: (rest name) must be the last element"));
+    CHECK(gives("(let ([(rest [a])] [1]) a)", "t:1:1: expected a name, got a vector"));
+    CHECK(gives("(let ((table a b) 1) b)", "t:1:1: pattern: a key must be a keyword, a string, "
+                                           "an integer or a boolean, got a symbol"));
+    CHECK(gives("(let ((table :a) 1) 1)", "t:1:1: pattern: expected a name after each key"));
+    CHECK(gives("(let ([a]) a)", "t:1:1: let: expected a list of names and values"));
+    CHECK(gives("(loop ([a] [1]) (again 1 2))", "t:1:17: again: expected 1 value, got 2"));
+    CHECK(gives("(function ([a b] a) a)", "t:1:1: function: repeated parameter: a"));
+    CHECK(gives("(function ((rest a) [b]) a)",
+                "t:1:1: function: (rest a) must be the last parameter"));
+    CHECK(gives("(function ([a]) a) ((function ([a]) a))", "t:1:20: expected 1 argument, got 0"));
+    CHECK(gives("(define [a] [1])", "t:1:1: expected a name, got a vector"));
+    /* Code that never runs never faults. */
+    CHECK(gives("(function () (let ([] 1) 1)) (if false (let ([a a] 1) 1) 2)", "2"));
+    CHECK(
+        gives("(define deep (function (n form) (if (= n 0) form (deep (- n 1) [form]))))"
+              "(define m (macro () (template (let ((unquote (deep 100000 (quote a))) 1) 2)))) (m)",
+              "t:1:153: in macro m: pattern is nested too deeply"));
 }
 
 static void test_templates(void) {
@@ -221,6 +282,8 @@ static void test_faults_inside_forms(void) {
 int main(void) {
     RUN(test_definition);
     RUN(test_expansion);
+    RUN(test_patterns);
+    RUN(test_faults_in_patterns);
     RUN(test_templates);
     RUN(test_unique_names);
     RUN(test_positions);

@@ -1,0 +1,7 @@
+; A module with its own table and rest, which are still the words of patterns.
+(define table (function (a) [a]))
+(define rest 0)
+(define parts-of
+  (function ([a (rest b)] (table :c c))
+    (let ([d] (table c)) [a b c d rest])))
+(export parts-of)

@@ -143,20 +143,19 @@
       read-chunked
       (function (connection received limit)
         (loop (received received pieces [] total 0)
-          (let (found (try (read-until connection received line-end head-limit :invalid-http))
-                end (first found)
-                line (slice (get found 1) 0 end)
-                after (slice (get found 1) (+ end 2))
+          (let ([end bytes]
+                  (try (read-until connection received line-end head-limit :invalid-http))
+                line (slice bytes 0 end)
+                after (slice bytes (+ end 2))
                 extension (position-of line (buffer ";"))
                 size (try (parse-natural (trim (if extension (slice line 0 extension) line)) 16)))
             (if (> size (- limit total))
               (error :too-large "the body is too large")
               (if (= size 0)
                 (loop (received after skipped 0)
-                  (let (found (try (read-until connection received line-end head-limit
-                                               :invalid-http))
-                        end (first found)
-                        rest-of (slice (get found 1) (+ end 2)))
+                  (let ([end bytes]
+                          (try (read-until connection received line-end head-limit :invalid-http))
+                        rest-of (slice bytes (+ end 2)))
                     (if (= end 0)
                       [(join pieces (buffer)) rest-of]
                       (if (> (+ skipped end) head-limit)
@@ -189,11 +188,10 @@
       ; Reads the head of a message, and gives the start line, the headers and the bytes left.
       read-head
       (function (connection received)
-        (let (found (try (read-until connection received head-end head-limit :head-too-large))
-              lines (split (slice (get found 1) 0 (first found)) line-end))
-          [(first lines)
-           (try (parse-headers (rest lines)))
-           (slice (get found 1) (+ (first found) 4))]))
+        (let ([end bytes]
+                (try (read-until connection received head-end head-limit :head-too-large))
+              [start-line (rest lines)] (split (slice bytes 0 end) line-end))
+          [start-line (try (parse-headers lines)) (slice bytes (+ end 4))]))
 
       ; The headers of a table as lines of a head, in a buffer.
       encode-headers
@@ -234,9 +232,7 @@
                         (fault (string "serve-http: " message))))
           (if (not (= (type-of response) :table))
             (invalid (string "the handler gave " (text-of (type-of response)) ", not a table"))
-            (let (status (get response :status)
-                  headers (get response :headers)
-                  body (get response :body))
+            (let ((table :status status :headers headers :body body) response)
               (if (not (and (= (type-of status) :integer) (>= status 200) (<= status 599)))
                 (invalid "the :status of a response must be an integer from 200 to 599")
                 (if (not (or (= headers nil)
@@ -253,12 +249,11 @@
 
       ; A response, ready to send. HEAD gives no body, 204 and 304 neither, nor its length.
       encode-response
-      (function (response keep-open without-body)
-        (let (status (get response :status)
-              body (buffer (or (get response :body) ""))
+      (function ((table :status status :headers headers :body body) keep-open without-body)
+        (let (body (buffer (or body ""))
               bodiless (or (= status 204) (= status 304)))
           (buffer "HTTP/1.1 " (text-of status) " " (or (get reasons status) "") "\r\n"
-                  (encode-headers (or (get response :headers) (table)))
+                  (encode-headers (or headers (table)))
                   (if bodiless "" (string "Content-Length: " (text-of (length body)) "\r\n"))
                   (if keep-open "" "Connection: close\r\n")
                   "\r\n"
@@ -273,24 +268,21 @@
       ; Checks the request line, and gives the method, the target and the version.
       parse-request-line
       (function (line)
-        (let (parts (split line space))
+        (let (parts (split line space)
+              [method target version] parts)
           (if (and (= (length parts) 3)
-                   (token? (get parts 0))
-                   (= (get (get parts 1) 0) 47)
-                   (or (= (get parts 2) (buffer "HTTP/1.1")) (= (get parts 2) (buffer "HTTP/1.0"))))
-            [(string (get parts 0)) (try (string (get parts 1))) (string (get parts 2))]
+                   (token? method)
+                   (= (get target 0) 47)
+                   (or (= version (buffer "HTTP/1.1")) (= version (buffer "HTTP/1.0"))))
+            [(string method) (try (string target)) (string version)]
             (error :invalid-http "the request line is not a method, a path and a version"))))
 
       ; Answers one request. Gives the bytes left for the next one, nil when the connection is to
       ; close, or an error.
       serve-one
       (function (connection handler limit received address)
-        (let (head (try (read-head connection received))
-              request-line (try (parse-request-line (get head 0)))
-              method (get request-line 0)
-              target (get request-line 1)
-              version (get request-line 2)
-              headers (get head 1)
+        (let ([request-line headers after-head] (try (read-head connection received))
+              [method target version] (try (parse-request-line request-line))
               size (try (declared-length headers))
               too-large (if (and size (> size limit))
                           (error :too-large "the body is too large")
@@ -302,13 +294,13 @@
               continued (if continue
                           (try (write-all connection (buffer "HTTP/1.1 100 Continue\r\n\r\n")))
                           nil)
-              body (try (read-body connection (get head 2) headers limit false))
+              [body after-body] (try (read-body connection after-head headers limit false))
               question (position-of target "?")
               response (handler (table :method method
                                        :path (if question (slice target 0 question) target)
                                        :query (if question (slice target (+ question 1)) nil)
                                        :headers headers
-                                       :body (get body 0)
+                                       :body body
                                        :address (get address :address)
                                        :port (get address :port)))
               keep-open (and (= version "HTTP/1.1") (not (has-word? headers "connection" "close"))))
@@ -317,7 +309,7 @@
             (do
               (check-response response)
               (try (write-all connection (encode-response response keep-open (= method "HEAD"))))
-              (if keep-open (get body 1) nil)))))
+              (if keep-open after-body nil)))))
 
       ; Answers the requests of a connection until it closes, and gives nil.
       serve-stream
@@ -428,45 +420,38 @@
       ; Checks the status line, and gives the status.
       parse-status-line
       (function (line)
-        (let (parts (split line space))
-          (if (and (>= (length parts) 2)
-                   (= (position-of (get parts 0) (buffer "HTTP/1.")) 0)
-                   (= (length (get parts 1)) 3))
-            (parse-natural (get parts 1) 10)
+        (let ([version status] (split line space))
+          (if (and status
+                   (= (position-of version (buffer "HTTP/1.")) 0)
+                   (= (length status) 3))
+            (parse-natural status 10)
             (error :invalid-http "the status line is not a version and a status"))))
 
       ; Reads the response to a request already sent, skipping those of 1xx.
       read-response
       (function (connection without-body)
         (loop (received (buffer))
-          (let (head (try (read-head connection received))
-                status (try (parse-status-line (get head 0)))
-                headers (get head 1))
+          (let ([status-line headers after-head] (try (read-head connection received))
+                status (try (parse-status-line status-line)))
             (if (< status 200)
-              (again (get head 2))
-              (let (body (if (or without-body (= status 204) (= status 304))
-                           [(buffer) (buffer)]
-                           (try (read-body connection (get head 2) headers no-limit true))))
-                (table :status status :headers headers :body (get body 0)))))))
+              (again after-head)
+              (let ([body] (if (or without-body (= status 204) (= status 304))
+                             [(buffer) (buffer)]
+                             (try (read-body connection after-head headers no-limit true))))
+                (table :status status :headers headers :body body))))))
 
       ; Errors that mean that the response was not valid HTTP.
       malformed (table :head-too-large true :too-large true :invalid-text true :incomplete true
                        :invalid-http true)
 
       request-http
-      (function (request)
-        (let (url (try (parse-url (get request :url)))
-              method (or (get request :method) "GET")
-              limit (get request :limit)
-              bytes (try (encode-request method (get url 2) (get url 3)
-                                         (or (get request :headers) (table))
-                                         (get request :body)))
-              plain (try (if limit
-                           (connect (get url 0) (get url 1) limit)
-                           (connect (get url 0) (get url 1))))
-              connection (try (if (get url 4)
-                                (tls-client plain (get url 0) (table :trust (get request :trust)))
-                                plain))
+      (function ((table :url url :method method :headers headers :body body :limit limit
+                        :trust trust))
+        (let ([host port authority target secure] (try (parse-url url))
+              method (or method "GET")
+              bytes (try (encode-request method authority target (or headers (table)) body))
+              plain (try (if limit (connect host port limit) (connect host port)))
+              connection (try (if secure (tls-client plain host (table :trust trust)) plain))
               sent (write-all connection bytes)
               outcome (if (error? sent) sent (read-response connection (= method "HEAD")))
               closed (close connection))

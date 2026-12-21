@@ -60,6 +60,21 @@ P37 split the log into segments with an index each (ADR-043). `tests/bench/event
 - With 20,000 events, which fit in one segment, writing by 1,000 fibers takes 0.34 s instead of 0.27 s, and reading takes up to a tenth longer: each event is now found through its segment. `event-store.ist` takes 0.71 s instead of 0.63 s, with both versions measured one after the other.
 - Reading a whole store of a million events still takes about 6 µs for each one.
 
+## What P38 changed
+
+P38 took patterns out during macro expansion (ADR-044), without touching the machine. Measured against the runtime of P37 on December 21, 2026, `loop.ist` was still 9% slower and `calls.ist` 5%. The instructions of `core/machine.c` were the same: the new code had only moved them in the executable, and unused functions added to the runtime of P37 changed its times too, by up to 3%.
+
+Aligned to 64 bytes, the machine takes the same time wherever it falls. Each time is the median, of twenty runs or more for these four, with the versions alternating at each run; `calls.ist` and `loop.ist` count processor time:
+
+| Program | P37 | P38 |
+| --- | --- | --- |
+| `calls.ist` | 0.161 s | 0.163 s |
+| `loop.ist` | 0.149 s | 0.149 s |
+| `event-store.ist` | 0.735 s | 0.737 s |
+| `json.ist` | 0.388 s | 0.383 s |
+
+`collections.ist` and `text.ist` take the same time, and `fibers.ist` 0.269 s instead of 0.265 s, as the median of nine runs.
+
 ## What P28 changed
 
 The runtimes of P26, P27 and P28 ran on the same machine, alternating at each run. Each time is the median of fifteen runs. The peak of memory of each program is at most 6% above that after P27.

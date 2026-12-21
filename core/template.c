@@ -57,22 +57,53 @@ static void add_name(struct filling *filling, struct value name) {
         .name = name.as.symbol, .unique = core_unique_symbol(filling->context, name.as.symbol)};
 }
 
+/* A gap that takes several elements stands for keys along with their names. */
+static istle_status add_pattern(struct filling *filling, struct value pattern) {
+    bool is_table = core_is_table_pattern(pattern);
+    if (core_is_rest_pattern(pattern)) {
+        add_name(filling, pattern.as.list->rest->first);
+        return ISTLE_OK;
+    }
+    if (!is_table && pattern.type != ISTLE_VECTOR) {
+        add_name(filling, pattern);
+        return ISTLE_OK;
+    }
+    if (core_enter(filling->context, "template") != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    struct cursor cursor = core_cursor(is_table ? core_list(pattern.as.list->rest) : pattern);
+    struct value part;
+    istle_status status = ISTLE_OK;
+    while (status == ISTLE_OK && core_cursor_next(&cursor, &part)) {
+        bool has_name = core_special(part) != SPECIAL_UNQUOTE_SPLICING &&
+                        (!is_table || core_cursor_next(&cursor, &part));
+        status = has_name ? add_pattern(filling, part) : ISTLE_OK;
+    }
+    filling->context->depth--;
+    return status;
+}
+
 /* A gap that takes several elements stands for names along with their values. */
-static void add_bindings(struct filling *filling, const struct node *bindings) {
+static istle_status add_bindings(struct filling *filling, const struct node *bindings) {
     while (bindings != NULL) {
         if (core_special(bindings->first) != SPECIAL_UNQUOTE_SPLICING) {
-            add_name(filling, bindings->first);
+            if (add_pattern(filling, bindings->first) != ISTLE_OK) {
+                return ISTLE_FAULT;
+            }
             bindings = bindings->rest;
         }
         bindings = bindings == NULL ? NULL : bindings->rest;
     }
+    return ISTLE_OK;
 }
 
-static void add_parameters(struct filling *filling, const struct node *parameters) {
+static istle_status add_parameters(struct filling *filling, const struct node *parameters) {
     for (; parameters != NULL; parameters = parameters->rest) {
-        bool rest = core_is_rest_parameter(filling->context, parameters->first);
-        add_name(filling, rest ? parameters->first.as.list->rest->first : parameters->first);
+        if (add_pattern(filling, parameters->first) != ISTLE_OK) {
+            return ISTLE_FAULT;
+        }
     }
+    return ISTLE_OK;
 }
 
 /* Finds the names that let, loop and function bind in the form, outside gaps and quotes. */
@@ -87,10 +118,14 @@ static istle_status find_names(struct filling *filling, struct value form) {
     if (special != NOT_SPECIAL && form.as.list->rest != NULL &&
         form.as.list->rest->first.type == ISTLE_LIST) {
         struct value names = form.as.list->rest->first;
+        istle_status status = ISTLE_OK;
         if ((special == SPECIAL_LET || special == SPECIAL_LOOP) && !is_gap(names)) {
-            add_bindings(filling, names.as.list);
+            status = add_bindings(filling, names.as.list);
         } else if ((special == SPECIAL_FUNCTION || special == SPECIAL_MACRO) && !is_gap(names)) {
-            add_parameters(filling, names.as.list);
+            status = add_parameters(filling, names.as.list);
+        }
+        if (status != ISTLE_OK) {
+            return ISTLE_FAULT;
         }
     }
     if (core_enter(filling->context, "template") != ISTLE_OK) {

@@ -1085,4 +1085,5 @@ void core_register_builtins(istle_context *context) {
         core_define_native(context, on_handles[i].name, on_handles[i].function);
     }
     core_register_state(context);
+    core_register_patterns(context);
 }

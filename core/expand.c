@@ -254,6 +254,21 @@ static istle_status expand_macro(struct expander *expander, const struct node *c
     return status;
 }
 
+/* Expands a form that binds a list of names, after taking out its patterns (ADR-044). */
+static istle_status expand_binding_form(struct expander *expander, const struct node *call,
+                                        struct node **result) {
+    struct node *simplified = core_simplify_patterns(expander->context, call);
+    if (simplified != NULL) {
+        istle_status status = expand_binding_form(expander, simplified, result);
+        core_release_object(NULL, simplified);
+        return status;
+    }
+    enum special_form special = core_special(core_list((struct node *)call));
+    return special == SPECIAL_LET || special == SPECIAL_LOOP
+               ? expand_let(expander, call, result)
+               : expand_function(expander, call, result);
+}
+
 static istle_status expand_code(struct expander *expander, const struct node *call,
                                 struct node **result) {
     bool has_list = call->rest != NULL && call->rest->first.type == ISTLE_LIST;
@@ -264,14 +279,10 @@ static istle_status expand_code(struct expander *expander, const struct node *ca
         return expand_operands(expander, TEMPLATE, call, result);
     case SPECIAL_FUNCTION:
     case SPECIAL_MACRO:
-        if (has_list) {
-            return expand_function(expander, call, result);
-        }
-        break;
     case SPECIAL_LET:
     case SPECIAL_LOOP:
         if (has_list) {
-            return expand_let(expander, call, result);
+            return expand_binding_form(expander, call, result);
         }
         break;
     case SPECIAL_DEFINE: /* the name is global, as no function or let can hold a define */

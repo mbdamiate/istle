@@ -1,6 +1,6 @@
 # Istle Language Server
 
-A server of the Language Server Protocol for `.ist` files, written in Istle. Editors that speak the protocol show, as code is written, what `istle check` would find: names that are not defined, malformed forms, calls with a wrong count of arguments and the rest that *Istle Reference* lists under Checking. ADR-048 in *Istle ADRs* explains its choices.
+A server of the Language Server Protocol for `.ist` files, written in Istle. Editors that speak the protocol show, as code is written, what `istle check` would find: names that are not defined, malformed forms, calls with a wrong count of arguments and the rest that *Istle Reference* lists under Checking. They also go to where a name is defined, show what a name is when the pointer rests on it, and complete names. ADR-048 and ADR-049 in *Istle ADRs* explain its choices.
 
 ## Running it
 
@@ -56,11 +56,20 @@ Any editor with a client of the protocol can start the same command for files th
 - The document is checked with the path of its `file:` URI as its name, so `use` finds modules next to the file on the disk, as they are saved there. A document whose name ends in `-test.ist` has `test` and `test-fault`.
 - Positions count UTF-16 units, or code points when the editor offers them.
 - The macros of the document run at each check, as under `istle check`.
-- It does not complete names, go to a definition, show documentation or format code; *More from the language server* in *Istle Ideas* holds those.
+- It does not show documentation written in code, format code, find the references of a name or rename it; *Documentation in code* and *More from the language server* in *Istle Ideas* hold those.
+
+## Names
+
+- **Going to a definition** works from a name in the document, or from where it is defined: a parameter, a local name of a `let`, a `loop` or a pattern, a global of the document, or one of a module that it uses, which opens the file of the module. A built-in has no place to go to.
+- **Hover** shows how a name is called, with its parameters when it is a function or a macro, its kind, and where it is defined.
+- **Completion** offers the names that start with what is written before the cursor: the parameters and local names in scope, then the globals of the document and those that the modules it uses export, then the built-ins.
+- A local name is in scope after its place, up to the end of the line of the last element of the form that binds it.
+- While a document cannot be read, as when a list is not closed yet, these use the names of the last text of it that could be read. Its diagnostics still come from the text as it is.
+- A name that a macro writes for the code it makes, rather than taking it from its arguments, has no place of its own.
 
 ## From Istle
 
-The server shows what `check-source` gives, which any program run by `istle` can call, with a table for each finding:
+The server shows what `check-source` and `names-in-source` give, which any program run by `istle` can call. `check-source` gives a table for each finding:
 
 ```lisp
 (each
@@ -72,4 +81,21 @@ The server shows what `check-source` gives, which any program run by `istle` can
 
 ```output
 :problem greet.ist 1 8 undefined name: later
+```
+
+`names-in-source` gives the definitions and the uses of names, which *Istle Reference* describes:
+
+```lisp
+(let (names (names-in-source "greet.ist" "(define greet (function (who) (print who)))"))
+  (each
+    (function (definition)
+      (print (get definition :kind) (get definition :name) (get definition :line)
+             (get definition :column) (get definition :parameters)))
+    (filter (function (definition) (not (= (get definition :kind) :built-in)))
+            (get names :definitions))))
+```
+
+```output
+:function greet 1 9 (who)
+:parameter who 1 26 nil
 ```

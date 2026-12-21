@@ -1,5 +1,5 @@
 ; The language server (ADR-048), and check-source, which it shows.
-(use "language-server" take-message frame-message start-state handle-body diagnostics-of path-of)
+(use "language-server" take-message frame-message start-state handle-body diagnostics-of path-of uri-of)
 
 (define write-file
   (function (path text)
@@ -61,6 +61,84 @@
 (test-fault "refuses a source that is not text" "check-source: the source must be a string or a buffer"
   (check-source "a.ist" 42))
 
+; --- names-in-source ---
+
+(define own-definitions
+  (function (names)
+    (map (function (definition)
+           [(get definition :kind) (get definition :name) (get definition :line) (get definition :column)
+            (get definition :end-line) (get definition :end-column) (get definition :parameters)])
+         (filter (function (definition) (not (= (get definition :kind) :built-in)))
+                 (get names :definitions)))))
+
+; Each use, with the name and the place of its definition, or nil.
+(define uses-of
+  (function (names)
+    (map (function (entry)
+           (let (definition (and (get entry :definition) (get (get names :definitions) (get entry :definition))))
+             [(get entry :name) (get entry :line) (get entry :column)
+              (and definition [(get definition :name) (get definition :line) (get definition :column)])]))
+         (get names :uses))))
+
+(define none?
+  (function (keep? sequence) (empty? (filter keep? sequence))))
+
+(test "gives each definition with its kind, place, end and parameters"
+  (let (names (names-in-source "pair.ist" "(define pair (function (a (rest more)) (let ([b c] a) [b c more])))\n(define m (macro () 1))\n(define n 2)"))
+    (assert (get names :readable))
+    (assert (= (own-definitions names)
+               [[:function "pair" 1 9 nil nil "(a (rest more))"]
+                [:parameter "a" 1 25 1 60 nil]
+                [:parameter "more" 1 33 1 60 nil]
+                [:local "b" 1 47 1 60 nil]
+                [:local "c" 1 49 1 60 nil]
+                [:macro "m" 2 9 nil nil "()"]
+                [:value "n" 3 9 nil nil nil]]))
+    (assert (= (get (first (filter (function (definition) (= (get definition :name) "pair"))
+                                   (get names :definitions)))
+                    :source)
+               "pair.ist"))))
+
+(test "gives the built-ins first, with their parameters"
+  (let (definitions (get (names-in-source "a.ist" "") :definitions)
+        named (function (name) (first (filter (function (definition) (= (get definition :name) name)) definitions))))
+    (assert (none? (function (definition) (not (= (get definition :kind) :built-in))) definitions))
+    (assert (= (get (named "map") :parameters) "(fn sequence)"))
+    (assert (= (get (named "if") :source) nil))
+    (assert (= (get (named "print") :parameters) nil))))
+
+(test "links each use to its definition, and a built-in to none"
+  (let (names (names-in-source "a.ist" "(define f (function (x) (+ x later)))\n(define later 1)\n(f 2)"))
+    (assert (= (uses-of names)
+               [["+" 1 26 nil] ["x" 1 28 ["x" 1 22]] ["later" 1 30 ["later" 2 9]] ["f" 3 2 ["f" 1 9]]]))))
+
+(test "leaves out what macros write, and places what they define at their call"
+  (let (names (names-in-source "a.ist" "(define define-one (macro (name) (template (define (unquote name) 1))))\n(define-one one)\n(print one)"))
+    (assert (= (uses-of names)
+               [["name" 1 61 ["name" 1 28]] ["print" 3 2 nil] ["one" 3 8 ["one" 2 1]]]))))
+
+(test "gives the names of a module that the source uses, with the exported ones"
+  (write-file "helper.ist" "(export greet)\n(define greet (function (who) (print who)))\n(define hidden 1)\n")
+  (let (names (names-in-source "main.ist" "(use \"helper\" greet)\n(greet 1)")
+        helper (filter (function (definition) (= (get definition :source) "helper.ist")) (get names :definitions)))
+    (assert (= (map (function (definition) [(get definition :name) (get definition :exported)]) helper)
+               [["greet" true] ["who" false] ["hidden" false]]))
+    (assert (= (filter (function (entry) (= (get entry 0) "greet")) (uses-of names))
+               [["greet" 1 9 ["greet" 2 9]] ["greet" 1 15 ["greet" 2 9]] ["greet" 2 2 ["greet" 2 9]]]))
+    (assert (= (map (function (entry) (get entry :source))
+                    (filter (function (entry) (= (get entry :name) "greet")) (get names :uses)))
+               ["helper.ist" "main.ist" "main.ist"]))))
+
+(test "gives no names for a source that cannot be read"
+  (assert (= (names-in-source "a.ist" "(print") (table :definitions [] :uses [] :readable false)))
+  (assert (= (get (names-in-source "a.ist" (buffer "(print 1)")) :readable) true)))
+
+(test-fault "refuses a name that is not a string to name" "names-in-source: expected a name and a source"
+  (names-in-source :name "(print 1)"))
+
+(test-fault "refuses a source that is not text to name" "names-in-source: the source must be a string or a buffer"
+  (names-in-source "a.ist" 42))
+
 ; --- Messages ---
 
 (test "takes a message only once it is whole"
@@ -88,6 +166,10 @@
   (assert (= (path-of "file:///a/100%25%zz%") "/a/100%%zz%"))
   (assert (= (path-of "file:///a/%FF.ist") "file:///a/%FF.ist"))
   (assert (= (path-of "untitled:1") "untitled:1")))
+
+(test "gives the URI of a path"
+  (assert (= (uri-of "/home/ada/my code/café.ist") "file:///home/ada/my%20code/caf%c3%a9.ist"))
+  (assert (= (path-of (uri-of "/a/100%.ist")) "/a/100%.ist")))
 
 ; --- Diagnostics ---
 
@@ -146,10 +228,109 @@
   (assert (= (get (first (handle start-state (table :method "exit"))) :exit) 1)))
 
 (test "answers what it does not know only when it is a request"
-  (assert (= (get (get (get (written-of (handle start-state (table :id 2 :method "textDocument/hover"))) 0) :error) :code)
+  (assert (= (get (get (get (written-of (handle start-state (table :id 2 :method "textDocument/formatting"))) 0) :error) :code)
              -32601))
   (assert (= (written-of (handle start-state (table :method "$/cancelRequest"))) [])))
 
 (test "answers a message that is not JSON or not a request"
   (assert (= (get (get (get (written-of (handle-body start-state (buffer "{"))) 0) :error) :code) -32700))
   (assert (= (get (get (get (written-of (handle start-state [1 2])) 0) :error) :code) -32600)))
+
+; --- Names ---
+
+; Relative, so that use finds the modules that the tests write.
+(define document-uri "file://names-a.ist")
+
+(define open-text
+  (function (state text)
+    (first (handle state (table :method "textDocument/didOpen"
+                                :params (table :textDocument (table :uri document-uri :text text)))))))
+
+; The state after a document opens with a text.
+(define opened (function (text) (open-text start-state text)))
+
+; The result of a request at a position of the document.
+(define ask
+  (function (state method line character)
+    (get (get (written-of (handle state (table :id 9 :method method
+                                               :params (table :textDocument (table :uri document-uri)
+                                                              :position (table :line line :character character)))))
+              0)
+         :result)))
+
+(define start-of
+  (function (location)
+    (let (start (get (get location :range) :start)) [(get start :line) (get start :character)])))
+
+(define hover-text
+  (function (state line character)
+    (get (get (ask state "textDocument/hover" line character) :contents) :value)))
+
+(define labels
+  (function (state line character)
+    (map (function (item) (get item :label)) (get (ask state "textDocument/completion" line character) :items))))
+
+(test "offers definitions, hover and completion"
+  (let ([state written] (handle start-state (table :jsonrpc "2.0" :id 1 :method "initialize" :params (table)))
+        capabilities (get (get (get written 0) :result) :capabilities))
+    (assert (= (get capabilities :definitionProvider) true))
+    (assert (= (get capabilities :hoverProvider) true))
+    (assert (= (get capabilities :completionProvider) (table)))))
+
+(test "goes to the definition of a name inside a function, and of a global"
+  (let (state (opened "(define pair (function (a b) [a b]))\n(pair 1 2)"))
+    (assert (= (start-of (ask state "textDocument/definition" 0 30)) [0 24]))
+    (assert (= (start-of (ask state "textDocument/definition" 0 33)) [0 26]))
+    (assert (= (get (ask state "textDocument/definition" 0 30) :uri) document-uri))
+    (assert (= (get (get (ask state "textDocument/definition" 1 3) :range) :end) (table :line 0 :character 12)))
+    ; At a definition, the definition itself; at a built-in or at nothing, none.
+    (assert (= (start-of (ask state "textDocument/definition" 0 9)) [0 8]))
+    (assert (= (ask state "textDocument/definition" 0 2) nil))
+    (assert (= (ask state "textDocument/definition" 1 8) nil))
+    (assert (= (ask state "textDocument/definition" 5 0) nil))))
+
+(test "goes to a definition in a module, in its own file"
+  (write-file "names-helper.ist" "(export greet)\n; é\n(define 😀 1) (define greet (function (who) who))\n")
+  (let (uri "file://names-main.ist"
+        state (first (handle start-state (table :method "textDocument/didOpen"
+                                                :params (table :textDocument (table :uri uri :text "(use \"names-helper\" greet)\n(greet 1)")))))
+        location (get (get (written-of (handle state (table :id 3 :method "textDocument/definition"
+                                                            :params (table :textDocument (table :uri uri)
+                                                                           :position (table :line 1 :character 2)))))
+                           0)
+                      :result))
+    (assert (= (get location :uri) "file://names-helper.ist"))
+    ; The column counts UTF-16 units in the line of the module.
+    (assert (= (start-of location) [2 22]))))
+
+(test "shows the kind, parameters and place of a name"
+  (let (state (opened "(define pair (function (a (rest b)) [a b]))\n(let (n 1) (pair n))"))
+    (assert (= (hover-text state 1 13) "```istle\n(pair a (rest b))\n```\n\nfunction, defined at line 1, column 9"))
+    (assert (= (hover-text state 1 18) "```istle\nn\n```\n\nlocal name, defined at line 2, column 7"))
+    (assert (= (hover-text state 0 38) "```istle\na\n```\n\nparameter, defined at line 1, column 25"))
+    (assert (= (hover-text state 1 2) "```istle\nlet\n```\n\nbuilt-in"))
+    (assert (= (ask state "textDocument/hover" 1 9) nil))))
+
+(test "completes the names in scope, globals, exported names and built-ins"
+  (write-file "names-other.ist" "(export shared-name)\n(define shared-name 1)\n(define secret-name 2)\n")
+  (let (state (opened "(use \"names-other\" shared-name)\n(define sum-all (function (summand) (+ summand su)))\n(print su)"))
+    (assert (= (labels state 1 49) ["summand" "sum-all" "sum"]))
+    (assert (= (labels state 2 9) ["sum-all" "sum"]))
+    (assert (= (labels state 2 8) ["shared-name" "sum-all" "send" "serve-http" "set-cell" "shuffle"
+                                   "sleep" "slice" "sort" "split" "standard-error" "standard-input"
+                                   "standard-output" "start" "start-process" "stop-process" "string"
+                                   "sum"]))))
+
+(test "keeps the names of the last text that could be read"
+  (let (state (opened "(define greet (function () 1))\n(greet)")
+        state (first (handle state (table :method "textDocument/didChange"
+                                          :params (table :textDocument (table :uri document-uri)
+                                                         :contentChanges [(table :text "(define greet (function () 1))\n(gre")])))))
+    (assert (= (start-of (ask state "textDocument/definition" 1 2)) [0 8]))
+    (assert (= (labels state 1 4) ["greet"]))))
+
+(test "counts UTF-16 units, or code points, in the positions of names"
+  (let (text "(let (olá 1 😀 2) [olá 😀])"
+        state (opened text))
+    (assert (= (start-of (ask state "textDocument/definition" 0 23)) [0 12]))
+    (assert (= (start-of (ask state "textDocument/definition" 0 19)) [0 6]))))

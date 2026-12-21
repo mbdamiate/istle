@@ -277,6 +277,9 @@ static void collect_name(istle_context *context, const istle_name *name, void *d
     if (name->parameters != NULL) {
         written += snprintf(line + written, room - (size_t)written, " %s", name->parameters);
     }
+    if (name->exported) {
+        written += snprintf(line + written, room - (size_t)written, " exported");
+    }
     if (name->kind == ISTLE_NAME_USE) {
         size_t definition = name->definition;
         if (definition == 0) {
@@ -416,11 +419,11 @@ static void test_names_of_modules(void) {
     CHECK(names_found(&library, "program.ist", "(use \"geometry\" area)\n(area 2)",
                       "function square geometry.ist:2:9 (x)\n"
                       "parameter x geometry.ist:2:27 to 2:35\n"
-                      "function area geometry.ist:3:9 (side)\n"
+                      "function area geometry.ist:3:9 (side) exported\n"
                       "parameter side geometry.ist:3:25 to 3:39\n"
-                      "function perimeter geometry.ist:4:9 (side)\n"
+                      "function perimeter geometry.ist:4:9 (side) exported\n"
                       "parameter side geometry.ist:4:30 to 4:41\n"
-                      "value scale geometry.ist:5:9\n"
+                      "value scale geometry.ist:5:9 exported\n"
                       "function unused geometry.ist:6:9 ()\n"
                       "use area geometry.ist:1:9 -> area:3:9\n"
                       "use perimeter geometry.ist:1:14 -> perimeter:4:9\n"

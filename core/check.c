@@ -393,7 +393,10 @@ size_t core_record_definition(istle_context *context, istle_name_kind kind, stru
 void core_record_end(istle_context *context, size_t definition, struct position end) {
     struct names *names = names_of(context);
     if (names != NULL && definition != 0) {
-        names->definitions.items[definition - 1].end = end;
+        struct name_record *record = &names->definitions.items[definition - 1];
+        bool before = end.line < record->place.line ||
+                      (end.line == record->place.line && end.column < record->place.column);
+        record->end = before ? record->place : end; /* a form without a body ends at the name */
     }
 }
 
@@ -781,6 +784,21 @@ static void link_uses(struct names *names) {
     istle_free(by_place);
 }
 
+/* Whether the module whose private name a global is exports it. */
+static bool is_exported(const struct name_record *record) {
+    const struct module *module = record->symbol->module;
+    if (module == NULL || record->kind == ISTLE_NAME_PARAMETER ||
+        record->kind == ISTLE_NAME_LOCAL || record->kind == ISTLE_NAME_USE) {
+        return false;
+    }
+    for (size_t i = 0; i < module->name_count; i++) {
+        if (module->names[i].private_name == record->symbol) {
+            return module->names[i].exported;
+        }
+    }
+    return false;
+}
+
 static void report_records(istle_context *context, const struct name_records *records,
                            istle_names_report *report, void *data) {
     for (size_t i = 0; i < records->count; i++) {
@@ -803,6 +821,7 @@ static void report_records(istle_context *context, const struct name_records *re
                               : 0,
             .parameters = record->parameters,
             .definition = record->definition,
+            .exported = is_exported(record),
         };
         report(context, &name, data);
         istle_free(text);

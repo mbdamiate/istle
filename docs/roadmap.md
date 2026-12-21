@@ -879,7 +879,7 @@ Only the `istle` executable changed in C, and the machine is the same code. `loo
 
 **Scope:**
 
-- `istle_check_names` in `include/istle.h` and `core/check.c`, with the compiler: the built-ins, each definition of a global, a parameter or a local name with its place, the end of where each local name is seen and the parameters of each function, and each use of a name with the definition it refers to, in the source and in the modules that it uses.
+- `istle_check_names` in `include/istle.h` and `core/check.c`, with the compiler: the built-ins, each definition of a global, a parameter or a local name with its place, the end of where each local name is seen and the parameters of each function, whether a module exports each global, and each use of a name with the definition it refers to, in the source and in the modules that it uses.
 - `names-in-source` in the `istle` executable: `(names-in-source name source)` gives a table with `:definitions` and `:uses`.
 - The language server answers `textDocument/definition`, `textDocument/completion` and `textDocument/hover`. The hover shows the kind of the name, its parameters and where it is defined, without documentation in code.
 - While a document cannot be read, the server uses the names of the last text of it that could.

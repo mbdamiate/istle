@@ -159,6 +159,7 @@ typedef struct {
     uint32_t end_column;
     const char *parameters; /* of a function or a macro written in Istle, as text; or NULL */
     size_t definition; /* of a use: the definition, counted from 1 in the order reported; or 0 */
+    bool exported;     /* of a global of a module: whether the module exports it */
 } istle_name;
 
 /* Receives each name that istle_check_names reports. */

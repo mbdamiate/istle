@@ -316,7 +316,7 @@ static const char *kind_name(istle_name_kind kind) {
 }
 
 static istle_value definition_value(istle_context *context, const istle_name *name) {
-    istle_value pairs[16] = {
+    istle_value pairs[18] = {
         keyword_value(context, "name"),       text_or_nil(context, name->name),
         keyword_value(context, "kind"),       keyword_value(context, kind_name(name->kind)),
         keyword_value(context, "source"),     text_or_nil(context, name->source),
@@ -325,8 +325,9 @@ static istle_value definition_value(istle_context *context, const istle_name *na
         keyword_value(context, "end-line"),   place_or_nil(context, name->end_line),
         keyword_value(context, "end-column"), place_or_nil(context, name->end_column),
         keyword_value(context, "parameters"), text_or_nil(context, name->parameters),
+        keyword_value(context, "exported"),   istle_boolean(context, name->exported),
     };
-    return istle_table(context, 8, pairs);
+    return istle_table(context, 9, pairs);
 }
 
 static istle_value use_value(istle_context *context, const istle_name *name) {

@@ -1,0 +1,22 @@
+; What the tests of the event store share.
+(export log-of store-path event texts kind size-of delete-store read-log-bytes write-log-bytes)
+
+; Two runs of the tests can go at the same time in this directory, so each has names of its own.
+(define store-path
+  (function () (string "event-store-" (text-of (random-integer 0 1000000000000)) ".store")))
+
+(define log-of (function (path) (string path "/00000000000000000001.log")))
+(define event (function (text) (table :type "noted" :data (buffer text))))
+(define texts
+  (function (events) (map (function (event) (string (get event :data))) (try events))))
+(define kind (function (value) (if (error? value) (get (error-data value) :kind) :no-error)))
+(define size-of (function (path) (get (try (file-details (log-of path))) :size)))
+
+(define read-log-bytes (function (path) (read-all (try (open-file (log-of path))))))
+(define write-log-bytes
+  (function (path bytes)
+    (let (file (try (open-file (log-of path) :write)))
+      (do (try (write-all file bytes)) (close file)))))
+
+(define delete-store
+  (function (path) (do (try (delete-file (log-of path))) (delete-directory path))))

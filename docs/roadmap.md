@@ -44,6 +44,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P31 Binary data | P30, ADR-038 | **Done (2026-12-19)** |
 | P32 Names in full | P31, ADR-002 and ADR-009 revised | **Done (2026-12-20)** |
 | P33 Timers and waiting | P32, ADR-039 | **Done (2026-12-21)** |
+| P34 Event store | P33, ADR-040 | **Done (2026-12-21)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -619,6 +620,29 @@ No test cuts the power: they check that the system is asked, and what happens wh
 - `fibers.ist` is not slower in `make bench`.
 
 `fibers.ist` was to be no slower, and is 4% slower, with 3% in a run six times as long. Programs without channels lost up to 3% as well, but only from where the compiler placed the code: with functions and loops aligned to 64 bytes, they take the same time as before, and `fibers.ist` is still 4% slower.
+
+## P34 Event store
+
+**Goal:** a database of events that a program can trust, as the first large program written in Istle (ADR-040).
+
+**Scope,** all in a module, `projects/event-store/`:
+
+- `open-store`, `close-store`, `append-events`, `read-history`, `read-events` and `follow-events`.
+- *Istle Event Store* teaches how to use it, with examples that run in `make test`.
+- `make bench` has a program that writes, opens and reads a store.
+- `core/`, the plugins and `include/istle.h` do not change, except for defects. What the language lacks goes to *Istle Ideas*.
+- Left out: projections, snapshots, several segments, deleting events, an index on disk, compression, a server, followers on other machines and Raft.
+
+**Done when:**
+
+- A log cut at any byte of its last record opens with every event before it, and goes on receiving events.
+- A byte changed before the last record gives `:damaged-log`, and the file stays as it was.
+- Of many fibers that append to a history with the same expected version, only one succeeds.
+- Fibers that append at once need fewer trips to the disk than calls.
+- A follower that starts from the past receives each event once, in order, while others write.
+- A second program gets `:already-locked`.
+
+No test cuts the power: they cut and change the file, and replace the function that reaches the disk by one that waits or fails.
 
 ## Draft phases
 

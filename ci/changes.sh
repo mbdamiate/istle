@@ -4,11 +4,11 @@
 # shortcut of CI (see docs/tech-stack.md). Prints one word, then the changed files, one per line:
 #
 #   text   only files of plain text, which no test reads: CI runs nothing
-#   docs   also Istle Reference or Istle Tutorial, whose examples run: CI runs only those
+#   docs   also Istle Reference, Istle Tutorial or Istle Event Store, whose examples run: CI runs only those
 #   full   anything else, or no base to compare with: CI runs every step
 text_files="STATUS.md README.md GLOSSARY.md LICENSE docs/roadmap.md docs/adrs.md docs/ideas.md
 docs/benchmarks.md docs/tech-stack.md"
-docs_files="docs/reference.md docs/tutorial.md"
+docs_files="docs/reference.md docs/tutorial.md docs/event-store.md"
 
 base=$(git merge-base HEAD "${CI_BASE:-origin/main}" 2>/dev/null)
 if [ -z "$base" ]; then

@@ -1158,6 +1158,11 @@ The `http` plugin adds these functions, written in Istle over `networking` and `
 | --- | --- |
 | `serve-http` | `(serve-http listener handler options)`: answers the requests of each connection that the listener accepts, with the table that the handler gives for each one, until the listener is closed; then gives `nil`. The options are optional |
 | `request-http` | `(request-http request)`: sends a request, described by a table, and gives the response as a table |
+| `parse-url-path` | `(parse-url-path path)`: a vector with the parts of the path of a URL, decoded |
+| `url-path-of` | `(url-path-of parts)`: the path of a URL with these parts, encoded |
+| `parse-query` | `(parse-query query)`: a table with the names and the values of a query or a form, decoded. When a name repeats, the last value stays |
+| `query-pairs` | `(query-pairs query)`: a vector with each name and value of a query or a form, decoded, in order |
+| `query-of` | `(query-of values)`: the text of a query, encoded, from a table or from pairs of names and values |
 
 This service greets in JSON whoever sends a name, and a client asks it in the same program:
 
@@ -1186,17 +1191,99 @@ hello, Ada
 
 - A request is a table with `:method`, `:path` and `:query`, strings as the request wrote them, without decoding; `:query` is `nil` without `?`. It also has `:headers`, `:body`, a buffer that is empty when there is none, and the `:address` and `:port` of the client.
 - Headers are a table whose names are strings in lower case. A header that repeats has its values joined with `", "`.
-- A response is a table with `:status`, from 200 to 599, and optionally `:headers`, a table of strings, and `:body`, a string or a buffer. The plugin writes `content-length` and `connection` itself, and a response cannot have them, nor `transfer-encoding`. A response to `HEAD` has no body, and those of 204 and 304 have neither a body nor its length.
+- A response is a table with `:status`, from 200 to 599, and optionally `:headers`, a table of strings, and `:body`, a string, a buffer or a stream. The plugin writes `content-length` and `connection` itself, and a response cannot have them, nor `transfer-encoding`. A response to `HEAD` has no body, and those of 204 and 304 have neither a body nor its length.
 - A handler runs in the fiber of its connection, so it can pause. If it gives an error, the client receives 500. A response that is not a table as above is a fault.
 - A connection stays open for the next request, unless the client is on HTTP/1.0 or asked to close it.
 - The plugin answers by itself, and then closes the connection: 400 for a request that is not valid HTTP, 431 for a head larger than 64 KiB and 413 for a body larger than the limit. The limit is 1 MiB, or `(table :body-limit bytes)` in the options.
 - The limit of time of the listener covers each wait for a request. Without one, a connection that stays open waits for as long as the client wants.
-- A request for `request-http` has the `:url`, such as `"http://host:8080/path?query"`, and optionally the `:method`, `"GET"` when left out, `:headers`, `:body` and a `:limit` of time, as `connect` takes. The port is 80 when left out, and an address of IPv6 goes between brackets.
+- A request for `request-http` has the `:url`, such as `"http://host:8080/path?query"`, and optionally the `:method`, `"GET"` when left out, `:headers`, `:body`, a string, a buffer or a stream, and a `:limit` of time, as `connect` takes. The port is 80 when left out, and an address of IPv6 goes between brackets.
 - A URL of `https://` speaks TLS, with port 443 when it is left out, and the request may have `:trust`, as `tls-client` takes.
 - `(table :tls (table :certificate path :key path))` in the options of `serve-http` makes it speak TLS on each connection, as `tls-server` does. A server that cannot read its certificate or its key is a fault, at the first connection; any other failure of TLS closes the connection.
 - The plugin writes `host`, `content-length` and `connection` itself, and the headers of a request cannot have them, nor `transfer-encoding`.
-- A response of `request-http` has the `:status`, the `:headers` and the `:body`, a buffer. A status of 4xx or 5xx is a response like any other.
+- A response of `request-http` has the `:status`, the `:headers`, the `:body`, a buffer, and the `:url` that gave it. A status of 4xx or 5xx is a response like any other.
+- The body of a response goes up to 64 MiB, or up to the `:body-limit` of the request. Beyond it, `request-http` gives an error of the kind `:body-too-large`.
 - `request-http` gives an error of the kind `:invalid-url`, with the `:url` in its context, for a URL that is not of `http://` or `https://`; `:invalid-request` for a method that is not a word, or headers or a body that cannot be sent; and `:invalid-http` for a response that is not valid HTTP. Errors of the connection come from `networking`, and those of TLS from `tls`.
+
+### Paths and queries
+
+`:path` and `:query` are as the request wrote them. These functions give what they mean, and write them from what a program has:
+
+```lisp
+(print (parse-url-path "/authors/Ana%20Mar%C3%ADa/books"))
+(print (url-path-of ["authors" "Ana María" "a/b"]))
+(print (get (parse-query "q=two+words&page=2") "q"))
+(print (query-pairs "tag=a&tag=b"))
+(print (query-of [["q" "two words"] ["page" "2"]]))
+```
+
+```output
+["authors" "Ana María" "books"]
+/authors/Ana%20Mar%C3%ADa/a%2Fb
+two words
+[["tag" "a"] ["tag" "b"]]
+q=two%20words&page=2
+```
+
+- The path is split at each `/` before it is decoded, so a `/` that was encoded stays inside its part. `"/"` has no parts, and `"/a/"` has two, the last one empty.
+- **A part can be `..` or have a `/` in it.** It comes from whoever sent the request, so check it before using it in the name of a file.
+- `parse-url-path`, `parse-query` and `query-pairs` take a string or a buffer, so the last two also read the body of a form sent as `application/x-www-form-urlencoded`. They take `nil`, the `:query` of a request without `?`, as an empty query. A name without `=` has an empty value.
+- What is not valid, such as `%` without two hexadecimal digits or bytes that are not UTF-8, gives an error of the kind `:invalid-url-encoding`.
+- `url-path-of` and `query-of` take strings only, and anything else is a fault. A table gives its pairs in no particular order.
+
+### Bodies as streams
+
+A body that is a stream never has to be whole in memory. This server sends a file and counts what it receives, and both directions go piece by piece:
+
+```lisp
+(define count-bytes
+  (function (stream)
+    (loop (total 0)
+      (let (bytes (try (read stream)))
+        (if bytes (again (+ total (length bytes))) total)))))
+
+(define answer
+  (function (request)
+    (if (= (get request :method) "PUT")
+      (table :status 200 :body (text-of (try (count-bytes (get request :body)))))
+      (table :status 200 :body (try (open-file "notes.txt" :read))))))
+
+(let (file (try (open-file "notes.txt" :write)))
+  (try (write-all file (buffer "a long text")))
+  (close file))
+(define listener (try (listen "127.0.0.1" 0 60000)))
+(define server (start serve-http listener answer (table :stream true)))
+(define url (string "http://127.0.0.1:" (text-of (listening-port listener)) "/"))
+
+(define sent
+  (try (request-http (table :url url :method "PUT" :body (open-file "notes.txt" :read)))))
+(print (string (get sent :body)))
+(define received (try (request-http (table :url url :stream true))))
+(print (try (count-bytes (get received :body))))
+(close (get received :body))
+(close listener)
+(try (delete-file "notes.txt"))
+```
+
+```output
+11
+11
+```
+
+- **Sending.** Any stream that can be read can be the `:body` of a response or of a request. Each piece goes as soon as it is read, in a chunk of its own, so a response can last for as long as its stream does. A client on HTTP/1.0 receives it until the connection closes. The plugin closes the stream in the end, also when it fails or is not read, as for `HEAD`.
+- **When the stream that is sent gives an error,** `request-http` gives that error, and `serve-http` closes the connection without the end of the body, so that the client knows that a part is missing.
+- `request-http` reads the response only after it sent the whole body. A server that answers with the stream it receives, as it comes, needs a client that reads and writes at the same time, or both wait for each other once the body is large.
+- **Receiving.** With `:stream true`, in the options of `serve-http` or in the request for `request-http`, the `:body` is a stream, even when it is empty. There is no limit then, unless `:body-limit` gives one.
+- In a server, the stream is valid until the response was sent. When the handler did not read it to its end, the connection closes after the response, as what was left could be of any size, and a client that is still sending may miss the response.
+- In a client, close the stream when done, which closes the connection.
+- Reading gives an error of the kind `:body-too-large` when the body goes beyond the limit, and `:invalid-http` when it is not valid or ends too early. A handler that gives an error after that answers with 413 or 400, as with whole bodies.
+
+### Redirects
+
+- `request-http` follows redirects only with `:redirects`, the most of them that it may follow. One more gives an error of the kind `:too-many-redirects`. The `:url` of the response says where it came from.
+- 303 goes on with `GET` and without the body, and so do 301 and 302 after `POST`. In any other case the method and the body are the same.
+- The headers `authorization`, `cookie` and `proxy-authorization` do not go to another scheme, host or port.
+- A redirect that cannot be followed is a response like any other: one from `https` to `http`, one without a valid location, and one that needs a stream to be sent again.
+- `:body-limit` and `:redirects` are integers from zero on, and anything else is an error of the kind `:invalid-request`.
 
 ## TLS
 

@@ -1,0 +1,34 @@
+; The functions of the http plugin for paths and queries of URLs.
+
+(define kind-of (function (value) (if (error? value) (get (error-data value) :kind) value)))
+(define show (function (value) (print (text-of (kind-of value)))))
+
+(print "-- paths")
+(each (function (path) (show (parse-url-path path)))
+      ["/a%20b/c" "/" "" "/a/" "a/b" "//" "/a%2Fb/../c" "/%c3%A9" "/a+b?c" (buffer "/x/%7e")])
+(each (function (parts) (print (url-path-of parts)))
+      [["a b" "c"] [] ["a" ""] ["a/b" "%" "é"] (list "a-b_c.d~e" "+&=")])
+
+(print "-- queries")
+(show (query-pairs "q=a+b&page=2&&flag&empty=&=x&a=b=c&q=%2B%26"))
+(show (query-pairs (buffer "name=Ana+Mar%C3%ADa")))
+(show (query-pairs nil))
+(show (query-pairs ""))
+(let ((table "q" q "page" page) (parse-query "q=1&page=2&q=3"))
+  (print q page))
+(show (parse-query nil))
+(print (query-of [["q" "a b"] ["q" "&=+"] ["é" ""]]))
+(print (query-of (table "a b" "c/d")))
+(print (text-of (query-of (table))) (text-of (query-of [])))
+
+(print "-- what is not valid")
+(each (function (text) (do (show (parse-url-path text)) (show (query-pairs text)) (show (parse-query text))))
+      ["/%" "%4" "%zz" "a%2" "%ff" "x=%C3&y=1"])
+(print (get (error-data (parse-url-path "/%g0")) :message))
+(print (get (error-data (parse-url-path "/%ff")) :message))
+
+(print "-- a path and a query come back as they were")
+(define every-byte (string (join (map (function (i) (buffer i)) (range 1 128)) (buffer)) "ação €"))
+(print (= (parse-url-path (url-path-of [every-byte "" every-byte])) [every-byte "" every-byte]))
+(print (= (query-pairs (query-of [[every-byte every-byte] ["" "x"]]))
+          [[every-byte every-byte] ["" "x"]]))

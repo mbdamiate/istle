@@ -621,7 +621,7 @@ A server that gives the program each connection, or a stream for each body, woul
 - A client that sends a request in several pieces holds a fiber, not a thread, while the server waits for it.
 - The functions of the plugin are slower than in C, and they use global names such as `split` and `read-all`, so a program that gives those another value changes the plugin too.
 - A client opens a connection for each request.
-- A stream for each body and decoding paths and queries wait for a need. ADR-029 adds TLS.
+- ADR-029 adds TLS. ADR-058 adds bodies as streams, a limit for the client, redirects and decoding paths and queries.
 
 ## ADR-029 — TLS: OpenSSL, in a plugin of streams over streams
 
@@ -1365,6 +1365,33 @@ Copying through text, writing a value and reading it back, would let lists throu
 - An embedder that links the `isolation` plugin links the six others too.
 - Two contexts can be in the middle of macro expansions on the same C stack, so the deepest use of it is twice the one in *Istle Tech Stack*.
 - It is no stronger than ADR-055: a defect in the core or in a plugin is not contained.
+
+## ADR-058 — More from HTTP: bodies as streams, redirects and URLs
+
+**Status:** Accepted
+
+**Context.** The `http` plugin (ADR-028) held every body whole in memory, and its client had no limit for them. A program could not send a large file, answer little by little, or safely call a server that it does not trust. It also gave paths and queries undecoded, so each program had to decode them, and a redirect was up to the program.
+
+**Decision.** `serve-http` and `request-http` keep what they do, with options that add to it, and five functions deal with URLs.
+
+- **Sending streams.** The `:body` of a response or of a request can be any stream (ADR-007). Its size is not known, so it goes in chunks, one for each read, written at once. To a client on HTTP/1.0 it goes until the connection closes. The plugin closes the stream in every case.
+- **Receiving streams.** With `:stream true`, for a whole server or for a request, the `:body` is a stream. Only C can make a stream, so the plugin has one in C that reads a body with a size, in chunks or until the end of the connection. Whole bodies are read through it too.
+- **The end of a body.** A server goes on with the next request only if the handler read the body to its end; otherwise the connection closes after the response. In a client, closing the body closes the connection.
+- **Limits.** The client takes `:body-limit`, 64 MiB unless given, and gives `:body-too-large` beyond it. A body that is a stream only has the limit that the program gives, and reading beyond it is the error.
+- **Failures.** When a stream fails while it is sent, the status has already gone, so the server closes the connection without the last chunk, and the client gives the error of the stream.
+- **Redirects.** The client follows them only with `:redirects`, the most that it follows, and then gives `:too-many-redirects`. 303 becomes `GET`, and so do 301 and 302 after `POST`, as browsers do. Headers with credentials do not go to another origin. A redirect from `https` to `http`, with a location that is not valid, or that needs a stream again is given as a response. Each response has its `:url`.
+- **URLs.** `parse-url-path`, `url-path-of`, `parse-query`, `query-pairs` and `query-of` decode and encode. The path is split before it is decoded, so that `%2F` does not separate. `:path` and `:query` stay as they came. What is malformed is `:invalid-url-encoding`.
+- **API.** Neither `core/` nor `include/istle.h` changes.
+
+Reading and dropping what a handler left of a body would keep the connection, but could cost gigabytes for an upload that was refused. Following redirects unless told otherwise would send requests where the program did not say. A function that gives each piece, in place of a stream, would need no C, but would not work with `read`, `read-all` or a body that is passed on.
+
+**Consequences.**
+
+- A response larger than 64 MiB, which `request-http` used to accept, is now an error unless the request says otherwise.
+- A server that receives streams closes more connections, one for each body that is not read. A client that is still sending then may lose the response.
+- The client reads the response only after it sent the request, so a server that sends back a large body as it comes waits forever for such a client, or until a limit of time.
+- A part of a path can be `..` or have a `/`, and a program that uses it in the name of a file has to check it.
+- Saying the size of a stream, so that it goes with `Content-Length`, is left out, as are a pool of connections, `Upgrade`, multipart bodies, ranges, proxies and compression.
 
 ## Open questions
 

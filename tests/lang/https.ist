@@ -32,6 +32,33 @@
 (print "-- plain HTTP to a server of TLS")
 (show (request-http (table :url (string "http://localhost:" (text-of port) "/e"))))
 
+(print "-- streams and redirects, but never to http")
+(define streaming (listen "127.0.0.1" 0 5000))
+(define streaming-base (string "https://localhost:" (text-of (listening-port streaming))))
+(define streaming-server
+  (start serve-http streaming
+         (function (request)
+           (match (get request :path)
+             "/file" (table :status 200 :body (open-file "../tls/authority.pem" :read))
+             "/count" (table :status 200 :body (text-of (length (read-all (get request :body)))))
+             "/away" (table :status 302 :headers (table "Location" "http://localhost:1/"))
+             other (table :status 307 :headers (table "Location" "/count"))))
+         (table :stream true
+                :tls (table :certificate "../tls/server.pem" :key "../tls/server-key.pem"))))
+(define certificate (read-all (open-file "../tls/authority.pem" :read)))
+(let (response (request-http (table :url (string streaming-base "/file") :trust trust :stream true)))
+  (print (get response :status) (= (read-all (get response :body)) certificate))
+  (close (get response :body)))
+(let (response (request-http (table :url (string streaming-base "/count") :trust trust
+                                    :method "POST" :body (open-file "../tls/authority.pem" :read))))
+  (print (get response :status)
+         (= (string (get response :body)) (text-of (length certificate)))))
+(show (request-http (table :url (string streaming-base "/elsewhere") :trust trust :redirects 1
+                           :method "POST" :body "four")))
+(show (request-http (table :url (string streaming-base "/away") :trust trust :redirects 1)))
+(close streaming)
+(print (wait streaming-server))
+
 (print "-- the server goes on")
 (show (request-http (table :url (string base "/f") :trust trust)))
 

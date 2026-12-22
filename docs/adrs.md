@@ -1631,6 +1631,31 @@ Writing SHA-1 here would spare OpenSSL to who embeds the plugin, but puts an alg
 - The check of the origin compares with the `Host` of the request, so a proxy that changes it needs `:origins`.
 - Compressing messages and streams of messages are left out (*More from WebSockets* in *Istle Ideas*).
 
+## ADR-066 — Combined instructions: the machine calculates with two numbers by itself
+
+**Status:** Accepted
+
+**Context.** Most of the time of code that calls functions goes to the machine (*Istle Benchmarks*). The sequence that runs most, in most of the programs of `make bench`, is a call of a function of the core with names and constants as arguments, which takes four instructions of the bytecode. Measured on prototypes, one instruction that did all four and still called the function saved 3% of the instructions of the processor at most. Doing the arithmetic in the machine, without the call, saved over a third in `calls.ist`.
+
+**Decision.**
+
+- **What is combined.** A direct call (ADR-034) of `+`, `-`, `*`, `/`, `remainder`, `<` or `=` with two arguments becomes one instruction when both arguments are simple, that is, a name or a constant; when only the last one is, it goes with the call; and when both are on the stack, the call alone changes. A comparison that an `if` follows jumps at once.
+- **The usual case.** The machine calculates if the name still holds the function of the core, both arguments are numbers, the result fits and the limits need no look. The types are checked each time it runs, and nothing is inferred.
+- **Everything else** goes through the original sequence. A pass over the finished bytecode changes only the operation of the first instruction of a sequence, and the others stay after it. So faults, their places, pauses and jumps into the middle come from the instructions that already existed, and a combined instruction never faults.
+- **One implementation.** The functions of the core and the machine calculate with the same code, in `core/arithmetic.h`.
+- **Steps.** A combined instruction takes the step of the call that it stands for (ADR-055), so limits stop programs where they did.
+- **Reading code.** `istle check` reads the bytecode (ADR-047), so it compiles without combining.
+- **More of them** need a measured gain, in instructions executed by the programs of `make bench`, that pays for the code they add to the machine. A combined call of any other function of the core did not have it.
+
+Choosing the instructions while the tree is written would leave out the original sequence, and the combined instructions would have to repeat its faults and pauses. An instruction for each function and kind of argument would save a few comparisons, but there would be dozens.
+
+**Consequences.**
+
+- Calls with arguments that are not numbers, such as `=` between keywords, check their types once more before the usual call.
+- The tree walker calls the functions of the core and so shares their arithmetic, which the oracle does not check. Their own tests do.
+- The code of a program takes the same memory, as no instruction is added or taken out.
+- A new instruction between a callee and its call has to keep the order that the pass looks for.
+
 ## Open questions
 
 - [ ] The language's name. Decided: Istle, after a plant fibre (a nod to cooperative fibers); source files use the .ist extension and C symbols the istle_ prefix.

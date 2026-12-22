@@ -544,7 +544,7 @@ static void check_form(istle_context *context, const struct node *at, struct ref
     if (names != NULL) {
         names->compiling = true;
     }
-    struct code *code = core_compile(context, expanded);
+    struct code *code = core_compile(context, expanded, false);
     if (names != NULL) {
         names->compiling = false;
         forget_written_parameters(names);

@@ -98,6 +98,28 @@ P58 made the plugins written in Istle wait until a program uses them (ADR-062). 
 - Of the 46 million that are left, about 9 are those of a process that does nothing, and 27 load the libraries of OpenSSL.
 - In `make bench`, each program executes 25 to 103 million instructions fewer, up to 4%.
 
+## Combined instructions
+
+P62 made the machine calculate with two numbers by itself (ADR-066). On December 22, 2026, on the same machine, busy with other work, the smallest of three to five counts of instructions, in millions, which vary by about 1%:
+
+| Program | P61 | P62 | Fewer by |
+| --- | --- | --- | --- |
+| `calls.ist` | 2,569 | 1,701 | 34% |
+| `loop.ist` | 2,190 | 1,203 | 45% |
+| `collections.ist` | 1,399 | 1,126 | 19% |
+| `fibers.ist` | 3,007 | 2,529 | 16% |
+| `text.ist` | 601 | 580 | 3% |
+| `grouping.ist` | 8,404 | 8,249 | 2% |
+| `event-store.ist` | 7,872 | 7,760 | 1% |
+| `text-patterns.ist` | 1,383 | 1,365 | 1% |
+| `json.ist` | 5,185 | 5,183 | the same |
+| One that prints a number | 46.4 | 46.3 | the same |
+
+- Four instructions of the bytecode, for the name of a function of the core, two simple arguments and the call, were about half of those that `calls.ist` ran, and a quarter of those of `loop.ist`.
+- Prototypes told the parts apart. One instruction for those four that still called the function saved 3% at most, since choosing an instruction takes few of the processor. Calculating with integers in the machine took `calls.ist` to 37% fewer and `loop.ist` to 27%. Floats and `remainder` then took `loop.ist` to 49%, and cost `calls.ist` two points.
+- A combined call of the other functions of the core, added to that, saved about 1% in `grouping.ist` and less elsewhere, so it was left out.
+- Instructions are compared instead of times because the machine was busy. The results at the start of this document are still those of P28.
+
 ## What P38 changed
 
 P38 took patterns out during macro expansion (ADR-044), without touching the machine. Measured against the runtime of P37 on December 21, 2026, `loop.ist` was still 9% slower and `calls.ist` 5%. The instructions of `core/machine.c` were the same: the new code had only moved them in the executable, and unused functions added to the runtime of P37 changed its times too, by up to 3%.
@@ -194,7 +216,7 @@ The versions in the other languages are written as people write them in those la
 
 ## What comes next
 
-- **The machine** now takes most of the time of code that calls functions. Instructions that do more at once, such as a call of a function of the core with its arguments in local names, would choose fewer instructions.
+- **The machine** still takes most of the time of code that calls functions. Arithmetic no longer leaves it (ADR-066), so what is left is mostly calling functions written in Istle.
 - **Fibers:** what pausing and resuming a fiber allocates.
 - **Plugins:** allocating the values that a plugin makes from the pools too, and making fewer handles, for `json`.
 - Left out of P28: folding constants, a linear intermediate representation, and pools for what plugins allocate.

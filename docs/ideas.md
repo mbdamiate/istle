@@ -252,9 +252,9 @@ DNS queries, UDP and Unix sockets, which the `networking` plugin does not have.
 
 UUIDs, and hashes that are fast but not for cryptography, such as xxHash, as a plugin. The checksum of ADR-038 finds damage in a record, but is no good as a hash.
 
-### Arguments and the environment
+### More from the command line
 
-Parsing the options and arguments of a command line, with help and defaults, besides reading the environment (ADR-030).
+Commands inside commands, such as `git commit`, letters that join, as in `-xvf`, and suggesting the right name for an unknown option, which P57 left out (ADR-061).
 
 ### Structured logging
 

@@ -28,6 +28,7 @@ istle_init istle_prelude_init;
 istle_init istle_sequences_init;
 istle_init istle_http_init;
 istle_init istle_dates_init;
+istle_init istle_command_line_init;
 istle_init istle_isolation_init;
 istle_init istle_sqlite_init;
 istle_init istle_repl_init;
@@ -100,7 +101,7 @@ static istle_status exit_program(istle_context *context, size_t count, const ist
 }
 
 istle_status cli_command_line_init(istle_context *context) {
-    if (istle_plugin_declare(context, "command-line", ISTLE_ABI_VERSION) != ISTLE_OK ||
+    if (istle_plugin_declare(context, "executable", ISTLE_ABI_VERSION) != ISTLE_OK ||
         istle_function_register(context, "exit", exit_program) != ISTLE_OK ||
         istle_documentation_set(context, "exit",
                                 "`(exit status)`: ends the program at once with the status, an "
@@ -149,8 +150,9 @@ istle_context *cli_create_context(istle_init *last_plugin, istle_status *status)
         istle_binary_init,        istle_cryptography_init,
         istle_text_patterns_init, istle_prelude_init,
         istle_sequences_init,     istle_http_init,
-        istle_dates_init,         istle_isolation_init,
-        istle_sqlite_init,        istle_repl_init,
+        istle_dates_init,         istle_command_line_init,
+        istle_isolation_init,     istle_sqlite_init,
+        istle_repl_init,
     };
     unsigned char seed[ISTLE_SEED_SIZE];
     if (getentropy(seed, sizeof seed) != 0) {

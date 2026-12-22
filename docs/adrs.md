@@ -1480,6 +1480,34 @@ A copy of SQLite in the repository would fix its version, but adds a file of ove
 - Letting go of a database without closing it, or destroying the context, waits for its thread, which interrupts what it was doing, undoes a transaction left open and closes the file.
 - A program that reads the file of an open database by other means, as with `read-file`, can take away the locks that SQLite has on it, because of how POSIX defines them.
 
+## ADR-061 — The command line: a description as data
+
+**Status:** Accepted
+
+**Context.** A program received its arguments as a vector of strings, `program-arguments`, and had to find options in it, turn text into numbers, write its help and explain mistakes by itself.
+
+**Decision.** The new `command-line` plugin, written in Istle over `prelude`, `sequences` and `text`, offers `(parse-arguments command arguments environment)` and `(command-help command)`. The `istle` executable always loads it.
+
+- **Description.** A command is a table with its options and arguments, each a table too. There is no macro and no new syntax, and the same description gives the values and the help.
+- **Forms.** `--name value`, `--name=value`, `-n value`, and `--` before what are only arguments. Options and arguments can mix. An option that needs a value takes the next text whatever it is, so that a negative number needs nothing special. Letters do not join, as in `-xvf`.
+- **Types.** `:string`, `:integer`, `:float` and `:boolean`, and `:choices` among values of the type. A boolean is only for options, and never takes the next text.
+- **Result.** A table with every name, so that a program never tells a missing key from a missing value. `--help` and `-h` give only `(table :help true)`, since asking for help is not an error and has to work when the rest is wrong.
+- **Repetition.** Giving an option twice is an error, unless it has `:many`: letting the last one win would hide mistakes.
+- **Environment.** An option can name a variable that gives its value when the command line does not. The function that reads it is an argument, so that the plugin does not need `system`, which also starts processes, and tests can give an environment of their own. Leaving it out when an option needs it is a fault.
+- **Errors.** What the user got wrong is the error `:invalid-arguments`, with a message to show. A mistake in the description is a fault, found at each call and not only when an argument reaches it.
+- **Effects.** Neither function writes or ends the program.
+- **Isolated code** (ADR-056) does not have the plugin, as nobody gives it a command line.
+- **API.** Neither `core/` nor `include/istle.h` changes. The names that the executable adds to a program are now declared as `executable`, since the new plugin is `command-line`.
+
+A macro that defines a name for each option would read well, but could not be passed around, kept in a module or built by a function. Printing the help and ending the program inside `parse-arguments`, as other languages do, would leave tests and embedders out.
+
+**Consequences.**
+
+- The description is checked again at each call, which costs little for something that runs once.
+- Every program evaluates the source of one more plugin when it starts, which makes `hello.ist` about a tenth slower. *Snapshots*, in *Istle Ideas*, would take that away for all the plugins in Istle.
+- An argument that starts with `-` needs `--` before it.
+- The help aligns by bytes, so names beyond ASCII move its columns.
+
 ## Open questions
 
 - [ ] The language's name. Decided: Istle, after a plant fibre (a nod to cooperative fibers); source files use the .ist extension and C symbols the istle_ prefix.

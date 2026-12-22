@@ -67,6 +67,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P54 More from HTTP | P51, ADR-058 | **Done (2026-12-22)** |
 | P55 Text patterns | P52, ADR-059 | **Done (2026-12-22)** |
 | P56 SQLite | P52, ADR-060 | **Done (2026-12-22)** |
+| P57 Command line | P52, ADR-061 | **Done (2026-12-22)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -1210,3 +1211,26 @@ The two engines found the same in 200,000 random patterns, and the fuzzer notice
 - `make test`, `make stress`, `make fuzz`, `make tidy` and `make format-check` pass.
 
 The SQLite of macOS turned out not to empty the cache of the disk after a commit, even when told to, so the plugin does it: a hundred commits ask for it a hundred times, where they asked for none. The tests of the plugin also pass with ThreadSanitizer.
+
+## P57 Command line
+
+**Goal:** a program describes its options and arguments once, and gets their values, its help and messages for whoever calls it (ADR-061).
+
+**Scope:**
+
+- `parse-arguments` and `command-help`, in the new `command-line` plugin, written in Istle. The `istle` executable always loads it.
+- Long and short options, arguments, types, choices, defaults, repetition, and values from the environment.
+- *Istle Reference*, *Istle Tutorial* and *Istle Embedding* describe it.
+- `core/` and `include/istle.h` do not change, and the ABI stays at 3.
+- Left out: *More from the command line* in *Istle Ideas*.
+
+**Done when:**
+
+- Each form, type, source of a value, message and wrong description has tests on both evaluators.
+- A program in `tests/lang/command-line/` reads its real command line and environment.
+- The time grows with the number of arguments only.
+- The fuzzer reads random arguments with random commands, and the result is always the help, an error or a value for each name.
+- `make stress`, `make fuzz`, `make tidy` and `make format-check` pass.
+- No program in `make bench` is slower, but for what the new plugin adds to every start.
+
+Every program starts about a tenth slower and with 0.4 MB more, since the source of the plugin is evaluated each time: in 300 runs that alternated the versions, `hello.ist` took a median of 11.9 ms of processor where it took 10.8 ms. The machine was busy with other work, which makes both numbers high and hides differences of a few percent in `make bench`. In three rounds, the longer programs showed no difference beyond that noise.

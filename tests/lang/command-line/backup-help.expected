@@ -1,0 +1,11 @@
+Usage: backup [options] <source>
+
+Copies a directory.
+
+Arguments:
+  <source>  What to copy
+
+Options:
+      --retries <integer>  How many times to try (default 3; or ISTLE_TEST_RETRIES)
+  -v, --verbose            Shows each file
+  -h, --help               Shows this help

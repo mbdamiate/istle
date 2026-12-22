@@ -305,7 +305,7 @@ static istle_status close_writer(istle_context *context, void *data, istle_strea
         }
         if (answer->state == ISTLE_STREAM_ERROR) {
             writer->failure = istle_pin(context, answer->error);
-        } else if (!writer->finished && fill(context, writer, NULL, 0, &taken) != ISTLE_OK) {
+        } else if (!writer->finished && fill(context, writer, "", 0, &taken) != ISTLE_OK) {
             return ISTLE_FAULT;
         }
     }

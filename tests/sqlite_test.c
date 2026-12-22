@@ -1,6 +1,8 @@
 #define _DEFAULT_SOURCE /* mkdtemp */
 #define _DARWIN_C_SOURCE
 
+#include "../plugins/sqlite/connection.h"
+
 #include "istle.h"
 #include "test.h"
 
@@ -407,6 +409,62 @@ static void test_cancelling(void) {
     istle_context_destroy(context);
 }
 
+static struct job *submit(struct connection *connection, enum job_kind kind, int64_t transaction,
+                          const char *source) {
+    struct job *job = job_create(kind, transaction);
+    if (source != NULL) {
+        job->source_length = strlen(source);
+        job->source = istle_allocate(job->source_length + 1);
+        memcpy(job->source, source, job->source_length + 1);
+    }
+    connection_submit(connection, job);
+    return job;
+}
+
+static bool succeeds(struct connection *connection, struct job *job) {
+    struct cells rows = {0};
+    while (connection_check(connection, job, &rows) != JOB_ENDED) {
+        usleep(10);
+    }
+    bool success = job->outcome == JOB_SUCCEEDED;
+    cells_release(&rows);
+    job_free(job);
+    return success;
+}
+
+/*
+ * Giving up a rollback while it runs does not stop it. The moment is too short to reach through
+ * fibers each time, so this watches the job itself, over and over, and gives it up a little later
+ * in each turn. A transaction that stayed open would not let the next one start.
+ */
+static void test_giving_up_a_rollback(void) {
+    enum { TURNS = 5000, DELAYS = 50 };
+    struct connection *connection = connection_create(NULL, false, 0);
+    CHECK(connection != NULL);
+    CHECK(succeeds(connection, submit(connection, JOB_OPEN, 0, NULL)));
+    CHECK(succeeds(connection, submit(connection, JOB_STATEMENT, 0, "create table t (a)")));
+    int given_up = 0;
+    bool all_undone = true;
+    for (int i = 0; i < TURNS && all_undone; i++) {
+        int64_t number = connection_new_transaction(connection);
+        all_undone = succeeds(connection, submit(connection, JOB_BEGIN, number, NULL)) &&
+                     succeeds(connection, submit(connection, JOB_STATEMENT, number,
+                                                 "insert into t values (5)"));
+        struct job *rollback = submit(connection, JOB_ROLLBACK, number, NULL);
+        struct cells rows = {0};
+        enum job_state state;
+        while ((state = connection_check(connection, rollback, &rows)) == JOB_QUEUED) {
+        }
+        for (volatile int delay = i % DELAYS * 10; delay > 0; delay--) {
+        }
+        given_up += state == JOB_RUNNING;
+        connection_abandon(connection, rollback);
+    }
+    CHECK(all_undone);
+    CHECK(given_up > 0);
+    connection_release(connection);
+}
+
 static void test_closing(void) {
     istle_context *context = create_with_table();
     CHECK(gives(context,
@@ -574,6 +632,7 @@ int main(void) {
     RUN(test_transactions);
     RUN(test_turns);
     RUN(test_cancelling);
+    RUN(test_giving_up_a_rollback);
     RUN(test_closing);
     RUN(test_files);
     RUN(test_busy);

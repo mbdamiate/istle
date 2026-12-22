@@ -640,9 +640,16 @@ static void begin_transaction(struct connection *connection, struct job *job) {
     }
 }
 
+/*
+ * Whoever gives up the job can interrupt it at any moment, but never its rollback: that would leave
+ * the transaction open, with what the next jobs do in it. An interruption from before does not
+ * count, since SQLite forgets it when a statement starts and no other is running.
+ */
 static void undo_transaction(struct connection *connection) {
     if (!is_undone(connection)) {
+        share(connection, NULL);
         run_internal(connection, "rollback");
+        share(connection, connection->database);
     }
     connection->has_written = false;
     connection->active = 0;

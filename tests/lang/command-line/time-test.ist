@@ -1,0 +1,13 @@
+; Tests that take longer than the limit of time (ADR-063), and some that do not.
+(test "repeats forever" (loop () (again)))
+(test "waits for too long" (sleep 60000))
+(test "leaves a fiber that never ends"
+  (start (function () (loop () (do (sleep 1) (again)))))
+  nil)
+(test-fault "cannot expect the end of the time" "the limit of time was reached" (sleep 60000))
+(test "asks for less time" (limit-test-time 20) (sleep 200))
+(test "asks for more time" (limit-test-time 60000) (sleep 700))
+(test "within the usual time" (sleep 10))
+(test-fault "needs an integer" "limit-test-time: expected milliseconds" (limit-test-time "5"))
+(test-fault "needs more than nothing" "limit-test-time: expected milliseconds" (limit-test-time 0))
+(test-fault "needs one time" "limit-test-time: expected milliseconds" (limit-test-time))

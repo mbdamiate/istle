@@ -26,8 +26,39 @@ istle_status cli_arguments_define(istle_context *context, size_t count, const is
 /* The names that a file of tests has besides those of a program (ADR-042). */
 istle_status cli_tests_init(istle_context *context);
 
-/* istle test: runs the tests of these files (ADR-042), and returns the exit status. */
-int cli_run_tests(size_t count, char **paths);
+/* Whether a file has the names of tests when it is checked: *-test.ist and test-*.ist (ADR-063). */
+bool cli_has_test_names(const char *path);
+
+/* A file for istle test to run, or what is wrong with a directory where it looked for them. */
+struct cli_test_file {
+    char *path;
+    char *problem; /* or NULL */
+};
+
+struct cli_test_files {
+    struct cli_test_file *items;
+    size_t count;
+};
+
+/* The files among these paths, and those that end in -test.ist in the directories among them. */
+struct cli_test_files cli_find_tests(size_t count, char **paths);
+
+void cli_free_tests(struct cli_test_files *files);
+
+/* The two texts together, in new memory of istle_allocate. */
+char *cli_join(const char *before, const char *after);
+
+/* The options of istle test (ADR-063). */
+struct cli_test_options {
+    const char **names; /* a test runs if its name contains one of these, or if there are none */
+    size_t name_count;
+    int64_t time; /* the limit of each test in milliseconds, or 0 for the usual one */
+};
+
+/*
+ * istle test: runs the tests of these files and directories (ADR-042), and returns the exit status.
+ */
+int cli_run_tests(const struct cli_test_options *options, size_t count, char **paths);
 
 /* Registers check-source, lint-source and names-in-source, which look at a source from Istle. */
 istle_status cli_check_source_init(istle_context *context);

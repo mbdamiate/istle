@@ -14,9 +14,13 @@ static const unsigned char source[] = {
 
 istle_init istle_dates_init;
 
+/* Defined when one of them is first used (ADR-062). */
+static const char *const names[] = {"date-of", "time-of", "date-text"};
+
+enum { NAME_COUNT = sizeof names / sizeof names[0] };
+
 /* The source has no name, so that faults point to the program that uses the plugin. */
-istle_status istle_dates_init(istle_context *context) {
-    static const char *const names[] = {"date-of", "time-of", "date-text"};
+static istle_status define_names(istle_context *context) {
     static const char *const texts[] = {
         "A table with the fields of the date of a time, in milliseconds since 1970. The offset "
         "from UTC, in minutes, is optional and defaults to 0.",
@@ -28,15 +32,12 @@ istle_status istle_dates_init(istle_context *context) {
     istle_value result;
     size_t count;
     istle_value *functions = NULL;
-    if (istle_plugin_declare(context, "dates", ISTLE_ABI_VERSION) != ISTLE_OK ||
-        istle_plugin_require(context, "prelude") != ISTLE_OK ||
-        istle_plugin_require(context, "text") != ISTLE_OK ||
-        istle_evaluate(context, NULL, (const char *)source, sizeof source, &result) != ISTLE_OK ||
+    if (istle_evaluate(context, NULL, (const char *)source, sizeof source, &result) != ISTLE_OK ||
         istle_get_elements(context, result, &count, &functions) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     istle_status status = ISTLE_OK;
-    for (size_t i = 0; i < count && i < sizeof names / sizeof names[0] && status == ISTLE_OK; i++) {
+    for (size_t i = 0; i < count && i < NAME_COUNT && status == ISTLE_OK; i++) {
         status = istle_global_define(context, names[i], functions[i]);
         if (status == ISTLE_OK) {
             status = istle_documentation_set(context, names[i], texts[i]);
@@ -44,4 +45,13 @@ istle_status istle_dates_init(istle_context *context) {
     }
     istle_free(functions);
     return status;
+}
+
+istle_status istle_dates_init(istle_context *context) {
+    if (istle_plugin_declare(context, "dates", ISTLE_ABI_VERSION) != ISTLE_OK ||
+        istle_plugin_require(context, "prelude") != ISTLE_OK ||
+        istle_plugin_require(context, "text") != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    return istle_names_define_later(context, NAME_COUNT, names, define_names);
 }

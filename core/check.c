@@ -303,14 +303,7 @@ static bool evaluate_definitions(istle_context *context, const struct node *at) 
 
 /* A name that a define gave and that has no value now, as running would give it one. */
 static void forget(istle_context *context, struct symbol *symbol) {
-    if (symbol->defined) {
-        struct value value = symbol->global;
-        symbol->global = core_nil();
-        symbol->defined = false;
-        symbol->macro = false;
-        core_document(context, symbol, core_nil());
-        core_release(context, value);
-    }
+    core_undefine(context, symbol);
     symbol->known = true;
 }
 
@@ -903,6 +896,9 @@ istle_status istle_check_names(istle_context *context, const char *name, const c
     if (names_report == NULL) {
         return core_fault(context, "istle_check_names: expected a function to report names to");
     }
+    if (core_define_all_pending(context) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
     struct names names = {0};
     record_globals(context, &names.definitions, true);
     struct checker checker = {.report = report, .names = &names, .data = data};
@@ -919,6 +915,9 @@ istle_status istle_check_names(istle_context *context, const char *name, const c
 istle_status istle_global_names(istle_context *context, istle_names_report *report, void *data) {
     if (report == NULL) {
         return core_fault(context, "istle_global_names: expected a function to report names to");
+    }
+    if (core_define_all_pending(context) != ISTLE_OK) {
+        return ISTLE_FAULT;
     }
     struct name_records records = {0};
     record_globals(context, &records, false);

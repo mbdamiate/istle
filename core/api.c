@@ -21,7 +21,8 @@ istle_status istle_plugin_load(istle_context *context, istle_init *init) {
     if (status == ISTLE_OK) {
         context->declared->next = context->plugins;
         context->plugins = context->declared;
-    } else {
+    } else if (context->declared != NULL) {
+        core_later_forget(context, context->declared);
         istle_free(context->declared);
     }
     istle_scope_close(context, scope);
@@ -34,9 +35,13 @@ istle_status istle_plugin_declare(istle_context *context, const char *name, uint
         return core_fault(context, "plugin %s was built for ABI %lu, but this is ABI %lu", name,
                           (unsigned long)abi_version, (unsigned long)ISTLE_ABI_VERSION);
     }
+    if (context->declared != NULL && core_has_later(context, context->declared)) {
+        return core_fault(context, "plugin %s was declared already", context->declared->name);
+    }
     size_t size = strlen(name) + 1;
     struct plugin *plugin = istle_allocate(sizeof *plugin + size);
     plugin->next = NULL;
+    plugin->number = ++context->plugin_count;
     memcpy(plugin->name, name, size);
     istle_free(context->declared);
     context->declared = plugin;
@@ -56,7 +61,7 @@ istle_status istle_plugin_require(istle_context *context, const char *name) {
                       name);
 }
 
-static bool can_define(istle_context *context, const char *name) {
+bool core_can_define(istle_context *context, const char *name) {
     return core_is_symbol_name(name) &&
            core_intern(context, name, strlen(name))->special == NOT_SPECIAL;
 }
@@ -66,8 +71,11 @@ istle_status istle_function_register(istle_context *context, const char *name,
     if (context->declared == NULL) {
         return core_fault(context, "cannot register %s before istle_plugin_declare", name);
     }
-    if (!can_define(context, name)) {
+    if (!core_can_define(context, name)) {
         return core_fault(context, "cannot register a function with the name: %s", name);
+    }
+    if (core_prepare_definition(context, core_intern(context, name, strlen(name))) != ISTLE_OK) {
+        return ISTLE_FAULT;
     }
     core_define_native(context, name, function);
     return ISTLE_OK;
@@ -76,17 +84,23 @@ istle_status istle_function_register(istle_context *context, const char *name,
 /* --- Global names --- */
 
 istle_status istle_global_define(istle_context *context, const char *name, istle_value value) {
-    if (!can_define(context, name)) {
+    if (!core_can_define(context, name)) {
         return core_fault(context, "cannot define a value with the name: %s", name);
     }
     struct symbol *symbol = core_intern(context, name, strlen(name));
+    if (core_prepare_definition(context, symbol) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
     core_define(context, symbol, core_retain(value->value));
-    symbol->shared = true;
+    core_share(context, symbol);
     return ISTLE_OK;
 }
 
 istle_status istle_global_get(istle_context *context, const char *name, istle_value *result) {
     const struct symbol *symbol = core_intern(context, name, strlen(name));
+    if (core_define_pending(context, symbol) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
     if (!symbol->defined) {
         return core_fault(context, "undefined name: %s", name);
     }

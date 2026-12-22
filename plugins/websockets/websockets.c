@@ -121,43 +121,41 @@ static const unsigned char source[] = {
 
 istle_init istle_websockets_init;
 
-/* The source receives three functions under names that then get their own values. */
-istle_status istle_websockets_init(istle_context *context) {
-    static const struct {
-        const char *name;
-        istle_function *function; /* or NULL when the source gives it, in this order */
-        const char *documentation;
-    } functions[] = {
-        {"open-websocket", NULL,
-         "`(open-websocket url options)`: connects to a server at a URL of `ws://` or `wss://`, "
-         "and gives a websocket. The options are optional."},
-        {"accept-websocket", NULL,
-         "`(accept-websocket request action options)`: the response with which a handler of "
-         "`serve-http` accepts a websocket, which the action then receives. The options are "
-         "optional."},
-        {"send-message", websockets_send,
-         "`(send-message websocket message)`: sends a string as text or a buffer as bytes, and "
-         "gives `nil` once it left."},
-        {"receive-message", websockets_receive,
-         "`(receive-message websocket)`: waits for the next message, a string or a buffer, and "
-         "gives `nil` once the other side closed the websocket."},
-        {"close-websocket", websockets_close,
-         "`(close-websocket websocket code reason)`: tells the other side that the conversation "
-         "ends, waits for its answer and closes the connection. The code, 1000 when left out, and "
-         "the reason are optional."},
-        {"websocket-protocol", websockets_protocol,
-         "`(websocket-protocol websocket)`: the protocol that both sides agreed on, or `nil`."},
+/* Defined when one of them is first used (ADR-062), in the order of the texts below. */
+static const char *const names[] = {"open-websocket",  "accept-websocket", "send-message",
+                                    "receive-message", "close-websocket",  "websocket-protocol"};
+
+enum {
+    NAME_COUNT = sizeof names / sizeof names[0],
+    SOURCE_COUNT = 2 /* the first names, whose values the source gives */
+};
+
+/*
+ * The source receives three functions under names that then get their own values. It has no name,
+ * so that faults point to the program that uses the plugin.
+ */
+static istle_status define_names(istle_context *context) {
+    static istle_function *const functions[] = {
+        NULL, NULL, websockets_send, websockets_receive, websockets_close, websockets_protocol};
+    static const char *const texts[] = {
+        "`(open-websocket url options)`: connects to a server at a URL of `ws://` or `wss://`, "
+        "and gives a websocket. The options are optional.",
+        "`(accept-websocket request action options)`: the response with which a handler of "
+        "`serve-http` accepts a websocket, which the action then receives. The options are "
+        "optional.",
+        "`(send-message websocket message)`: sends a string as text or a buffer as bytes, and "
+        "gives `nil` once it left.",
+        "`(receive-message websocket)`: waits for the next message, a string or a buffer, and "
+        "gives `nil` once the other side closed the websocket.",
+        "`(close-websocket websocket code reason)`: tells the other side that the conversation "
+        "ends, waits for its answer and closes the connection. The code, 1000 when left out, and "
+        "the reason are optional.",
+        "`(websocket-protocol websocket)`: the protocol that both sides agreed on, or `nil`.",
     };
-    enum { COUNT = sizeof functions / sizeof functions[0], GIVEN = 2 };
     istle_value result;
     size_t count;
     istle_value *given = NULL;
-    pthread_once(&allocator_once, use_core_allocator);
-    if (istle_plugin_declare(context, "websockets", ISTLE_ABI_VERSION) != ISTLE_OK ||
-        istle_plugin_require(context, "prelude") != ISTLE_OK ||
-        istle_plugin_require(context, "text") != ISTLE_OK ||
-        istle_plugin_require(context, "http") != ISTLE_OK ||
-        istle_function_register(context, "open-websocket", websockets_create) != ISTLE_OK ||
+    if (istle_function_register(context, "open-websocket", websockets_create) != ISTLE_OK ||
         istle_function_register(context, "accept-websocket", answer_key) != ISTLE_OK ||
         istle_function_register(context, "send-message", new_key) != ISTLE_OK ||
         istle_evaluate(context, NULL, (const char *)source, sizeof source, &result) != ISTLE_OK ||
@@ -165,15 +163,25 @@ istle_status istle_websockets_init(istle_context *context) {
         return ISTLE_FAULT;
     }
     istle_status status = ISTLE_OK;
-    for (size_t i = 0; i < COUNT && status == ISTLE_OK; i++) {
-        status = i < GIVEN && i < count
-                     ? istle_global_define(context, functions[i].name, given[i])
-                     : istle_function_register(context, functions[i].name, functions[i].function);
+    for (size_t i = 0; i < NAME_COUNT && status == ISTLE_OK; i++) {
+        status = i < SOURCE_COUNT && i < count
+                     ? istle_global_define(context, names[i], given[i])
+                     : istle_function_register(context, names[i], functions[i]);
         if (status == ISTLE_OK) {
-            status =
-                istle_documentation_set(context, functions[i].name, functions[i].documentation);
+            status = istle_documentation_set(context, names[i], texts[i]);
         }
     }
     istle_free(given);
     return status;
+}
+
+istle_status istle_websockets_init(istle_context *context) {
+    pthread_once(&allocator_once, use_core_allocator);
+    if (istle_plugin_declare(context, "websockets", ISTLE_ABI_VERSION) != ISTLE_OK ||
+        istle_plugin_require(context, "prelude") != ISTLE_OK ||
+        istle_plugin_require(context, "text") != ISTLE_OK ||
+        istle_plugin_require(context, "http") != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    return istle_names_define_later(context, NAME_COUNT, names, define_names);
 }

@@ -562,6 +562,13 @@ static void run_on(const struct string *source, bool tree_walker, int64_t steps,
     transcript.length = 0;
     writes = 0;
     istle_context *context = create_context(tree_walker, false);
+    /*
+     * The tree walker has every name of the plugins from the start, and the machine only once
+     * something uses one, which programs must not notice (ADR-062). Limited memory is left out,
+     * since it tells them apart, and those runs are not compared.
+     */
+    require(!tree_walker || bytes > 0 || core_define_all_pending(context) == ISTLE_OK,
+            "a plugin cannot define its names");
     require(istle_limit_set(context, ISTLE_LIMIT_STEPS, steps) == ISTLE_OK &&
                 istle_limit_set(context, ISTLE_LIMIT_MEMORY, bytes) == ISTLE_OK,
             "cannot set the limits");

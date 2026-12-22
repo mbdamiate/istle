@@ -82,6 +82,7 @@ value: 3
 - **Values.** A value stays valid until the scope that it was made in closes, so a program that evaluates many times opens a scope for each one, as `run` does. `istle_pin` keeps a value for longer.
 - **Seed.** `istle_context_create` takes `ISTLE_SEED_SIZE` random bytes, which keep who writes the keys of a table from choosing ones that make it slow (ADR-021). Code that is not trusted needs them.
 - **Fibers.** With an event loop loaded, `istle_run` runs the fibers that code left behind, until all of them end. It can fault more than once, for a different fiber each time. After a limit of steps or of time it always faults, so a program that calls it again after a fault stops when `istle_limit_reached` is true.
+- **Plugins in Istle.** The init function of a plugin can leave names for later with `istle_names_define_later`, whose function evaluates the source when something first uses one of them. A context that does not use them starts sooner.
 - **Modules.** `use` works only after `istle_set_module_reader`, whose function decides which paths can be read.
 
 ## Limits
@@ -90,7 +91,7 @@ value: 3
 
 | Limit | Counts | Once it is reached |
 | --- | --- | --- |
-| `ISTLE_LIMIT_MEMORY` | The bytes that the core allocated for the values, the code and the stacks of the context, with those of the plugins loaded before it was set | What the evaluation held is free again, and the context works as soon as less is in use |
+| `ISTLE_LIMIT_MEMORY` | The bytes that the core allocated for the values, the code and the stacks of the context, with those of the plugins | What the evaluation held is free again, and the context works as soon as less is in use |
 | `ISTLE_LIMIT_STEPS` | A step for each call of a function and each turn of a loop, and for each element that some functions walk through, such as comparing, writing as text and reading JSON | Every evaluation faults until the limit is set again |
 | `ISTLE_LIMIT_TIME` | Milliseconds of real time from when it is set, by the clock of the event loop, even while every fiber waits | The same |
 | `ISTLE_LIMIT_NESTING` | Calls in progress at once in a fiber; 0 gives back the 100,000 of ADR-033 | The next evaluation starts from none |
@@ -98,6 +99,7 @@ value: 3
 - Going past a limit is a fault: it ends the evaluation, and no program can intercept it. The process and its other contexts go on.
 - The same code takes the same steps each time, so a limit of steps stops it at the same place on every machine. One of time does not.
 - A limit of time needs an event loop, and without one setting it is a fault.
+- The names of `prelude`, `sequences`, `http`, `websockets`, `dates` and `command-line` take memory only once something uses one of them (ADR-062), so the limit can be reached there. Defining them spends no steps and no time.
 - Setting a limit starts its count again. `run` above gives a million steps to each piece of code, while the memory is what all of them share.
 - Isolated code (`evaluate-isolated`) counts too: the steps given to it are spent before it starts, and the memory has to fit in what is left.
 - A plugin whose functions can take long, or allocate much for what a program gives them, calls `istle_limit_spend` as it goes. Those of the project do.

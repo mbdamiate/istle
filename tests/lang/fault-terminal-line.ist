@@ -1,0 +1,2 @@
+(styled-text [(table :color :red)])
+(print "not reached")

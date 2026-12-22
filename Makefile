@@ -146,7 +146,8 @@ $(BUILD)/obj/plugins/compression/%.o $(BUILD)/test/obj/plugins/compression/%.o: 
 
 # These plugins are written in Istle, some with a part in C, and go into the binary as lists of bytes.
 # A file in C has underscores where the name of its plugin has hyphens.
-ISTLE_PLUGINS := prelude sequences http dates randomness clock repl text-patterns sqlite command-line websockets
+ISTLE_PLUGINS := prelude sequences http dates randomness clock repl text-patterns sqlite command-line websockets \
+	terminal
 
 define ISTLE_PLUGIN
 $(BUILD)/generated/$(subst -,_,$(1))_source.inc: plugins/$(1)/$(1).ist

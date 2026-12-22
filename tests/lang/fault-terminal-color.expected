@@ -1,0 +1,2 @@
+fault-terminal-color.ist:1:1: styled-text: a color is a name such as :red, an integer from 0 to 255 or a string such as "#ff8000"
+exit status 1

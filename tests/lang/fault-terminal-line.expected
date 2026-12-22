@@ -1,0 +1,2 @@
+fault-terminal-line.ist:1:1: styled-text: a piece of a line needs its :text, a string
+exit status 1

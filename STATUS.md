@@ -1,8 +1,8 @@
 # Status
 
-**Current phase:** none in progress. P52 Isolated code is done.
+**Current phase:** none in progress. P55 Text patterns is done.
 
-**Next step:** draft the next phase with the user, chosen from *Istle Ideas*.
+**Next step:** merge P53 Cryptography and P54 More from HTTP, which are in progress in branches of their own, then draft the next phase with the user, chosen from *Istle Ideas*.
 
 **Pending decisions:** none
 

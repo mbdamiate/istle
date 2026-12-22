@@ -21,6 +21,7 @@ istle_init istle_prelude_init;
 istle_init istle_sequences_init;
 istle_init istle_json_init;
 istle_init istle_binary_init;
+istle_init istle_text_patterns_init;
 istle_init istle_dates_init;
 
 istle_init istle_isolation_init;
@@ -40,8 +41,10 @@ static const struct {
     const char *name;
     istle_init *init;
 } plugins[] = {
-    {"text", istle_text_init}, {"prelude", istle_prelude_init}, {"sequences", istle_sequences_init},
-    {"json", istle_json_init}, {"binary", istle_binary_init},   {"dates", istle_dates_init},
+    {"text", istle_text_init},           {"prelude", istle_prelude_init},
+    {"sequences", istle_sequences_init}, {"json", istle_json_init},
+    {"binary", istle_binary_init},       {"text-patterns", istle_text_patterns_init},
+    {"dates", istle_dates_init},
 };
 
 enum { PLUGIN_COUNT = sizeof plugins / sizeof plugins[0] };

@@ -63,6 +63,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P50 Syntax highlighting | P49 | **Done (2026-12-22)** |
 | P51 Limits and sandbox | P50, ADR-055 | **Done (2026-12-22)** |
 | P52 Isolated code | P51, ADR-056 | **Done (2026-12-22)** |
+| P55 Text patterns | P52, ADR-059 | **Done (2026-12-22)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -1106,3 +1107,28 @@ No program of `make bench` is more than 1.5% slower, and most are faster, by up 
 - No program in `make bench` is slower.
 
 No program is slower: in fifteen rounds that alternated the versions, every median is within 0.6% of the one before or below it, and `hello.ist` starts in the same 6.2 ms. The fuzzer ran about 1,500 cases without a failure. The error for a limit of nesting, and the limit of 512 levels in what is copied, were not planned.
+
+## P55 Text patterns
+
+**Goal:** a program can find, take apart and replace pieces of text by their shape, in a time that no text or pattern makes explode (ADR-059).
+
+**Scope:**
+
+- `match-text`, `find-text`, `find-all-text` and `replace-text`, in the new `text-patterns` plugin, for strings and buffers.
+- Patterns as data in words, with classes of characters, sets, choices, repetitions and names for parts.
+- An engine of its own, which follows every choice at once and spends the steps of ADR-055.
+- Isolated code has the plugin too.
+- *Istle Reference* and *Istle Embedding* describe it, and the Glossary defines a text pattern.
+- `core/` and `include/istle.h` do not change, and the ABI stays at 3.
+- Left out, in *Istle Ideas*: patterns prepared once, ignoring case, ends of words and lines, repetitions that take the least, splitting by a pattern, and the notation of regular expressions.
+
+**Done when:**
+
+- Each piece, preference, kind of text and fault has tests.
+- The fuzzer compares the engine with a second one, simple and going back, on random patterns and texts.
+- Patterns that take exponential time in engines that go back take steps in proportion to the text.
+- `make bench` has a program that searches.
+- `make stress`, `make fuzz`, `make tidy` and `make format-check` pass.
+- No other program in `make bench` is slower.
+
+The two engines found the same in 200,000 random patterns, and the fuzzer noticed a defect planted on purpose. In eleven rounds that alternated the versions, on a machine busy with other work, the medians of seven programs of `make bench` are between 3.4% faster and 1.3% slower than before, which is within its noise, and starting takes the same 12 ms. The limits of 10,000 for the size of a pattern and of 64 names were not planned as numbers.

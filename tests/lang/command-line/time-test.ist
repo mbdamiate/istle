@@ -2,7 +2,7 @@
 (test "repeats forever" (loop () (again)))
 (test "waits for too long" (sleep 60000))
 (test "leaves a fiber that never ends"
-  (start (function () (loop () (do (sleep 1) (again)))))
+  (start (function () (loop () (do (sleep 60000) (again)))))
   nil)
 (test-fault "cannot expect the end of the time" "the limit of time was reached" (sleep 60000))
 (test "asks for less time" (limit-test-time 20) (sleep 200))

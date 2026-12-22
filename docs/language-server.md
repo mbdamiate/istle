@@ -1,6 +1,6 @@
 # Istle Language Server
 
-A server of the Language Server Protocol for `.ist` files, written in Istle. Editors that speak the protocol show, as code is written, what `istle check` would find: names that are not defined, malformed forms, calls with a wrong count of arguments and the rest that *Istle Reference* lists under Checking. They also show the warnings of `istle lint`, go to where a name is defined, show what a name is when the pointer rests on it, complete names, and format code. ADR-048, ADR-049, ADR-050, ADR-053 and ADR-054 in *Istle ADRs* explain its choices.
+A server of the Language Server Protocol for `.ist` files, written in Istle. Editors that speak the protocol show, as code is written, what `istle check` would find: names that are not defined, malformed forms, calls with a wrong count of arguments and the rest that *Istle Reference* lists under Checking. They also show the warnings of `istle lint`, go to where a name is defined, show what a name is when the pointer rests on it, complete names, find every use of a name, rename it, and format code. ADR-048, ADR-049, ADR-050, ADR-053, ADR-054 and ADR-067 in *Istle ADRs* explain its choices.
 
 ## Running it
 
@@ -130,7 +130,7 @@ Any editor with a client of the protocol can start the same command for files th
 - Positions count UTF-16 units, or code points when the editor offers them.
 - The macros of the document run at each check, as under `istle check`, and once more for the warnings.
 - It formats a whole document as `istle format` does (*Istle Reference*), when the editor asks. The settings of the editor for indentation are not used, and a document that cannot be read stays as it is.
-- It does not find the references of a name or rename it; *More from the language server* in *Istle Ideas* holds those.
+- Coloring names by what they mean, and formatting a part of a document, are left out; *More from the language server* in *Istle Ideas* holds those.
 
 ## Names
 
@@ -140,6 +140,37 @@ Any editor with a client of the protocol can start the same command for files th
 - A local name is in scope after its place, up to the end of the line of the last element of the form that binds it.
 - While a document cannot be read, as when a list is not closed yet, these use the names of the last text of it that could be read. Its diagnostics still come from the text as it is.
 - A name that a macro writes for the code it makes, rather than taking it from its arguments, has no place of its own.
+
+## References and renaming
+
+- **References** are every place that means the same as the name under the cursor, and not only those that write the same word: a parameter `size` and a global `size` are apart. They work from any of the places, with or without the definition, as the editor asks.
+- **Highlighting** shows the same places in the document alone.
+- **Renaming** changes all of them at once. Editors that ask first are told whether the name can be renamed.
+- A parameter, a local name and a global that is not exported are only in their document. An exported name is looked for in every `.ist` file of the folders that the editor has open, but for those in directories whose names start with `.` and behind links to directories. Without a folder, references look only at the file that defines the name and the open documents.
+- Documents that are open count as they are, saved or not.
+- In a `template`, a name outside `unquote` counts as the global of its file.
+
+### What renaming refuses
+
+The editor shows the reason, and nothing changes:
+
+- a built-in or a special form, a name that is not defined, and one that a macro defines;
+- an exported name when the editor has no folder open, or when its module is outside them;
+- a new name that is not a name, or that is a built-in;
+- a new name already written in a file that would change, or, for a parameter or a local name, in the same form at the top level, as one could hide the other;
+- a name written in a `quote`, or in code that could not be checked, such as a form with a problem, when it could be the global: `cannot rename area to size: what it means at shapes.ist:4:9 is not known`;
+- a place that a macro copies to where it means different things;
+- a file that uses the name and has a list never closed, or something else that cannot be read.
+
+Before it answers, the server checks the new texts, and refuses if anything but the name would change in what the check sees.
+
+### What they do not find
+
+- Comments, strings, documentation and other files, such as Markdown, which may talk about the name.
+- Files that cannot be opened, and those outside the folders of the editor.
+- Names in a `quote` or in code that could not be checked, which references leave out and renaming refuses.
+- Built-ins, which have no references.
+- A macro that only shows the text of a name, as a message, then shows the new one.
 
 ## From Istle
 

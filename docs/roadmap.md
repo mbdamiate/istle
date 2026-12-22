@@ -72,6 +72,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P59 More from tests | P52, ADR-063 | **Done (2026-12-22)** |
 | P60 Compression | P52, ADR-064 | **Done (2026-12-22)** |
 | P61 WebSockets | P54, ADR-065 | **Done (2026-12-22)** |
+| P63 References and rename | P44, ADR-067 | **Done (2026-12-22)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -1333,3 +1334,28 @@ An empty program takes 46.5 million instructions to start where it took 46.0 wit
 - What the plugin adds to every start is measured.
 
 The Autobahn Testsuite, run by hand, ran its 301 cases that are not about compression against the client and against the server, and none failed. In four, about text that is not UTF-8, it calls the answer right but late, since the text is only checked when the message ends. The client of Node 26 also talks to the server. Starting `istle` executes 0.4% more, about 200,000 instructions, since the names of the plugin wait for their first use (ADR-062); instructions are compared instead of times because the machine was busy.
+
+## P63 References and rename
+
+**Goal:** in an editor, finding every reference of the name under the cursor and renaming it everywhere, without changing what the program means (ADR-067).
+
+**Scope:**
+
+- The language server answers `textDocument/references`, `textDocument/documentHighlight`, `textDocument/prepareRename` and `textDocument/rename`, for globals, macros, parameters, local names, names of patterns and names that modules export, in every file of the folders of the editor.
+- The check places names that go through macros and those of patterns, and reports the calls of macros, in `core/expand.c` and `core/pattern.c`.
+- `source-files`, and texts in place of files in `names-in-source`, in the `istle` executable.
+- *Istle Reference* and *Istle Language Server* describe them.
+- `include/istle.h` does not change, and the ABI stays at 3.
+- Left out: semantic tokens, formatting a part of a document, changes sent in pieces, and renaming outside an editor (*More from the language server* in *Istle Ideas*).
+
+**Done when:**
+
+- Each kind of name, each refusal, names beyond ASCII and both encodings of positions have tests.
+- A program of three files gives the same result after its names change.
+- *Istle Language Server* says what references and renaming do not find.
+- `make stress`, `make fuzz`, `make tidy` and `make format-check` pass.
+- No program of `make bench` executes more instructions, beyond the noise of the measure.
+
+In the 153 files of Istle of this repository that can be read, the check missed about 240 uses and placed 58 definitions beside their names. Now it sees every use outside templates and quotes, and only what a macro defines is at the call. Each of the 1,099 definitions of four files of the projects was renamed, one after the other: three were refused, since they define a built-in again, and the tests of the event store still pass. Of the language server's, the only two that failed were those whose expected output this phase changes. Renaming an exported name in eight files takes less than a second.
+
+The machine is the same code. Compared by instructions executed, since the machine that ran them was busy, `make bench` is within 1% of before, which a version where only `cli/` changed also shows. Fuzzing took one minute, with 356 programs.

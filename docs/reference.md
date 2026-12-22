@@ -2030,7 +2030,7 @@ greet.ist:4:8: undefined name: later
 - A call at the top level is checked against the function that the name holds then. A call inside a function is checked only when the name has one definition: a single `define`, or a function of a plugin that the program never defines again. Functions in C check their own arguments when they run.
 - Nothing runs but the `define` of a macro, of a `function` and of a fixed value, alone or in a `do`, so that macros can expand. The macros of the program run as they would. A macro that needs a value that only running gives, such as that of `(define factor (+ 1 2))`, leaves its form *not checked*, which shows and is not a problem.
 - The problems show in the order of their places, and those of a module once, with its own place. A file with an `export` is checked as a module.
-- A file whose name ends in `-test.ist`, or starts with `test-`, has `test`, `test-fault`, `after-test` and `limit-test-time`, as under `istle test`, and every file has `exit`, `check-source`, `lint-source`, `names-in-source`, `format-source` and `program-arguments`.
+- A file whose name ends in `-test.ist`, or starts with `test-`, has `test`, `test-fault`, `after-test` and `limit-test-time`, as under `istle test`, and every file has `exit`, `check-source`, `lint-source`, `names-in-source`, `source-files`, `format-source` and `program-arguments`.
 - A value of a wrong type, and everything else that depends on what running computes, still faults only when it runs. A name used in a branch that never runs is a problem all the same.
 - The exit status is 0 without problems, 1 when there are any, including a file that cannot be read, and 2 for a wrong command line. A program in a file named `check` runs as `./check`.
 - `check-source` does the same from a program, `names-in-source` gives the definitions and the uses of names that the check finds, and *Istle Language Server* shows both in editors.
@@ -2161,7 +2161,9 @@ The `istle` executable itself defines `program-arguments`, a vector of strings w
 - `:uses`, a vector with a table for each name that the source writes and code reads or calls, the names of `use` and `export` included: its `:name`, `:source`, `:line` and `:column`, and `:definition`, the position in `:definitions` of what it refers to, or `nil` for a built-in or a name not defined.
 - `:readable`, whether the source could be read. One that cannot gives no definitions and no uses.
 
-Names that a macro writes are not uses, and what a macro defines has the place of its call. The names of the modules that the source uses come with their places in those modules.
+Names that a macro writes are not uses, and what a macro defines has the place of its call. A name that the source writes in the call of a macro is a use where the macro puts it in code, more than once if the macro copies it, and so is the name of the macro. The names of the modules that the source uses come with their places in those modules.
+
+`(names-in-source name source texts)` takes the texts of modules from a table, by their paths, instead of from their files, as an editor needs before it saves them. Modules that are not in the table come from their files (ADR-067).
 
 ```lisp
 (let (names (names-in-source "pair.ist" "(define pair (function (a b) [a b]))\n(pair 1 2)")
@@ -2179,6 +2181,8 @@ a 1 31 -> :parameter 1 25
 b 1 33 -> :parameter 1 27
 pair 2 2 -> :function 1 9
 ```
+
+`(source-files directory)`, also from the executable, gives a vector with the paths of the files that end in `.ist` in a directory and in those inside it, in the order of their names. Names that start with `.` and links to directories are left out, and so are directories inside it that cannot be read. It gives an error of the kind `:read-failed` when the directory itself cannot be read.
 
 The errors of the standard streams have the kinds `:read-failed` and `:write-failed`. Closing one of these streams leaves the descriptor of the process open. The `event-loop` plugin adds no names: it lets fibers wait for streams and for time without keeping the processor busy.
 

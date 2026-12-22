@@ -18,6 +18,7 @@ struct reference {
     struct position name_place; /* of the name */
     uint32_t count;             /* of the arguments of a call */
     bool call;                  /* whether it is the function of a call */
+    bool documentation;         /* whether only its documentation is read */
 };
 
 struct references {
@@ -110,6 +111,9 @@ static bool check_name(istle_context *context, const struct reference *reference
     if (!symbol->defined && symbol->known && symbol->special == NOT_SPECIAL) {
         return false; /* its value comes only when the program runs */
     }
+    if (reference->documentation && (symbol->defined || symbol->special != NOT_SPECIAL)) {
+        return false;
+    }
     if (reference->call && symbol->macro) {
         core_fault(context, "%s is a macro, and was not defined before the whole expression",
                    symbol->name);
@@ -186,6 +190,11 @@ static bool read_code(istle_context *context, const struct code *code, bool top,
             reference.name = code->constants[instruction->a];
             reference.name_place = reference.place;
             break;
+        case OPERATION_DOCUMENTATION:
+            reference.name = code->constants[instruction->a];
+            reference.name_place = reference.place;
+            reference.documentation = true;
+            break;
         case OPERATION_CALLEE:
         case OPERATION_CORE_CALLEE:
             reference.name = code->constants[instruction->a];
@@ -247,10 +256,12 @@ static bool is_fixed(struct value form) {
 
 /* A define whose value is a function, a macro or a fixed value, which runs nothing. */
 static bool defines_safely(struct value form) {
-    if (core_special(form) != SPECIAL_DEFINE || core_list_length(form.as.list) != 3) {
+    const struct node *given =
+        core_special(form) == SPECIAL_DEFINE ? core_defined_value(form.as.list->rest) : NULL;
+    if (given == NULL) {
         return false;
     }
-    struct value value = form.as.list->rest->rest->first;
+    struct value value = given->first;
     enum special_form special = core_special(value);
     return special == SPECIAL_FUNCTION || special == SPECIAL_MACRO || is_fixed(value);
 }
@@ -288,6 +299,7 @@ static void forget(istle_context *context, struct symbol *symbol) {
         symbol->global = core_nil();
         symbol->defined = false;
         symbol->macro = false;
+        core_document(symbol, core_nil());
         core_release(context, value);
     }
     symbol->known = true;
@@ -368,8 +380,13 @@ static char *copy_text(const char *text) {
     return copy;
 }
 
+static char *documentation_text(struct value documentation) {
+    return documentation.type == ISTLE_STRING ? copy_text(documentation.as.string->bytes) : NULL;
+}
+
 size_t core_record_definition(istle_context *context, istle_name_kind kind, struct value name,
-                              struct position place, struct value parameters) {
+                              struct position place, struct value parameters,
+                              struct value documentation) {
     struct names *names = names_of(context);
     if (names == NULL || name.type != ISTLE_SYMBOL || is_hidden(name.as.symbol)) {
         return 0;
@@ -384,10 +401,12 @@ size_t core_record_definition(istle_context *context, istle_name_kind kind, stru
     if (text == NULL && parameters.type == ISTLE_LIST) {
         text = parameters_text(context, parameters);
     }
-    return add_record(&names->definitions, (struct name_record){.kind = kind,
-                                                                .symbol = name.as.symbol,
-                                                                .place = place,
-                                                                .parameters = text});
+    return add_record(&names->definitions,
+                      (struct name_record){.kind = kind,
+                                           .symbol = name.as.symbol,
+                                           .place = place,
+                                           .parameters = text,
+                                           .documentation = documentation_text(documentation)});
 }
 
 void core_record_end(istle_context *context, size_t definition, struct position end) {
@@ -443,11 +462,12 @@ static void keep_written_parameters(istle_context *context, struct names *names,
         }
         return;
     }
-    if (special != SPECIAL_DEFINE || core_list_length(form.as.list) != 3 ||
-        form.as.list->rest->first.type != ISTLE_SYMBOL) {
+    const struct node *given =
+        special == SPECIAL_DEFINE ? core_defined_value(form.as.list->rest) : NULL;
+    if (given == NULL || form.as.list->rest->first.type != ISTLE_SYMBOL) {
         return;
     }
-    struct value value = form.as.list->rest->rest->first;
+    struct value value = given->first;
     enum special_form kind = core_special(value);
     if ((kind != SPECIAL_FUNCTION && kind != SPECIAL_MACRO) || value.as.list->rest == NULL ||
         value.as.list->rest->first.type != ISTLE_LIST) {
@@ -662,9 +682,12 @@ static void record_built_ins(istle_context *context, struct names *names) {
                 parameters =
                     parameters_text(context, core_list(symbol->global.as.function->parameters));
             }
+            char *documentation =
+                symbol->documentation == NULL ? NULL : copy_text(symbol->documentation->bytes);
             add_record(&names->definitions, (struct name_record){.kind = ISTLE_NAME_BUILT_IN,
                                                                  .symbol = symbol,
-                                                                 .parameters = parameters});
+                                                                 .parameters = parameters,
+                                                                 .documentation = documentation});
         }
     }
     if (names->definitions.count > 1) {
@@ -822,6 +845,7 @@ static void report_records(istle_context *context, const struct name_records *re
             .parameters = record->parameters,
             .definition = record->definition,
             .exported = is_exported(record),
+            .documentation = record->documentation,
         };
         report(context, &name, data);
         istle_free(text);
@@ -831,6 +855,7 @@ static void report_records(istle_context *context, const struct name_records *re
 static void free_records(struct name_records *records) {
     for (size_t i = 0; i < records->count; i++) {
         istle_free(records->items[i].parameters);
+        istle_free(records->items[i].documentation);
     }
     istle_free(records->items);
 }

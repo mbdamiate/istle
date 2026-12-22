@@ -835,12 +835,33 @@ static istle_status checksum(istle_context *context, size_t count, const istle_v
 istle_init istle_binary_init;
 
 istle_status istle_binary_init(istle_context *context) {
-    if (istle_plugin_declare(context, "binary", ISTLE_ABI_VERSION) != ISTLE_OK ||
-        istle_function_register(context, "parse-binary", parse_binary) != ISTLE_OK ||
-        istle_function_register(context, "binary-of", binary_of) != ISTLE_OK ||
-        istle_function_register(context, "binary-size", binary_size) != ISTLE_OK ||
-        istle_function_register(context, "checksum", checksum) != ISTLE_OK) {
+    static const struct {
+        const char *name;
+        istle_function *function;
+        const char *documentation;
+    } functions[] = {
+        {"parse-binary", parse_binary,
+         "`(parse-binary format buffer start)`: the table that the bytes stand for, from a "
+         "position on. The start is optional and defaults to 0."},
+        {"binary-of", binary_of,
+         "`(binary-of format table)`: a buffer with the table written as bytes."},
+        {"binary-size", binary_size,
+         "`(binary-size format table)`: how many bytes the table takes. The table is optional when "
+         "the format has a fixed size."},
+        {"checksum", checksum,
+         "`(checksum buffer previous)`: the CRC-32C of the bytes. The previous one, optional, is "
+         "that of the bytes that come before them."},
+    };
+    if (istle_plugin_declare(context, "binary", ISTLE_ABI_VERSION) != ISTLE_OK) {
         return ISTLE_FAULT;
+    }
+    for (size_t i = 0; i < sizeof functions / sizeof functions[0]; i++) {
+        if (istle_function_register(context, functions[i].name, functions[i].function) !=
+                ISTLE_OK ||
+            istle_documentation_set(context, functions[i].name, functions[i].documentation) !=
+                ISTLE_OK) {
+            return ISTLE_FAULT;
+        }
     }
     return ISTLE_OK;
 }

@@ -115,7 +115,8 @@ static istle_status make_function(istle_context *context, const char *form,
 static enum step start_define(struct evaluator *evaluator, const struct node *operands) {
     istle_context *context = evaluator->context;
     struct activation *activation = innermost(evaluator);
-    if (core_list_length(operands) != 2) {
+    size_t count = core_list_length(operands);
+    if (count != 2 && count != 3) {
         core_fault(context, "define: expected a name and a value");
         return STEP_FAULT;
     }
@@ -123,7 +124,7 @@ static enum step start_define(struct evaluator *evaluator, const struct node *op
         core_fault(context, "define: only allowed outside function and let");
         return STEP_FAULT;
     }
-    if (core_check_name(context, operands->first) != ISTLE_OK) {
+    if (core_check_define(context, operands) != ISTLE_OK) {
         return STEP_FAULT;
     }
     if (context->module != NULL && operands->first.as.symbol->module != context->module) {
@@ -135,7 +136,8 @@ static enum step start_define(struct evaluator *evaluator, const struct node *op
     if (context->declared != NULL) { /* in the init function of a plugin */
         operands->first.as.symbol->shared = true;
     }
-    struct value value = operands->rest->first;
+    const struct node *given = core_defined_value(operands);
+    struct value value = given->first;
     if (core_special(value) == SPECIAL_MACRO) {
         struct value function = {0};
         if (make_function(context, "macro", value.as.list->rest, activation->scope, &function) !=
@@ -143,10 +145,11 @@ static enum step start_define(struct evaluator *evaluator, const struct node *op
             return STEP_FAULT;
         }
         core_define_macro(operands->first.as.symbol, function);
+        core_document(operands->first.as.symbol, core_defined_documentation(context, operands));
         return give(evaluator, core_nil());
     }
     activation->work = WORK_DEFINE;
-    return ask(evaluator, operands->rest);
+    return ask(evaluator, given);
 }
 
 /*
@@ -511,12 +514,16 @@ static enum step receive(struct evaluator *evaluator) {
             return STEP_FAULT;
         }
         return start_body(evaluator, activation->at->rest);
-    case WORK_DEFINE:
+    case WORK_DEFINE: {
+        const struct node *operands = activation->at->first.as.list->rest;
+        struct symbol *symbol = operands->first.as.symbol;
         if (value.type == ISTLE_FUNCTION && value.as.function->name == NULL) {
-            value.as.function->name = activation->at->first.as.list->rest->first.as.symbol;
+            value.as.function->name = symbol;
         }
-        core_define(activation->at->first.as.list->rest->first.as.symbol, core_retain(value));
+        core_define(symbol, core_retain(value));
+        core_document(symbol, core_defined_documentation(evaluator->context, operands));
         return give(evaluator, value);
+    }
     case WORK_LET:
         /* Each name has a frame of its own, made after its value, which cannot keep it. */
         activation->scope = core_frame_new(NULL, activation->scope, 1);
@@ -581,6 +588,14 @@ static enum step start_list(struct evaluator *evaluator, const struct node *list
     case SPECIAL_EXPORT:
         core_fault(context, "%s: only allowed at the top level", list->first.as.symbol->name);
         return STEP_FAULT;
+    case SPECIAL_DOCUMENTATION: {
+        struct value text;
+        if (core_check_documentation(context, list->rest) != ISTLE_OK ||
+            core_documentation(context, list->rest->first.as.symbol, &text) != ISTLE_OK) {
+            return STEP_FAULT;
+        }
+        return give(evaluator, text);
+    }
     case NOT_SPECIAL:
         break;
     }

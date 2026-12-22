@@ -269,5 +269,23 @@ istle_status istle_randomness_init(istle_context *context) {
         istle_evaluate(context, NULL, (const char *)source, sizeof source, &shuffle) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    return istle_global_define(context, "shuffle", shuffle);
+    if (istle_global_define(context, "shuffle", shuffle) != ISTLE_OK ||
+        istle_documentation_set(
+            context, "random-integer",
+            "`(random-integer start end generator)`: a random integer from the start up to the "
+            "end, without the end. The generator is optional.") != ISTLE_OK ||
+        istle_documentation_set(context, "random-float",
+                                "`(random-float generator)`: a random float from 0 up to 1, "
+                                "without 1. The generator is optional.") != ISTLE_OK ||
+        istle_documentation_set(context, "random-buffer",
+                                "`(random-buffer count generator)`: a buffer with as many random "
+                                "bytes as the count. The generator is optional.") != ISTLE_OK ||
+        istle_documentation_set(context, "random-generator",
+                                "`(random-generator seed)`: a generator whose values repeat for "
+                                "the same seed, an integer.") != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    return istle_documentation_set(context, "shuffle",
+                                   "The elements of a sequence in a random order. The generator, "
+                                   "from `random-generator`, is optional.");
 }

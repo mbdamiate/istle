@@ -421,6 +421,10 @@ static istle_status bring_in(istle_context *context, const struct module *module
         } else {
             core_define(target, value);
         }
+        if (exported->private_name->documentation != NULL) {
+            core_retain_object(exported->private_name->documentation);
+            core_document(target, core_string(exported->private_name->documentation));
+        }
     }
     return ISTLE_OK;
 }

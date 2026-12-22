@@ -116,5 +116,22 @@ istle_status istle_clock_init(istle_context *context) {
         istle_evaluate(context, NULL, (const char *)source, sizeof source, &every) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    return istle_global_define(context, "every", every);
+    if (istle_global_define(context, "every", every) != ISTLE_OK ||
+        istle_documentation_set(
+            context, "sleep",
+            "`(sleep milliseconds)`: pauses the fiber for this long, and gives `nil`.") !=
+            ISTLE_OK ||
+        istle_documentation_set(
+            context, "running-time",
+            "`(running-time)`: the milliseconds since the program started. It never goes back.") !=
+            ISTLE_OK ||
+        istle_documentation_set(
+            context, "current-time",
+            "`(current-time)`: the milliseconds since the start of 1970, in UTC.") != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    return istle_documentation_set(
+        context, "every",
+        "Calls the action, a function without arguments, each time that this long passes, until it "
+        "gives an error, and gives that error.");
 }

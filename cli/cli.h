@@ -20,6 +20,9 @@ istle_context *cli_create_context(istle_init *last_plugin, istle_status *status)
 /* The names that the executable adds to a program, but for program-arguments. */
 istle_status cli_command_line_init(istle_context *context);
 
+/* Defines program-arguments, a vector of the values. */
+istle_status cli_arguments_define(istle_context *context, size_t count, const istle_value *values);
+
 /* The names that a file of tests has besides those of a program (ADR-042). */
 istle_status cli_tests_init(istle_context *context);
 

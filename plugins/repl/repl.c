@@ -307,5 +307,10 @@ istle_status istle_repl_init(istle_context *context) {
     if (istle_plugin_declare(context, "repl", ISTLE_ABI_VERSION) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    return istle_function_register(context, "repl", repl);
+    if (istle_function_register(context, "repl", repl) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    return istle_documentation_set(context, "repl",
+                                   "`(repl)`: reads expressions from `standard-input` and prints "
+                                   "their values, until the input ends.");
 }

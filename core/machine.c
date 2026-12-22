@@ -559,6 +559,23 @@ static void run(istle_context *context, struct fiber *fiber) {
             place++;
             break;
         }
+        case OPERATION_DOCUMENT:
+            core_document(constants[instruction->a].as.symbol,
+                          core_retain(constants[instruction->c]));
+            place++;
+            break;
+        case OPERATION_DOCUMENTATION: {
+            struct value text;
+            if (core_documentation(context, constants[instruction->a].as.symbol, &text) !=
+                ISTLE_OK) {
+                frame->place_in_code = place;
+                fault(context, fiber);
+                return;
+            }
+            keep(fiber, text);
+            place++;
+            break;
+        }
         case OPERATION_FAULT:
             core_fault(context, "%s", constants[instruction->a].as.string->bytes);
             context->fault_located = instruction->b != 0;

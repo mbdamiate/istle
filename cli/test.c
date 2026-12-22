@@ -30,13 +30,14 @@ static struct {
 
 /* These macros only exist under istle test. The code holds the function, not its name. */
 static const char macros[] =
-    "(define test"
+    "(define test \"A test, which fails if the body faults or gives an error.\""
     "  (macro (name (rest body))"
     "    (if (empty? body)"
     "      (error :invalid-form \"test: expected a name and a body\")"
     "      (template ((unquote register-test) (unquote name) nil"
     "                  (function () (unquote-splicing body)))))))"
     "(define test-fault"
+    "  \"A test that passes only if the body ends in a fault whose message contains the text.\""
     "  (macro (name text (rest body))"
     "    (if (empty? body)"
     "      (error :invalid-form \"test-fault: expected a name, a text and a body\")"
@@ -111,10 +112,14 @@ static istle_status refuse_exit(istle_context *context, size_t count, const istl
 istle_status cli_tests_init(istle_context *context) {
     if (istle_plugin_declare(context, "tests", ISTLE_ABI_VERSION) != ISTLE_OK ||
         istle_function_register(context, "exit", refuse_exit) != ISTLE_OK ||
+        istle_documentation_set(context, "exit", "Faults, as a test cannot end the program.") !=
+            ISTLE_OK ||
         istle_function_register(context, "register-test", register_test) != ISTLE_OK ||
+        istle_documentation_set(
+            context, "register-test",
+            "What `test` and `test-fault` call. Programs have no use for it.") != ISTLE_OK ||
         cli_check_source_init(context) != ISTLE_OK ||
-        istle_global_define(context, "program-arguments", istle_vector(context, 0, NULL)) !=
-            ISTLE_OK) {
+        cli_arguments_define(context, 0, NULL) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     return istle_evaluate(context, NULL, macros, sizeof macros - 1, NULL);

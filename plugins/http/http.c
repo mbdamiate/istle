@@ -16,6 +16,11 @@ istle_init istle_http_init;
 /* The source has no name, so that faults point to the program that uses the plugin. */
 istle_status istle_http_init(istle_context *context) {
     static const char *const names[] = {"serve-http", "request-http"};
+    static const char *const texts[] = {
+        "Answers the requests of each connection that the listener accepts, with the table that "
+        "the handler gives for each one, until the listener is closed.",
+        "Sends a request, described by a table with its `:url`, and gives the response as a table.",
+    };
     istle_value result;
     size_t count;
     istle_value *functions = NULL;
@@ -30,6 +35,9 @@ istle_status istle_http_init(istle_context *context) {
     istle_status status = ISTLE_OK;
     for (size_t i = 0; i < count && i < sizeof names / sizeof names[0] && status == ISTLE_OK; i++) {
         status = istle_global_define(context, names[i], functions[i]);
+        if (status == ISTLE_OK) {
+            status = istle_documentation_set(context, names[i], texts[i]);
+        }
     }
     istle_free(functions);
     return status;

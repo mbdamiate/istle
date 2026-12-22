@@ -759,10 +759,25 @@ static istle_status json_of(istle_context *context, size_t count, const istle_va
 istle_init istle_json_init;
 
 istle_status istle_json_init(istle_context *context) {
-    if (istle_plugin_declare(context, "json", ISTLE_ABI_VERSION) != ISTLE_OK ||
-        istle_function_register(context, "parse-json", parse_json) != ISTLE_OK ||
-        istle_function_register(context, "json-of", json_of) != ISTLE_OK) {
+    static const struct {
+        const char *name;
+        istle_function *function;
+        const char *documentation;
+    } functions[] = {
+        {"parse-json", parse_json,
+         "`(parse-json text)`: the value that a string or a buffer of JSON writes, or an error."},
+        {"json-of", json_of, "`(json-of value)`: a string with the value written as JSON."},
+    };
+    if (istle_plugin_declare(context, "json", ISTLE_ABI_VERSION) != ISTLE_OK) {
         return ISTLE_FAULT;
+    }
+    for (size_t i = 0; i < sizeof functions / sizeof functions[0]; i++) {
+        if (istle_function_register(context, functions[i].name, functions[i].function) !=
+                ISTLE_OK ||
+            istle_documentation_set(context, functions[i].name, functions[i].documentation) !=
+                ISTLE_OK) {
+            return ISTLE_FAULT;
+        }
     }
     return ISTLE_OK;
 }

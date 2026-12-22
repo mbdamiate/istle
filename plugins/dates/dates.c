@@ -17,6 +17,14 @@ istle_init istle_dates_init;
 /* The source has no name, so that faults point to the program that uses the plugin. */
 istle_status istle_dates_init(istle_context *context) {
     static const char *const names[] = {"date-of", "time-of", "date-text"};
+    static const char *const texts[] = {
+        "A table with the fields of the date of a time, in milliseconds since 1970. The offset "
+        "from UTC, in minutes, is optional and defaults to 0.",
+        "The time, in milliseconds since 1970, of a table such as `date-of` gives, or of text such "
+        "as `\"2026-12-16T09:07:18.500-03:00\"`.",
+        "The time as text, such as `\"2026-12-16T09:07:18.500-03:00\"`. The offset from UTC, in "
+        "minutes, is optional and defaults to 0.",
+    };
     istle_value result;
     size_t count;
     istle_value *functions = NULL;
@@ -30,6 +38,9 @@ istle_status istle_dates_init(istle_context *context) {
     istle_status status = ISTLE_OK;
     for (size_t i = 0; i < count && i < sizeof names / sizeof names[0] && status == ISTLE_OK; i++) {
         status = istle_global_define(context, names[i], functions[i]);
+        if (status == ISTLE_OK) {
+            status = istle_documentation_set(context, names[i], texts[i]);
+        }
     }
     istle_free(functions);
     return status;

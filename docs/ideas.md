@@ -304,7 +304,7 @@ Updating a cell with a function, which P17 left out (ADR-025), and waiting to se
 
 ### More from modules
 
-A search path, names with a prefix or another name, exporting again a name brought in, bringing in every name, and reloading a module in the REPL, which P19 left out (ADR-027).
+A search path, names with a prefix or another name, exporting again a name brought in, bringing in every name, and reloading a module in the REPL, which P19 left out (ADR-027). A way for a program or a module to know the directory of its own source would let it bring files along, such as the style of the static site generator, which has to be a string in a module (ADR-069).
 
 ### More from files
 
@@ -480,9 +480,9 @@ A text editor in the spirit of Emacs, whose commands, keys and modes are written
 
 Routes, middleware and templates of HTML over the HTTP plugin (ADR-028), which would show how fibers hold up under load.
 
-### A static site generator
+### More from the static site generator
 
-Turning Markdown into HTML, which could publish the documents of Istle.
+What P65 left out (ADR-069): publishing the site, a server that reloads pages as files change, search, feeds, themes, data at the start of a document, such as its date, links to the heading of an ADR cited by its number, the rest of CommonMark, footnotes, and colors for other languages.
 
 ### A shell
 
@@ -632,7 +632,7 @@ A page where people try Istle without installing it. It depends on WebAssembly.
 
 ### A site for Istle
 
-A site with the documents, the playground and examples.
+A site with the documents, the playground and examples. `projects/static-site-generator/` already makes the pages of the documents (ADR-069).
 
 ### Versioned releases
 

@@ -1,0 +1,61 @@
+; Colors for code in Istle, as editors/ gives them, in HTML (ADR-069).
+(export color-istle)
+(use "markdown" escape-html)
+
+; The special forms, then the macros of the prelude. tests/editors_test.c checks these names.
+(define special
+  (table-from-pairs
+    (map (function (name) [name true])
+         ["define" "function" "let" "loop" "match" "again" "if" "do" "quote" "try" "macro" "template"
+          "unquote" "unquote-splicing" "use" "export" "documentation"
+          "and" "or" "when" "unless" "assert"])))
+(define constants (table "nil" true "true" true "false" true))
+
+(define name [:one-or-more [:none-of :space "\"#$'(),.:;@[\\]^`{|}~"]])
+(define spaces [:zero-or-more :space])
+(define number-pattern
+  [[:optional "-"] [:one-or-more :digit] [:optional ["." [:one-or-more :digit]]]
+   [:optional ["e" [:optional "-"] [:one-or-more :digit]]]])
+
+(define piece
+  [:or [:name :comment [";" [:zero-or-more [:none-of "\n"]]]]
+   [:name :string ["\"" [:zero-or-more [:or ["\\" :any] [:none-of "\"\\"]]] [:optional "\""]]]
+   ["(" [:name :before spaces] "define" [:name :space [:one-or-more :space]] [:name :defined name]]
+   ["(" [:name :before spaces] [:name :head name]]
+   [:name :keyword [":" name]]
+   [:name :word [:one-or-more [:or name "."]]]])
+
+(define colored
+  (function (class text) (string "<span class=\"" class "\">" (escape-html text) "</span>")))
+
+(define color-word
+  (function (word)
+    (if (has? constants word)
+      (colored "constant" word)
+      (if (match-text word number-pattern) (colored "number" word) (escape-html word)))))
+
+(define color-piece
+  (function ((table :parts parts))
+    (match parts
+      (table :comment text) (colored "comment" text)
+      (table :string text) (colored "string" text)
+      (table :keyword text) (colored "keyword" text)
+      (table :before before :space space :defined name)
+      (string "(" before (colored "special" "define") space (colored "definition" name))
+      (table :before before :head name)
+      (string "(" before (if (has? special name) (colored "special" name) (color-word name)))
+      (table :word word) (color-word word))))
+
+(define color-istle
+  "The HTML of a text of Istle code, where a `<span>` has the class of what is inside: `comment`,
+  `string`, `number`, `constant`, `keyword`, `special` or `definition`. Everything is escaped, and
+  the code does not need to be valid."
+  (function (text)
+    (let ([written end]
+          (reduce (function ([written end] found)
+                    [(append (append written (escape-html (slice text end (get found :start))))
+                             (color-piece found))
+                     (get found :end)])
+                  [[] 0]
+                  (find-all-text text piece)))
+      (join (append written (escape-html (slice text end))) ""))))

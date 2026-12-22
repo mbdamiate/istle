@@ -73,6 +73,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P60 Compression | P52, ADR-064 | **Done (2026-12-22)** |
 | P61 WebSockets | P54, ADR-065 | **Done (2026-12-22)** |
 | P63 References and rename | P44, ADR-067 | **Done (2026-12-22)** |
+| P65 Static site generator | P57, ADR-069 | **Done (2026-12-22)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -1359,3 +1360,27 @@ The Autobahn Testsuite, run by hand, ran its 301 cases that are not about compre
 In the 153 files of Istle of this repository that can be read, the check missed about 240 uses and placed 58 definitions beside their names. Now it sees every use outside templates and quotes, and only what a macro defines is at the call. Each of the 1,099 definitions of four files of the projects was renamed, one after the other: three were refused, since they define a built-in again, and the tests of the event store still pass. Of the language server's, the only two that failed were those whose expected output this phase changes. Renaming an exported name in eight files takes less than a second.
 
 The machine is the same code. Compared by instructions executed, since the machine that ran them was busy, `make bench` is within 1% of before, which a version where only `cli/` changed also shows. Fuzzing took one minute, with 356 programs.
+
+## P65 Static site generator
+
+**Goal:** a program written in Istle turns the documents of Istle, or any directory of Markdown, into a site of HTML pages (ADR-069).
+
+**Scope,** all in `projects/static-site-generator/`:
+
+- A module that reads Markdown as data and writes it as HTML, and another that colors code in Istle.
+- A generator of pages with a list of the others, an index, links between the documents, titles in italics as links, and a check of the links.
+- A program with its command line, and a style for light and dark.
+- *Istle Static Site Generator* describes them.
+- `core/`, the plugins and `include/istle.h` do not change, and the ABI stays at 3. What the language lacks goes to *Istle Ideas*.
+- Left out: publishing the site, and *More from the static site generator* in *Istle Ideas*.
+
+**Done when:**
+
+- `make test` makes the site of `docs/`, and a program that sees only its HTML finds no broken link.
+- Each form of Markdown has tests, malformed text and escaping included.
+- Repetitions and random mixes of marks never make the reader fault.
+- The time to read a document grows linearly with its size, shown by instructions executed.
+- The generator never deletes a file, and refuses to replace one that it did not write.
+- `make test` and `make format-check` pass, with `istle check` and `istle lint` clean on the project.
+
+Reading `docs/adrs.md`, of 189 KB, and writing its HTML takes 1.80 billion instructions, about 0.1 s, of which 0.05 are the start of `istle`. Twice the text takes 3.56 and four times 7.11. Thirty-four hostile texts, such as thousands of brackets, of marks never closed or of rows without cells, also take at most twice as much for twice the size. The whole site of `docs/` takes 5.9 billion, about 0.4 s, and 14 MB of memory.

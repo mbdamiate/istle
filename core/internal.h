@@ -121,6 +121,8 @@ struct symbol {
     bool shared;                 /* defined by the core, a plugin or the embedder: modules see it */
     bool known;                  /* given by a define that istle_check did not evaluate (ADR-047) */
     uint8_t definitions;         /* the define forms that istle_check saw for it, up to two */
+    uint16_t plugin;             /* the number of the one that shared it last, or 0 if none did */
+    struct later *later;         /* what gives it a value at its first use (ADR-062); or NULL */
     struct value global;         /* meaningful when defined */
     const struct module *module; /* the one whose private name it is, if any */
     struct string *documentation; /* of the global or the special form (ADR-050); or NULL */
@@ -551,6 +553,7 @@ struct pin {
 /* A plugin that declared its name. */
 struct plugin {
     struct plugin *next;
+    uint16_t number; /* in the order in which they declared their names, from 1 */
     char name[];
 };
 
@@ -568,9 +571,10 @@ struct istle_context {
     int64_t steps_left;
     bool steps_limited;
     bool time_limited;
-    int64_t time_limit;   /* a moment of the clock of the event loop */
-    int pending_limit;    /* found where nothing could fault yet, or CORE_NO_LIMIT */
-    size_t nesting_limit; /* of calls in a fiber */
+    uint16_t plugin_count; /* of those that declared a name; here only for its size */
+    int64_t time_limit;    /* a moment of the clock of the event loop */
+    int pending_limit;     /* found where nothing could fault yet, or CORE_NO_LIMIT */
+    size_t nesting_limit;  /* of calls in a fiber */
 
     struct hash_seed seed;
     struct symbol **buckets;
@@ -583,6 +587,7 @@ struct istle_context {
     size_t depth;            /* of recursion in C */
     struct plugin *plugins;  /* those loaded */
     struct plugin *declared; /* the one whose init function is running; NULL until it declares */
+    struct later *later;     /* the names that plugins define at their first use (ADR-062) */
     char *fault;             /* the message; NULL when there is none */
     bool fault_located;
     int reached;          /* the istle_limit that the fault is about, or CORE_NO_LIMIT */
@@ -909,6 +914,46 @@ static inline bool core_walk(istle_context *context, uint64_t steps, size_t byte
 /* Faults if a limit was reached before, or if the time is over. */
 istle_status core_check_limits(istle_context *context);
 
+/* The limits of steps, time and nesting, and what is left of them. */
+struct core_limits_state {
+    int64_t steps_until_look;
+    int64_t steps_left;
+    int64_t time_limit;
+    size_t nesting_limit;
+    int pending_limit;
+    bool steps_limited;
+    bool time_limited;
+};
+
+/* Takes these limits away until core_limits_resume, which puts them back as they were. */
+struct core_limits_state core_limits_suspend(istle_context *context);
+void core_limits_resume(istle_context *context, const struct core_limits_state *state);
+
+/* later.c: names that plugins define at their first use (ADR-062) */
+
+/* Whether the name gets its value only when something asks for it with core_define_pending. */
+bool core_is_pending(const struct symbol *symbol);
+
+/*
+ * Gives a pending name its value, and does nothing for any other. It can run while anything else
+ * does, and faults only if the plugin does, as when it reaches the limit of memory.
+ */
+istle_status core_define_pending(istle_context *context, const struct symbol *symbol);
+istle_status core_define_all_pending(istle_context *context);
+
+/*
+ * To call before a name gets another value. The plugins loaded after it was defined could see it,
+ * so those that still have pending names define them now, and find what they would have found when
+ * they were loaded.
+ */
+istle_status core_prepare_definition(istle_context *context, const struct symbol *symbol);
+
+/* Forgets the pending names of a plugin that could not be loaded, or of all of them with NULL. */
+void core_later_forget(istle_context *context, const struct plugin *plugin);
+
+/* Whether a plugin has pending names, or is defining them. */
+bool core_has_later(const istle_context *context, const struct plugin *plugin);
+
 /* error.c */
 
 /* Takes a keyword, a string and a table, which may be NULL, without taking over the references. */
@@ -948,7 +993,11 @@ bool core_less(struct value a, struct value b); /* compares two numbers exactly 
 /* context.c */
 struct symbol *core_intern(istle_context *context, const char *name, size_t length);
 void core_define(istle_context *context, struct symbol *symbol,
-                 struct value value); /* takes over the value */
+                 struct value value);                              /* takes over the value */
+void core_undefine(istle_context *context, struct symbol *symbol); /* as before any value */
+
+/* Shows a name to modules, as one of the plugin that is being loaded, if any. */
+void core_share(const istle_context *context, struct symbol *symbol);
 void core_define_macro(istle_context *context, struct symbol *symbol,
                        struct value function); /* takes it over */
 void core_define_native(istle_context *context, const char *name, istle_function *function);
@@ -1237,7 +1286,10 @@ void core_channel_free(istle_context *context, struct channel *channel,
 /* Empties every cell and channel, after the fibers are gone. */
 void core_states_destroy(istle_context *context);
 
-/* api.c: reads and evaluates source text, as istle_evaluate does, in the current module. */
+/* api.c */
+bool core_can_define(istle_context *context, const char *name); /* a global name */
+
+/* Reads and evaluates source text, as istle_evaluate does, in the current module. */
 istle_status core_evaluate_source(istle_context *context, const struct symbol *name,
                                   const char *source, size_t length, struct value *last);
 

@@ -185,7 +185,8 @@ typedef void istle_names_report(istle_context *context, const istle_name *name, 
  * each use of a name in the source and in the modules that it uses (ADR-049). A source that cannot
  * be read gives no names, not even the built-ins. The problems go to the report, which may be NULL
  * to leave them out. Gives ISTLE_OK when the check ran, and
- * ISTLE_FAULT, with a message, only if names is NULL.
+ * ISTLE_FAULT, with a message, only if names is NULL or if a plugin faults as it defines the names
+ * that it left for later.
  */
 istle_status istle_check_names(istle_context *context, const char *name, const char *source,
                                size_t length, istle_check_report *report, istle_names_report *names,
@@ -195,7 +196,8 @@ istle_status istle_check_names(istle_context *context, const char *name, const c
  * Reports each special form and each global name that has a value, in the order of their names
  * (ADR-051): as ISTLE_NAME_BUILT_IN when the core, a plugin or the embedder defined it, and
  * otherwise as a function, a macro or a value. None has a place. The private names of modules are
- * left out. Faults if the report is NULL.
+ * left out. Faults if the report is NULL, or if a plugin faults as it defines the names that it
+ * left for later.
  */
 istle_status istle_global_names(istle_context *context, istle_names_report *report, void *data);
 
@@ -286,6 +288,21 @@ istle_status istle_plugin_require(istle_context *context, const char *name);
 
 istle_status istle_function_register(istle_context *context, const char *name,
                                      istle_function *function);
+
+/*
+ * Lists names that the plugin defines only when something first uses one of them (ADR-062), which
+ * saves the time of evaluating a source that most programs do not need. The function defines all of
+ * them then, as an init function does, but without istle_plugin_declare. Until that, nothing tells
+ * them from names with values, but that their memory is not taken yet. They are also defined before
+ * anything gives another value to a name that was there when the plugin was loaded.
+ *
+ * The function can run in the middle of an evaluation, whose limits of steps and of time it does
+ * not spend. If it faults, so does what used the name, and the next use runs it again. It faults if
+ * one of the names is left without a value. The names are copied. If one of them already has a
+ * value, the function runs at once.
+ */
+istle_status istle_names_define_later(istle_context *context, size_t count,
+                                      const char *const *names, istle_init *define);
 
 /* --- Global names --- */
 

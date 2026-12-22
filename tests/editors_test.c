@@ -62,6 +62,7 @@ static void test_every_grammar_has_the_special_forms(void) {
     };
     istle_context *context = istle_context_create(NULL);
     CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
+    CHECK(core_define_all_pending(context) == ISTLE_OK);
     for (size_t i = 0; i < sizeof paths / sizeof paths[0]; i++) {
         char *grammar = read_file(paths[i]);
         CHECK(grammar != NULL);

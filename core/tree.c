@@ -134,7 +134,7 @@ static enum step start_define(struct evaluator *evaluator, const struct node *op
         return STEP_FAULT;
     }
     if (context->declared != NULL) { /* in the init function of a plugin */
-        operands->first.as.symbol->shared = true;
+        core_share(context, operands->first.as.symbol);
     }
     const struct node *given = core_defined_value(operands);
     struct value value = given->first;
@@ -340,6 +340,11 @@ static enum step start_template(struct evaluator *evaluator, const struct node *
 
 /* Here the first value is the function. */
 static enum step start_call(struct evaluator *evaluator, const struct node *call) {
+    if (call->first.type == ISTLE_SYMBOL && call->first.depth == 0 &&
+        core_define_pending(evaluator->context, call->first.as.symbol) != ISTLE_OK) {
+        core_locate_fault(evaluator->context, call->position);
+        return STEP_FAULT;
+    }
     if (call->first.type == ISTLE_SYMBOL && call->first.depth == 0 &&
         call->first.as.symbol->macro) {
         core_fault(evaluator->context,

@@ -475,14 +475,17 @@ static const unsigned char source[] = {
 
 istle_init istle_http_init;
 
+/* Defined when one of them is first used (ADR-062). */
+static const char *const names[] = {"serve-http",  "request-http", "parse-url-path", "url-path-of",
+                                    "parse-query", "query-pairs",  "query-of"};
+
+enum { NAME_COUNT = sizeof names / sizeof names[0] };
+
 /*
  * The source receives the four functions above under names of the plugin, which its own functions
  * then take. It has no name, so that faults point to the program that uses the plugin.
  */
-istle_status istle_http_init(istle_context *context) {
-    static const char *const names[] = {"serve-http",  "request-http", "parse-url-path",
-                                        "url-path-of", "parse-query",  "query-pairs",
-                                        "query-of"};
+static istle_status define_names(istle_context *context) {
     static const char *const texts[] = {
         "Answers the requests of each connection that the listener accepts, with the table that "
         "the handler gives for each one, until the listener is closed.",
@@ -498,11 +501,7 @@ istle_status istle_http_init(istle_context *context) {
     istle_value result;
     size_t count;
     istle_value *functions = NULL;
-    if (istle_plugin_declare(context, "http", ISTLE_ABI_VERSION) != ISTLE_OK ||
-        istle_plugin_require(context, "prelude") != ISTLE_OK ||
-        istle_plugin_require(context, "networking") != ISTLE_OK ||
-        istle_plugin_require(context, "text") != ISTLE_OK ||
-        istle_function_register(context, "serve-http", open_body) != ISTLE_OK ||
+    if (istle_function_register(context, "serve-http", open_body) != ISTLE_OK ||
         istle_function_register(context, "request-http", body_outcome) != ISTLE_OK ||
         istle_function_register(context, "parse-url-path", percent_decode) != ISTLE_OK ||
         istle_function_register(context, "url-path-of", percent_encode) != ISTLE_OK ||
@@ -511,7 +510,7 @@ istle_status istle_http_init(istle_context *context) {
         return ISTLE_FAULT;
     }
     istle_status status = ISTLE_OK;
-    for (size_t i = 0; i < count && i < sizeof names / sizeof names[0] && status == ISTLE_OK; i++) {
+    for (size_t i = 0; i < count && i < NAME_COUNT && status == ISTLE_OK; i++) {
         status = istle_global_define(context, names[i], functions[i]);
         if (status == ISTLE_OK) {
             status = istle_documentation_set(context, names[i], texts[i]);
@@ -519,4 +518,14 @@ istle_status istle_http_init(istle_context *context) {
     }
     istle_free(functions);
     return status;
+}
+
+istle_status istle_http_init(istle_context *context) {
+    if (istle_plugin_declare(context, "http", ISTLE_ABI_VERSION) != ISTLE_OK ||
+        istle_plugin_require(context, "prelude") != ISTLE_OK ||
+        istle_plugin_require(context, "networking") != ISTLE_OK ||
+        istle_plugin_require(context, "text") != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    return istle_names_define_later(context, NAME_COUNT, names, define_names);
 }

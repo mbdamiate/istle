@@ -398,7 +398,7 @@ static istle_status bring_in(istle_context *context, const struct module *module
                               name->name);
         }
         struct symbol *target = name;
-        bool defined = name->defined || name->known;
+        bool defined = name->defined || name->known || name->later != NULL;
         if (context->module != NULL) {
             const struct module_name *own = find_name(context->module, name);
             defined = name->shared ||

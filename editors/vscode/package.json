@@ -1,0 +1,75 @@
+{
+  "name": "istle",
+  "displayName": "Istle",
+  "description": "Colors and the language server for Istle, a small Lisp",
+  "version": "0.1.0",
+  "publisher": "istle",
+  "license": "MIT",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mbdamiate/istle.git"
+  },
+  "engines": {
+    "vscode": "^1.91.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "main": "./extension.js",
+  "scripts": {
+    "package": "vsce package --skip-license --out istle.vsix"
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "istle",
+        "aliases": [
+          "Istle"
+        ],
+        "extensions": [
+          ".ist"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "istle",
+        "scopeName": "source.istle",
+        "path": "./syntaxes/istle.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "title": "Istle",
+      "properties": {
+        "istle.command": {
+          "type": "string",
+          "default": "istle",
+          "scope": "machine",
+          "markdownDescription": "The `istle` executable that runs the language server."
+        },
+        "istle.languageServer": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "The path of `projects/language-server/main.ist`. When empty, there are only colors."
+        }
+      }
+    },
+    "configurationDefaults": {
+      "[istle]": {
+        "editor.tabSize": 2,
+        "editor.insertSpaces": true
+      }
+    }
+  },
+  "dependencies": {
+    "vscode-languageclient": "12.0.0"
+  },
+  "devDependencies": {
+    "@vscode/vsce": "4.1.1",
+    "vscode-oniguruma": "2.0.1",
+    "vscode-textmate": "9.4.1"
+  }
+}

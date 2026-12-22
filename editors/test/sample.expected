@@ -1,0 +1,93 @@
+1 comment ; Each kind of token, for the colors of the editors: "strings" and 12 in a comment have none.
+2 special use
+2 string "greetings"
+2 comment ; a comment after code
+3 special export
+5 special define
+5 definition area
+6 string "The area of a rectangle.
+7 string   It has 
+7 escape \"
+7 string two
+7 escape \"
+7 string  sides; no comment here, nor (define this)."
+8 special function
+10 special define
+10 definition twice
+10 special macro
+10 special template
+10 special do
+10 special unquote
+10 special unquote
+11 special define
+11 definition all
+12 special macro
+12 special template
+12 special unquote-splicing
+14 special define
+14 definition sum-to
+15 special function
+16 special loop
+16 number 1
+16 number 0
+17 special if
+17 special again
+17 number 1
+19 special define
+19 definition numbers
+19 number 0
+19 number -7
+19 number 1.5
+19 number -0.5
+19 number 1e3
+19 number 1.5e-3
+20 special define
+20 definition constants
+20 constant nil
+20 constant true
+20 constant false
+20 keyword :nil
+20 keyword :keyword
+20 keyword :a-b?
+21 special define
+21 definition nothing?
+21 special function
+21 special or
+21 constant nil
+21 special and
+21 constant false
+23 comment ; Names that hold a name with a color, or a number, have none.
+24 special let
+24 number 1
+24 number 2
+24 number 3
+24 number 4
+24 number 5
+24 number 6
+27 comment ; A special form has its color only at the start of a list, quoted or not.
+28 special quote
+28 special if
+29 special match
+29 special try
+29 number 2
+29 number 3
+30 number 6
+30 special when
+30 constant true
+30 string "tab
+30 escape \t
+30 string , line
+30 escape \n
+30 string , return
+30 escape \r
+30 string , backslash
+30 escape \\
+30 string "
+31 special unless
+31 constant false
+31 special assert
+31 number 6
+32 special documentation
+32 string ""
+32 string "é;("
+32 special quote

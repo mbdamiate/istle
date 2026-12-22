@@ -10,6 +10,7 @@
 | Line editing | linenoise, only in the `repl` plugin |
 | Formatting | clang-format 22 (CI pins 22.1.8) for C, `istle format` for Istle |
 | Static analysis | clang-tidy 22 (CI pins 22.1.8) |
+| Editors | Tree-sitter 0.27, `vscode-languageclient` 12, `@vscode/vsce` 4; only for `editors/` |
 | License | MIT, in `LICENSE` |
 | Event loop | kqueue on macOS, epoll on Linux, only in the `event-loop` plugin |
 | Names of hosts | `getaddrinfo` in POSIX threads, only in the `networking` plugin |
@@ -75,6 +76,18 @@ The Makefile turns the source of `prelude`, `sequences` and `http`, such as `plu
 - **TLS:** `tests/tls_test.c` and the language tests talk TLS only inside the machine, with the certificates of `tests/tls/`.
 - **Networking:** `tests/networking_test.c` only connects inside the machine, partly to sockets that the test itself handles. It looks up `localhost` and a name under `.invalid`, which never exists, though some systems need a network to say so. Connecting past the limit of time is only tested on Linux, because macOS refuses the connections that a full queue leaves waiting on Linux. No test provokes `:unreachable` or `:permission-denied`, which depend on the machine.
 - **REPL in a terminal:** `tests/repl_test.c` types into a pseudo-terminal, with the `repl` plugin alone and, for the path of the history, with the `istle` executable next to it. Its histories are in a temporary directory, which it removes.
+
+## Editors
+
+`editors/` holds the colors and the indentation of Istle for each editor. Nothing in `make`, `make test` or CI needs the tools below.
+
+- **Names:** `tests/editors_test.c`, in `make test`, checks that each grammar lists every special form and every macro of the prelude. A new one goes into the four grammars.
+- **Colors and indentation:** `make editors-test` compares the colors of `editors/test/sample.ist` in each grammar with `sample.expected`, and the indentation of Vim, Neovim and Emacs with the layout of every `.ist` file, but for the two that `make format` leaves out. It also reads those files with the Tree-sitter grammar, and checks that its parser is up to date. It takes about 15 seconds. Run it before the pull request of a change to `editors/` or to the syntax of the language.
+- **Tools of the tests:** `tree-sitter` 0.27.3, Vim 9.1, Neovim 0.13, Emacs 31.1, and Node 26 with npm. `brew install tree-sitter-cli neovim emacs` gives those that macOS lacks. The indentation in Helix, 25.07, and the extension in VS Code were tried by hand.
+- **Tree-sitter:** `tree-sitter generate`, in `editors/tree-sitter/`, makes `src/` from `grammar.js`. `src/` is committed, so that Helix only needs a C compiler.
+- **Packages of npm:** `editors/vscode/package.json` has exact versions, and `package-lock.json` those of what they need. The extension uses `vscode-languageclient` 12.0.0 (MIT), the client that Microsoft maintains; the rest is for development: `@vscode/vsce` 4.1.1 makes the `.vsix`, and `vscode-textmate` 9.4.1 with `vscode-oniguruma` 2.0.1, which VS Code itself uses, run the grammar in the tests.
+
+A client of the protocol written by hand was left out, as it would repeat what `vscode-languageclient` does.
 
 ## Fuzzing
 

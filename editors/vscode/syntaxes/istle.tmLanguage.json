@@ -1,0 +1,61 @@
+{
+  "name": "Istle",
+  "scopeName": "source.istle",
+  "patterns": [
+    {
+      "name": "comment.line.semicolon.istle",
+      "match": ";.*$"
+    },
+    {
+      "name": "string.quoted.double.istle",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [
+        {
+          "name": "constant.character.escape.istle",
+          "match": "\\\\[ntr\"\\\\]"
+        },
+        {
+          "match": "\\\\."
+        }
+      ]
+    },
+    {
+      "comment": "The name that a define gives.",
+      "match": "(?<=\\()\\s*(define)\\s+([^\\x00-\\x20\"#$'(),.:;@\\[\\\\\\]^`{|}~\\x7f]+)",
+      "captures": {
+        "1": {
+          "name": "keyword.control.istle"
+        },
+        "2": {
+          "name": "entity.name.function.istle"
+        }
+      }
+    },
+    {
+      "comment": "The special forms, then the macros of the prelude. tests/editors_test.c checks these names.",
+      "match": "(?<=\\()\\s*(define|function|let|loop|match|again|if|do|quote|try|macro|template|unquote|unquote-splicing|use|export|documentation|and|or|when|unless|assert)(?![^\\x00-\\x20\"#$'(),.:;@\\[\\\\\\]^`{|}~\\x7f])",
+      "captures": {
+        "1": {
+          "name": "keyword.control.istle"
+        }
+      }
+    },
+    {
+      "name": "constant.other.keyword.istle",
+      "match": ":[^\\x00-\\x20\"#$'(),.:;@\\[\\\\\\]^`{|}~\\x7f]+"
+    },
+    {
+      "name": "constant.numeric.istle",
+      "match": "-?[0-9]+(\\.[0-9]+)?(e-?[0-9]+)?(?!\\.|[^\\x00-\\x20\"#$'(),.:;@\\[\\\\\\]^`{|}~\\x7f])"
+    },
+    {
+      "name": "constant.language.istle",
+      "match": "(nil|true|false)(?![^\\x00-\\x20\"#$'(),.:;@\\[\\\\\\]^`{|}~\\x7f])"
+    },
+    {
+      "comment": "Any other name, whole, so that nothing inside it has a color.",
+      "match": "[^\\x00-\\x20\"#$'(),.:;@\\[\\\\\\]^`{|}~\\x7f]+"
+    }
+  ]
+}

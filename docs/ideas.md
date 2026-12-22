@@ -346,7 +346,11 @@ Finding a plugin that keeps a value beyond its call without pinning it (ADR-010)
 
 ### More from the language server
 
-Formatting only a part of a document, changes sent in pieces, finding the references of a name and renaming it, which P43, P44 and P48 left out (ADR-048, ADR-049, ADR-053). The last two can use the uses that `istle_check_names` reports. Also colors by meaning, as semantic tokens that tell a macro, a function, a parameter and a local name apart, which the draft of P50 leaves out.
+Formatting only a part of a document, changes sent in pieces, finding the references of a name and renaming it, which P43, P44 and P48 left out (ADR-048, ADR-049, ADR-053). The last two can use the uses that `istle_check_names` reports. Also colors by meaning, as semantic tokens that tell a macro, a function, a parameter and a local name apart, which P50 left out.
+
+### Colors in Zed
+
+An extension for Zed with the grammar in `editors/tree-sitter/`, which P50 left out. Zed downloads the grammar from a published commit, and starting the language server takes code in Rust.
 
 ### Debugger
 

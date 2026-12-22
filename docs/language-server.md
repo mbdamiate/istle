@@ -12,13 +12,55 @@ istle /path/to/istle/projects/language-server/main.ist
 
 Editors start it themselves; it is never run by hand but to try it. It ends when the editor asks it to, with status 0 after a `shutdown` and 1 without one, or when its input ends.
 
+## Editors
+
+`editors/` has the colors, the indentation and the matching of parentheses of Istle for each editor, which work without the language server too. In what follows, `/path/to/istle` is a copy of the repository, and `istle` is on the `PATH`, or else written with its whole path.
+
+They color comments, strings, numbers, keywords, `nil`, `true` and `false`, the name that a `define` gives, and the special forms and the macros of the prelude, such as `when`, at the start of a list. The server gives no colors.
+
+## VS Code
+
+The extension is not in a store. With Node 22 or later, make it and install it:
+
+```sh
+cd /path/to/istle/editors/vscode
+npm ci --ignore-scripts
+npm run package
+code --install-extension istle.vsix
+```
+
+VSCodium has `codium` in place of `code`. For the language server, in the settings of the user:
+
+```text
+"istle.command": "istle",
+"istle.languageServer": "/path/to/istle/projects/language-server/main.ist"
+```
+
+Without `istle.languageServer` there are only colors. An editor started from the desktop may not have the `PATH` of the terminal; `istle.command` then needs the whole path.
+
+## Vim
+
+`editors/vim/` is a package of Vim:
+
+```sh
+mkdir -p ~/.vim/pack/istle/start
+ln -s /path/to/istle/editors/vim ~/.vim/pack/istle/start/istle
+```
+
+It needs `filetype plugin indent on` and `syntax on` in `.vimrc`. Vim has no client of the protocol of its own.
+
 ## Neovim
+
+The same package goes in another place:
+
+```sh
+mkdir -p ~/.local/share/nvim/site/pack/istle/start
+ln -s /path/to/istle/editors/vim ~/.local/share/nvim/site/pack/istle/start/istle
+```
 
 Neovim 0.11 or later has a client of its own. In `init.lua`:
 
 ```text
-vim.filetype.add({ extension = { ist = "istle" } })
-
 vim.lsp.config("istle", {
   cmd = { "istle", "/path/to/istle/projects/language-server/main.ist" },
   filetypes = { "istle" },
@@ -30,9 +72,11 @@ vim.lsp.enable("istle")
 
 ## Helix
 
-In `languages.toml`:
+In `~/.config/helix/languages.toml`, where the first line makes Helix build this grammar alone and keep those that it came with:
 
 ```text
+use-grammars = { only = ["istle"] }
+
 [language-server.istle]
 command = "istle"
 args = ["/path/to/istle/projects/language-server/main.ist"]
@@ -41,12 +85,41 @@ args = ["/path/to/istle/projects/language-server/main.ist"]
 name = "istle"
 scope = "source.istle"
 file-types = ["ist"]
+comment-token = ";"
+indent = { tab-width = 2, unit = "  " }
 language-servers = ["istle"]
+
+[[grammar]]
+name = "istle"
+source = { path = "/path/to/istle/editors/tree-sitter" }
+```
+
+Then, with a C compiler:
+
+```sh
+mkdir -p ~/.config/helix/runtime/grammars ~/.config/helix/runtime/queries
+ln -s /path/to/istle/editors/tree-sitter/queries ~/.config/helix/runtime/queries/istle
+hx --grammar build
+```
+
+The indentation is closest to that of `istle format` with `indent-heuristic = "tree-sitter"` under `[editor]` in `config.toml`.
+
+## Emacs
+
+Emacs 29 or later, which has Eglot, a client of the protocol. In `init.el`:
+
+```text
+(add-to-list 'load-path "/path/to/istle/editors/emacs")
+(require 'istle-mode)
+(with-eval-after-load 'eglot
+  (add-to-list 'eglot-server-programs
+               '(istle-mode "istle" "/path/to/istle/projects/language-server/main.ist")))
+(add-hook 'istle-mode-hook #'eglot-ensure)
 ```
 
 ## Other editors
 
-Any editor with a client of the protocol can start the same command for files that end in `.ist`. VS Code has none without an extension, which P50 in *Istle Roadmap* plans.
+Any editor with a client of the protocol can start the same command for files that end in `.ist`.
 
 ## What it does
 

@@ -30,10 +30,6 @@ Macros that cannot capture names by accident, besides the unhygienic macros of A
 
 Tables with a fixed set of fields and the name of a type, for data with a known shape.
 
-### Documentation in code
-
-Strings that document a definition, which the REPL and the language server show.
-
 ### Lazy sequences
 
 Sequences whose elements are computed when they are read, for large or endless data.
@@ -402,7 +398,7 @@ Warnings for names that are never used, a `try` that does nothing and other susp
 
 ### A documentation generator
 
-Pages made from the documentation in code.
+Pages made from the documentation in code (ADR-050).
 
 ### Package manager
 

@@ -1,8 +1,8 @@
 # Status
 
-**Current phase:** none in progress. P44 Names in the editor is done.
+**Current phase:** P45 Documentation in code, on the branch `p45-documentation-in-code` (ADR-050).
 
-**Next step:** choose the next phase with the user, from *Istle Ideas*, and draft it in *Istle Roadmap*. No phase is drafted yet. *Documentation in code* would let hover show what a name does (ADR-049).
+**Next step:** documentation of names in `core/` and `include/istle.h`, then a text for each built-in name, then the language server and the projects.
 
 **Pending decisions:** none
 

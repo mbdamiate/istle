@@ -1181,6 +1181,32 @@ Finding names in the forms as read, apart from the compiler, would have to know 
 - A source that cannot be read gives no names, so the server keeps those of the last text that could be.
 - A name that a macro writes as the argument of another form is not a use, and has no place of its own.
 
+## ADR-050 — Documentation in code: a text in `define`
+
+**Status:** Accepted
+
+**Context.** Hover shows how a function is called, but not what it does (ADR-049), and the REPL has no way to ask. What a name is for is written in comments, which the reader drops, and in *Istle Reference*, which a program cannot read.
+
+**Decision.** `define` takes an optional text between the name and the value: `(define area "The area of a rectangle." (function (width height) ...))`.
+
+- **Where it is.** The text belongs to the global name and not to its value, so functions, macros and other values are documented alike. `(define name "text")` still gives the name a string.
+- **What it is.** A string literal once macros are expanded, so that a macro can write it and the check can read it without running anything. Anything else there is a fault. The text is Markdown, and its first sentence should be enough as a summary; parameters and results have no notation of their own.
+- **Indentation.** The spaces that every line after the first starts with, blank lines apart, are taken out, so that the text can follow the indentation of the code.
+- **Defining again.** A `define` without a text leaves the name without one, as the old text would be about another value.
+- **Reading it.** `(documentation name)` is a special form that gives the text, or `nil` when the name has none. It takes macros and special forms too, which are not values. A name that is not defined is a fault, which `istle check` finds, and so is a local name, which has no documentation. A function that takes a symbol would not reach the private names of a module (ADR-027), which `quote` does not give.
+- **Modules.** `use` copies the text with the value.
+- **API.** `istle_documentation_set(context, name, text)` gives a text to a global name that has a value, and faults without one. `istle_name` has the text of each definition as `documentation`, its last field. Both are additions to ABI 3, which stays. `names-in-source` gives it as `:documentation`.
+- **Built-in names.** Each special form and each name of the core, the plugins and the executable has a short text, which a test requires. *Istle Reference* stays as the full description.
+- **Editors.** The language server shows the text in hover, under how the name is called, and in each item of completion.
+
+A text as the first expression of a function, as in Python, would not document other values, and would be taken for the result of a function with nothing else.
+
+**Consequences.**
+
+- `documentation` is a special form, so no program can define a name like that.
+- The short texts can come to disagree with *Istle Reference*, which nothing checks.
+- The texts of the built-in names take memory in every context, and time as it starts.
+
 ## Open questions
 
 - [ ] The language's name. Decided: Istle, after a plant fibre (a nod to cooperative fibers); source files use the .ist extension and C symbols the istle_ prefix.

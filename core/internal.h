@@ -1178,6 +1178,8 @@ struct name_record {
     char *documentation;         /* of a global or a special form; or NULL */
     size_t definition;           /* of a use: of a local name, the definition, from 1; or 0 */
     bool global;                 /* of a use: whether of a global name, found once the check ends */
+    bool plain;                  /* of a local name: whether a let or a loop binds it as written */
+    bool used;                   /* of a local name, under istle_lint: whether code reads it */
 };
 
 struct name_records {
@@ -1210,9 +1212,29 @@ struct names {
     bool compiling; /* whether the check is compiling a form, whose names it then records */
 };
 
+/* A name that use brought in, where the use writes it. */
+struct brought_name {
+    const struct symbol *name;
+    struct position place;
+};
+
+/* What istle_lint keeps besides the names (ADR-054). */
+struct lint {
+    const struct symbol *source; /* the one given, which alone gets warnings */
+    const struct symbol **read;  /* the global names that code reads, or that data writes */
+    size_t read_count;
+    size_t read_capacity;
+    struct brought_name *brought;
+    size_t brought_count;
+    size_t brought_capacity;
+    const struct symbol *defining; /* the name of the define being compiled, or NULL */
+    bool malformed;                /* whether a form is wrong, so that its names are not known */
+};
+
 struct checker {
     istle_check_report *report; /* NULL to leave the problems out */
-    struct names *names;        /* under istle_check_names; NULL otherwise */
+    struct names *names;        /* under istle_check_names and istle_lint; NULL otherwise */
+    struct lint *lint;          /* under istle_lint; NULL otherwise */
     void *data;
     struct finding *findings; /* of the sources being checked, each after those that use it */
     size_t finding_count;
@@ -1246,8 +1268,53 @@ void core_record_use(istle_context *context, struct value name, struct position 
 void core_record_alias(istle_context *context, const struct symbol *name,
                        const struct symbol *target);
 
+/* Keeps the fault of the context, found at a place, which it then clears. */
+void core_keep_finding(istle_context *context, istle_finding kind, struct position position);
+
+/* Runs a check with this checker, which the caller filled, and frees its findings. */
+void core_check(istle_context *context, struct checker *checker, const char *name,
+                const char *source, size_t length);
+
+/* Frees the names that a check recorded. */
+void core_free_names(struct names *names);
+
+/* A number, a string, a keyword, a boolean, nil, a quoted form or a vector of those. */
+bool core_is_fixed(struct value form);
+
+/* Whether the module whose private name a global is exports it. */
+bool core_is_exported(const struct name_record *record);
+
 /* The fault of a name that istle_check knows but did not give a value. */
 istle_status core_fault_unknown_value(istle_context *context, const struct symbol *symbol);
+
+/* lint.c: istle_lint (ADR-054). Without it running, these do nothing. */
+
+/* A name that code reads, whoever wrote it: a local one by its definition, or else a global. */
+void core_lint_read(istle_context *context, struct value name, size_t definition);
+
+/* Every name in a form that is data, or that could not be compiled, as if code read it. */
+void core_lint_mention(istle_context *context, struct value form);
+
+/* A name that use brought in. */
+void core_lint_brought(istle_context *context, const struct symbol *name, struct position place);
+
+/* The global name whose define is being compiled, which does not count as read there, or NULL. */
+void core_lint_defining(istle_context *context, const struct symbol *name);
+
+/* A form that is wrong, whose names are therefore not known. */
+void core_lint_malformed(istle_context *context);
+
+/* A value that let or loop binds to a name that the source writes there, not inside a pattern. */
+void core_lint_plain(istle_context *context, size_t definition);
+
+/* Warnings about forms, given the elements that the source writes. */
+void core_lint_condition(istle_context *context, const struct node *form);
+void core_lint_dropped(istle_context *context, const struct node *element);
+void core_lint_try(istle_context *context, const struct node *form, struct position place);
+void core_lint_table(istle_context *context, const struct node *call);
+
+/* Finds the names that are never used, once the source given has been checked. */
+void core_lint_names(istle_context *context);
 
 /* module.c */
 

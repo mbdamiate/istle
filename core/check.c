@@ -29,8 +29,7 @@ struct references {
 
 /* --- Reporting --- */
 
-/* Keeps the fault of the context, found at a place, which it then clears. */
-static void keep_fault(istle_context *context, istle_finding kind, struct position position) {
+void core_keep_finding(istle_context *context, istle_finding kind, struct position position) {
     struct checker *checker = context->checker;
     checker->findings = core_make_room(checker->findings, checker->finding_count,
                                        &checker->finding_capacity, sizeof checker->findings[0]);
@@ -51,17 +50,22 @@ static void keep_fault(istle_context *context, istle_finding kind, struct positi
 
 static void report_at(istle_context *context, struct position position) {
     core_locate_fault(context, position);
-    keep_fault(context, ISTLE_PROBLEM, position);
+    core_keep_finding(context, ISTLE_PROBLEM, position);
+}
+
+static int compare_places(const struct finding *first, const struct finding *second) {
+    if (first->line != second->line) {
+        return first->line < second->line ? -1 : 1;
+    }
+    return first->column < second->column ? -1 : first->column > second->column;
 }
 
 static int compare_findings(const void *a, const void *b) {
     const struct finding *first = a;
     const struct finding *second = b;
-    if (first->line != second->line) {
-        return first->line < second->line ? -1 : 1;
-    }
-    if (first->column != second->column) {
-        return first->column < second->column ? -1 : 1;
+    int places = compare_places(first, second);
+    if (places != 0) {
+        return places;
     }
     return first->order < second->order ? -1 : first->order > second->order;
 }
@@ -78,9 +82,15 @@ static void report_findings(istle_context *context, size_t start) {
         qsort(findings, count, sizeof findings[0], compare_findings);
     }
     for (size_t i = 0; i < count; i++) {
-        if (checker->report != NULL) {
+        bool wanted = checker->lint == NULL || findings[i].kind == ISTLE_WARNING;
+        bool repeated = i > 0 && findings[i].kind == ISTLE_WARNING && /* a macro copied the code */
+                        compare_places(&findings[i - 1], &findings[i]) == 0 &&
+                        strcmp(findings[i - 1].message, findings[i].message) == 0;
+        if (checker->report != NULL && wanted && !repeated) {
             checker->report(context, findings[i].kind, findings[i].message, checker->data);
         }
+    }
+    for (size_t i = 0; i < count; i++) {
         istle_free(findings[i].message);
     }
     checker->finding_count = start;
@@ -226,8 +236,7 @@ static bool read_code(istle_context *context, const struct code *code, bool top,
 
 /* --- What runs --- */
 
-/* A number, a string, a keyword, a boolean, nil, a quoted form or a vector of those. */
-static bool is_fixed(struct value form) {
+bool core_is_fixed(struct value form) {
     switch (form.type) {
     case ISTLE_NIL:
     case ISTLE_BOOLEAN:
@@ -243,7 +252,7 @@ static bool is_fixed(struct value form) {
         struct cursor cursor = core_cursor(form);
         struct value element;
         while (core_cursor_next(&cursor, &element)) {
-            if (!is_fixed(element)) {
+            if (!core_is_fixed(element)) {
                 return false;
             }
         }
@@ -263,7 +272,7 @@ static bool defines_safely(struct value form) {
     }
     struct value value = given->first;
     enum special_form special = core_special(value);
-    return special == SPECIAL_FUNCTION || special == SPECIAL_MACRO || is_fixed(value);
+    return special == SPECIAL_FUNCTION || special == SPECIAL_MACRO || core_is_fixed(value);
 }
 
 /*
@@ -516,10 +525,11 @@ static struct node *expand(istle_context *context, const struct node *at) {
                    "not checked: a macro needs the value of %.*s, which only running gives",
                    core_shown_length(needed), needed->name);
         core_locate_fault(context, at->position);
-        keep_fault(context, ISTLE_NOT_CHECKED, at->position);
+        core_keep_finding(context, ISTLE_NOT_CHECKED, at->position);
     } else {
-        keep_fault(context, ISTLE_PROBLEM, at->position);
+        core_keep_finding(context, ISTLE_PROBLEM, at->position);
     }
+    core_lint_mention(context, at->first);
     forget_written(context, at);
     return NULL;
 }
@@ -567,7 +577,7 @@ static void check_use(istle_context *context, const struct symbol *name, const s
         if (checker->reported) {
             core_clear_fault(context);
         } else {
-            keep_fault(context, ISTLE_PROBLEM, at->position);
+            core_keep_finding(context, ISTLE_PROBLEM, at->position);
         }
     }
     checker->reported = false;
@@ -581,11 +591,14 @@ istle_status core_check_source(istle_context *context, const struct symbol *name
     istle_status status = core_read(context, name, source, length, &program);
     if (status != ISTLE_OK) {
         checker->unreadable = first;
-        if (checker->report != NULL) {
+        if (checker->report != NULL && (checker->lint == NULL || first)) {
             checker->report(context, ISTLE_PROBLEM, context->fault, checker->data);
         }
         checker->reported = true;
         return ISTLE_FAULT;
+    }
+    if (first && checker->lint != NULL) {
+        checker->lint->source = name;
     }
     struct references later = {0};
     size_t start = context->checker->finding_count;
@@ -595,7 +608,7 @@ istle_status core_check_source(istle_context *context, const struct symbol *name
             check_use(context, name, node);
         } else if (special == SPECIAL_EXPORT) {
             if (core_export(context, node) != ISTLE_OK) {
-                keep_fault(context, ISTLE_PROBLEM, node->position);
+                core_keep_finding(context, ISTLE_PROBLEM, node->position);
             } else {
                 record_operands(context, node, false);
             }
@@ -605,6 +618,9 @@ istle_status core_check_source(istle_context *context, const struct symbol *name
     }
     check_references(context, &later);
     istle_free(later.items);
+    if (first) {
+        core_lint_names(context);
+    }
     report_findings(context, start);
     core_release_object(context, program);
     return ISTLE_OK;
@@ -626,9 +642,9 @@ static bool exports(istle_context *context, const struct symbol *name, const cha
     return found;
 }
 
-/* Checks a source, as a module when it exports names, with the checker given. */
-static void check(istle_context *context, struct checker *checker, const char *name,
-                  const char *source, size_t length) {
+/* The source is a module when it exports names. */
+void core_check(istle_context *context, struct checker *checker, const char *name,
+                const char *source, size_t length) {
     struct checker *outer_checker = context->checker;
     struct module *outer_module = context->module;
     context->checker = checker;
@@ -637,7 +653,7 @@ static void check(istle_context *context, struct checker *checker, const char *n
         name == NULL ? NULL : core_intern(context, name, strlen(name));
     if (source_name != NULL && exports(context, source_name, source, length)) {
         if (core_check_module(context, source_name, source, length) != ISTLE_OK) {
-            keep_fault(context, ISTLE_PROBLEM, (struct position){0});
+            core_keep_finding(context, ISTLE_PROBLEM, (struct position){0});
             report_findings(context, 0);
         }
     } else {
@@ -656,7 +672,7 @@ istle_status istle_check(istle_context *context, const char *name, const char *s
         return core_fault(context, "istle_check: expected a function to report to");
     }
     struct checker checker = {.report = report, .data = data};
-    check(context, &checker, name, source, length);
+    core_check(context, &checker, name, source, length);
     return ISTLE_OK;
 }
 
@@ -820,8 +836,7 @@ static void link_uses(struct names *names) {
     istle_free(by_place);
 }
 
-/* Whether the module whose private name a global is exports it. */
-static bool is_exported(const struct name_record *record) {
+bool core_is_exported(const struct name_record *record) {
     const struct module *module = record->symbol->module;
     if (module == NULL || record->kind == ISTLE_NAME_PARAMETER ||
         record->kind == ISTLE_NAME_LOCAL || record->kind == ISTLE_NAME_USE) {
@@ -857,7 +872,7 @@ static void report_records(istle_context *context, const struct name_records *re
                               : 0,
             .parameters = record->parameters,
             .definition = record->definition,
-            .exported = is_exported(record),
+            .exported = core_is_exported(record),
             .documentation = record->documentation,
         };
         report(context, &name, data);
@@ -873,6 +888,14 @@ static void free_records(struct name_records *records) {
     istle_free(records->items);
 }
 
+void core_free_names(struct names *names) {
+    free_records(&names->definitions);
+    free_records(&names->uses);
+    forget_written_parameters(names);
+    istle_free(names->written);
+    istle_free(names->aliases);
+}
+
 istle_status istle_check_names(istle_context *context, const char *name, const char *source,
                                size_t length, istle_check_report *report,
                                istle_names_report *names_report, void *data) {
@@ -883,17 +906,13 @@ istle_status istle_check_names(istle_context *context, const char *name, const c
     struct names names = {0};
     record_globals(context, &names.definitions, true);
     struct checker checker = {.report = report, .names = &names, .data = data};
-    check(context, &checker, name, source, length);
+    core_check(context, &checker, name, source, length);
     if (!checker.unreadable) {
         link_uses(&names);
         report_records(context, &names.definitions, names_report, data);
         report_records(context, &names.uses, names_report, data);
     }
-    free_records(&names.definitions);
-    free_records(&names.uses);
-    forget_written_parameters(&names);
-    istle_free(names.written);
-    istle_free(names.aliases);
+    core_free_names(&names);
     return ISTLE_OK;
 }
 

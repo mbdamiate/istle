@@ -232,6 +232,7 @@ static istle_status expand_let(struct expander *expander, const struct node *cal
 static istle_status expand_macro(struct expander *expander, const struct node *call,
                                  struct position *position, struct value *result) {
     istle_context *context = expander->context;
+    core_lint_read(context, call->first, 0);
     struct value form;
     if (core_apply_macro(context, call, *position, &form) != ISTLE_OK) {
         return ISTLE_FAULT;

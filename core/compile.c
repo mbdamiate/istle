@@ -165,6 +165,7 @@ static struct ir *fault(struct builder *builder, struct position position) {
     node->value = core_string(message);
     node->flag = context->fault_located;
     core_clear_fault(context);
+    core_lint_malformed(context);
     return node;
 }
 
@@ -236,6 +237,9 @@ static struct ir *local(struct builder *builder, struct value name, struct posit
         const struct ir_frame *frame = &builder->frames[builder->frame_count - name.depth];
         if (name.slot < frame->count) {
             struct ir_binding *binding = frame->bindings[name.slot];
+            if (builder->recording) {
+                core_lint_read(builder->context, name, binding->name);
+            }
             if (builder->recording && written) {
                 core_record_use(builder->context, name, position, binding->name);
             }
@@ -272,6 +276,9 @@ static struct ir *look_body(struct builder *builder, const struct node *body, st
         struct ir *discard = make(builder, IR_DISCARD, position);
         discard->child = look(builder, body, inner(where));
         discard->flag = core_special(body->first) == SPECIAL_DEFINE;
+        if (builder->recording) {
+            core_lint_dropped(builder->context, body);
+        }
         add(&sequence->items, discard);
     }
     return sequence;
@@ -386,6 +393,7 @@ static struct ir *look_define(struct builder *builder, const struct node *operan
         }
         if (builder->recording) {
             record_global(builder, operands, where);
+            core_lint_defining(context, operands->first.as.symbol);
         }
         if (core_special(value) == SPECIAL_MACRO) {
             define->flag = true;
@@ -394,9 +402,12 @@ static struct ir *look_define(struct builder *builder, const struct node *operan
                 define->child = make(builder, IR_MACRO, where.around);
                 define->child->index = look_function(builder, value.as.list->rest);
             }
-            return define;
+        } else {
+            define->child = look(builder, given, inner(where));
         }
-        define->child = look(builder, given, inner(where));
+        if (builder->recording) {
+            core_lint_defining(context, NULL);
+        }
         return define;
     }
     return fault(builder, where.around);
@@ -420,6 +431,12 @@ static uint32_t look_bindings(struct builder *builder, struct ir *form, const st
         struct position place =
             bindings->position.source != NULL ? bindings->position : where.around;
         record_binding(builder, 0, ISTLE_NAME_LOCAL, bindings->first, place);
+        /* Taking a pattern apart puts each name and its value at the same place (ADR-044). */
+        const struct position *value = &bindings->rest->position;
+        if (builder->recording && (value->line != place.line || value->column != place.column)) {
+            core_lint_plain(builder->context,
+                            builder->frames[builder->frame_count - 1].bindings[0]->name);
+        }
         count++;
     }
     return count;
@@ -528,6 +545,9 @@ static struct ir *look_template(struct builder *builder, const struct node *oper
     }
     core_release_object(builder->context, gaps);
     template->value = core_retain(operands->first);
+    if (builder->recording) {
+        core_lint_mention(builder->context, operands->first);
+    }
     return template;
 }
 
@@ -539,6 +559,10 @@ static struct ir *look_call(struct builder *builder, const struct node *call, st
     node->value = function.type == ISTLE_SYMBOL ? function : core_nil();
     if (function.type == ISTLE_SYMBOL && function.depth == 0) {
         node->more.name_position = call->position.source != NULL ? call->position : where.around;
+        if (builder->recording) {
+            core_lint_read(builder->context, function, 0);
+            core_lint_table(builder->context, call);
+        }
         if (builder->recording && is_written(call->position)) {
             core_record_use(builder->context, function, call->position, 0);
         }
@@ -585,16 +609,25 @@ static struct ir *look_list(struct builder *builder, const struct node *list, st
     case SPECIAL_AGAIN:
         return look_again(builder, operands, where);
     case SPECIAL_IF:
+        if (builder->recording) {
+            core_lint_condition(context, list);
+        }
         return look_if(builder, operands, where);
     case SPECIAL_DO:
         return look_body(builder, operands, where);
     case SPECIAL_QUOTE:
         if (check_single(builder, operands, "quote: expected one form")) {
+            if (builder->recording) {
+                core_lint_mention(context, operands->first);
+            }
             return constant(builder, operands->first, where.around);
         }
         break;
     case SPECIAL_TRY:
         if (check_single(builder, operands, "try: expected one expression")) {
+            if (builder->recording) {
+                core_lint_try(context, list, where.around);
+            }
             struct ir *try = make(builder, IR_TRY, where.around);
             try->child = look(builder, operands, inner(where));
             try->flag = where.place == INSIDE_FUNCTION;
@@ -618,6 +651,9 @@ static struct ir *look_list(struct builder *builder, const struct node *list, st
         if (core_check_documentation(context, operands) == ISTLE_OK) {
             struct ir *documentation = make(builder, IR_DOCUMENTATION, where.around);
             documentation->value = operands->first;
+            if (builder->recording) {
+                core_lint_read(context, operands->first, 0);
+            }
             if (builder->recording && is_written(operands->position)) {
                 core_record_use(context, operands->first, operands->position, 0);
             }
@@ -646,6 +682,9 @@ static struct ir *look(struct builder *builder, const struct node *at, struct wh
     if (form.type == ISTLE_SYMBOL) {
         struct ir *global = make(builder, IR_GLOBAL, where.around);
         global->value = form;
+        if (builder->recording) {
+            core_lint_read(builder->context, form, 0);
+        }
         if (builder->recording && is_written(at->position)) {
             core_record_use(builder->context, form, at->position, 0);
         }

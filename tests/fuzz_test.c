@@ -596,6 +596,16 @@ static void check_report(istle_context *context, istle_finding finding, const ch
     (*(size_t *)data)++;
 }
 
+/* Only the source given gets warnings, and a problem only when it cannot be read (ADR-054). */
+static void lint_report(istle_context *context, istle_finding finding, const char *message,
+                        void *data) {
+    (void)context;
+    require(finding == ISTLE_PROBLEM || finding == ISTLE_WARNING, "a warning has no kind");
+    require(finding == ISTLE_PROBLEM || strncmp(message, "fuzz:", 5) == 0,
+            "a warning has no place");
+    (*(size_t *)data)++;
+}
+
 /* What istle_check_names reported: the definitions so far, and whether a use came. */
 struct reported_names {
     size_t definitions;
@@ -644,6 +654,17 @@ static void check_on(const struct string *source, bool tree_walker) {
             "the names of the check left the context wrong");
     require(istle_evaluate(context, "after", "42", 2, &result) == ISTLE_OK,
             "the context no longer works after the names of the check");
+    istle_context_destroy(context);
+    /* And warns about it, in the same way. */
+    context = create_context(tree_walker, false);
+    size_t warnings = 0;
+    require(istle_lint(context, "fuzz", source->bytes, source->length, lint_report, &warnings) ==
+                ISTLE_OK,
+            "the linter faulted");
+    require(context->depth == 0 && context->checker == NULL && context->module == NULL,
+            "the linter left the context wrong");
+    require(istle_evaluate(context, "after", "42", 2, &result) == ISTLE_OK,
+            "the context no longer works after the linter");
     istle_context_destroy(context);
 }
 

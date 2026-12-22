@@ -30,10 +30,10 @@
 (define left (cell 3))
 (print
   (every 5
-    (function ()
-      (if (= (cell-value left) 0)
-        (error :done "no more")
-        (do (print "every" (set-cell left (- (cell-value left) 1))) nil)))))
+         (function ()
+           (if (= (cell-value left) 0)
+             (error :done "no more")
+             (do (print "every" (set-cell left (- (cell-value left) 1))) nil)))))
 (define ticks (channel))
 (define ticking (start every 5 (function () (send ticks :tick))))
 (print (receive ticks) (receive ticks))

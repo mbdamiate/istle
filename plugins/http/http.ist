@@ -144,7 +144,7 @@
       (function (connection received limit)
         (loop (received received pieces [] total 0)
           (let ([end bytes]
-                  (try (read-until connection received line-end head-limit :invalid-http))
+                (try (read-until connection received line-end head-limit :invalid-http))
                 line (slice bytes 0 end)
                 after (slice bytes (+ end 2))
                 extension (position-of line (buffer ";"))
@@ -154,7 +154,7 @@
               (if (= size 0)
                 (loop (received after skipped 0)
                   (let ([end bytes]
-                          (try (read-until connection received line-end head-limit :invalid-http))
+                        (try (read-until connection received line-end head-limit :invalid-http))
                         rest-of (slice bytes (+ end 2)))
                     (if (= end 0)
                       [(join pieces (buffer)) rest-of]
@@ -189,7 +189,7 @@
       read-head
       (function (connection received)
         (let ([end bytes]
-                (try (read-until connection received head-end head-limit :head-too-large))
+              (try (read-until connection received head-end head-limit :head-too-large))
               [start-line (rest lines)] (split (slice bytes 0 end) line-end))
           [start-line (try (parse-headers lines)) (slice bytes (+ end 4))]))
 
@@ -273,9 +273,9 @@
                  (and (token? method)
                       (= (get target 0) 47)
                       (or (= version (buffer "HTTP/1.1")) (= version (buffer "HTTP/1.0")))))
-            [(string method) (try (string target)) (string version)]
+          [(string method) (try (string target)) (string version)]
           others
-            (error :invalid-http "the request line is not a method, a path and a version")))
+          (error :invalid-http "the request line is not a method, a path and a version")))
 
       ; Answers one request. Gives the bytes left for the next one, nil when the connection is to
       ; close, or an error.

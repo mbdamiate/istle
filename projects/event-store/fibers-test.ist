@@ -46,9 +46,9 @@
 (test "lets one fiber win, of many with the same version"
   (with-store store
     (let (outcomes
-           (wait-all
-             (map (function (i) (start append-events store "race" 0 [(event (text-of i))]))
-                  (range 0 20))))
+          (wait-all
+            (map (function (i) (start append-events store "race" 0 [(event (text-of i))]))
+                 (range 0 20))))
       (assert (= (length (filter error? outcomes)) 19))
       (assert (= (length (filter (function (value) (= value 1)) outcomes)) 1)))
     (assert (= (length (try (read-history store "race" 0 100))) 1))))

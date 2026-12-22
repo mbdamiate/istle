@@ -14,7 +14,7 @@
 
 ; Patterns hold others, and each value sees the names before it.
 (let ([(table :name name :size [width height]) (rest others)]
-        [(table :name "box" :size [3 4]) 5 6]
+      [(table :name "box" :size [3 4]) 5 6]
       area (* width height)
       [a] [area])
   (print name area others a))
@@ -26,13 +26,13 @@
     [(* scale (+ (- x2 x1) (- y2 y1))) others]))
 (print (distance [1 2] (table :x 4 :y 6) 10 :more))
 (print (map (function ([key value]) (string key "=" value)) [["a" "1"] ["b" "2"]]))
-(print ((function ([a]))  [1]))
+(print ((function ([a])) [1]))
 
 ; Each turn of a loop takes its value apart again.
 (print (loop ([a b] [0 1] left 10)
-  (if (= left 0) a (again [b (+ a b)] (- left 1)))))
+         (if (= left 0) a (again [b (+ a b)] (- left 1)))))
 (print (loop ([x (rest others)] [1 2 3] total 0)
-  (if x (again others (+ total x)) total)))
+         (if x (again others (+ total x)) total)))
 (print (loop ([a b] [1 2] c (+ a b) (table :d d) (table :d c) e d) [a b c d e]))
 ; The last of two names with the same text is the one that counts.
 (print (loop ([a b] [1 2] a (+ a 10) c a) (if (< c 20) (again [0 b] a (+ c 9)) [a b c])))

@@ -29,27 +29,27 @@
 
 (define store (try (open-store path)))
 (timed "write"
-  (function ()
-    (each wait
-      (map (function (i) (start write-history store (string "account-" (text-of i))))
-           (range 0 histories)))))
+       (function ()
+         (each wait
+               (map (function (i) (start write-history store (string "account-" (text-of i))))
+                    (range 0 histories)))))
 (try (close-store store))
 
 (define store (timed "open" (function () (try (open-store path)))))
 (print
   (timed "read the histories"
-    (function ()
-      (reduce
-        (function (total i)
-          (+ total (length (try (read-history store (string "account-" (text-of i)) 0 rounds)))))
-        0
-        (range 0 histories)))))
+         (function ()
+           (reduce
+             (function (total i)
+               (+ total (length (try (read-history store (string "account-" (text-of i)) 0 rounds)))))
+             0
+             (range 0 histories)))))
 (print
   (timed "read the log"
-    (function ()
-      (loop (after 0)
-        (let (events (try (read-events store after 100)))
-          (if (empty? events) after (again (+ after (length events)))))))))
+         (function ()
+           (loop (after 0)
+             (let (events (try (read-events store after 100)))
+               (if (empty? events) after (again (+ after (length events)))))))))
 (try (close-store store))
 (try (each (function (name) (delete-file (string path "/" name))) (try (list-directory path))))
 (try (delete-directory path))

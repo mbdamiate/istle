@@ -118,7 +118,7 @@ istle_status cli_tests_init(istle_context *context) {
         istle_documentation_set(
             context, "register-test",
             "What `test` and `test-fault` call. Programs have no use for it.") != ISTLE_OK ||
-        cli_check_source_init(context) != ISTLE_OK ||
+        cli_check_source_init(context) != ISTLE_OK || cli_format_source_init(context) != ISTLE_OK ||
         cli_arguments_define(context, 0, NULL) != ISTLE_OK) {
         return ISTLE_FAULT;
     }

@@ -40,7 +40,7 @@
   (function (store from to)
     (each (function (i)
             (let (version (try (append-events store (if (= i 0) "gone" (history-of i)) :any
-                                 [(event (text-of i))])))
+                                              [(event (text-of i))])))
               nil))
           (range from to))))
 
@@ -187,9 +187,9 @@
             seen (cell [])
             done (cell false)
             follower (start follow-events store 0
-                       (function (event)
-                         (set-cell seen (append (cell-value seen) (get event :position)))
-                         nil))
+                            (function (event)
+                              (set-cell seen (append (cell-value seen) (get event :position)))
+                              nil))
             verifier (start (function ()
                               (loop ()
                                 (when (not (cell-value done))

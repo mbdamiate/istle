@@ -1,6 +1,7 @@
 #define _DEFAULT_SOURCE  /* glibc hides parts of POSIX from -std=c11 */
 #define _DARWIN_C_SOURCE /* and so does macOS */
 
+#include "../cli/layout.h"
 #include "internal.h"
 
 #include <dirent.h>
@@ -16,10 +17,11 @@
 
 /*
  * Runs code that nobody wrote, under the sanitizers: the programs of tests/lang/ with random
- * changes, checked without running them (ADR-047), then run on the machine and on the tree walker
- * that is its oracle, which must do the same; random calls that share their values, random values
- * that are written and read back, random requests to an HTTP server and random calls to the
- * functions of files and processes. Runs from the root of the repository.
+ * changes, laid out as istle format would (ADR-053), checked without running them (ADR-047), then
+ * run on the machine and on the tree walker that is its oracle, which must do the same; random
+ * calls that share their values, random values that are written and read back, random requests to
+ * an HTTP server and random calls to the functions of files and processes. Runs from the root of
+ * the repository.
  *
  *     fuzz_test                     a short run, as part of make test
  *     fuzz_test <seed> <count>      this many cases, from a seed on
@@ -645,8 +647,54 @@ static void check_on(const struct string *source, bool tree_walker) {
     istle_context_destroy(context);
 }
 
+/* Reads a source and gives what it says, or false when it cannot be read. */
+static bool read_text(istle_context *context, const char *bytes, size_t length,
+                      struct value *text) {
+    struct node *program;
+    if (core_read(context, NULL, bytes, length, &program) != ISTLE_OK) {
+        return false;
+    }
+    *text = core_to_text(core_list(program));
+    core_release_object(context, program);
+    return true;
+}
+
+/*
+ * The layout refuses no program that can be read and makes none of what cannot, keeps what a
+ * program says, and leaves its own result as it is.
+ */
+static void lay_out(const struct string *source) {
+    istle_context *context = istle_context_create(NULL);
+    struct value before;
+    struct value after;
+    bool readable = read_text(context, source->bytes, source->length, &before);
+    size_t length;
+    struct layout_problem problem;
+    char *result = cli_layout(source->bytes, source->length, &length, &problem);
+    require(result != NULL || !readable, "the layout refused a program that can be read");
+    if (result != NULL) {
+        require(read_text(context, result, length, &after) == readable,
+                "the layout changed whether a program can be read");
+        if (readable) {
+            require(core_equal(before, after), "the layout changed a program");
+            core_release(context, after);
+        }
+        size_t again_length;
+        char *again = cli_layout(result, length, &again_length, &problem);
+        require(again != NULL && again_length == length && memcmp(again, result, length) == 0,
+                "the layout of a layout differs");
+        istle_free(again);
+        istle_free(result);
+    }
+    if (readable) {
+        core_release(context, before);
+    }
+    istle_context_destroy(context);
+}
+
 /* On the machine and then on the tree walker, from the same random numbers. */
 static void run_program(const struct string *source) {
+    lay_out(source);
     uint64_t start = state;
     check_on(source, false);
     check_on(source, true);

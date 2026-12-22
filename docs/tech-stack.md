@@ -8,7 +8,7 @@
 | Build | One `Makefile`, compatible with GNU Make 3.81, the version macOS ships |
 | Tests | In-repo harness, `tests/test.h` |
 | Line editing | linenoise, only in the `repl` plugin |
-| Formatting | clang-format 22 (CI pins 22.1.8) |
+| Formatting | clang-format 22 (CI pins 22.1.8) for C, `istle format` for Istle |
 | Static analysis | clang-tidy 22 (CI pins 22.1.8) |
 | License | MIT, in `LICENSE` |
 | Event loop | kqueue on macOS, epoll on Linux, only in the `event-loop` plugin |
@@ -81,6 +81,7 @@ The Makefile turns the source of `prelude`, `sequences` and `http`, such as `plu
 `tests/fuzz_test.c` runs code that nobody wrote, with the sanitizers: the programs of `tests/lang/` with random changes, random calls that share their values, random values that are written and read back, random documents read as JSON, random bytes read with random binary formats, and random bytes received by a TLS server. Besides crashes and leaks, it checks that:
 
 - a changed program does the same on the machine and on the tree walker: it writes the same, and gives the same value or the same fault, from the same random numbers. Their clock is simulated, since with the real one the order of their fibers could depend on how busy the machine is. Programs that reach the limit of nesting are left out, as the two count it differently (ADR-033)
+- the layout of a changed program reads as the program does, or fails to as it does, and does not change when laid out again (ADR-053)
 - a value never changes, whatever is made from it
 - a value read back is equal to the one written, with the same hash
 - a context goes on working after any fault
@@ -108,7 +109,9 @@ On macOS, macros that expand each other up to the limit take up to 1.8 MiB of C 
 
 ## Formatting
 
-LLVM style with 4-space indentation and 100 columns. `make format-check` requires major version 22, because output differs between versions. It uses `clang-format` from the `PATH`, then Homebrew's `llvm@22`.
+C has the LLVM style with 4-space indentation and 100 columns. `make format-check` requires major version 22, because output differs between versions. It uses `clang-format` from the `PATH`, then Homebrew's `llvm@22`.
+
+Code in Istle has the layout of `istle format` (ADR-053). `make format` and `make format-check` build `istle` and run it on every `.ist` file but `fault-syntax.ist` and `fault-read-depth.ist` in `tests/lang/`, which test what cannot be read.
 
 ## Static analysis
 

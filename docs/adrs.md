@@ -1254,6 +1254,34 @@ Had `map` and `filter` accepted tables, they would have to say what each gives, 
 - A wrong key on the way of `put-in` makes a table instead of a fault.
 - The new names are global, so a module that exports one of them, such as `update` or `pairs`, can no longer be used.
 
+## ADR-053 — Layout of code: one style, which keeps the lines
+
+**Status:** Accepted
+
+**Context.** The code in Istle was laid out by hand, by habits that nobody wrote down and nothing checked: measured before this decision, about 97% of its lines already followed one rule. Editors ask a language server to format (ADR-048). The reader (ADR-003) drops comments and lines, so code cannot be written back from what it reads.
+
+**Decision.** `istle format` writes files in one layout, without options.
+
+- **Lines stay.** Which forms start a line is the choice of who writes. The layout changes only the space between forms: the indentation, one space between forms on a line, no space inside the ends of a list, no closing parenthesis alone on a line unless a comment comes before it, at most one empty line in a row, and a line break at the end of the file. It never breaks a long line nor joins short ones.
+- **Text stays.** The text of comments and strings does not change, but for spaces at the end of a comment. The lines of a string that has many do not move.
+- **Indentation.** A form that starts a line goes:
+  - two columns inside the list, after `define`, `function`, `macro`, `let`, `loop`, `if`, `match`, `when`, `unless`, `use`, `export`, `test`, `test-fault` and any name that starts with `with-`, which by convention gives something to a function;
+  - under the first argument, in any other call, or two columns inside when that argument starts a line too;
+  - under the first element, in vectors, parameters, the names of `let` and `loop`, and lists that start with a number, a string, a keyword or a vector.
+- **What cannot be read.** Text whose lists, vectors and strings do not match, that is not UTF-8 or that has a character no form can have is refused with its place, and its file does not change. What only the reader refuses, such as `12ab`, passes through.
+- **Command.** `istle format file.ist ...` rewrites the files that change and shows their paths. `istle format --check file.ist ...` writes nothing, shows those that would change, and ends with status 1 if there are any. The word `format` as the first argument is taken; a program in a file with that name runs as `./format`.
+- **From Istle.** The `istle` executable defines `(format-source source)`, which gives the text in the layout or an error of the kind `:invalid-source`, with the `:line` and the `:column`. The language server answers `textDocument/formatting` with it, as one edit for the whole document.
+- **Where it lives.** It is C in `cli/layout.c`, with a scanner of its own that goes over the bytes once. The core, `include/istle.h` and the ABI do not change.
+
+Choosing the lines too, as `gofmt` does not and other formatters do, would give a single layout for each program, but needs rules for every form about when to break, and would undo what groups related things on a line. Options would bring back the choice that the layout ends.
+
+**Consequences.**
+
+- Two layouts of the same program can both be right, if their lines break in different places.
+- A macro of a program that takes a body is laid out as a call, unless its name starts with `with-`.
+- A new special form with a body, or a new character in names, has to be added to `cli/layout.c` as well. The fuzzer compares the layout with the reader, so it finds a difference in what each accepts.
+- `make format-check` checks all the code in Istle of the project, and needs `istle` built.
+
 ## Open questions
 
 - [ ] The language's name. Decided: Istle, after a plant fibre (a nod to cooperative fibers); source files use the .ist extension and C symbols the istle_ prefix.

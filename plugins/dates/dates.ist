@@ -135,15 +135,15 @@
         (let (offset (check-offset "date-text" options)
               (table :year year :month month :day day :hour hour :minute minute :second second
                      :millisecond millisecond)
-                (fields-of "date-text" time offset)
+              (fields-of "date-text" time offset)
               size (if (< offset 0) (- offset) offset))
           (string (padded year 4) "-" (padded month 2) "-" (padded day 2) "T"
-                    (padded hour 2) ":" (padded minute 2) ":" (padded second 2) "."
-                    (padded millisecond 3)
-                    (if (= offset 0)
-                      "Z"
-                      (string (if (< offset 0) "-" "+") (padded (quotient size 60) 2) ":"
-                              (padded (remainder size 60) 2))))))
+                  (padded hour 2) ":" (padded minute 2) ":" (padded second 2) "."
+                  (padded millisecond 3)
+                  (if (= offset 0)
+                    "Z"
+                    (string (if (< offset 0) "-" "+") (padded (quotient size 60) 2) ":"
+                            (padded (remainder size 60) 2))))))
 
       ; --- time-of ---
 

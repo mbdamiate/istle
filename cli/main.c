@@ -101,7 +101,7 @@ istle_status cli_command_line_init(istle_context *context) {
         istle_documentation_set(context, "exit",
                                 "`(exit status)`: ends the program at once with the status, an "
                                 "integer from 0 to 255.") != ISTLE_OK ||
-        cli_check_source_init(context) != ISTLE_OK) {
+        cli_check_source_init(context) != ISTLE_OK || cli_format_source_init(context) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     return ISTLE_OK;
@@ -261,12 +261,20 @@ int main(int argc, char **argv) {
     }
     bool is_test = strcmp(argv[1], "test") == 0;
     bool is_check = strcmp(argv[1], "check") == 0;
+    bool is_format = strcmp(argv[1], "format") == 0;
+    bool only_check = is_format && argc > 2 && strcmp(argv[2], "--check") == 0;
+    int first_file = only_check ? 3 : 2;
     if (argv[1][0] == '-' ||
-        ((is_test || is_check) && (argc < 3 || argv[2][0] == '-'))) { /* kept for options */
+        ((is_test || is_check || is_format) &&
+         (argc <= first_file || argv[first_file][0] == '-'))) { /* kept for options */
         fprintf(stderr, "usage: istle [file.ist [argument ...]]\n"
                         "       istle test file.ist ...\n"
-                        "       istle check file.ist ...\n");
+                        "       istle check file.ist ...\n"
+                        "       istle format [--check] file.ist ...\n");
         return EXIT_USAGE;
+    }
+    if (is_format) {
+        return cli_run_format(only_check, (size_t)(argc - first_file), argv + first_file);
     }
     if (is_test) {
         return cli_run_tests((size_t)argc - 2, argv + 2);

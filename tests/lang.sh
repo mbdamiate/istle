@@ -100,6 +100,31 @@ check check-files command-line/check-files.expected check does-not-exist.ist \
 (cd "$output" && echo '(print "a file named check" program-arguments)' >check)
 check check-file-name command-line/check-file-name.expected "$output/check" check
 
+# istle format, which rewrites only what is not in the layout, and goes on after a file that it
+# cannot read or lay out.
+check format-usage command-line/usage.expected format
+check format-check-usage command-line/usage.expected format --check
+check format-option command-line/usage.expected format --option
+rm -rf "$output/format" && mkdir "$output/format"
+printf '(define f\n(function (x)\n  x) )\n' >"$output/format/messy.ist"
+printf '(print 1)\n' >"$output/format/tidy.ist"
+printf '(print\n  (f 1\n' >"$output/format/open.ist"
+cp "$output/format/messy.ist" "$output/format/messy.before"
+cp "$output/format/open.ist" "$output/format/open.before"
+root=$PWD
+cd "$output/format" || exit 1
+check format-check "$root/command-line/format-check.expected" format --check does-not-exist.ist \
+    messy.ist open.ist tidy.ist
+cmp messy.ist messy.before || failures=$((failures + 1))
+check format-files "$root/command-line/format-files.expected" format does-not-exist.ist messy.ist \
+    open.ist tidy.ist
+cmp open.ist open.before || failures=$((failures + 1))
+check format-again "$root/command-line/format-again.expected" format --check messy.ist tidy.ist
+(echo '(print "a file named format" program-arguments)' >format)
+check format-file-name "$root/command-line/format-file-name.expected" ./format --check
+cd "$root" || exit 1
+check format-source command-line/format-source.expected command-line/format-source.ist
+
 # A session of the language server, with the framing of the protocol (ADR-048).
 check language-server command-line/language-server.expected \
     ../../projects/language-server/main.ist <command-line/language-server.input

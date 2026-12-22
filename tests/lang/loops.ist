@@ -19,9 +19,9 @@
 
 ; again belongs to the innermost loop.
 (print (loop (i 0 pairs [])
-  (if (< i 2)
-    (again (+ i 1) (loop (j 0 inner pairs) (if (< j 2) (again (+ j 1) (append inner [i j])) inner)))
-    pairs)))
+         (if (< i 2)
+           (again (+ i 1) (loop (j 0 inner pairs) (if (< j 2) (again (+ j 1) (append inner [i j])) inner)))
+           pairs)))
 
 ; A loop without names, and one in the value of another name.
 (print (loop () "once"))

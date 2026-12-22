@@ -21,8 +21,8 @@
           body (string (get request 0) " " (get request 1) "\n" (join headers ", ") "\n"))
       (try
         (write-all connection
-          (buffer "HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\nContent-Length: "
-                  (text-of (length body)) "\r\n\r\n" body)))
+                   (buffer "HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\nContent-Length: "
+                           (text-of (length body)) "\r\n\r\n" body)))
       (close connection))))
 
 (define serve

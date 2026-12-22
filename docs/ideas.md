@@ -336,7 +336,7 @@ Indented output, reading a document from a stream in pieces, and keys as keyword
 
 ### More from text and dates
 
-Trimming and replacing text, which P15 left out, and the format of dates of HTTP and email and durations, which P23 left out.
+The format of dates of HTTP and email and durations, which P23 left out (ADR-031).
 
 ### Checking plugins
 
@@ -346,7 +346,7 @@ Finding a plugin that keeps a value beyond its call without pinning it (ADR-010)
 
 ### More from the language server
 
-Formatting, changes sent in pieces, finding the references of a name and renaming it, which P43 and P44 left out (ADR-048, ADR-049). The last two can use the uses that `istle_check_names` reports.
+Formatting only a part of a document, changes sent in pieces, finding the references of a name and renaming it, which P43, P44 and P48 left out (ADR-048, ADR-049, ADR-053). The last two can use the uses that `istle_check_names` reports.
 
 ### Modes for editors
 
@@ -376,9 +376,9 @@ Generating random inputs for functions in Istle and shrinking the ones that fail
 
 Showing which lines of a `.ist` program its tests reach, as `make coverage` does for the core.
 
-### A formatter
+### More from the formatter
 
-`istle format`, which formats `.ist` files.
+Breaking long lines, laying out the macros of a program that take a body as such, and formatting the examples in documents, which P48 left out (ADR-053).
 
 ### A linter
 

@@ -1,6 +1,6 @@
 ; A server of the Language Server Protocol for .ist files: what check-source finds in each open
-; document (ADR-048), and going to definitions, hover and completion from what names-in-source
-; finds (ADR-049).
+; document (ADR-048), going to definitions, hover and completion from what names-in-source finds
+; (ADR-049), and formatting with format-source (ADR-053).
 (export take-message frame-message start-state handle-body diagnostics-of path-of uri-of serve)
 
 ; --- Messages ---
@@ -203,11 +203,10 @@
   (function (state uri)
     (let (text (get-in state [:documents uri]))
       (notification "textDocument/publishDiagnostics"
-        (table :uri uri
-               :diagnostics (if (= text nil)
-                              []
-                              (diagnostics-of (path-of uri) text (get state :encoding))))))))
-
+                    (table :uri uri
+                           :diagnostics (if (= text nil)
+                                          []
+                                          (diagnostics-of (path-of uri) text (get state :encoding))))))))
 
 ; --- Names ---
 
@@ -419,6 +418,22 @@
                                    (visible-names names path line-number column)))
                       [])))))
 
+; The edits that put a document in the layout of istle format: one for all of its text, none when
+; it is there already, or nil when it cannot be read, which its diagnostics show.
+(define formatting-request
+  (function (state uri)
+    (let (text (or (get-in state [:documents uri]) "")
+          formatted (format-source text)
+          lines (lines-of text)
+          last-line (- (length lines) 1))
+      (if (error? formatted)
+        nil
+        (if (= formatted text)
+          []
+          [(table :range (table :start (position 0 0)
+                                :end (position last-line (character-of (get lines last-line) nil (get state :encoding))))
+                  :newText formatted)])))))
+
 ; --- Handling ---
 
 (define start-state
@@ -443,12 +458,13 @@
                      "utf-32"))
       [(put state :encoding encoding)
        [(response id
-          (table :capabilities (table :positionEncoding encoding
-                                      :textDocumentSync (table :openClose true :change 1)
-                                      :definitionProvider true
-                                      :hoverProvider true
-                                      :completionProvider (table))
-                 :serverInfo (table :name "istle")))]])))
+                  (table :capabilities (table :positionEncoding encoding
+                                              :textDocumentSync (table :openClose true :change 1)
+                                              :definitionProvider true
+                                              :hoverProvider true
+                                              :completionProvider (table)
+                                              :documentFormattingProvider true)
+                         :serverInfo (table :name "istle")))]])))
 
 ; A message, as a table, gives the new state and the messages to write.
 (define handle-message
@@ -485,9 +501,11 @@
                         [state [(response id (hover-request state uri parameters))]]
                         (if (and (= method "textDocument/completion") uri)
                           [state [(response id (completion-request state uri parameters))]]
-                          (if request
-                            [state [(error-response id -32601 (string "method not found: " (text-of method)))]]
-                            [state []]))))))))))))))
+                          (if (and (= method "textDocument/formatting") uri)
+                            [state [(response id (formatting-request state uri))]]
+                            (if request
+                              [state [(error-response id -32601 (string "method not found: " (text-of method)))]]
+                              [state []])))))))))))))))
 
 (define handle-body
   "Takes the body of a message, as bytes, and gives a vector with the new state and the messages to

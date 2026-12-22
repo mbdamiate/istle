@@ -6,7 +6,7 @@ Content-Length: 83
 
 {"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": "file:///nowhere/my%20session.ist", "languageId": "istle", "version": 1, "text": "(define greet (function (name) (prnt \"olá 😀\" name)))\n(print later)\r\n(define later \"The time *after*.\\n  Not now.\" 1)\n"}}}Content-Length: 78
 
-{"jsonrpc": "2.0", "id": 2, "method": "textDocument/formatting", "params": {}}Content-Length: 178
+{"jsonrpc": "2.0", "id": 2, "method": "textDocument/references", "params": {}}Content-Length: 178
 
 {"jsonrpc": "2.0", "id": 5, "method": "textDocument/definition", "params": {"textDocument": {"uri": "file:///nowhere/my%20session.ist"}, "position": {"line": 1, "character": 9}}}Content-Length: 174
 

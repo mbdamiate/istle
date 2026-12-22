@@ -1,0 +1,9 @@
+(define f
+  (function (x)
+    x))
+
+true true
+:invalid-source list is never closed 2 3
+source is not valid UTF-8
+command-line/format-source.ist:7:1: format-source: expected a source, a string or a buffer
+exit status 1

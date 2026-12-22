@@ -1,6 +1,6 @@
 ; What the tests of the event store share.
 (export log-of store-path with-path with-store event texts kind size-of delete-store read-log-bytes
-        write-log-bytes read-bytes write-bytes names-ending)
+  write-log-bytes read-bytes write-bytes names-ending)
 (use "event-store" open-store close-store)
 
 ; Two runs of the tests can go at the same time in one directory, so each store has a name of its own.

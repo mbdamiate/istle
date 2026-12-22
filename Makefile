@@ -12,6 +12,9 @@ PLUGIN_SRCS := $(wildcard plugins/*/*.c)
 CLI_SRCS := $(wildcard cli/*.c)
 TEST_SRCS := $(wildcard tests/*_test.c)
 FORMAT_SRCS := $(wildcard core/*.[ch] include/*.h plugins/*/*.[ch] cli/*.[ch] tests/*.[ch] tests/bench/*.c)
+# All the code in Istle, but for the two files that test what cannot be read.
+FORMAT_ISTLE_SRCS := $(filter-out tests/lang/fault-syntax.ist tests/lang/fault-read-depth.ist, \
+	$(shell find plugins projects tests -name '*.ist'))
 
 CORE_OBJS := $(CORE_SRCS:%.c=$(BUILD)/obj/%.o)
 PLUGIN_OBJS := $(PLUGIN_SRCS:%.c=$(BUILD)/obj/%.o)
@@ -122,6 +125,9 @@ $(foreach plugin,prelude sequences http dates randomness clock repl,$(eval $(cal
 $(BUILD)/test/%_test: $(BUILD)/test/obj/tests/%_test.o $(TEST_LIB_OBJS)
 	$(CC) $(SANITIZE) $(LDFLAGS) -pthread $^ $(LIBS) -o $@
 
+# The layout of istle format is in cli/, not in the core.
+$(BUILD)/test/layout_test $(BUILD)/test/fuzz_test: $(BUILD)/test/obj/cli/layout.o
+
 $(BUILD)/test/istle: $(TEST_CLI_OBJS) $(TEST_LIB_OBJS)
 	$(CC) $(SANITIZE) $(LDFLAGS) -pthread $^ $(LIBS) -o $@
 
@@ -201,11 +207,13 @@ coverage:
 	$(LLVM_COV) report $(COVERAGE)/test/istle $(COVERAGE_ARGS) -show-region-summary=false
 	@echo "Line by line: $(COVERAGE)/report/index.html"
 
-format: check-clang-format
+format: check-clang-format $(BUILD)/istle
 	$(CLANG_FORMAT) -i $(FORMAT_SRCS)
+	./$(BUILD)/istle format $(FORMAT_ISTLE_SRCS)
 
-format-check: check-clang-format
+format-check: check-clang-format $(BUILD)/istle
 	$(CLANG_FORMAT) --dry-run --Werror $(FORMAT_SRCS)
+	./$(BUILD)/istle format --check $(FORMAT_ISTLE_SRCS)
 
 check-clang-format:
 	@test -n "$(CLANG_FORMAT)" || { echo "clang-format $(CLANG_FORMAT_MAJOR) not found" >&2; exit 1; }

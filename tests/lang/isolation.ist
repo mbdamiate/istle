@@ -1,0 +1,18 @@
+; Code in a context of its own, with evaluate-isolated.
+(define kind (function (result) (get (error-data result) :kind)))
+(define context (function (result) (get (error-data result) :context)))
+
+(define price 10)
+(print (evaluate-isolated "(* price 2)" (table :values (table :price 21))))
+(print (evaluate-isolated "(define price 5) [price :a nil true 1.5 \"text\" (buffer 255) (table 1 2)]"))
+(print price (evaluate-isolated ""))
+(print (evaluate-isolated "price"))
+(print (evaluate-isolated "(fault \"no\")" (table :name "rule.ist")))
+(print (context (evaluate-isolated "(loop () (again))" (table :steps 1000))))
+(print (context (evaluate-isolated "(loop (all [1]) (again (append all all)))")))
+(print (evaluate-isolated "(quote (1 2))"))
+(let (result (evaluate-isolated "(error :limit-reached \"not really\")"))
+  (print (kind result) (get (context result) :kind)))
+(print (evaluate-isolated "(json-of [1])" (table :plugins [:json])))
+(print (kind (evaluate-isolated "(json-of [1])" (table :plugins []))))
+(print (evaluate-isolated "(define c (channel)) (start (function () (send c 7))) (receive c)"))

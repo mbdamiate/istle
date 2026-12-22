@@ -1268,6 +1268,56 @@ a
 - The errors of `start-process` have the kinds `:not-found`, for a program or a directory that does not exist, `:permission-denied`, `:start-failed`, `:invalid-path`, for a program or a directory with a null byte, and `:invalid-argument`, for an argument or a variable with one. A variable whose value is not valid UTF-8 gives `:invalid-text`.
 - A wait learns that the child ended up to 50 ms late.
 
+## Isolated code
+
+The `isolation` plugin adds this function, for code that a program does not trust, such as rules that others write. ADR-056 in *Istle ADRs* explains its choices.
+
+| Name | Meaning |
+| --- | --- |
+| `evaluate-isolated` | `(evaluate-isolated source options)`: evaluates a source, a string or a buffer, in a context of its own, and gives a copy of its value, or an error. The options are optional |
+
+```lisp
+(define discount
+  (function (rule price)
+    (evaluate-isolated rule (table :values (table :price price) :steps 10000))))
+
+(print (discount "(if (> price 100) (- price 10) price)" 120))
+(print (discount "(loop () (again))" 120))
+(print (discount "(read-file \"/etc/passwd\")" 120))
+```
+
+```output
+110
+(error :limit-reached "isolated:1:10: the limit of steps was reached" (table :limit :steps))
+(error :isolated-fault "isolated:1:2: undefined name: read-file")
+```
+
+The options are a table:
+
+| Option | Meaning | Without it |
+| --- | --- | --- |
+| `:values` | A table whose keys, keywords, become global names in the code | No names |
+| `:steps` | How many calls and turns of loops it can take, as in *Istle Embedding* | 10,000,000 |
+| `:memory` | How many bytes it can use, of which its plugins take up to half a megabyte | 67,108,864, which is 64 MiB |
+| `:plugins` | A vector with some of `:text`, `:prelude`, `:sequences`, `:json`, `:binary` and `:dates` | All of them |
+| `:name` | What the messages of faults call the source, a string | `"isolated"` |
+
+- The code reaches nothing outside: no files, networks, processes, clock, randomness, streams or modules, nor the names of the program. Nothing of one call stays for the next.
+- Only data goes in and out, as copies: `nil`, booleans, numbers, strings, buffers, keywords, and vectors and tables of them, up to 512 levels deep. Lists do not: `(concatenate [] items)` gives a vector with the elements of one.
+- The errors have the kinds `:isolated-fault`, when the code faults or cannot be read; `:limit-reached`, with the `:limit` in its context: `:steps`, `:memory` or `:nesting`; `:invalid-result`, when the value is not data; and `:isolated-error`, when the value is an error, whose `error-data` is the context.
+- A wrong call is a fault: an option that does not exist, a limit that is not from 1 to 1,000,000,000,000,000, a value that is not data, or a plugin without one that it needs, as `:dates` needs `:text` and `:prelude`.
+- The call returns once the fibers that the code started have ended, and the other fibers of the program wait until then. Give few steps where others cannot wait.
+- When the program itself has limits, all the steps given to the code count toward its own before the code starts, and the memory has to fit in what is left. Going past them is a fault.
+
+### Limits of a program
+
+`istle [--memory bytes] [--steps count] [--time milliseconds] file.ist [argument ...]` runs a program with limits, each one optional. Going past one is a fault, which ends the program with the exit status 1.
+
+- Each limit is an integer greater than 0. That of memory can end in `K`, `M` or `G`, as in `--memory 64M`, for units of 1,024. Any other value ends with the exit status 2, and runs nothing.
+- Steps and time count from when the program starts. Memory includes what the plugins take, less than a megabyte.
+- A function in C is not interrupted, and what plugins take for themselves is not counted, as *Istle Embedding* says.
+- The options come before the file; those after it go to the program. The other commands, such as `istle test`, and the REPL take none.
+
 ## Tests
 
 `istle test file.ist ...` runs the tests of one or more files. These two macros exist only there:

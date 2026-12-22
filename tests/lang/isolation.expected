@@ -1,0 +1,12 @@
+42
+[5 :a nil true 1.5 "text" (buffer 255) (table 1 2)]
+10 nil
+(error :isolated-fault "isolated:1:1: undefined name: price")
+(error :isolated-fault "rule.ist:1:1: no")
+(table :limit :steps)
+(table :limit :memory)
+(error :invalid-result "a list cannot be copied, but a vector can")
+:isolated-error :limit-reached
+[1]
+:isolated-fault
+7

@@ -1,0 +1,4 @@
+; An option that does not exist could be a limit written wrong, so it is a fault.
+(define limits (table :step 1000))
+(print (evaluate-isolated "(+ 1 2)" limits))
+(print "not reached")

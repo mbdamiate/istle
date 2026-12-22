@@ -182,13 +182,9 @@ Compiling the core to WebAssembly, so that Istle runs in a browser, with plugins
 
 Putting a program, its modules and its plugins into one file that runs by itself.
 
-### Limits from the command line
+### More from isolated code
 
-Options of `istle` that set the limits of ADR-055 for a program, such as `--memory`, for scripts that nobody wants to leave running.
-
-### Isolated code from Istle
-
-A function that evaluates code in a context of its own, with some plugins and limits (ADR-055), and gives its value or an error. It would let a program in Istle run rules or plugins written by others.
+A limit of time for the code of `evaluate-isolated`, spending only the steps that it took, which needs a function in `include/istle.h` that says how many are left, and keeping a context for several calls, which P52 left out (ADR-056).
 
 ### Interrupting from outside
 

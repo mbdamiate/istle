@@ -62,6 +62,21 @@ check invalid-argument command-line/invalid-argument.expected command-line/argum
     "$(printf '\377')"
 check directory command-line/directory.expected command-line
 
+# The limits of a program, whose options come before its file.
+check limit-memory command-line/limit-memory.expected --memory 8M command-line/limits.ist memory
+check limit-steps command-line/limit-steps.expected --steps 100000 command-line/limits.ist steps
+check limit-time command-line/limit-time.expected --time 50 command-line/limits.ist time
+check limit-time-steps command-line/limit-time-steps.expected --time 50 command-line/limits.ist steps
+check limits-enough command-line/limits-enough.expected --time 60000 --memory 1G --steps 1000000 \
+    command-line/limits.ist none --steps 1
+check limit-invalid command-line/limit-invalid.expected --memory 8X command-line/limits.ist none
+check limit-zero command-line/limit-zero.expected --steps 0 command-line/limits.ist none
+check limit-unit command-line/limit-unit.expected --time 5K command-line/limits.ist none
+check limit-large command-line/limit-large.expected --memory 8589934592G command-line/limits.ist none
+check limit-without-value command-line/usage.expected --steps
+check limit-without-file command-line/usage.expected --steps 5
+check limit-of-command command-line/usage.expected --steps 5 test command-line/passing-test.ist
+
 # Longer than the first piece that the executable reads.
 i=0
 while [ "$i" -lt 2000 ]; do

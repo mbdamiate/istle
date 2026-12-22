@@ -1,12 +1,15 @@
 #define _DEFAULT_SOURCE /* mkdtemp */
 #define _DARWIN_C_SOURCE
 
+#include "../plugins/sqlite/connection.h"
+
 #include "istle.h"
 #include "test.h"
 
 #include <dirent.h>
 #include <pthread.h>
 #include <sqlite3.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -407,6 +410,93 @@ static void test_cancelling(void) {
     istle_context_destroy(context);
 }
 
+#ifndef __APPLE__ /* whose SQLite has no automatic extensions, which reach the database here */
+static struct job *submit(struct connection *connection, enum job_kind kind, int64_t transaction,
+                          const char *source) {
+    struct job *job = job_create(kind, transaction);
+    if (source != NULL) {
+        job->source_length = strlen(source);
+        job->source = istle_allocate(job->source_length + 1);
+        memcpy(job->source, source, job->source_length + 1);
+    }
+    connection_submit(connection, job);
+    return job;
+}
+
+static bool succeeds(struct connection *connection, struct job *job) {
+    struct cells rows = {0};
+    while (connection_check(connection, job, &rows) != JOB_ENDED) {
+        usleep(10);
+    }
+    bool success = job->outcome == JOB_SUCCEEDED;
+    cells_release(&rows);
+    job_free(job);
+    return success;
+}
+
+/* Stops the thread of a connection inside its rollback, until the test has given up the job. */
+static atomic_bool is_rolling_back;
+static atomic_bool is_given_up;
+
+static int stop_in_rollback(unsigned event, void *data, void *statement, void *source) {
+    (void)event;
+    (void)data;
+    (void)source;
+    if (strcmp(sqlite3_sql(statement), "rollback") == 0) {
+        atomic_store(&is_rolling_back, true);
+        while (!atomic_load(&is_given_up)) {
+            usleep(100);
+        }
+    }
+    return 0;
+}
+
+static int watch_statements(sqlite3 *database, char **message, const void *functions) {
+    (void)message;
+    (void)functions;
+    return sqlite3_trace_v2(database, SQLITE_TRACE_STMT, stop_in_rollback, NULL);
+}
+
+static void give_up_in_rollback(enum job_kind kind) {
+    enum { LONGEST_WAIT = 100000 }; /* in tenths of a millisecond */
+    struct connection *connection = connection_create(NULL, false, 0);
+    CHECK(connection != NULL);
+    CHECK(succeeds(connection, submit(connection, JOB_OPEN, 0, NULL)));
+    CHECK(succeeds(connection, submit(connection, JOB_STATEMENT, 0,
+                                      "create table t (a primary key, b references t (a) "
+                                      "deferrable initially deferred)")));
+    int64_t number = connection_new_transaction(connection);
+    CHECK(succeeds(connection, submit(connection, JOB_BEGIN, number, NULL)));
+    CHECK(succeeds(connection,
+                   submit(connection, JOB_STATEMENT, number, "insert into t values (5, 6)")));
+    atomic_store(&is_rolling_back, false);
+    atomic_store(&is_given_up, false);
+    struct job *job = submit(connection, kind, number, NULL);
+    for (int i = 0; i < LONGEST_WAIT && !atomic_load(&is_rolling_back); i++) {
+        usleep(100);
+    }
+    CHECK(atomic_load(&is_rolling_back));
+    connection_abandon(connection, job);
+    atomic_store(&is_given_up, true);
+    /* A transaction left open would not let another start, and the row fits only once. */
+    number = connection_new_transaction(connection);
+    CHECK(succeeds(connection, submit(connection, JOB_BEGIN, number, NULL)));
+    CHECK(succeeds(connection,
+                   submit(connection, JOB_STATEMENT, number, "insert into t values (5, 5)")));
+    CHECK(succeeds(connection, submit(connection, JOB_COMMIT, number, NULL)));
+    connection_release(connection);
+}
+
+/* Giving up a job never stops its rollback. A commit has one when it fails, as for a foreign key.
+ */
+static void test_giving_up_a_rollback(void) {
+    CHECK(sqlite3_auto_extension((void (*)(void))watch_statements) == SQLITE_OK);
+    give_up_in_rollback(JOB_ROLLBACK);
+    give_up_in_rollback(JOB_COMMIT);
+    sqlite3_cancel_auto_extension((void (*)(void))watch_statements);
+}
+#endif
+
 static void test_closing(void) {
     istle_context *context = create_with_table();
     CHECK(gives(context,
@@ -574,6 +664,9 @@ int main(void) {
     RUN(test_transactions);
     RUN(test_turns);
     RUN(test_cancelling);
+#ifndef __APPLE__
+    RUN(test_giving_up_a_rollback);
+#endif
     RUN(test_closing);
     RUN(test_files);
     RUN(test_busy);

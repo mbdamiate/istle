@@ -15,6 +15,7 @@ istle_init istle_sequences_init;
 istle_init istle_text_init;
 istle_init istle_json_init;
 istle_init istle_binary_init;
+istle_init istle_text_patterns_init;
 istle_init istle_cryptography_init;
 istle_init istle_dates_init;
 istle_init istle_files_init;
@@ -28,7 +29,8 @@ istle_init istle_sqlite_init;
 
 /* Those that only calculate, in an order that they can be loaded in. */
 static istle_init *const pure[] = {istle_text_init, istle_prelude_init, istle_sequences_init,
-                                   istle_json_init, istle_binary_init,  istle_dates_init};
+                                   istle_json_init, istle_binary_init,  istle_text_patterns_init,
+                                   istle_dates_init};
 
 enum { PURE = sizeof pure / sizeof pure[0], MEGABYTE = 1 << 20 };
 

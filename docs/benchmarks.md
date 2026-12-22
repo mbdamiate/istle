@@ -12,6 +12,7 @@ Each program in `tests/bench/` exercises one part of the runtime and prints a re
 | `loop.ist` | `loop` and `again` with integer and float arithmetic, a million times, with no collections |
 | `collections.ist` | Building a vector and a table of 200,000 elements one at a time, updating every element of the vector, and reading both back |
 | `text.ist` | Joining 50,000 lines into a buffer, one at a time, and splitting the text back into lines and fields |
+| `text-patterns.ist` | Finding the requests and their parts in a log of 20,000 lines, and replacing the addresses |
 | `json.ist` | Writing a document of 20,000 tables as JSON and reading it back, ten times |
 | `fibers.ist` | 500,000 values that pass through three channels and two fibers, which pause at every one |
 | `grouping.ist` | Totals by key of 200,000 tables with 1,000 keys, in one pass, in batches and by making the groups first |
@@ -31,6 +32,10 @@ Each program in `tests/bench/` exercises one part of the runtime and prints a re
 | `text.ist` | 0.045 s | 0.045 s | 10.3 MB | 0.9 µs per line joined, split and counted; it grows linearly |
 
 The times vary by a fifth or more from one hour to the next on this machine, so the comparisons below run the versions one after the other, alternating at each run.
+
+## Text patterns
+
+P55 added `text-patterns.ist` (ADR-059). On December 22, 2026, on the same machine, it took 0.09 s alone and 0.17 s, the median of `make bench`, while other work ran, with 28 MB. It makes a text of 20,000 lines, finds a request in each, with four parts, and replaces every address.
 
 ## The event store
 

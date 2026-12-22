@@ -117,19 +117,22 @@ $(BUILD)/obj/plugins/cryptography/%.o $(BUILD)/test/obj/plugins/cryptography/%.o
 
 $(BUILD)/obj/plugins/sqlite/%.o $(BUILD)/test/obj/plugins/sqlite/%.o: ISTLE_CFLAGS += $(SQLITE_CFLAGS)
 
-# These plugins are written in Istle and go into the binary as lists of bytes.
+# These plugins are written in Istle, some with a part in C, and go into the binary as lists of bytes.
+# A file in C has underscores where the name of its plugin has hyphens.
+ISTLE_PLUGINS := prelude sequences http dates randomness clock repl text-patterns sqlite
+
 define ISTLE_PLUGIN
-$(BUILD)/generated/$(1)_source.inc: plugins/$(1)/$(1).ist
+$(BUILD)/generated/$(subst -,_,$(1))_source.inc: plugins/$(1)/$(1).ist
 	@mkdir -p $$(@D)
 	od -An -v -tu1 $$< | sed 's/[0-9][0-9]*/&,/g' > $$@
 
-$(BUILD)/obj/plugins/$(1)/$(1).o $(BUILD)/test/obj/plugins/$(1)/$(1).o: \
-	$(BUILD)/generated/$(1)_source.inc
-$(BUILD)/obj/plugins/$(1)/$(1).o $(BUILD)/test/obj/plugins/$(1)/$(1).o: \
+$(BUILD)/obj/plugins/$(1)/$(subst -,_,$(1)).o $(BUILD)/test/obj/plugins/$(1)/$(subst -,_,$(1)).o: \
+	$(BUILD)/generated/$(subst -,_,$(1))_source.inc
+$(BUILD)/obj/plugins/$(1)/$(subst -,_,$(1)).o $(BUILD)/test/obj/plugins/$(1)/$(subst -,_,$(1)).o: \
 	ISTLE_CFLAGS += -I$(BUILD)/generated
 endef
 
-$(foreach plugin,prelude sequences http dates randomness clock repl sqlite,$(eval $(call ISTLE_PLUGIN,$(plugin))))
+$(foreach plugin,$(ISTLE_PLUGINS),$(eval $(call ISTLE_PLUGIN,$(plugin))))
 
 $(BUILD)/test/%_test: $(BUILD)/test/obj/tests/%_test.o $(TEST_LIB_OBJS)
 	$(CC) $(SANITIZE) $(LDFLAGS) -pthread $^ $(LIBS) -o $@
@@ -203,8 +206,8 @@ $(BUILD)/tidy/%.stamp: %.c .clang-tidy $(wildcard core/*.h include/*.h plugins/*
 	$(CLANG_TIDY) --quiet $< -- $(TIDY_FLAGS)
 	@touch $@
 
-$(foreach plugin,prelude sequences http dates randomness clock repl sqlite,\
-	$(eval $(BUILD)/tidy/plugins/$(plugin)/$(plugin).stamp: $(BUILD)/generated/$(plugin)_source.inc))
+$(foreach plugin,$(ISTLE_PLUGINS),\
+	$(eval $(BUILD)/tidy/plugins/$(plugin)/$(subst -,_,$(plugin)).stamp: $(BUILD)/generated/$(subst -,_,$(plugin))_source.inc))
 
 check-clang-tidy:
 	@test -n "$(CLANG_TIDY)" || { echo "clang-tidy $(CLANG_TIDY_MAJOR) not found" >&2; exit 1; }

@@ -1345,7 +1345,7 @@ Counting instructions would make the limit depend on the compiler. A callback be
 
 **Decision.** `(evaluate-isolated source options)`, in the `isolation` plugin, evaluates a source in a context of its own and gives its value or an error.
 
-- **Reach.** The code has the plugins that reach nothing outside of their context: `text`, `prelude`, `sequences`, `json`, `binary` and `dates`. `:plugins` chooses fewer, never more. There is no `use`, no event loop, and no `evaluate-isolated` inside.
+- **Reach.** The code has the plugins that reach nothing outside of their context: `text`, `prelude`, `sequences`, `json`, `binary` and `dates`, and since ADR-059 `text-patterns`. `:plugins` chooses fewer, never more. There is no `use`, no event loop, and no `evaluate-isolated` inside.
 - **Data.** `:values` gives global names to the code. Values go in and come out as copies, since each context has its own symbols and counts of references (ADR-005), and only data can: `nil`, booleans, numbers, strings, buffers, keywords, vectors and tables, up to 512 levels deep. Lists and symbols are left out, as `include/istle.h` cannot make them.
 - **Limits.** There are always two: `:steps`, 10 million unless given, and `:memory`, 64 MiB unless given, with what the plugins take. No value takes them away. Copying takes a step for each element, and cannot take more bytes than the limit of memory, because a small value that shares its parts can stand for an endless copy.
 - **The limits of the caller.** All the steps given to the code are spent by its caller before it starts, and the memory has to fit in what the caller has left. Otherwise code with limits would go beyond them in other contexts.
@@ -1362,7 +1362,7 @@ Copying through text, writing a value and reading it back, would let lists throu
 - A caller with limits has to give smaller ones than the usual, which may not fit in its own.
 - A caller with a limit of time sees it only when the call returns.
 - Making a context takes most of a millisecond, for each call.
-- An embedder that links the `isolation` plugin links the six others too.
+- An embedder that links the `isolation` plugin links the others too.
 - Two contexts can be in the middle of macro expansions on the same C stack, so the deepest use of it is twice the one in *Istle Tech Stack*.
 - It is no stronger than ADR-055: a defect in the core or in a plugin is not contained.
 
@@ -1420,6 +1420,34 @@ Reading and dropping what a handler left of a body would keep the connection, bu
 - A part of a path can be `..` or have a `/`, and a program that uses it in the name of a file has to check it.
 - Saying the size of a stream, so that it goes with `Content-Length`, is left out, as are a pool of connections, `Upgrade`, multipart bodies, ranges, proxies and compression.
 
+## ADR-059 — Text patterns: data in words, and a search that never goes back
+
+**Status:** Accepted
+
+**Context.** The `text` plugin finds, splits and replaces only fixed pieces (ADR-023, ADR-031). Finding a date, a number or a name in a text took a loop over positions. Other languages use regular expressions, whose notation is punctuation, against the rule of words of ADR-002, and most of their engines go back when a choice fails, which takes exponential time for some patterns. A text from outside, or a pattern from code that is not trusted, could then stop a program.
+
+**Decision.** The `text-patterns` plugin, written in C and always loaded by the `istle` executable, offers `match-text`, `find-text`, `find-all-text` and `replace-text`.
+
+- **Patterns are data.** As a format of ADR-038, a pattern is a value that a program can build, name and put inside others. A string stands for itself, a keyword for a class of characters or an end of the text, and a vector for its pieces one after the other, unless it starts with one of the words `:or`, `:one-of`, `:none-of`, `:optional`, `:zero-or-more`, `:one-or-more`, `:repeat` and `:name`. A keyword that is none of the words known is a fault, so a mistake never becomes a pattern that finds nothing.
+- **Characters.** `:digit`, `:letter` and `:space` are those of ASCII, as in ADR-031. In a string, `:any` and the sets take whole characters of UTF-8, and in a buffer, bytes. Positions count bytes (ADR-023). A pattern of strings serves both, and one for a buffer can also have buffers.
+- **Result.** A match is a table with `:start`, `:end`, `:text` and `:parts`, a table with the text of each name. A name that took no part is not there, so a `match` can tell. In a repetition, the last turn counts. No match gives `nil`, as in `position-of`.
+- **Which match.** The one that starts first. From there, repetitions take as much as they can, and `:or` prefers the first piece with which the rest works, as in Perl and Python. A turn of `:zero-or-more` or `:one-or-more` after the first needed ones that would take nothing does not count.
+- **Engine.** The pattern becomes a small program, and the search follows all its choices at once, one character at a time (the simulation of Thompson, with the positions of names as Pike added them). A search takes at most the time of each character through each instruction. It spends steps for its work, so the limits of ADR-055 stop it in the middle.
+- **Replacing.** The replacement is a text, taken as it is, without marks such as `$1`, or a function that receives the match and gives the text. An error that it gives is the result. That part is written in Istle, since a plugin in C cannot call functions (ADR-010).
+- **Faults.** A malformed pattern, one of more than 10,000 instructions, pieces and members of sets with its repetitions written out, one of more than 64 names and one that nests deeper than 512 levels. In `find-all-text` and `replace-text`, also one that can accept an empty text, as an empty piece is in `replace`.
+- **Each call prepares the pattern.** There is no value for a prepared one, and no cache.
+- **API.** Neither `core/` nor `include/istle.h` changes.
+
+PCRE2 has more, such as references to earlier parts and conditions about what comes before and after, but those are what makes the time of a search exponential, and it would be another dependency. Taking the notation of regular expressions would let people copy patterns, but as text inside text, with escapes of both. Preferring the longest match, as POSIX does, would make the order in `:or` mean nothing.
+
+**Consequences.**
+
+- A pattern is longer than a regular expression, and one from another language has to be translated.
+- There are no references to earlier parts, and there cannot be with this engine.
+- Finding every match can take time proportional to the square of the text, when each search reads far beyond the match that it gives. The limits stop it too.
+- A loop that searches many short texts prepares the pattern each time. Searching one long text with `find-all-text` prepares it once.
+- The C part of the plugin is a second small compiler and machine to maintain, which the fuzzer compares with an engine that goes back.
+
 ## ADR-060 — SQLite: a thread for each connection, and transactions as functions
 
 **Status:** Accepted
@@ -1451,7 +1479,6 @@ A copy of SQLite in the repository would fix its version, but adds a file of ove
 - A result is all in memory at once. `limit` in SQL keeps it small.
 - Letting go of a database without closing it, or destroying the context, waits for its thread, which interrupts what it was doing, undoes a transaction left open and closes the file.
 - A program that reads the file of an open database by other means, as with `read-file`, can take away the locks that SQLite has on it, because of how POSIX defines them.
-- The number ADR-059 belongs to a phase drafted at the same time as this one.
 
 ## Open questions
 

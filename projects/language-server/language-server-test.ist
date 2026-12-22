@@ -21,8 +21,8 @@
   (function (diagnostics)
     (map (function (diagnostic)
            (let (range (get diagnostic :range))
-             [(get (get range :start) :line) (get (get range :start) :character)
-              (get (get range :end) :character)]))
+             [(get-in range [:start :line]) (get-in range [:start :character])
+              (get-in range [:end :character])]))
          diagnostics)))
 
 ; --- check-source ---
@@ -33,8 +33,8 @@
     (assert (= (get findings 0)
                (table :kind :problem :message "undefined name: later" :source "greet.ist"
                       :line 1 :column 8)))
-    (assert (= (get (get findings 1) :kind) :not-checked))
-    (assert (= (get (get findings 1) :line) 5))))
+    (assert (= (get-in findings [1 :kind]) :not-checked))
+    (assert (= (get-in findings [1 :line]) 5))))
 
 (test "checks a buffer, and a source that cannot be read"
   (assert (= (check-source "fine.ist" (buffer "(print 1)")) []))
@@ -75,7 +75,7 @@
 (define uses-of
   (function (names)
     (map (function (entry)
-           (let (definition (and (get entry :definition) (get (get names :definitions) (get entry :definition))))
+           (let (definition (and (get entry :definition) (get-in names [:definitions (get entry :definition)])))
              [(get entry :name) (get entry :line) (get entry :column)
               (and definition [(get definition :name) (get definition :line) (get definition :column)])]))
          (get names :uses))))
@@ -203,7 +203,7 @@
                           (table :jsonrpc "2.0" :id 1 :method "initialize"
                                  :params (table :capabilities (table :general (table :positionEncodings ["utf-16" "utf-32"]))))))
     (assert (= (get state :encoding) "utf-32"))
-    (assert (= (get (get (get (get written 0) :result) :capabilities) :positionEncoding) "utf-32")))
+    (assert (= (get-in written [0 :result :capabilities :positionEncoding]) "utf-32")))
   (let ([state written] (handle start-state (table :jsonrpc "2.0" :id 1 :method "initialize" :params (table))))
     (assert (= (get state :encoding) "utf-16"))))
 
@@ -215,10 +215,10 @@
                                                             :contentChanges [(table :text "(print") (table :text "(print 1)")])))
         [state closed] (handle state (table :method "textDocument/didClose"
                                             :params (table :textDocument (table :uri "file:///a.ist")))))
-    (assert (= (get (get opened 0) :method) "textDocument/publishDiagnostics"))
-    (assert (= (length (get (get (get opened 0) :params) :diagnostics)) 1))
-    (assert (= (get (get (get changed 0) :params) :diagnostics) []))
-    (assert (= (get (get (get closed 0) :params) :diagnostics) []))
+    (assert (= (get-in opened [0 :method]) "textDocument/publishDiagnostics"))
+    (assert (= (length (get-in opened [0 :params :diagnostics])) 1))
+    (assert (= (get-in changed [0 :params :diagnostics]) []))
+    (assert (= (get-in closed [0 :params :diagnostics]) []))
     (assert (= (get state :documents) (table)))))
 
 (test "ends with 0 after a shutdown, and 1 without one"
@@ -260,7 +260,7 @@
 
 (define start-of
   (function (location)
-    (let (start (get (get location :range) :start)) [(get start :line) (get start :character)])))
+    (let (start (get-in location [:range :start])) [(get start :line) (get start :character)])))
 
 (define hover-text
   (function (state line character)
@@ -272,7 +272,7 @@
 
 (test "offers definitions, hover and completion"
   (let ([state written] (handle start-state (table :jsonrpc "2.0" :id 1 :method "initialize" :params (table)))
-        capabilities (get (get (get written 0) :result) :capabilities))
+        capabilities (get-in written [0 :result :capabilities]))
     (assert (= (get capabilities :definitionProvider) true))
     (assert (= (get capabilities :hoverProvider) true))
     (assert (= (get capabilities :completionProvider) (table)))))
@@ -333,7 +333,7 @@
     (assert (= (labels state 1 49) ["summand" "sum-all" "sum"]))
     (assert (= (labels state 2 9) ["sum-all" "sum"]))
     (assert (= (labels state 2 8) ["shared-name" "sum-all" "send" "serve-http" "set-cell" "shuffle"
-                                   "sleep" "slice" "sort" "split" "standard-error" "standard-input"
+                                   "sleep" "slice" "sort" "sort-by" "split" "standard-error" "standard-input"
                                    "standard-output" "start" "start-process" "stop-process" "string"
                                    "sum"]))))
 

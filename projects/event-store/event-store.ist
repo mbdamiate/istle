@@ -1159,7 +1159,7 @@
     (let (segments (state store :segments))
       (loop (count 0)
         (if (and (< (+ count 1) (length segments))
-                 (<= (- (get (get segments (+ count 1)) :start) 1) position))
+                 (<= (- (get-in segments [(+ count 1) :start]) 1) position))
           (again (+ count 1))
           count)))))
 

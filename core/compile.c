@@ -129,6 +129,7 @@ struct builder {
     struct ir_frame *frames;
     size_t frame_count;
     size_t frame_capacity;
+    bool combined;          /* whether the code gets combined instructions (ADR-066) */
     bool recording;         /* whether the check records the names (ADR-049) */
     struct position latest; /* the last place looked at, where a name that closes is last seen */
 };
@@ -291,6 +292,7 @@ static uint32_t emit(struct writer *writer, enum instruction_operation operation
 static void free_made(struct builder *builder, struct ir *made, struct ir_binding *bindings);
 static void find_last_uses(const struct ir_code *code, struct ir *root);
 static void count_memory(struct writer *writer);
+static void combine(struct code *code);
 
 /*
  * Looks at the body of a function or a macro, whose parameters have been checked, and writes it as
@@ -330,6 +332,9 @@ static uint32_t look_function(struct builder *builder, const struct node *operan
     write(&writer, root);
     emit(&writer, OPERATION_RETURN, 0, 0, 0, (struct position){0});
     count_memory(&writer);
+    if (builder->combined) {
+        combine(function);
+    }
     free_made(builder, made, bindings);
 
     struct writer *around = outer->writer;
@@ -907,6 +912,9 @@ static int64_t effect(enum instruction_operation operation, uint32_t a, uint16_t
     case OPERATION_DEFINE:
     case OPERATION_DOCUMENT:
     case OPERATION_TRY:
+    case OPERATION_CALCULATE: /* combined instructions only take the place of others, later */
+    case OPERATION_CALCULATE_LAST:
+    case OPERATION_CALCULATE_KEPT:
         break;
     }
     return 0;
@@ -1145,6 +1153,50 @@ static void write(struct writer *writer, struct ir *node) {
     }
 }
 
+/* --- Combining (ADR-066) --- */
+
+/*
+ * A pass over the finished instructions finds the calls that the machine can calculate by itself,
+ * and changes the operation of the first instruction of each sequence. The others stay where they
+ * were, so jumps, positions and pauses find them as before, and the machine goes through them when
+ * the sequence is not the usual case.
+ */
+
+/* Whether an argument only copies a value, which runs nothing. A global name may also fault. */
+static bool is_simple(const struct instruction *instruction) {
+    return instruction->operation == OPERATION_CONSTANT ||
+           instruction->operation == OPERATION_LOCAL || instruction->operation == OPERATION_MOVE ||
+           instruction->operation == OPERATION_GLOBAL;
+}
+
+static void combine(struct code *code) {
+    for (uint32_t i = 0; i < code->count; i++) {
+        struct instruction *call = &code->instructions[i];
+        if (call->operation != OPERATION_CORE_CALL || call->a != 2) {
+            continue;
+        }
+        enum calculation calculation =
+            core_calculation_of(code->constants[call->c].as.function->core);
+        if (calculation == NO_CALCULATION) {
+            continue;
+        }
+        /* Before a call of two arguments, there are its callee, a position and the arguments. */
+        struct instruction *last = call - 1;
+        struct instruction *callee = call - 4;
+        if (callee->operation == OPERATION_CORE_CALLEE && callee->a + 1 == call->c &&
+            is_simple(last - 1) && is_simple(last)) {
+            callee->operation = OPERATION_CALCULATE;
+            callee->b = (uint16_t)calculation;
+        } else if (is_simple(last) && last->operation != OPERATION_GLOBAL) {
+            last->c = last->operation | (uint32_t)calculation << 8;
+            last->operation = OPERATION_CALCULATE_LAST;
+        } else {
+            call->operation = OPERATION_CALCULATE_KEPT;
+            call->b |= (uint16_t)(calculation << 1);
+        }
+    }
+}
+
 /* --- Compiling --- */
 
 /* Frees the nodes and bindings made since these were the last ones. */
@@ -1165,17 +1217,22 @@ static void free_made(struct builder *builder, struct ir *made, struct ir_bindin
     }
 }
 
-struct code *core_compile(istle_context *context, const struct node *at) {
+struct code *core_compile(istle_context *context, const struct node *at, bool combined) {
     struct code *code = code_new();
     struct writer writer = {.context = context, .code = code};
     struct ir_code top = {.writer = &writer};
-    struct builder builder = {
-        .context = context, .code = &top, .recording = core_recorded_names(context) != NULL};
+    struct builder builder = {.context = context,
+                              .code = &top,
+                              .combined = combined,
+                              .recording = core_recorded_names(context) != NULL};
     struct ir *root = look(&builder, at, (struct where){.place = TOP_LEVEL, .tail = true});
     find_last_uses(&top, root);
     write(&writer, root);
     emit(&writer, OPERATION_RETURN, 0, 0, 0, (struct position){0});
     count_memory(&writer);
+    if (combined) {
+        combine(code);
+    }
     free_made(&builder, NULL, NULL);
     istle_free(builder.frames);
     return code;

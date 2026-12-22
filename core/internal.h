@@ -298,7 +298,7 @@ enum instruction_operation {
     OPERATION_CORE_CALLEE,   /* as callee, but if the symbol in constant a still holds the function
                                 of the core in constant a + 1, gives nil, unchecked (ADR-034) */
     OPERATION_CORE_CALL,     /* calls that function directly below a arguments if nil is there, or
-                                else as call; the same as a tail call if b */
+                                else as call; the same as a tail call if bit 0 of b */
     OPERATION_RETURN,        /* ends the current call with the value */
     OPERATION_JUMP,          /* goes on at instruction a */
     OPERATION_JUMP_IF_FALSE, /* takes the value, and goes on at a if it is false or nil */
@@ -316,7 +316,30 @@ enum instruction_operation {
     OPERATION_DOCUMENT,      /* gives the symbol in constant a the documentation in constant c */
     OPERATION_DOCUMENTATION, /* gives the documentation of the symbol in constant a, or nil */
     OPERATION_TRY,           /* with an error, leaves the function if b, or else faults */
-    OPERATION_FAULT          /* faults with the message in constant a, located already if b */
+    OPERATION_FAULT,         /* faults with the message in constant a, located already if b */
+
+    /*
+     * Combined instructions (ADR-066). Each takes the place of the first of a sequence, whose
+     * others stay after it, and does the work of all, or else what the first one did.
+     */
+    OPERATION_CALCULATE,      /* a core callee, two simple arguments and a core call; does
+                                 calculation b */
+    OPERATION_CALCULATE_LAST, /* the last argument, a simple one, and a core call; c has its
+                                 operation and, from bit 8, the calculation */
+    OPERATION_CALCULATE_KEPT  /* a core call with both arguments on the stack; b has the calculation
+                                 from bit 1 */
+};
+
+/* What the machine calculates by itself, as the function of the core with that name does. */
+enum calculation {
+    NO_CALCULATION,
+    CALCULATION_ADD,
+    CALCULATION_SUBTRACT,
+    CALCULATION_MULTIPLY,
+    CALCULATION_DIVIDE,
+    CALCULATION_REMAINDER,
+    CALCULATION_LESS,
+    CALCULATION_EQUAL
 };
 
 #define CORE_NO_NAME UINT32_MAX
@@ -1180,8 +1203,14 @@ istle_status core_apply_macro(istle_context *context, const struct node *call,
 /* Releases the value of an expression, which nobody will see. Faults if it is an error. */
 istle_status core_discard(istle_context *context, const struct node *at, struct value value);
 
-/* compile.c: compiles the first element of a node, resolved, into bytecode (ADR-033). */
-struct code *core_compile(istle_context *context, const struct node *at);
+/*
+ * compile.c: compiles the first element of a node, resolved, into bytecode (ADR-033), with combined
+ * instructions (ADR-066) unless the code is only to be read.
+ */
+struct code *core_compile(istle_context *context, const struct node *at, bool combined);
+
+/* builtins.c: which calculation of two numbers a function of the core does. */
+enum calculation core_calculation_of(core_native *function);
 
 /* machine.c: runs the bytecode of the fiber (ADR-033). */
 void core_machine_step(istle_context *context, struct fiber *fiber);

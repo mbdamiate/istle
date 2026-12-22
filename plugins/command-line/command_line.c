@@ -2,14 +2,14 @@
 
 /*
  * The command-line plugin: evaluates command-line.ist, whose bytes the Makefile puts in
- * command-line_source.inc (ADR-061).
+ * command_line_source.inc (ADR-061).
  *
  * The source gives a vector with parse-arguments and command-help, which only this function
  * defines, so that the functions they use stay out of the global names.
  */
 
 static const unsigned char source[] = {
-#include "command-line_source.inc"
+#include "command_line_source.inc"
 };
 
 istle_init istle_command_line_init;

@@ -212,10 +212,6 @@ Reading and writing JSON with yyjson, which takes an allocator of its own, inste
 
 A `sqlite` plugin that opens databases and runs statements from fibers, without blocking the event loop (ADR-007). A database would be a resource (ADR-015), with `database-open`, `query`, which gives a vector of tables, and `execute`, which gives the count of rows changed. Parameters would be bound to values, never joined into the text. Each connection would run its statements on a thread of its own, waking the fiber through a pipe, as name lookups do in the `networking` plugin. Failures of SQLite would be errors (ADR-006), and SQLite would allocate through the core allocator. It adds a dependency on the SQLite of the system, which an ADR and *Istle Tech Stack* would record, as with OpenSSL (ADR-029).
 
-### Regular expressions
-
-Matching, searching and replacing text with patterns, as a plugin, with positions in bytes as ADR-023 has them. PCRE2 fits: it takes an allocator and limits of matching, and knows UTF-8.
-
 ### Compression
 
 Compressing and decompressing, such as gzip and zstd, as streams over streams, the way TLS is (ADR-029). zlib and zstd both take an allocator and work in pieces.
@@ -334,6 +330,10 @@ Certificates of clients, ALPN, resuming sessions, several certificates chosen by
 
 Indented output, reading a document from a stream in pieces, and keys as keywords, which P18 left out (ADR-026).
 
+### More from text patterns
+
+A pattern prepared once for many calls, ignoring case, the ends of words and of lines, repetitions that take as little as they can, splitting by a pattern, and reading the notation of regular expressions, which P55 left out (ADR-059).
+
 ### More from text and dates
 
 The format of dates of HTTP and email and durations, which P23 left out (ADR-031).
@@ -428,7 +428,7 @@ Running `make bench` in CI and warning when a program gets slower.
 
 ### Programs of the Benchmarks Game
 
-Versions in Istle of the programs of the Computer Language Benchmarks Game, written from their descriptions, so that `make bench` can compare Istle with many languages. They reach what `tests/bench/` does not: binary-trees allocates and frees many objects (ADR-034), n-body, spectral-norm and mandelbrot are arithmetic of floats, fannkuch-redux changes vectors (ADR-013), and fasta, k-nucleotide and reverse-complement read and write large text. pidigits depends on big numbers, and regex-redux on regular expressions. As with Lua and Janet in *Istle Benchmarks*, the versions in Istle build new values where others change them in place, which the results would say.
+Versions in Istle of the programs of the Computer Language Benchmarks Game, written from their descriptions, so that `make bench` can compare Istle with many languages. They reach what `tests/bench/` does not: binary-trees allocates and frees many objects (ADR-034), n-body, spectral-norm and mandelbrot are arithmetic of floats, fannkuch-redux changes vectors (ADR-013), and fasta, k-nucleotide and reverse-complement read and write large text. pidigits depends on big numbers, and regex-redux can use the patterns of ADR-059. As with Lua and Janet in *Istle Benchmarks*, the versions in Istle build new values where others change them in place, which the results would say.
 
 ### A corpus for the fuzzer
 

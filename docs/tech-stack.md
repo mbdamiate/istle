@@ -93,7 +93,7 @@ A client of the protocol written by hand was left out, as it would repeat what `
 
 ## Fuzzing
 
-`tests/fuzz_test.c` runs code that nobody wrote, with the sanitizers: the programs of `tests/lang/` with random changes, random calls that share their values, random values that are written and read back, random documents read as JSON, random bytes read with random binary formats, random bytes encrypted and written as text, and random bytes received by a TLS server. Besides crashes and leaks, it checks that:
+`tests/fuzz_test.c` runs code that nobody wrote, with the sanitizers: the programs of `tests/lang/` with random changes, random calls that share their values, random values that are written and read back, random documents read as JSON, random bytes read with random binary formats, random patterns looked for in random texts, random bytes encrypted and written as text, and random bytes received by a TLS server. Besides crashes and leaks, it checks that:
 
 - a changed program does the same on the machine and on the tree walker: it writes the same, and gives the same value or the same fault, from the same random numbers. Their clock is simulated, since with the real one the order of their fibers could depend on how busy the machine is. Programs that reach the limit of nesting are left out, as the two count it differently (ADR-033)
 - the layout of a changed program reads as the program does, or fails to as it does, and does not change when laid out again (ADR-053)
@@ -106,6 +106,7 @@ A client of the protocol written by hand was left out, as it would repeat what `
 - the memory that a context counts is zero once it is destroyed, or the sanitized build aborts (ADR-055)
 - a document read as JSON gives a value or an error, never a fault, and a value written as JSON reads back as itself
 - random bytes read with a valid binary format give a value or an error, never a fault, and a value written back gives the same bytes
+- a random text pattern finds the same matches as a second engine, which tries each choice and goes back, and that `make test` alone has (ADR-059)
 - random bytes encrypted, or written in hexadecimal or base64, are given back, a changed message is not, and reading them as any of these or as the hash of a password gives a value or an error, never a fault
 - random bytes received by a TLS server give an error, never a fault
 
@@ -115,7 +116,7 @@ It was preferred over libFuzzer, which Apple clang does not ship.
 
 ## Stress tests
 
-`make stress` runs `tests/stress.c`, with the sanitizers: thousands of fibers with timers and pipes, hundreds that send and receive with limits so short that many give up, copies of many megabytes, a server with a hundred clients at once, contexts created and destroyed with fibers in the middle of a wait, a text of many lines split and read as numbers, a JSON document of several megabytes written and read back, hundreds of thousands of binary records with checksums, hundreds of TLS connections at once, a log that hundreds of fibers write to and wait for on the disk, and large tables and vectors compared with simple arrays. It checks results and never times, which it only shows.
+`make stress` runs `tests/stress.c`, with the sanitizers: thousands of fibers with timers and pipes, hundreds that send and receive with limits so short that many give up, copies of many megabytes, a server with a hundred clients at once, contexts created and destroyed with fibers in the middle of a wait, a text of many lines split and read as numbers, another searched and replaced with patterns, a JSON document of several megabytes written and read back, hundreds of thousands of binary records with checksums, hundreds of TLS connections at once, a log that hundreds of fibers write to and wait for on the disk, and large tables and vectors compared with simple arrays. It checks results and never times, which it only shows.
 
 ## Coverage
 

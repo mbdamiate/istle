@@ -992,6 +992,94 @@ CAFé both sides ba
 - `trim` takes the space, the tab, the line feed, the carriage return, the form feed and the vertical tab.
 - `replace` goes from left to right, and replaced text is not searched again: `(replace "aaa" "aa" "b")` gives `"ba"`. The text, the piece and the replacement must be of the same type, and an empty piece is a fault.
 
+## Text patterns
+
+The `text-patterns` plugin adds these functions, which look for text by its shape. ADR-059 in *Istle ADRs* explains their choices.
+
+| Name | Meaning |
+| --- | --- |
+| `match-text` | `(match-text text pattern)`: the match of a pattern with a whole string or buffer; `nil` if it does not fit |
+| `find-text` | `(find-text text pattern start)`: the first match of a pattern in a string or a buffer, from the start on; `nil` if there is none. The start is optional and defaults to 0 |
+| `find-all-text` | `(find-all-text text pattern)`: a vector with every match, in order and without overlaps |
+| `replace-text` | `(replace-text text pattern replacement)`: a string or a buffer with every match replaced by a text, or by what a function gives for the match |
+
+A pattern is made of these pieces:
+
+| Piece | Accepts |
+| --- | --- |
+| `"text"` | This text |
+| `:digit` `:letter` `:space` | A digit, a letter or a white space of ASCII |
+| `:any` | Any character, a line break included |
+| `:start` `:end` | Nothing, but only at the start or at the end of the text |
+| `[a b c]` | The pieces, one after the other |
+| `[:or a b]` | One of the pieces |
+| `[:one-of "_-" :digit [:range "a" "f"]]` | One character that is in the strings, the classes or the ranges |
+| `[:none-of "\"" :space]` | One character that is in none of them |
+| `[:optional a]` | The piece or nothing |
+| `[:zero-or-more a]` `[:one-or-more a]` | The piece as often as it comes |
+| `[:repeat 4 a]` `[:repeat 1 3 a]` | The piece four times, or from one to three |
+| `[:name :year a]` | What the piece accepts, which the match then has as a part called `:year` |
+
+A match is a table with its `:start` and `:end`, its `:text`, and its `:parts`, a table with the text of each name:
+
+```lisp
+(define month
+  [[:name :year [:repeat 4 :digit]] "-" [:name :month [:repeat 2 :digit]]])
+(define report "from 2026-11 to 2027-02")
+
+(let ((table :start start :end end :text text :parts (table :year year)) (find-text report month))
+  (print start end text year))
+(print (match-text report month))
+(print (map (function (found) (get found :text)) (find-all-text report month)))
+(print (replace-text report month "?"))
+(print
+  (replace-text report month
+                (function ((table :parts (table :year year :month month)))
+                  (string month "/" year))))
+```
+
+```output
+5 12 2026-11 2026
+nil
+["2026-11" "2027-02"]
+from ? to ?
+from 11/2026 to 02/2027
+```
+
+Since a pattern is a value, one can be part of another:
+
+```lisp
+(define spaces [:zero-or-more :space])
+(define word [:one-or-more [:one-of :letter "-_"]])
+(define quoted ["\"" [:name :value [:zero-or-more [:none-of "\""]]] "\""])
+(define setting
+  [:start spaces [:name :key word] spaces "=" spaces
+    [:or quoted [:name :value [:one-or-more [:none-of :space]]]] spaces :end])
+
+(define read-setting
+  (function (line)
+    (match (find-text line setting)
+      (table :parts (table :key key :value value)) [key value]
+      nil (error :invalid-setting line))))
+
+(print (read-setting "color = dark-blue") (read-setting " title=\"two words\" "))
+(print (read-setting "no value"))
+```
+
+```output
+["color" "dark-blue"] ["title" "two words"]
+(error :invalid-setting "no value")
+```
+
+- The match that starts first wins. From there, repetitions take as much as they can, and `[:or a b]` prefers the first piece with which the rest of the pattern works: `(find-text "ab" [:or "a" "ab"])` finds `"a"`. To stop at the first quote, use `:none-of`, as `quoted` does, and not `:any`.
+- A name that took no part in the match is not in `:parts`. In a repetition, the part is that of the last turn. The same name can be in several pieces of an `:or`, but not inside itself.
+- Positions count bytes, as in the other functions on text. In a string, `:any` and the sets take whole characters, and in a buffer, bytes. A pattern for a buffer can also have buffers as pieces, and its sets only ASCII characters.
+- `:start` and `:end` are those of the text, even when `find-text` starts further on. For lines, use `split` first.
+- The text of a replacement is taken as it is. It has the type of the text, and so must what the function gives. If the function gives an error, that is the result.
+- A malformed pattern is a fault, and so is one that is too large: 10,000 instructions, pieces and characters of sets, with the repetitions written out, 64 names or 512 levels.
+- In `find-all-text` and `replace-text`, a pattern that can accept an empty text, such as `[:zero-or-more :digit]`, is a fault.
+- The time of a search grows with the text and with the pattern, never exponentially. Each call prepares the pattern, so to search many lines, a single `find-all-text` on the whole text is faster than a call for each.
+
 ## Dates
 
 The `dates` plugin adds these functions, written in Istle. They use the time of the `clock` plugin, milliseconds since the start of 1970 in UTC. ADR-031 in *Istle ADRs* explains their choices.
@@ -1560,7 +1648,7 @@ The options are a table:
 | `:values` | A table whose keys, keywords, become global names in the code | No names |
 | `:steps` | How many calls and turns of loops it can take, as in *Istle Embedding* | 10,000,000 |
 | `:memory` | How many bytes it can use, of which its plugins take up to half a megabyte | 67,108,864, which is 64 MiB |
-| `:plugins` | A vector with some of `:text`, `:prelude`, `:sequences`, `:json`, `:binary` and `:dates` | All of them |
+| `:plugins` | A vector with some of `:text`, `:prelude`, `:sequences`, `:json`, `:binary`, `:text-patterns` and `:dates` | All of them |
 | `:name` | What the messages of faults call the source, a string | `"isolated"` |
 
 - The code reaches nothing outside: no files, networks, processes, clock, randomness, streams or modules, nor the names of the program. Nothing of one call stays for the next.

@@ -30,6 +30,7 @@ istle_init istle_sequences_init;
 istle_init istle_text_init;
 istle_init istle_json_init;
 istle_init istle_binary_init;
+istle_init istle_text_patterns_init;
 istle_init istle_cryptography_init;
 istle_init istle_http_init;
 istle_init istle_tls_init;
@@ -49,6 +50,7 @@ static istle_context *start(void) {
           istle_plugin_load(context, istle_text_init) == ISTLE_OK &&
           istle_plugin_load(context, istle_json_init) == ISTLE_OK &&
           istle_plugin_load(context, istle_binary_init) == ISTLE_OK &&
+          istle_plugin_load(context, istle_text_patterns_init) == ISTLE_OK &&
           istle_plugin_load(context, istle_cryptography_init) == ISTLE_OK &&
           istle_plugin_load(context, istle_http_init) == ISTLE_OK &&
           istle_plugin_load(context, istle_tls_init) == ISTLE_OK &&
@@ -257,6 +259,22 @@ static void test_large_text(void) {
                 "(300000 44999550000 true nil 2125918)"));
     istle_context_destroy(context);
     CHECK(unlink("numbers") == 0);
+}
+
+/* A text of many lines whose fields a pattern finds, and that it replaces by their own text. */
+static void test_large_search(void) {
+    istle_context *context = start();
+    CHECK(gives(context,
+                "(define line (function (n) (string \"id=\" (text-of n) \"; name=\\\"Ã©\\\"\\n\")))"
+                "(define text (join (map line (range 0 100000)) \"\"))"
+                "(define field [\"id=\" [:name :id [:one-or-more :digit]] \";\"])"
+                "(define found (find-all-text text field))"
+                "(define id (function (one) (number (get (get one :parts) :id))))"
+                "(list (length found) (reduce + 0 (map id found))"
+                "  (= (replace-text text field (function (found) (get found :text))) text)"
+                "  (= (length (replace-text text field \"\")) (- (length text) 888890)))",
+                "(100000 4999950000 true true)"));
+    istle_context_destroy(context);
 }
 
 /* A document of several megabytes, written as JSON and read back. */
@@ -1083,6 +1101,7 @@ int main(void) {
     RUN_SHOWING_TIME(test_large_copy);
     RUN_SHOWING_TIME(test_close);
     RUN_SHOWING_TIME(test_large_text);
+    RUN_SHOWING_TIME(test_large_search);
     RUN_SHOWING_TIME(test_large_json);
     RUN_SHOWING_TIME(test_binary_records);
     RUN_SHOWING_TIME(test_connections);

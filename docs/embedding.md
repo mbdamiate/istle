@@ -108,8 +108,8 @@ A context reaches only what the plugins loaded in it reach, and there is no othe
 
 | Plugin | Reaches |
 | --- | --- |
-| `text`, `sequences`, `prelude`, `json`, `binary`, `dates`, `command-line` | Nothing outside the context |
-| `isolation` | Nothing outside: it runs code in other contexts that have the first six plugins above, which it needs to be linked with |
+| `text`, `sequences`, `prelude`, `json`, `binary`, `text-patterns`, `dates`, `command-line` | Nothing outside the context |
+| `isolation` | Nothing outside: it runs code in other contexts that have the first seven plugins above, which it needs to be linked with |
 | `randomness` | Random bytes of the operating system |
 | `cryptography` | Random bytes of the operating system, and a thread for each password while it is hashed |
 | `event-loop` | Nothing by itself: it lets fibers wait, and has the clock of the limits |

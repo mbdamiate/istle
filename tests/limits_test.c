@@ -16,6 +16,7 @@ istle_init istle_text_init;
 istle_init istle_json_init;
 istle_init istle_binary_init;
 istle_init istle_text_patterns_init;
+istle_init istle_cryptography_init;
 istle_init istle_dates_init;
 istle_init istle_files_init;
 istle_init istle_networking_init;
@@ -411,15 +412,16 @@ static void find_name(istle_context *context, const istle_name *name, void *data
  * randomness: none of those that the other plugins define is there.
  */
 static void test_sandbox(void) {
-    static istle_init *const reaching[] = {istle_event_loop_init,      istle_clock_init,
-                                           istle_files_init,           istle_networking_init,
-                                           istle_system_init,          istle_randomness_init,
-                                           istle_standard_streams_init};
+    static istle_init *const reaching[] = {
+        istle_event_loop_init,       istle_clock_init,       istle_files_init,
+        istle_networking_init,       istle_system_init,      istle_randomness_init,
+        istle_standard_streams_init, istle_cryptography_init};
     static const char *const missing[] = {
         "(read-file \"/etc/hosts\")", "(connect \"localhost\" 80)",
         "(run-process [\"ls\"])",     "(current-time)",
         "(random-buffer 8)",          "(environment-variable \"HOME\")",
         "(print standard-output)",    "(sleep 1)",
+        "(hash-password \"x\")",
     };
     istle_context *sandbox = create();
     struct names inside = {NULL, 0};

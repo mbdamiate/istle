@@ -46,7 +46,7 @@ HTTP/1.1 500 Internal Server Error | Content-Length: 0 | Connection: close |  |
 :invalid-request request-http: the method must be a word, got two words
 :invalid-request request-http: the :headers must be a table of names and strings without line breaks, other than host, content-length, transfer-encoding and connection
 :invalid-request request-http: the :headers must be a table of names and strings without line breaks, other than host, content-length, transfer-encoding and connection
-:invalid-request request-http: the :body must be a string or a buffer
+:invalid-request request-http: the :body must be a string, a buffer or a stream
 :invalid-http the response is not valid HTTP: the status line is not a version and a status
 :invalid-http the response is not valid HTTP: the connection ended in the middle of a message
 :invalid-http the response is not valid HTTP: a header is not a name and a value

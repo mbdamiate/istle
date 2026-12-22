@@ -1,0 +1,49 @@
+-- a stream sent in chunks, as each piece comes
+HTTP/1.1 200 OK | x-name: pieces | Transfer-Encoding: chunked | Connection: close |  | 3 | one | 3 | two | 5 | three | 0 |  | 
+-- to HTTP/1.0, until the end
+HTTP/1.1 200 OK | x-name: pieces | Connection: close |  | onetwothree
+-- HEAD and 204 do not read it
+HTTP/1.1 200 OK | x-name: pieces | Transfer-Encoding: chunked |  | HTTP/1.1 204 No Content | Connection: close |  | 
+-- the connection goes on after a body that was read
+HTTP/1.1 200 OK | Content-Length: 1 |  | 5HTTP/1.1 200 OK | Content-Length: 2 |  | 13HTTP/1.1 200 OK | Content-Length: 1 |  | 0HTTP/1.1 200 OK | Transfer-Encoding: chunked |  | 4 | echo | 0 |  | HTTP/1.1 200 OK | Content-Length: 7 | Connection: close |  | ignored
+-- and closes after one that was not
+HTTP/1.1 200 OK | Content-Length: 7 | Connection: close |  | ignored
+HTTP/1.1 200 OK | Content-Length: 3 | Connection: close |  | hel
+-- bodies that are too large or not valid
+HTTP/1.1 413 Content Too Large | Content-Length: 0 | Connection: close |  | 
+HTTP/1.1 413 Content Too Large | Content-Length: 0 | Connection: close |  | 
+HTTP/1.1 400 Bad Request | Content-Length: 0 | Connection: close |  | 
+HTTP/1.1 400 Bad Request | Content-Length: 0 | Connection: close |  | 
+HTTP/1.1 400 Bad Request | Content-Length: 0 | Connection: close |  | 
+HTTP/1.1 400 Bad Request | Content-Length: 0 | Connection: close |  | 
+HTTP/1.1 400 Bad Request | Content-Length: 0 | Connection: close |  | 
+HTTP/1.1 400 Bad Request | Content-Length: 0 | Connection: close |  | 
+HTTP/1.1 400 Bad Request | Content-Length: 0 | Connection: close |  | 
+HTTP/1.1 400 Bad Request | Content-Length: 0 | Connection: close |  | 
+HTTP/1.1 400 Bad Request | Content-Length: 0 | Connection: close |  | 
+HTTP/1.1 400 Bad Request | Content-Length: 0 | Connection: close |  | 
+HTTP/1.1 400 Bad Request | Content-Length: 0 | Connection: close |  | 
+HTTP/1.1 400 Bad Request | Content-Length: 0 | Connection: close |  | 
+HTTP/1.1 200 OK | Content-Length: 15 | Connection: close |  | :body-too-large
+HTTP/1.1 200 OK | Content-Length: 13 | Connection: close |  | :invalid-http
+-- a stream that breaks leaves the chunks without their end
+HTTP/1.1 200 OK | Transfer-Encoding: chunked |  | 4 | abcd | 
+-- the client sends and receives streams
+5
+200 pieces
+one
+twothree nil
+:invalid-http
+-- limits of the client
+:body-too-large
+onetwothree
+one :body-too-large :body-too-large
+:invalid-request
+:invalid-http
+-- other fibers run while a body is slow, and cancelling the one that waits is safe
+20 true
+5
+nil
+-- a server that reads whole bodies sends streams too
+[in pieces]
+nil

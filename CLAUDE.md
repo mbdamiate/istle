@@ -10,7 +10,7 @@ Scope rule: keep it as small as possible and ship something runnable early. The 
 |----------|-------|
 | `STATUS.md` | Work in progress: current phase, next step, blockers. **Read it first in every session.** |
 | `docs/roadmap.md` (*Istle Roadmap*) | Phases, dependencies, done criteria, milestones, and phase status (**Done (date)**). |
-| `docs/adrs.md` (*Istle ADRs*) | Architecture decisions (ADR-001 to ADR-061) and open questions. |
+| `docs/adrs.md` (*Istle ADRs*) | Architecture decisions (ADR-001 to ADR-062) and open questions. |
 | `docs/tech-stack.md` (*Istle Tech Stack*) | Compilers, build tool, sanitizers, test and fuzz tools, with versions. |
 | `docs/reference.md` (*Istle Reference*) | The rules of names (ADR-002), then every special form and built-in function. Its examples run in `make test`. |
 | `docs/tutorial.md` (*Istle Tutorial*) | Teaches the core of the language and how to think in functions, chapter by chapter. Its examples run in `make test`. |

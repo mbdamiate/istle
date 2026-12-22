@@ -79,6 +79,23 @@ void core_define(istle_context *context, struct symbol *symbol, struct value val
     core_release(context, previous);
 }
 
+void core_undefine(istle_context *context, struct symbol *symbol) {
+    if (!symbol->defined) {
+        return;
+    }
+    struct value value = symbol->global;
+    symbol->global = core_nil();
+    symbol->defined = false;
+    symbol->macro = false;
+    core_document(context, symbol, core_nil());
+    core_release(context, value);
+}
+
+void core_share(const istle_context *context, struct symbol *symbol) {
+    symbol->shared = true;
+    symbol->plugin = context->declared == NULL ? 0 : context->declared->number;
+}
+
 void core_define_macro(istle_context *context, struct symbol *symbol, struct value function) {
     core_define(context, symbol, function);
     symbol->macro = true;
@@ -88,7 +105,7 @@ void core_define_native(istle_context *context, const char *name, istle_function
     struct symbol *symbol = core_intern(context, name, strlen(name));
     core_define(context, symbol,
                 core_function(core_function_new(context, function, NULL, NULL, NULL)));
-    symbol->shared = true;
+    core_share(context, symbol);
 }
 
 void core_define_core(istle_context *context, const char *name, core_native *function) {
@@ -96,7 +113,7 @@ void core_define_core(istle_context *context, const char *name, core_native *fun
     struct function *made = core_function_new(context, NULL, NULL, NULL, NULL);
     made->core = function;
     core_define(context, symbol, core_function(made));
-    symbol->shared = true;
+    core_share(context, symbol);
 }
 
 /* --- Scopes --- */
@@ -326,6 +343,7 @@ void istle_context_destroy(istle_context *context) {
         core_free(context, chunk, sizeof *chunk);
         chunk = next;
     }
+    core_later_forget(context, NULL); /* before the names themselves */
     for (size_t i = 0; i < context->bucket_count; i++) {
         struct symbol *symbol = context->buckets[i];
         while (symbol != NULL) {

@@ -225,7 +225,7 @@ __attribute__((noinline)) static istle_status run_rare(istle_context *context,
                               core_shown_length(symbol), symbol->name);
         }
         if (context->declared != NULL) { /* in the init function of a plugin */
-            symbol->shared = true;
+            core_share(context, symbol);
         }
         return ISTLE_OK;
     case OPERATION_DOCUMENT:
@@ -299,7 +299,11 @@ static void run(istle_context *context, struct fiber *fiber) {
             const struct symbol *symbol = constants[instruction->a].as.symbol;
             struct value value = symbol->global;
             if (!symbol->defined || symbol->macro || symbol->special != NOT_SPECIAL) {
-                core_look_up(context, constants[instruction->a], NULL, &value);
+                if (core_look_up(context, constants[instruction->a], NULL, &value) == ISTLE_OK) {
+                    keep(fiber, value); /* a plugin just defined it (ADR-062) */
+                    place++;
+                    break;
+                }
                 frame->place_in_code = place;
                 fault(context, fiber);
                 return;
@@ -331,6 +335,9 @@ static void run(istle_context *context, struct fiber *fiber) {
             }
             struct value value = symbol->global;
             if (!symbol->defined || symbol->special != NOT_SPECIAL) {
+                if (core_is_pending(symbol) && core_define_pending(context, symbol) == ISTLE_OK) {
+                    break; /* again, with the value that a plugin just gave it (ADR-062) */
+                }
                 core_look_up(context, constants[instruction->a], NULL, &value);
                 frame->place_in_code = place + 1; /* where the name is */
                 fault(context, fiber);

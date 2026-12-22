@@ -1232,6 +1232,28 @@ A command such as `?map` would be a notation of its own (ADR-002), and a list of
 - `describe` and `name-description` are global names, so a module that exports one of them can no longer be used with it.
 - `istle_name_kind` says less of a built-in name than of others.
 
+## ADR-052 — Nested data: paths, and tables as pairs
+
+**Status:** Accepted
+
+**Context.** Values never change (ADR-004), so a new value inside nested tables needs a `put` for each level, with the way there written twice: `(put state :names (put (get state :names) uri names))`. `map`, `filter` and `reduce` take sequences only, so going through a table starts from `keys` and a `get` for each one.
+
+**Decision.** The `sequences` plugin gains `get-in`, `put-in`, `update-in`, `update`, `pairs`, `table-from-pairs`, `map-values` and `sort-by`, written in Istle.
+
+- **Paths.** A path is a list or a vector of keys and indexes, one for each level. It is a value like any other, which a program can build. An empty one stands for the collection itself.
+- **What is missing.** `nil` counts as an empty table, on the way and at the start: `get-in` gives `nil`, and the others make a table. A path never makes a vector, even for an integer, which can be the key of a table too. Any other value that does not take the key is a fault, as in `get` and `put`, since it shows a defect and not data that is absent.
+- **Errors.** An error from the function of `update`, `update-in`, `map-values` or `sort-by` stops everything and is given, as in `reduce`. `put-in` keeps the value that it receives, whatever it is, as `put` does.
+- **Tables as pairs.** `pairs` gives a vector of `[key value]`, which the patterns of ADR-044 take apart, and `table-from-pairs` goes back. A pair that does not have two elements is a fault.
+- **Sorting.** `(sort-by key function sequence)` has the key first, as `reduce-by` does, calls it once for each element, and keeps the order of elements with equal keys.
+
+Had `map` and `filter` accepted tables, they would have to say what each gives, a table or a sequence, and what happens when two results have the same key. With pairs, the program says it. Removing at a path was left out, as `update-in` with `remove` does it.
+
+**Consequences.**
+
+- `get-in` takes about three times as long as a `get` inside another, since it makes the path and goes through it. The event store keeps plain `get` where it reads each event.
+- A wrong key on the way of `put-in` makes a table instead of a fault.
+- The new names are global, so a module that exports one of them, such as `update` or `pairs`, can no longer be used.
+
 ## Open questions
 
 - [ ] The language's name. Decided: Istle, after a plant fibre (a nod to cooperative fibers); source files use the .ist extension and C symbols the istle_ prefix.

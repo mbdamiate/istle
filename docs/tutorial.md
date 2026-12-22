@@ -309,6 +309,19 @@ The order of the keys of a table is not guaranteed and changes from one run to t
 ["apples" "pears" "plums"]
 ```
 
+`pairs` gives each key with its value, as a vector of two elements. The functions on sequences work on the pairs, and `sort-by` sorts by what a function gives for each element:
+
+```lisp
+(define stock (table "pears" 4 "apples" 10 "plums" 0))
+(define count-of (function (pair) (get pair 1)))
+
+(print (sort-by count-of > (pairs stock)))
+```
+
+```output
+[["apples" 10] ["pears" 4] ["plums" 0]]
+```
+
 ### 7. Taking values apart
 
 Often the first thing to do with a vector or a table is to name its parts. A pattern does it at once: write the value the way you would create it, with names where the parts are.
@@ -488,33 +501,39 @@ Turin 2
 London 1
 ```
 
-A change that depends on the current value, the `x += 1` of other languages, deserves a function of its own. It receives the function that computes the new value:
+A change that depends on the current value, the `x += 1` of other languages, is an `update`. It receives the key and the function that computes the new value:
 
 ```lisp
-(define update-key
-  (function (record key change)
-    (put record key (change (get record key)))))
+(define increment (function (number) (+ number 1)))
 
+(define ada (table :name "Ada" :visits 1))
+
+(print (get (update ada :visits increment) :visits) (get ada :visits))
+```
+
+```output
+2 1
+```
+
+To change a value inside another one, such as the customer inside an order, you need a new customer, and then a new order that holds it. `put-in` and `update-in` make both. They receive the path to the value, with a key for each level, and `get-in` reads by the same path:
+
+```lisp
 (define increment (function (number) (+ number 1)))
 
 (define order
   (table :number 7
          :customer (table :name "Ada" :visits 1)))
 
-(define updated
-  (update-key order :customer
-    (function (customer) (update-key customer :visits increment))))
+(define updated (update-in order [:customer :visits] increment))
 
-(print (get (get updated :customer) :visits))
-(print (get (get order :customer) :visits))
+(print (get-in updated [:customer :visits]) (get-in order [:customer :visits]))
+(print (get-in (put-in order [:customer :city] "Turin") [:customer :city]))
 ```
 
 ```output
-2
-1
+2 1
+Turin
 ```
-
-The same function reaches a value inside another one: to change the customer inside an order, make a new customer, and then a new order that holds it.
 
 What do you gain?
 
@@ -1560,10 +1579,10 @@ This program receives the sales of a day as text, one per line, and reports the 
   (function (summary line)
     (let (sale (parse-sale line))
       (if (error? sale)
-        (put summary :refused
-             (append (get summary :refused)
-                     (string line ": " (get (error-data sale) :message))))
-        (put summary :totals (add-sale (get summary :totals) sale))))))
+        (update summary :refused
+          (function (refused)
+            (append refused (string line ": " (get (error-data sale) :message)))))
+        (update summary :totals (function (totals) (add-sale totals sale)))))))
 
 (define summarize
   (function (text)

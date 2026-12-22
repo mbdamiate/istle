@@ -57,6 +57,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P44 Names in the editor | P43, ADR-049 | **Done (2026-12-21)** |
 | P45 Documentation in code | P44, ADR-050 | **Done (2026-12-21)** |
 | P46 A better REPL | P45, ADR-051 | **Done (2026-12-21)** |
+| P47 Nested data and tables | P46, ADR-052 | **Done (2026-12-21)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -951,6 +952,34 @@ No program is slower: in runs that alternated the versions, every median is with
 - No program in `make bench` is slower.
 
 The machine is the same code, byte for byte. In eighteen rounds that alternated clean builds of both versions, every median is within 2% of the one before, and `loop.ist` took 0.125 s where it took 0.126 s. A build over an older one first made `loop.ist` 5% slower, only because `ar` kept the order of the files in the old library, so `make` now makes it from nothing. `describe` needs a function in C, `name-description`, which is one more global name than planned.
+
+## P47 Nested data and tables
+
+**Goal:** reading and changing values inside nested collections with one call, and going through tables as sequences (ADR-052).
+
+**Scope:**
+
+- `get-in`, `put-in`, `update-in` and `update`, for values at a path of keys and indexes.
+- `pairs`, `table-from-pairs` and `map-values`, for tables.
+- `sort-by`, which sorts by a key.
+- All in the `sequences` plugin, written in Istle, with their documentation in code.
+- The event store and the language server use them where the code reads better.
+- *Istle Reference* and *Istle Tutorial* describe them.
+- `core/` and `include/istle.h` do not change, and the ABI stays at 3.
+- Left out: removing at a path, and `map`, `filter` and `reduce` directly over tables.
+
+**Done when:**
+
+- Each function has tests on both evaluators, with tables, vectors and lists, empty or not.
+- Paths that are empty, missing in the middle, through `nil` and 1,000 levels deep work.
+- The first error of a function stops everything and is given, and errors can be values, elements and keys.
+- A wrong argument is a fault that points to the call in the program.
+- The time grows with the number of elements only, and `sort-by` calls the function of the key once for each one.
+- The fuzzer makes programs with the new functions.
+- `make stress`, `make fuzz` and `make tidy` pass.
+- No program in `make bench` is slower.
+
+No program is slower: in nine rounds that alternated the versions, and fifteen for `event-store.ist`, every median is within 4% of the one before, and none above it. With `get-in` where it reads each event, `event-store.ist` first took 0.66 s where it took 0.64 s, so it keeps plain `get` there. From 20,000 to 200,000 elements, the time of each function grows about ten times, and `sort-by` takes 1.17 s where `sort` takes 1.03 s. The language server keeps its `value-at`, which accepts anything on the way, since clients can send it.
 
 ## Draft phases
 

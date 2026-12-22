@@ -50,14 +50,6 @@ Building a vector or a table in a batch, changing it in place where no program c
 
 Reading Istle values from text without evaluating them, for files of configuration that cannot run code.
 
-### Functions over tables
-
-`map`, `filter` and `reduce` over the pairs of a table, besides sequences.
-
-### Sorting by a key
-
-Sorting by a function that gives the key of each element, in a stable order.
-
 ### Code points and bytes as sequences
 
 Walking the code points of a string and the bytes of a buffer as sequences (ADR-023).
@@ -69,10 +61,6 @@ Moving through a persistent tree and changing it at one place, as zippers do, fo
 ### Equality and hashes of records
 
 Comparing and hashing records by the fields that matter, instead of by all of them.
-
-### Updating nested paths
-
-Changing a value inside nested tables and vectors with one call, as `update-in` does in Clojure.
 
 ### More from totals
 

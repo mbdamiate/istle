@@ -216,9 +216,9 @@ Reading and writing JSON with yyjson, which takes an allocator of its own, inste
 
 Reading rows one at a time, for results that do not fit in memory, statements prepared once for many calls, functions of Istle that SQL can call, copying a database while it is in use, transactions inside transactions, and a fault when a program uses the database inside the action of its own transaction, instead of waiting forever, which P56 left out (ADR-060).
 
-### Compression
+### More from compression
 
-Compressing and decompressing, such as gzip and zstd, as streams over streams, the way TLS is (ADR-029). zlib and zstd both take an allocator and work in pieces.
+Pushing out what a `compressed-writer` still keeps, for logs and long connections, dictionaries of zstd for many small messages, deflate without gzip, as other formats have inside, the levels of zstd from 20 on, reading compressed what a stream gives, and compressing in threads, which P60 left out (ADR-064).
 
 ### More from cryptography
 
@@ -502,7 +502,7 @@ A server in the spirit of Redis, with fibers and channels, to measure Istle on a
 
 ### More from the event store
 
-What P34, P37 and P40 left out of the event store (ADR-040, ADR-043, ADR-046): moving old segments to an archive that can still be read, deleting a single history, deleting by date or by itself by age or size, projections and snapshots that the store manages, reading a store that another program has open, following only some histories, events with UUIDs, compression, and a tool that looks at a damaged log and mends it. A server over the *Istle Event Store* would let other programs use it. Later, followers would copy the log of a leader, and Raft would choose the leader and confirm each write on most nodes. It could use *Files mapped in memory*, *Compression*, *Identifiers and fast hashes* and *Fibers across processes*.
+What P34, P37 and P40 left out of the event store (ADR-040, ADR-043, ADR-046): moving old segments to an archive that can still be read, deleting a single history, deleting by date or by itself by age or size, projections and snapshots that the store manages, reading a store that another program has open, following only some histories, events with UUIDs, compression, and a tool that looks at a damaged log and mends it. A server over the *Istle Event Store* would let other programs use it. Later, followers would copy the log of a leader, and Raft would choose the leader and confirm each write on most nodes. It could use *Files mapped in memory*, the `compression` plugin (ADR-064), *Identifiers and fast hashes* and *Fibers across processes*.
 
 ### A queue of jobs
 

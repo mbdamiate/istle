@@ -1564,6 +1564,40 @@ A form around the body, with a part that always runs, would need new syntax, and
 - `after-test` is not a name in programs, so a module that uses it only works under `istle test`.
 - `istle test` on a directory also runs files of tests that are there to fail, such as those in `tests/lang/command-line/`.
 
+## ADR-064 — Compression: gzip and zstd, as streams over streams
+
+**Status:** Accepted
+
+**Context.** Programs exchange compressed files and messages with others, and keep logs that would be many times smaller. Compressing in Istle would be slow, and compressed data can be larger than memory once it is open. A stream over another fits ADR-007, as TLS showed (ADR-029).
+
+**Decision.** The `compression` plugin, written in C, offers `compressed-writer` and `compressed-reader` for streams, and `compress` and `decompress` for buffers. The `istle` executable always loads it.
+
+- **Dependencies.** zlib 1.2.11 or later, the one of the system, for gzip, which everything reads. zstd 1.4.0 or later, the first with its present API of streams, for what is faster and smaller.
+- **A static zstd.** `make` links `libzstd.a`. The functions of zstd that take an allocator are meant only for its static library, and loading a dynamic one adds some 4.5 million instructions to every start of `istle`, about 10% after ADR-062, while the static one adds half a million. zlib is linked as the system has it, which costs nothing that can be measured. `ZSTD_LIBS` replaces the choice.
+- **One function for each way.** A file or a pipe mostly goes one way, and using the wrong one is then a fault. A single stream that compresses what is written and decompresses what is read would hide the mistake.
+- **The format is always given**, when decompressing too. Data from outside does not choose which decoder runs. zstd can be built to read formats older than its first stable one, and the plugin refuses them.
+- **Closing** a writer ends the data, waits for it to go and closes the stream below, which belongs to the new one, as in TLS. An error on the way is given once the stream below is closed.
+- **Levels** are those of the commands, 1 to 9 and 1 to 19, 6 and 3 unless given. Those of zstd from 20 on take from 200 to 850 MiB.
+- **Results** depend only on the data, the format, the level and the version of the library: the header of gzip has no name or time, and always the same system. zstd writes its checksum, as its command does.
+- **Size limits.** `:size-limit` holds back data that expands without end: 64 MiB for `decompress` unless given, as for the bodies of HTTP (ADR-058), and none for a stream, whose program sees each piece.
+- **Members in a row** are one, as in the commands. Anything else after them is an error, where `gzip` warns and goes on.
+- **Errors.** `:invalid-compressed-data`, with the `:format`, for all that is wrong with the data, and `:decompressed-too-large`. The errors of the stream below pass through.
+- **Fibers.** Each operation goes through 64 KiB at most, and the functions for buffers let the others run between pieces. There are no threads.
+- **Limits (ADR-055).** Compressing takes a step for each 8 bytes, and decompressing one for each 64. Each allocation of the libraries is asked of the limit of memory first, so the window that the data of zstd asks for is too. That window goes up to 128 MiB, as in the command.
+- **Isolated code** (ADR-056) does not have the plugin. Whoever calls it can decompress first, and hostile code does not reach two more libraries.
+- **API.** Neither `core/` nor `include/istle.h` changes.
+
+Threads, as those of SQLite (ADR-060), would keep every piece away from the other fibers, but only the highest levels take more than a few milliseconds. Guessing the format from the first bytes would be convenient, but would let whoever sends the data choose.
+
+**Consequences.**
+
+- Building Istle needs zlib and zstd installed, and some distributions keep the static library of zstd in a package of its own.
+- A correction to zstd reaches `istle` only when it is built again, and the executable is about 0.7 MB larger.
+- A writer that is never closed leaves its data cut short, since letting go of a stream cannot write.
+- What was written stays in the writer until there is enough of it. A log that has to be readable at any moment needs a way to push it out, which is left out.
+- A piece at the highest levels of zstd can hold the other fibers for tens of milliseconds.
+- Left out: pushing out what was written, dictionaries, deflate without gzip, the levels of zstd from 20 on, and compression in HTTP.
+
 ## Open questions
 
 - [ ] The language's name. Decided: Istle, after a plant fibre (a nod to cooperative fibers); source files use the .ist extension and C symbols the istle_ prefix.

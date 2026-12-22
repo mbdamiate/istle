@@ -70,6 +70,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P57 Command line | P52, ADR-061 | **Done (2026-12-22)** |
 | P58 Faster start | P57, ADR-062 | **Done (2026-12-22)** |
 | P59 More from tests | P52, ADR-063 | **Done (2026-12-22)** |
+| P60 Compression | P52, ADR-064 | **Done (2026-12-22)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -1281,3 +1282,29 @@ Every program starts about a tenth slower and with 0.4 MB more, since the source
 - What `after-test` receives runs after each way in which a test can end.
 - The files of tests that existed run unchanged.
 - `make stress`, `make fuzz`, `make tidy` and `make format-check` pass.
+
+## P60 Compression
+
+**Goal:** a program reads and writes gzip and zstd, whole or as streams larger than memory (ADR-064).
+
+**Scope:**
+
+- `compressed-writer`, `compressed-reader`, `compress` and `decompress`, in the new `compression` plugin, written in C over zlib and zstd. The `istle` executable always loads it.
+- Levels, limits of size, several members in a row, and errors for damaged data.
+- zlib 1.2.11 or later and the static library of zstd 1.4.0 or later, in *Istle Tech Stack* and in the container of CI.
+- The functions respect the limits of ADR-055.
+- *Istle Reference* and *Istle Embedding* describe them.
+- `core/` and `include/istle.h` do not change, and the ABI stays at 3.
+- Left out: *More from compression* in *Istle Ideas*, and compression in HTTP.
+
+**Done when:**
+
+- Each function, option and kind of error has tests on both evaluators.
+- The commands `gzip` and `zstd` read what the plugin writes, and the plugin reads what they write.
+- Data cut short at any byte is an error, and data with any byte changed is an error or the same data.
+- Data much larger than memory goes through with memory that does not grow with it.
+- The fuzzer compresses random bytes, damages the result, and gets the same from buffers and from streams.
+- `make stress`, `make fuzz`, `make tidy` and `make format-check` pass.
+- The start of `istle` is measured by the instructions that it takes.
+
+An empty program takes 46.5 million instructions to start where it took 46.0 with P58, about 1% more, and the same memory. 602 MB go into a compressed file and back with a peak of 7 MB for gzip and 12 MB for zstd, the same as for 12 MB of data.

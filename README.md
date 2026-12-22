@@ -8,7 +8,7 @@ The name comes from istle, a plant fibre, a nod to the language's cooperative fi
 
 ## Build
 
-You need a C11 compiler, GNU Make, OpenSSL 3.0 or later (`apt install libssl-dev` or `brew install openssl`), SQLite 3.37 or later (`apt install libsqlite3-dev`; macOS has it) and, for the format check, clang-format 22.
+You need a C11 compiler, GNU Make, OpenSSL 3.0 or later (`apt install libssl-dev` or `brew install openssl`), SQLite 3.37 or later (`apt install libsqlite3-dev`; macOS has it), zlib 1.2.11 or later (`apt install zlib1g-dev`; macOS has it), zstd 1.4.0 or later (`apt install libzstd-dev zstd` or `brew install zstd`) and, for the format check, clang-format 22.
 
 | Command | What it does |
 | --- | --- |
@@ -41,7 +41,7 @@ hello, world
 ./build/istle hello.ist
 ```
 
-Macros and functions such as `or`, `when` and `map` come from the prelude, and `sort`, `range` and others on sequences from the `sequences` plugin. Both are written in Istle, and an embedder can leave them out. Turning text into numbers, taking parts of it, searching in it, changing its case and replacing in it come from the `text` plugin, finding and replacing what a pattern describes from the `text-patterns` plugin, dates at UTC or at a fixed offset, as tables and as ISO 8601 text, from the `dates` plugin, also written in Istle, the options and arguments of a program and its help from the `command-line` plugin, written in Istle too, reading and writing JSON from the `json` plugin, binary data, checksums, hexadecimal and base64 from the `binary` plugin, digests, encryption and hashes of passwords from the `cryptography` plugin, HTTP servers and clients from the `http` plugin, also written in Istle, TLS, for `https://` too, from the `tls` plugin, and databases of SQLite from the `sqlite` plugin.
+Macros and functions such as `or`, `when` and `map` come from the prelude, and `sort`, `range` and others on sequences from the `sequences` plugin. Both are written in Istle, and an embedder can leave them out. Turning text into numbers, taking parts of it, searching in it, changing its case and replacing in it come from the `text` plugin, finding and replacing what a pattern describes from the `text-patterns` plugin, dates at UTC or at a fixed offset, as tables and as ISO 8601 text, from the `dates` plugin, also written in Istle, the options and arguments of a program and its help from the `command-line` plugin, written in Istle too, reading and writing JSON from the `json` plugin, binary data, checksums, hexadecimal and base64 from the `binary` plugin, digests, encryption and hashes of passwords from the `cryptography` plugin, HTTP servers and clients from the `http` plugin, also written in Istle, TLS, for `https://` too, from the `tls` plugin, databases of SQLite from the `sqlite` plugin, and reading and writing gzip and zstd from the `compression` plugin.
 
 Fibers wait without holding back the others:
 
@@ -148,7 +148,7 @@ Istle is under the MIT License, in `LICENSE`.
 
 ## Third-party code
 
-The REPL includes [linenoise](https://github.com/antirez/linenoise), under the license in `plugins/repl/linenoise/LICENSE`. The `tls` and `cryptography` plugins link [OpenSSL](https://openssl-library.org), under the Apache License 2.0, and the `sqlite` plugin links [SQLite](https://sqlite.org), which is in the public domain. Neither is part of this repository.
+The REPL includes [linenoise](https://github.com/antirez/linenoise), under the license in `plugins/repl/linenoise/LICENSE`. The `tls` and `cryptography` plugins link [OpenSSL](https://openssl-library.org), under the Apache License 2.0, the `sqlite` plugin links [SQLite](https://sqlite.org), which is in the public domain, and the `compression` plugin links [zlib](https://zlib.net), under the zlib License, and [zstd](https://facebook.github.io/zstd/), under the BSD 3-Clause License. None of them is part of this repository.
 
 ## Documents
 

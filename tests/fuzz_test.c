@@ -52,6 +52,7 @@ istle_init istle_command_line_init;
 istle_init istle_randomness_init;
 istle_init istle_isolation_init;
 istle_init istle_sqlite_init;
+istle_init istle_compression_init;
 
 /* --- Random numbers --- */
 
@@ -531,6 +532,7 @@ static istle_context *create_context(bool tree_walker, bool for_calls) {
                 istle_plugin_load(context, istle_dates_init) == ISTLE_OK &&
                 istle_plugin_load(context, istle_command_line_init) == ISTLE_OK &&
                 istle_plugin_load(context, istle_isolation_init) == ISTLE_OK &&
+                istle_plugin_load(context, istle_compression_init) == ISTLE_OK &&
                 (!for_calls || (istle_plugin_load(context, istle_randomness_init) == ISTLE_OK &&
                                 istle_plugin_load(context, istle_cryptography_init) == ISTLE_OK)) &&
                 istle_global_define(context, "standard-output",
@@ -925,6 +927,12 @@ static const char *const functions[] = {
     "decrypt (digest :sha-256 v1)",
     "password-matches?",
     "same-bytes?",
+    "compress",
+    "compress (buffer \"text\")",
+    "compress v1 :gzip",
+    "decompress",
+    "decompress v1 :gzip",
+    "decompress v1 :zstd",
     "upper-case",
     "lower-case",
     "trim",
@@ -1003,6 +1011,12 @@ static const char *const arguments[] = {
     "[:one-or-more [:one-of \"ab\" :digit]]",
     "[[:name :a :letter] [:optional [:name :b :any]]]",
     "(function (found) (get found :text))",
+    ":gzip",
+    ":zstd",
+    "(table :level 9)",
+    "(table :size-limit 100)",
+    "(compress (buffer \"text\") :gzip)",
+    "(compress (buffer 1 2) :zstd)",
 };
 
 /* Writes a call such as (put v1 2 v3), with arguments that are often those of the function. */
@@ -1969,6 +1983,183 @@ static void run_cryptography(void) {
     istle_context_destroy(context);
 }
 
+/* --- Compression --- */
+
+/* A stream in memory, which takes and gives a few bytes at a time and is often not ready. */
+struct store {
+    char *bytes;
+    size_t length;
+    size_t position;
+};
+
+/* How many bytes to go through, or 0, with the answer, when the store is not ready. */
+static size_t store_count(size_t most, istle_stream_answer *answer) {
+    if (below(8) == 0) {
+        answer->state = ISTLE_STREAM_NOT_READY;
+        return 0;
+    }
+    size_t count = 1 + below(below(2) == 0 ? 10 : 100000);
+    return count < most ? count : most;
+}
+
+static istle_status read_store(istle_context *context, void *data, char *bytes, size_t capacity,
+                               istle_stream_answer *answer) {
+    (void)context;
+    struct store *store = data;
+    size_t left = store->length - store->position;
+    if (left == 0) {
+        answer->state = ISTLE_STREAM_END;
+        return ISTLE_OK;
+    }
+    answer->count = store_count(left < capacity ? left : capacity, answer);
+    memcpy(bytes, store->bytes + store->position, answer->count);
+    store->position += answer->count;
+    return ISTLE_OK;
+}
+
+static istle_status write_store(istle_context *context, void *data, const char *bytes,
+                                size_t length, istle_stream_answer *answer) {
+    (void)context;
+    struct store *store = data;
+    answer->count = store_count(length, answer);
+    store->bytes = istle_reallocate(store->bytes, store->length + answer->count + 1);
+    memcpy(store->bytes + store->length, bytes, answer->count);
+    store->length += answer->count;
+    return ISTLE_OK;
+}
+
+static void release_store(void *data) {
+    struct store *store = data;
+    istle_free(store->bytes);
+    istle_free(store);
+}
+
+static const istle_stream_operations store_operations = {.read = read_store, .write = write_store};
+static const istle_resource_type store_type = {
+    .name = "store", .release = release_store, .stream = &store_operations};
+
+/* (store buffer): a stream that gives these bytes, and to which others can be added. */
+static istle_status create_store(istle_context *context, size_t count, const istle_value *arguments,
+                                 istle_value *result) {
+    const char *bytes;
+    size_t length;
+    if (count != 1 || istle_get_buffer(context, arguments[0], &bytes, &length) != ISTLE_OK) {
+        return istle_fault(context, "store: expected a buffer");
+    }
+    struct store *store = istle_allocate(sizeof *store);
+    *store = (struct store){.bytes = istle_allocate(length + 1), .length = length};
+    memcpy(store->bytes, bytes, length);
+    *result = istle_resource(context, &store_type, store);
+    return ISTLE_OK;
+}
+
+/* (store-bytes store): all that it has. */
+static istle_status store_bytes(istle_context *context, size_t count, const istle_value *arguments,
+                                istle_value *result) {
+    void *data;
+    if (count != 1 || istle_get_resource(context, arguments[0], &store_type, &data) != ISTLE_OK) {
+        return istle_fault(context, "store-bytes: expected a store");
+    }
+    const struct store *store = data;
+    *result = istle_buffer(context, store->bytes, store->length);
+    return ISTLE_OK;
+}
+
+static istle_status store_init(istle_context *context) {
+    if (istle_plugin_declare(context, "store", ISTLE_ABI_VERSION) != ISTLE_OK ||
+        istle_function_register(context, "store-bytes", store_bytes) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    return istle_function_register(context, "store", create_store);
+}
+
+/* Changes compressed bytes: some of them, where they end, or what comes after. */
+static size_t damage(char *bytes, size_t length, size_t capacity) {
+    for (size_t count = below(4); count > 0 && length > 0; count--) {
+        /* Often in the header, which decides the most. */
+        bytes[below(below(2) == 0 && length > 20 ? 20 : length)] = (char)next_random();
+    }
+    if (below(4) == 0) {
+        length = below(length + 1);
+    }
+    if (below(4) == 0) {
+        size_t start = below(length + 1);
+        size_t added = below(length - start + 1);
+        added = added < capacity - length ? added : capacity - length;
+        memmove(bytes + length, bytes + start, added);
+        length += added;
+    }
+    return length;
+}
+
+/*
+ * Random bytes are compressed, whole and through streams, and give themselves back. Once damaged,
+ * they give the same data or the same kind of error in both ways, and never a fault.
+ */
+static void run_compression(void) {
+    enum { LARGEST = 300000 };
+    istle_context *context = create_context(false, true);
+    char *bytes = istle_allocate(2 * LARGEST);
+    size_t length = below(below(4) == 0 ? LARGEST : 300);
+    size_t distance = 1 + below(1000);
+    unsigned variety = 1 + (unsigned)below(200); /* how often a byte does not repeat another */
+    for (size_t i = 0; i < length; i++) {
+        bytes[i] = i < distance || below(variety) == 0 ? (char)next_random() : bytes[i - distance];
+    }
+    bool gzip = below(2) == 0;
+    istle_value format;
+    require(
+        istle_plugin_load(context, store_init) == ISTLE_OK &&
+            istle_keyword(context, gzip ? "gzip" : "zstd", &format) == ISTLE_OK &&
+            istle_global_define(context, "format", format) == ISTLE_OK &&
+            istle_global_define(context, "level", istle_integer(context, 1 + (int64_t)below(9))) ==
+                ISTLE_OK &&
+            istle_global_define(context, "bytes", istle_buffer(context, bytes, length)) == ISTLE_OK,
+        "cannot define");
+    static const char source[] =
+        "(define options (table :level level))"
+        "(define kind (function (value) (if (error? value) (get (error-data value) :kind) value)))"
+        "(define expand-all (function (packed options)"
+        "  (kind (read-all (compressed-reader (store packed) format options)))))"
+        "(define same? (function (packed options)"
+        "  (= (kind (decompress packed format options)) (expand-all packed options))))"
+        "(define below (store (buffer)))"
+        "(define writer (compressed-writer below format options))"
+        "(write-all writer bytes)"
+        "(close writer)";
+    static const char given_back[] = "(define packed (compress bytes format options))"
+                                     "(if (and (= (decompress packed format) bytes)"
+                                     "      (= (expand-all (store-bytes below) (table)) bytes)"
+                                     "      (= (expand-all packed (table)) bytes)) packed false)";
+    static const char agrees[] =
+        "(and (same? damaged (table)) (same? damaged (table :size-limit (length bytes))))";
+    istle_value result = NULL;
+    const char *packed;
+    bool good = false;
+    if (istle_evaluate(context, "compression", source, sizeof source - 1, NULL) != ISTLE_OK ||
+        istle_evaluate(context, "compression", given_back, sizeof given_back - 1, &result) !=
+            ISTLE_OK) {
+        fprintf(stderr, "%s\n", istle_fault_message(context));
+        require(false, "compression faulted");
+    }
+    require(istle_get_buffer(context, result, &packed, &length) == ISTLE_OK &&
+                length <= LARGEST * 2,
+            "bytes were not given back");
+    memcpy(bytes, packed, length);
+    length = damage(bytes, length, (size_t)LARGEST * 2);
+    require(istle_global_define(context, "damaged", istle_buffer(context, bytes, length)) ==
+                ISTLE_OK,
+            "cannot define");
+    if (istle_evaluate(context, "compression", agrees, sizeof agrees - 1, &result) != ISTLE_OK) {
+        fprintf(stderr, "%s\n", istle_fault_message(context));
+        require(false, "damaged data faulted");
+    }
+    require(istle_get_boolean(context, result, &good) == ISTLE_OK && good,
+            "damaged data gave different results");
+    istle_free(bytes);
+    istle_context_destroy(context);
+}
+
 /* --- HTTP --- */
 
 /* Pieces of requests, valid and not, that random requests are made of. */
@@ -2590,6 +2781,7 @@ static void run_seed(uint64_t seed, bool verbose) {
             run_command_line();
         }
         run_cryptography();
+        run_compression();
         run_http();
         run_http_response();
         run_urls();

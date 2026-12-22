@@ -1,0 +1,3 @@
+text
+fault-compression.ist:3:8: compress: the :level of :gzip is an integer from 1 to 9
+exit status 1

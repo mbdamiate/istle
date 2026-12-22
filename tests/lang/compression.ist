@@ -1,0 +1,53 @@
+; The compression plugin, exchanging data with the commands gzip and zstd.
+
+(define commands (table :gzip "gzip" :zstd "zstd"))
+
+; Numbers from 0 to 29999, one in each line, which take more than one piece.
+(define lines
+  (buffer (join (map (function (number) (string (text-of number) "\n")) (range 0 30000)) "")))
+
+; What a command gives for some bytes. Another fiber writes them, so that neither waits forever.
+(define filter-through
+  (function (command arguments bytes)
+    (let (child (try (start-process command arguments))
+          writer (start (function ()
+                          (do (try (write-all (get child :input) bytes))
+                              (close (get child :input)))))
+          output (try (read-all (get child :output))))
+      (do (try (wait writer))
+          (print command arguments (wait-process (get child :process)))
+          output))))
+
+(each (function (format)
+        (let (command (get commands format)
+              ours (compress lines format)
+              theirs (filter-through command ["-c"] lines))
+          (print format "read by the command"
+                 (= (filter-through command ["-d" "-c"] ours) lines))
+          (print format "written by the command"
+                 (= (decompress theirs format) lines))
+          (print format "one after the other"
+                 (= (decompress (buffer ours theirs) format) (buffer lines lines))
+                 (= (filter-through command ["-d" "-c"] (buffer theirs ours)) (buffer lines lines)))))
+      [:gzip :zstd])
+
+(print "-- streams over the streams of a command")
+(each (function (format)
+        (let (child (try (start-process (get commands format) ["-d" "-c"]))
+              input (compressed-writer (get child :input) format)
+              writer (start (function () (do (try (write-all input lines)) (close input)))))
+          (print format (= (try (read-all (get child :output))) lines) (wait writer)))
+        (let (child (try (start-process (get commands format) ["-c"]))
+              writer (start (function ()
+                              (do (try (write-all (get child :input) lines))
+                                  (close (get child :input)))))
+              output (compressed-reader (get child :output) format))
+          (print format (= (try (read-all output)) lines) (wait writer) (close output))))
+      [:gzip :zstd])
+
+(print "-- what is wrong")
+(each (function (format)
+        (print (decompress (buffer "not compressed") format))
+        (print (decompress (slice (compress lines format) 0 100) format))
+        (print (decompress (compress lines format) format (table :size-limit 1000))))
+      [:gzip :zstd])

@@ -1339,6 +1339,58 @@ false
 - Compare signatures and codes with `same-bytes?` and not with `=`, which takes longer the more bytes are right. It gives `false` at once for different lengths.
 - An algorithm that is not one of the two, or an empty key, is a fault.
 
+## Compression
+
+The `compression` plugin adds these functions, written in C over zlib and zstd. ADR-064 in *Istle ADRs* explains their choices. The format is `:gzip` or `:zstd`, and the options, a table, are optional.
+
+| Name | Meaning |
+| --- | --- |
+| `compress` | `(compress buffer format options)`: a buffer with the bytes compressed |
+| `decompress` | `(decompress buffer format options)`: a buffer with the bytes that were compressed, or an error |
+| `compressed-writer` | `(compressed-writer stream format options)`: a new stream that compresses what is written to it into the one below |
+| `compressed-reader` | `(compressed-reader stream format options)`: a new stream that gives, decompressed, what it reads from the one below |
+
+```lisp
+(define packed (compress (buffer "row, row, row your boat") :zstd))
+
+(print (string (decompress packed :zstd)))
+(print (get (error-data (decompress (slice packed 0 10) :zstd)) :message))
+```
+
+```output
+row, row, row your boat
+cannot decompress zstd: it ends too early
+```
+
+With streams, data larger than memory goes through. This writes a file that the command `gzip` can read, and reads it back:
+
+```lisp
+(let (log (compressed-writer (try (open-file "log.gz" :write)) :gzip (table :level 9)))
+  (try (write-all log (buffer "first line\n")))
+  (try (write-all log (buffer "second line\n")))
+  (try (close log)))
+
+(let (log (compressed-reader (try (open-file "log.gz")) :gzip))
+  (print (string (try (read-all log))))
+  (close log))
+```
+
+```output
+first line
+second line
+
+```
+
+- **Levels.** `:level`, for `compress` and `compressed-writer`, goes from 1, the fastest, to 9 with `:gzip` and to 19 with `:zstd`, which give the smallest result. Without it, they are 6 and 3, as in the commands. The highest levels of `:zstd` take up to 90 MiB while they work.
+- **Closing.** The new stream owns the one below. `close` on a `compressed-writer` writes the end of the data, waits for it to go and closes both; without it, the data is cut short. If the end cannot be written, `close` gives the error, and both are closed all the same.
+- **Writing.** The stream keeps bytes until it has enough to compress, so what was written can take long to reach the one below, and so can an error of it.
+- **Size limits.** A few bytes can stand for gigabytes. `:size-limit`, for `decompress` and `compressed-reader`, is the most bytes that they give, and going beyond it is an error of the kind `:decompressed-too-large`. It is 64 MiB for `decompress` unless given. A `compressed-reader` has none unless given, so `read-all` of data that nobody can trust needs one.
+- **Damaged data** gives an error of the kind `:invalid-compressed-data`, with the `:format` in its context. That includes data in another format, that ends too early, that is empty, or that has something else after it. A stream gives what came before the damage first, so only its end says that the data was whole.
+- **Several in a row.** Compressed data followed by more in the same format is read as one, as the commands do.
+- `:zstd` data that needs more than 128 MiB of memory to be decompressed, which only `--ultra` and `--long` of the command make, is an error too.
+- The other fibers run between pieces of 64 KiB. One piece takes a few milliseconds, or tens of them at the highest levels.
+- A format, a level or an option that does not exist is a fault.
+
 ## Databases
 
 The `sqlite` plugin adds these functions, for databases of SQLite. ADR-060 in *Istle ADRs* explains their choices.

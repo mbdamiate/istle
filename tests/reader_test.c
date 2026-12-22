@@ -10,7 +10,7 @@ static bool reads_bytes(const char *source, size_t length, const char *expected)
     struct node *program;
     bool same;
     if (core_read(context, core_intern(context, "t", 1), source, length, &program) == ISTLE_OK) {
-        struct value text = core_to_text(core_list(program));
+        struct value text = core_to_text(context, core_list(program));
         same = strcmp(text.as.string->bytes, expected) == 0;
         if (!same) {
             fprintf(stderr, "read: %s\n", text.as.string->bytes);
@@ -164,7 +164,7 @@ static void test_depth(void) {
     istle_context *context = istle_context_create(NULL);
     struct node *program;
     CHECK(core_read(context, NULL, source, strlen(source), &program) == ISTLE_OK);
-    core_release_object(NULL, program);
+    core_release_object(context, program);
     istle_context_destroy(context);
 
     memset(source, '[', CORE_MAX_READ_DEPTH + 1);

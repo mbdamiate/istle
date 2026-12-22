@@ -139,14 +139,14 @@ void core_lint_table(istle_context *context, const struct node *call) {
         name->global.as.function->core == NULL) {
         return;
     }
-    struct table *keys = core_table_new(context, &context->seed);
+    struct table *keys = core_table_new(context);
     for (const struct node *key = call->rest; key != NULL && key->rest != NULL;
          key = key->rest->rest) {
         if (!core_is_fixed(key->first)) {
             continue;
         }
-        if (core_table_get(keys, key->first) != NULL) {
-            struct value text = core_to_text(key->first);
+        if (core_table_get(context, keys, key->first) != NULL) {
+            struct value text = core_to_text(context, key->first);
             core_fault(context, "table: repeated key: %s", text.as.string->bytes);
             core_release(context, text);
             warn(context, key->position.source == NULL ? call->position : key->position);

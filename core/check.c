@@ -308,7 +308,7 @@ static void forget(istle_context *context, struct symbol *symbol) {
         symbol->global = core_nil();
         symbol->defined = false;
         symbol->macro = false;
-        core_document(symbol, core_nil());
+        core_document(context, symbol, core_nil());
         core_release(context, value);
     }
     symbol->known = true;
@@ -373,7 +373,7 @@ static char *parameters_text(istle_context *context, struct value parameters) {
             return NULL;
         }
     }
-    struct value text = core_to_text(parameters);
+    struct value text = core_to_text(context, parameters);
     const struct string *string = text.as.string;
     char *copy = istle_allocate(string->length + 1);
     memcpy(copy, string->bytes, string->length);

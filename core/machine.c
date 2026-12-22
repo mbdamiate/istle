@@ -24,11 +24,24 @@ static bool takes(struct value function, size_t count) {
            (called->parameter_count == count && !called->rest_parameter);
 }
 
+/* Both stay out of the loop of the machine, where they would take registers. */
+__attribute__((noinline)) static void grow_values(struct fiber *fiber, size_t count) {
+    while (fiber->value_capacity - fiber->value_count < count) {
+        fiber->values = core_make_counted_room(fiber->context, fiber->values, fiber->value_capacity,
+                                               &fiber->value_capacity, sizeof fiber->values[0]);
+    }
+}
+
+__attribute__((noinline)) static void grow_activations(struct fiber *fiber) {
+    fiber->activations =
+        core_make_counted_room(fiber->context, fiber->activations, fiber->activation_count,
+                               &fiber->activation_capacity, sizeof fiber->activations[0]);
+}
+
 /* Makes room for this many more values, so that keeping them needs no check. */
 static inline void reserve(struct fiber *fiber, size_t count) {
-    while (fiber->value_capacity - fiber->value_count < count) {
-        fiber->values = core_make_room(fiber->values, fiber->value_capacity, &fiber->value_capacity,
-                                       sizeof fiber->values[0]);
+    if (fiber->value_capacity - fiber->value_count < count) {
+        grow_values(fiber, count);
     }
 }
 
@@ -60,7 +73,12 @@ static enum called call_native(istle_context *context, struct fiber *fiber, istl
     istle_value handle = istle_nil(context);
     core_clear_fault(context);
     enum called called = PAUSED;
-    if (native(context, count, arguments, &handle) != ISTLE_OK) {
+    istle_status status = native(context, count, arguments, &handle);
+    core_count_steps(context, 1);
+    if (status == ISTLE_OK && fiber->state == FIBER_RUNNING) {
+        status = core_spend(context, 0, 0); /* a pause leaves the look to a later step */
+    }
+    if (status != ISTLE_OK) {
         called = FAULTED;
         if (context->fault == NULL) {
             core_fault(context, "function faulted without a message");
@@ -94,6 +112,9 @@ static enum called finish_core(istle_context *context, struct fiber *fiber, size
         memmove(fiber->values + base, fiber->values + end, left * sizeof fiber->values[0]);
     }
     fiber->value_count = base + left;
+    if (status == ISTLE_OK && fiber->state == FIBER_RUNNING) {
+        status = core_spend(context, 0, 0); /* the caller counted the step */
+    }
     if (status != ISTLE_OK) {
         core_release(context, result);
         if (context->fault == NULL) {
@@ -118,6 +139,7 @@ static enum called call_core(istle_context *context, struct fiber *fiber, core_n
     size_t end = fiber->value_count;
     struct value result = core_nil();
     istle_status status = function(context, end - base - 1, fiber->values + base + 1, &result);
+    core_count_steps(context, 1);
     return finish_core(context, fiber, base, end, status, result);
 }
 
@@ -146,9 +168,7 @@ static void replace_call(struct fiber *fiber, struct function *function, struct 
  */
 static void push_call(struct fiber *fiber, struct function *function, struct frame *scope) {
     if (fiber->activation_count == fiber->activation_capacity) {
-        fiber->activations =
-            core_make_room(fiber->activations, fiber->activation_count, &fiber->activation_capacity,
-                           sizeof fiber->activations[0]);
+        grow_activations(fiber);
     }
     core_retain_object(function->code);
     fiber->activations[fiber->activation_count++] = (struct activation){.work = WORK_BODY,
@@ -209,7 +229,7 @@ __attribute__((noinline)) static istle_status run_rare(istle_context *context,
         }
         return ISTLE_OK;
     case OPERATION_DOCUMENT:
-        core_document(symbol, core_retain(code->constants[instruction->c]));
+        core_document(context, symbol, core_retain(code->constants[instruction->c]));
         return ISTLE_OK;
     default: /* gives the documentation */
         if (core_documentation(context, symbol, &text) != ISTLE_OK) {
@@ -225,6 +245,17 @@ static void fault(istle_context *context, struct fiber *fiber) {
     core_trace_callers(context, fiber);
     core_unwind(context, fiber);
     fiber->state = FIBER_FAULTED;
+}
+
+/* Nothing else holds the names of the last turn of a loop, so their frame serves again. */
+__attribute__((noinline)) static void fill_again(istle_context *context, struct fiber *fiber,
+                                                 struct frame *frame) {
+    fiber->value_count -= frame->count;
+    for (size_t i = 0; i < frame->count; i++) {
+        struct value previous = frame->slots[i];
+        frame->slots[i] = fiber->values[fiber->value_count + i];
+        core_release(context, previous);
+    }
 }
 
 /*
@@ -339,7 +370,9 @@ static void run(istle_context *context, struct fiber *fiber) {
             struct value result = core_nil();
             istle_status status = constants[instruction->c].as.function->core(
                 context, instruction->a, fiber->values + base + 1, &result);
-            if (status == ISTLE_OK && fiber->state == FIBER_RUNNING && fiber->value_count == end) {
+            core_count_steps(context, 1);
+            if (status == ISTLE_OK && fiber->state == FIBER_RUNNING && fiber->value_count == end &&
+                !core_must_look(context, 0)) {
                 /* The usual case, which needs neither the place of the function nor a move. */
                 for (size_t i = base + 1; i < end; i++) {
                     core_release(context, fiber->values[i]);
@@ -395,8 +428,12 @@ static void run(istle_context *context, struct fiber *fiber) {
                 }
                 break;
             }
-            if (!tail && fiber->activation_count == CORE_MAX_EVALUATION_DEPTH) {
-                core_fault(context, "evaluation is nested too deeply");
+            core_count_steps(context, 1);
+            if (core_must_look(context, 0)) {
+                goto limited;
+            }
+            if (!tail && fiber->activation_count >= context->nesting_limit) {
+                core_fault_limit(context, ISTLE_LIMIT_NESTING);
                 fault(context, fiber);
                 return;
             }
@@ -515,8 +552,17 @@ static void run(istle_context *context, struct fiber *fiber) {
             break;
         }
         case OPERATION_AGAIN: {
+            core_count_steps(context, 1);
+            if (core_must_look(context, 0)) {
+                goto limited;
+            }
             uint16_t count = instruction->b;
             struct frame *outer = frame->scope;
+            if (instruction->c == 1 && outer->object.references == 1 && outer->count == count) {
+                fill_again(context, fiber, outer);
+                place = instruction->a;
+                break;
+            }
             for (uint32_t i = 0; i < instruction->c; i++) {
                 outer = outer->parent;
             }
@@ -562,7 +608,7 @@ static void run(istle_context *context, struct fiber *fiber) {
             place++;
             break;
         case OPERATION_MACRO:
-            core_define_macro(constants[instruction->a].as.symbol,
+            core_define_macro(context, constants[instruction->a].as.symbol,
                               core_function(make_function(context, code->functions[instruction->c],
                                                           frame->scope)));
             keep(fiber, core_nil());
@@ -574,7 +620,7 @@ static void run(istle_context *context, struct fiber *fiber) {
             if (value.type == ISTLE_FUNCTION && value.as.function->name == NULL) {
                 value.as.function->name = symbol;
             }
-            core_define(symbol, core_retain(value));
+            core_define(context, symbol, core_retain(value));
             place++;
             break;
         }
@@ -598,6 +644,19 @@ static void run(istle_context *context, struct fiber *fiber) {
             place++; /* never reached: the instruction before steps over it */
             break;
         }
+        continue;
+
+        /*
+         * An instruction that spent a step has to look at the limits (ADR-055). Without a fault, it
+         * takes the step back and runs again. Kept here, since the code around it would be slower.
+         */
+    limited:
+        frame->place_in_code = place;
+        if (core_look(context, 0) != ISTLE_OK) {
+            fault(context, fiber);
+            return;
+        }
+        context->steps_until_look++;
     }
 }
 
@@ -608,6 +667,10 @@ static void resume(istle_context *context, struct fiber *fiber) {
     struct function *function = fiber->values[base].as.function;
     frame->work = WORK_BODY;
     if (function->core == NULL && function->native == NULL) {
+        if (core_spend(context, 1, 0) != ISTLE_OK) {
+            fault(context, fiber);
+            return;
+        }
         struct frame *scope = core_bind_arguments(fiber, function, base + 1, frame->next);
         fiber->value_count = base;
         if (frame->code == NULL) {

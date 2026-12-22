@@ -292,7 +292,11 @@ static istle_status split(istle_context *context, size_t count, const istle_valu
             capacity *= 2;
             values = istle_reallocate(values, capacity * sizeof *values);
         }
-        status = make_text(context, text.type, text.bytes + start, end - start, &values[parts++]);
+        status = istle_limit_spend(context, 1, 0);
+        if (status == ISTLE_OK) {
+            status = make_text(context, text.type, text.bytes + start, end - start, &values[parts]);
+            parts++;
+        }
         if (!more) {
             break;
         }
@@ -336,6 +340,9 @@ static istle_status join(istle_context *context, size_t count, const istle_value
             status = get_text(context, "join", pieces[i], separator.type, &texts[i]);
             length += texts[i].length + (i > 0 ? separator.length : 0);
         }
+    }
+    if (status == ISTLE_OK) { /* few pieces can be a long text, when most are the same one */
+        status = istle_limit_spend(context, piece_count, length);
     }
     if (status == ISTLE_OK) {
         char *bytes = istle_allocate(length + 1); /* never of size zero */
@@ -437,6 +444,7 @@ static istle_status replace(istle_context *context, size_t count, const istle_va
     size_t capacity = text.length + 1; /* never of size zero */
     size_t length = 0;
     char *bytes = istle_allocate(capacity);
+    istle_status status = ISTLE_OK;
     for (size_t start = 0;;) {
         size_t found = 0;
         bool more = find(&text, start, &piece, &found);
@@ -445,6 +453,10 @@ static istle_status replace(istle_context *context, size_t count, const istle_va
         if (needed >= capacity) {
             while (needed >= capacity) {
                 capacity *= 2;
+            }
+            status = istle_limit_spend(context, 1, capacity);
+            if (status != ISTLE_OK) {
+                break;
             }
             bytes = istle_reallocate(bytes, capacity);
         }
@@ -457,7 +469,9 @@ static istle_status replace(istle_context *context, size_t count, const istle_va
         length += replacement.length;
         start = found + piece.length;
     }
-    istle_status status = make_text(context, text.type, bytes, length, result);
+    if (status == ISTLE_OK) {
+        status = make_text(context, text.type, bytes, length, result);
+    }
     istle_free(bytes);
     return status;
 }

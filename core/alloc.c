@@ -42,30 +42,41 @@ void *istle_reallocate(void *memory, size_t size) {
 
 void istle_free(void *memory) { free(memory); }
 
+void *core_allocate(istle_context *context, size_t size) {
+    context->memory_left -= (int64_t)size;
+    return istle_allocate(size);
+}
+
+void core_free(istle_context *context, void *memory, size_t size) {
+    context->memory_left += (int64_t)size;
+    istle_free(memory);
+}
+
 /*
  * The pools (ADR-034). Pool i holds memory of at least (i + 1) * CORE_POOL_STEP bytes. Memory for a
  * small object is always rounded up to the size of its pool, so that resizing it within that size
- * needs nothing. It goes back to the largest pool that it fills, so memory that was allocated with
- * an exact size can go back too.
+ * needs nothing, and it goes back to that pool. The context counts all of it but what is in the
+ * pools (ADR-055).
  */
 
 enum { LARGEST = CORE_POOL_COUNT * CORE_POOL_STEP };
 
 static size_t rounded(size_t size) {
-    return size == 0 || size > LARGEST ? size : ((size - 1) / CORE_POOL_STEP + 1) * CORE_POOL_STEP;
+    return size > LARGEST ? size : (size + CORE_POOL_STEP - 1) / CORE_POOL_STEP * CORE_POOL_STEP;
 }
 
 void *core_allocate_object(istle_context *context, size_t size) {
-    if (context == NULL || size == 0 || size > LARGEST) {
-        return istle_allocate(rounded(size));
+    size_t room = rounded(size);
+    context->memory_left -= (int64_t)room;
+    if (room - 1 >= LARGEST) { /* a size of zero has no pool either */
+        return istle_allocate(room);
     }
-    size_t index = (size - 1) / CORE_POOL_STEP;
-    struct pool *pool = &context->pools[index];
+    struct pool *pool = &context->pools[(room - 1) / CORE_POOL_STEP];
     struct pooled *pooled = pool->first;
     if (pooled == NULL) {
-        return istle_allocate(rounded(size));
+        return istle_allocate(room);
     }
-    SHOW(pooled, rounded(size));
+    SHOW(pooled, room);
     pool->first = pooled->next;
     pool->count--;
     return pooled;
@@ -75,7 +86,8 @@ void *core_resize_object(istle_context *context, void *memory, size_t size, size
     if (rounded(size) == rounded(new_size)) {
         return memory;
     }
-    if (context == NULL || (size > LARGEST && new_size > LARGEST)) {
+    if (size > LARGEST && new_size > LARGEST) {
+        context->memory_left += (int64_t)size - (int64_t)new_size;
         return istle_reallocate(memory, rounded(new_size));
     }
     void *moved = core_allocate_object(context, new_size);
@@ -85,12 +97,13 @@ void *core_resize_object(istle_context *context, void *memory, size_t size, size
 }
 
 void core_free_object(istle_context *context, void *memory, size_t size) {
-    size_t index = size / CORE_POOL_STEP;
-    if (context == NULL || index == 0 || index > CORE_POOL_COUNT) {
+    size_t room = rounded(size);
+    context->memory_left += (int64_t)room;
+    if (room - 1 >= LARGEST) { /* a size of zero has no pool either */
         istle_free(memory);
         return;
     }
-    struct pool *pool = &context->pools[index - 1];
+    struct pool *pool = &context->pools[(room - 1) / CORE_POOL_STEP];
     if (pool->count == CORE_POOL_LIMIT) {
         istle_free(memory);
         return;
@@ -99,7 +112,7 @@ void core_free_object(istle_context *context, void *memory, size_t size) {
     pooled->next = pool->first;
     pool->first = pooled;
     pool->count++;
-    HIDE(pooled, index * CORE_POOL_STEP);
+    HIDE(pooled, room);
 }
 
 void core_pools_destroy(istle_context *context) {

@@ -216,9 +216,9 @@ istle_status core_template_gaps(istle_context *context, struct value form, struc
 static istle_status fill_several(struct filling *filling, struct node **result) {
     struct value sequence = *filling->next++;
     if (sequence.type == ISTLE_LIST) {
-        *result = core_list_copy(NULL, sequence.as.list);
+        *result = core_list_copy(filling->context, sequence.as.list);
     } else if (sequence.type == ISTLE_VECTOR) {
-        *result = core_vector_to_list(NULL, sequence.as.vector);
+        *result = core_vector_to_list(filling->context, sequence.as.vector);
     } else {
         return core_fault(filling->context, "unquote-splicing: expected a list or a vector, got %s",
                           core_type_name(sequence.type));
@@ -240,12 +240,12 @@ static istle_status fill_elements(struct filling *filling, enum text text,
             struct value element = {0};
             status = fill(filling, text, elements->first, &element);
             if (status == ISTLE_OK) {
-                *tail = core_node_new(NULL, element, NULL);
+                *tail = core_node_new(filling->context, element, NULL);
             }
         }
         if (status != ISTLE_OK) {
             core_locate_fault(filling->context, elements->position);
-            core_release_object(NULL, first);
+            core_release_object(filling->context, first);
             return ISTLE_FAULT;
         }
         while (*tail != NULL) {
@@ -263,7 +263,7 @@ static istle_status fill_operands(struct filling *filling, enum text text, const
     if (fill_elements(filling, text, list->rest, &operands) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    *result = core_node_new(NULL, core_retain(list->first), operands);
+    *result = core_node_new(filling->context, core_retain(list->first), operands);
     return ISTLE_OK;
 }
 
@@ -275,10 +275,11 @@ static istle_status fill_function(struct filling *filling, const struct node *li
         return ISTLE_FAULT;
     }
     if (fill_elements(filling, CODE, list->rest->rest, &body) != ISTLE_OK) {
-        core_release_object(NULL, parameters);
+        core_release_object(filling->context, parameters);
         return ISTLE_FAULT;
     }
-    *result = core_node_new(NULL, list->first, core_node_new(NULL, core_list(parameters), body));
+    *result = core_node_new(filling->context, list->first,
+                            core_node_new(filling->context, core_list(parameters), body));
     return ISTLE_OK;
 }
 
@@ -312,12 +313,12 @@ static istle_status fill_sequence(struct filling *filling, enum text text, struc
         }
         return status;
     }
-    struct node *items = core_vector_to_list(NULL, form.as.vector);
+    struct node *items = core_vector_to_list(filling->context, form.as.vector);
     istle_status status = fill_elements(filling, text, items, &filled);
-    core_release_object(NULL, items);
+    core_release_object(filling->context, items);
     if (status == ISTLE_OK) {
-        *result = core_vector(core_vector_from_list(NULL, filled));
-        core_release_object(NULL, filled);
+        *result = core_vector(core_vector_from_list(filling->context, filled));
+        core_release_object(filling->context, filled);
     }
     return status;
 }

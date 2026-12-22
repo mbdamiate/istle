@@ -111,6 +111,9 @@ istle_status istle_evaluate(istle_context *context, const char *name, const char
  * Runs the fibers until all of them have ended. Call it again after a fault to go on with the ones
  * left. It faults too if those left wait for each other, or if one ended with an error that no
  * program received.
+ *
+ * Once a limit of steps or of time was reached, it faults without running anything, so a loop that
+ * calls it until there is no fault has to look at istle_limit_reached.
  */
 istle_status istle_run(istle_context *context);
 
@@ -195,6 +198,38 @@ istle_status istle_check_names(istle_context *context, const char *name, const c
  * left out. Faults if the report is NULL.
  */
 istle_status istle_global_names(istle_context *context, istle_names_report *report, void *data);
+
+/* --- Limits, for code that is not trusted (ADR-055) --- */
+
+/* What istle_limit_set limits. A new context only has the limit of nesting. */
+typedef enum {
+    ISTLE_LIMIT_MEMORY, /* bytes that the values and the code of the context take */
+    ISTLE_LIMIT_STEPS, /* calls and turns of loops, and elements that some functions walk through */
+    ISTLE_LIMIT_TIME,  /* milliseconds from now on, even while fibers wait or nothing runs */
+    ISTLE_LIMIT_NESTING /* calls in progress at once in a fiber, 100,000 unless set */
+} istle_limit;
+
+/*
+ * Sets a limit, which counts from now on, and 0 takes it away, or gives nesting its usual one.
+ * Going beyond a limit is a fault, which programs cannot intercept. Faults if the value is
+ * negative, or if there is no event loop, which has the clock, for a limit of time.
+ *
+ * Once the steps or the time are over, every evaluation faults, and so does istle_run, until the
+ * limit is set again. After a fault for memory, evaluation goes on as soon as less is in use. A
+ * function in C is not stopped in the middle: the fault comes when it returns. What plugins
+ * allocate for themselves is not counted.
+ */
+istle_status istle_limit_set(istle_context *context, istle_limit limit, int64_t value);
+
+/* Whether the latest fault is about a limit, and which one. Valid as long as the message is. */
+bool istle_limit_reached(const istle_context *context, istle_limit *limit);
+
+/*
+ * For functions of plugins that can take long or allocate much for what a program gives them:
+ * spends this many steps, and faults if a limit was reached or if allocating this many more bytes
+ * would go beyond that of memory. It allocates nothing, and either count can be 0.
+ */
+istle_status istle_limit_spend(istle_context *context, uint64_t steps, size_t bytes);
 
 /* The message of the latest fault, valid until the next call that takes the context. */
 const char *istle_fault_message(const istle_context *context);
@@ -332,7 +367,10 @@ istle_status istle_get_pairs(istle_context *context, istle_value table, size_t *
 istle_status istle_table_get(istle_context *context, istle_value table, istle_value key,
                              istle_value *result);
 
-/* A string with the value written as in source code; a string gets quotes and escapes. */
+/*
+ * A string with the value written as in source code; a string gets quotes and escapes. When it
+ * would go beyond a limit, it ends early, and the next step of the program faults.
+ */
 istle_value istle_to_text(istle_context *context, istle_value value);
 
 /* --- Streams --- */

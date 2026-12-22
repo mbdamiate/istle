@@ -26,7 +26,7 @@ Each ADR has a status, context, decision and consequences. Every ADR in this ver
 
 **Consequences.**
 
-- The embedder chooses exactly what the language can do, which also works as a sandbox.
+- The embedder chooses exactly what the language can do, which also works as a sandbox. ADR-055 adds limits of memory, steps and time to it.
 - The core stays small and portable; operating-system-specific code lives in plugins.
 - The plugin API becomes the project's most important contract and must be stable and versioned.
 - A standard distribution with a set of reference plugins is needed for the language to be useful out of the box.
@@ -737,7 +737,7 @@ The evaluator could instead cache the position in each node of the code, but cod
 - **The machine.** A virtual machine with a stack of operands runs it. Each fiber keeps, on the heap, a frame for each call in progress, with its place in the bytecode, and the values of the expressions in progress on one stack. Pausing a fiber is still not taking its next step. The frames of names are those of ADR-032.
 - **Internal.** Bytecode lives only in memory: there is no format in files and no cache on disk, and neither programs nor plugins see it, so `include/istle.h` does not change and the format can change freely. What `quote`, `template` and `expand` give, and the arguments of macros, are the forms as before.
 - **Nothing visible changes.** Faults have the same messages and positions. A form that the tree walker faulted on when it ran, such as an `if` with four operands, compiles into an instruction that faults with the same message when it runs, so code that never runs never faults.
-- **Depth.** Up to 100,000 calls nest in a fiber; going past that is a fault, as before. The expressions inside a call no longer count, since they take no frame.
+- **Depth.** Up to 100,000 calls nest in a fiber, unless the embedder sets another limit (ADR-055); going past that is a fault, as before. The expressions inside a call no longer count, since they take no frame.
 - **The oracle.** The tree walker of ADR-016 stays in the core as the reference for the machine. It is compiled only into the builds of `make test`, `make stress` and `make fuzz`, with `CORE_ORACLE`, and there `ISTLE_EVALUATOR=tree` makes a context use it. The `istle` of `make` has only the machine, and programs and plugins never choose. The tests run on both, and the fuzzer compares them.
 - **Kept from ADR-016.** The stack of each fiber is on the heap, tail calls replace the frame of the caller (ADR-012), and functions in C can only pause by naming the function that goes on.
 
@@ -1308,6 +1308,34 @@ Showing the warnings in `istle check` would mix what faults with what is only su
 - Names in data count as read, so an unused global can go without a warning when a quoted form or a template has its name.
 - Two functions that only call each other are unused, and give no warning.
 - A `let` that runs something only for its effect names what it leaves out, as `unused-closed`.
+
+## ADR-055 — Limits for code that is not trusted
+
+**Status:** Accepted
+
+**Context.** An embedder chooses what a context reaches by loading only some plugins (ADR-001), but any code could still run forever or take all the memory of the machine, which aborts the process (ADR-006). The only limit was that of 100,000 nested calls (ADR-033). Values are immutable and share their parts (ADR-004), so a small one can stand for more elements than anyone could ever write or compare.
+
+**Decision.** `istle_limit_set(context, limit, value)` in `include/istle.h` sets a limit of memory, steps, time or nesting for a context. Nothing changes in a context without them.
+
+- **Reaching one** is a fault, so no program intercepts it (ADR-014). The process and its other contexts go on. The message says which one it was, as `the limit of memory was reached`, and `istle_limit_reached(context, &limit)` tells the embedder. That of nesting keeps its message.
+- **Steps.** Each call of a function and each turn of a `loop` takes one, not each instruction of the bytecode, which can change (ADR-033). The machine and the tree walker take the same ones. Functions that walk through nested values, such as comparing, hashing and writing as text, take one for each element, and so does expanding the code that a macro gives.
+- **Memory.** Each context counts the bytes that the core allocates for its values, code, names and stacks. The check comes with each step, and before the few allocations that can be large at once. What plugins allocate for themselves, and what the reader and the compiler use while they work, is not counted.
+- **Time.** Milliseconds of real time from when the limit is set, by the clock of the event loop, waiting included. Without an event loop, which the core needs to know the time, setting it is a fault.
+- **Nesting.** The number of nested calls, 100,000 unless set. The limits that protect the C stack stay fixed.
+- **Afterwards.** Steps and time that are over stay over: every evaluation faults until the embedder sets the limit again, which restarts its count. With memory, the context works again as soon as less is in use. The value 0 takes a limit away, or gives nesting its usual one.
+- **Plugins.** `istle_limit_spend(context, steps, bytes)` lets a function in C spend steps, and ask before it allocates much. The plugins of the project call it where a program decides how much work there is.
+- **Sandbox.** It stays the choice of plugins (ADR-001), without permissions. *Istle Embedding* says what each plugin reaches.
+- **API.** The three functions and `istle_limit` are additions to ABI 3, which stays.
+
+Counting instructions would make the limit depend on the compiler. A callback before each step would leave the policy to the embedder, but would cost a call each time. An error in place of the fault would let the code that is being stopped catch it and go on.
+
+**Consequences.**
+
+- A function in C is not interrupted: one that blocks holds the limit of time until it returns.
+- The use of memory can go beyond the limit by what a single function allocates before the next check.
+- The limits do not contain a defect in the core or in a plugin. Hostile code also needs a process of its own, as *Istle Embedding* says.
+- A new function that walks through nested values, or that allocates by a size that a program gives, has to spend steps or ask for the memory. Two evaluators that spend different steps make the fuzzer fail.
+- Every memory of a context has to be given back with the size it was counted with. The builds of the tests abort when the count of a context that is destroyed is not zero.
 
 ## Open questions
 

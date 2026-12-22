@@ -8,6 +8,7 @@
 
 /* A growable stack of pairs of collections still to compare, so nesting needs no recursion. */
 struct comparisons {
+    istle_context *context;
     struct value (*pairs)[2];
     size_t count;
     size_t capacity;
@@ -58,6 +59,9 @@ static bool compare(struct comparisons *later, struct value a, struct value b) {
     if (!equal_outside(a, b)) {
         return false;
     }
+    if (!core_walk(later->context, 1, 0)) {
+        return false;
+    }
     if (!core_has_elements(a)) {
         return true;
     }
@@ -105,16 +109,19 @@ static bool compare_tables(struct comparisons *later, const struct table *a,
     struct pair pair;
     struct pair other;
     while (core_table_next(&cursor, &pair)) {
-        if (!core_table_candidate(b, *pair.key, &other) || !compare(later, *pair.key, *other.key) ||
-            !compare(later, *pair.value, *other.value)) {
+        if (!core_table_candidate(later->context, b, *pair.key, &other) ||
+            !compare(later, *pair.key, *other.key) || !compare(later, *pair.value, *other.value)) {
             return false;
         }
     }
     return true;
 }
 
-bool core_equal(struct value a, struct value b) {
-    struct comparisons later = {0};
+bool core_equal(istle_context *context, struct value a, struct value b) {
+    if (!core_has_elements(a)) {
+        return equal_outside(a, b); /* the usual case, which takes no step */
+    }
+    struct comparisons later = {.context = context};
     bool equal = compare(&later, a, b);
     while (equal && later.count > 0) {
         later.count--;
@@ -304,7 +311,8 @@ static uint32_t finish_hash(const struct hashing *hashing) {
     return hash;
 }
 
-uint32_t core_hash(const struct hash_seed *seed, struct value value) {
+uint32_t core_hash(istle_context *context, struct value value) {
+    const struct hash_seed *seed = &context->seed;
     struct hashing *nested = NULL; /* from the outermost collection inwards */
     size_t count = 0;
     size_t capacity = 0;
@@ -313,6 +321,10 @@ uint32_t core_hash(const struct hash_seed *seed, struct value value) {
         if (value.type == ISTLE_TABLE && value.as.table->hashed) {
             hash = value.as.table->hash;
         } else if (core_has_elements(value)) {
+            if (!core_walk(context, 1, 0)) {
+                istle_free(nested);
+                return 0;
+            }
             nested = core_make_room(nested, count, &capacity, sizeof nested[0]);
             nested[count++] = (struct hashing){
                 .collection = value, .cursor = core_cursor(value), .hash = start_hash(value.type)};
@@ -326,6 +338,7 @@ uint32_t core_hash(const struct hash_seed *seed, struct value value) {
         /* Hands the hash to the collection around it, which may complete that one too. */
         while (count > 0) {
             add_element(seed, &nested[count - 1], hash);
+            core_count_steps(context, 1); /* the next collection looks */
             if (core_cursor_next(&nested[count - 1].cursor, &value)) {
                 break;
             }

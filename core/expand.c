@@ -112,10 +112,10 @@ static istle_status expand_elements(struct expander *expander, enum text text,
         struct position position = elements->position;
         struct value element = {0};
         if (expand(expander, text, elements->first, &position, &element) != ISTLE_OK) {
-            core_release_object(NULL, first);
+            core_release_object(expander->context, first);
             return ISTLE_FAULT;
         }
-        *tail = core_node_new(NULL, element, NULL);
+        *tail = core_node_new(expander->context, element, NULL);
         (*tail)->position = position;
         tail = &(*tail)->rest;
     }
@@ -124,8 +124,9 @@ static istle_status expand_elements(struct expander *expander, enum text text,
 }
 
 /* The same element, followed by others, which this takes over. */
-static struct node *copy_element(const struct node *element, struct node *rest) {
-    struct node *copy = core_node_new(NULL, core_retain(element->first), rest);
+static struct node *copy_element(istle_context *context, const struct node *element,
+                                 struct node *rest) {
+    struct node *copy = core_node_new(context, core_retain(element->first), rest);
     copy->position = element->position;
     return copy;
 }
@@ -137,7 +138,7 @@ static istle_status expand_operands(struct expander *expander, enum text text,
     if (expand_elements(expander, text, call->rest, &operands) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    *result = copy_element(call, operands);
+    *result = copy_element(expander->context, call, operands);
     return ISTLE_OK;
 }
 
@@ -159,7 +160,8 @@ static istle_status expand_function(struct expander *expander, const struct node
     }
     close_frame(expander);
     if (status == ISTLE_OK) {
-        *result = copy_element(call, copy_element(parameters, body));
+        *result = copy_element(expander->context, call,
+                               copy_element(expander->context, parameters, body));
     }
     return status;
 }
@@ -171,20 +173,20 @@ static istle_status expand_bindings(struct expander *expander, const struct node
     struct node **tail = &first;
     while (bindings != NULL) {
         const struct node *name = bindings;
-        *tail = copy_element(name, NULL);
+        *tail = copy_element(expander->context, name, NULL);
         tail = &(*tail)->rest;
         bindings = name->rest;
         if (bindings != NULL) {
             struct node value = {.first = bindings->first, .position = bindings->position};
             if (expand_elements(expander, CODE, &value, tail) != ISTLE_OK) {
-                core_release_object(NULL, first);
+                core_release_object(expander->context, first);
                 return ISTLE_FAULT;
             }
             tail = &(*tail)->rest;
             bindings = bindings->rest;
         }
         if (open_frame(expander) != ISTLE_OK || add_local(expander, name->first) != ISTLE_OK) {
-            core_release_object(NULL, first);
+            core_release_object(expander->context, first);
             return ISTLE_FAULT;
         }
     }
@@ -216,11 +218,11 @@ static istle_status expand_let(struct expander *expander, const struct node *cal
         struct node *body;
         status = expand_elements(expander, CODE, call->rest->rest, &body);
         if (status == ISTLE_OK) {
-            struct node *names = core_node_new(NULL, core_list(bindings), body);
+            struct node *names = core_node_new(expander->context, core_list(bindings), body);
             names->position = call->rest->position;
-            *result = copy_element(call, names);
+            *result = copy_element(expander->context, call, names);
         } else {
-            core_release_object(NULL, bindings);
+            core_release_object(expander->context, bindings);
         }
     }
     expander->frame_count = outer_frames;
@@ -261,7 +263,7 @@ static istle_status expand_binding_form(struct expander *expander, const struct 
     struct node *simplified = core_simplify_patterns(expander->context, call);
     if (simplified != NULL) {
         istle_status status = expand_binding_form(expander, simplified, result);
-        core_release_object(NULL, simplified);
+        core_release_object(expander->context, simplified);
         return status;
     }
     enum special_form special = core_special(core_list((struct node *)call));
@@ -280,7 +282,7 @@ static istle_status expand_match(struct expander *expander, const struct node *c
         return ISTLE_OK;
     }
     istle_status status = expand_binding_form(expander, simplified, result);
-    core_release_object(NULL, simplified);
+    core_release_object(expander->context, simplified);
     return status;
 }
 
@@ -308,7 +310,8 @@ static istle_status expand_code(struct expander *expander, const struct node *ca
             if (expand_elements(expander, CODE, call->rest->rest, &value) != ISTLE_OK) {
                 return ISTLE_FAULT;
             }
-            *result = copy_element(call, copy_element(call->rest, value));
+            *result = copy_element(expander->context, call,
+                                   copy_element(expander->context, call->rest, value));
             return ISTLE_OK;
         }
         break;
@@ -332,13 +335,13 @@ static istle_status expand_list(struct expander *expander, enum text text, const
 
 static istle_status expand_vector(struct expander *expander, enum text text,
                                   const struct vector *vector, struct value *result) {
-    struct node *items = core_vector_to_list(NULL, vector);
+    struct node *items = core_vector_to_list(expander->context, vector);
     struct node *expanded;
     istle_status status = expand_elements(expander, text, items, &expanded);
-    core_release_object(NULL, items);
+    core_release_object(expander->context, items);
     if (status == ISTLE_OK) {
-        *result = core_vector(core_vector_from_list(NULL, expanded));
-        core_release_object(NULL, expanded);
+        *result = core_vector(core_vector_from_list(expander->context, expanded));
+        core_release_object(expander->context, expanded);
     }
     return status;
 }
@@ -359,7 +362,11 @@ static istle_status expand(struct expander *expander, enum text text, struct val
     }
     istle_status status = core_enter(context, "macro expansion");
     if (status == ISTLE_OK) {
-        if (!is_list) {
+        /* A macro can give code whose parts are shared, far longer than the memory it takes. */
+        status = core_spend(context, expander->origin.macro != NULL ? 1 : 0, 0);
+        if (status != ISTLE_OK) {
+            /* A limit was reached. */
+        } else if (!is_list) {
             status = expand_vector(expander, text, form.as.vector, result);
         } else if (text == CODE && is_macro(expander, form.as.list->first)) {
             status = expand_macro(expander, form.as.list, position, result);

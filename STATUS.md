@@ -1,8 +1,8 @@
 # Status
 
-**Current phase:** none in progress. P50 Syntax highlighting is done.
+**Current phase:** none in progress. P51 Limits and sandbox is done.
 
-**Next step:** draft the next phase with the user, from limits of resources and the sandbox (*Istle Ideas*).
+**Next step:** draft the next phase with the user, chosen from *Istle Ideas*.
 
 **Pending decisions:** none
 

@@ -146,6 +146,7 @@ To learn Istle:
 - [Istle Reference](docs/reference.md): every special form and built-in function
 - [Istle Event Store](docs/event-store.md): a database of events written in Istle, as a module
 - [Istle Language Server](docs/language-server.md): colors and diagnostics of `.ist` files in editors, the second from a server written in Istle
+- [Istle Embedding](docs/embedding.md): running Istle inside a program in C, with limits for code that is not trusted
 - [Glossary](GLOSSARY.md): language and runtime terms
 
 To develop Istle:

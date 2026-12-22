@@ -7,9 +7,9 @@
 
 /* The first two limits keep recursion within an 8 MiB C stack, sanitized builds included. */
 #define CORE_MAX_READ_DEPTH 1000
-#define CORE_MAX_NESTING 5000            /* of macro expansions, templates and fibers run from C */
-#define CORE_MAX_EVALUATION_DEPTH 100000 /* of a fiber, whose stack is not the one of C */
-#define CORE_MAX_TRACED_CALLS 20 /* in the message of a fault; a longer list keeps its ends */
+#define CORE_MAX_NESTING 5000     /* of macro expansions, templates and fibers run from C */
+#define CORE_DEFAULT_CALLS 100000 /* nested in a fiber, whose stack is not the one of C */
+#define CORE_MAX_TRACED_CALLS 20  /* in the message of a fault; a longer list keeps its ends */
 
 /* --- Values --- */
 
@@ -174,7 +174,6 @@ struct hash_seed {
 
 struct table {
     struct object object;
-    const struct hash_seed *seed; /* that of the context */
     size_t length;
     struct table_node *root; /* NULL before the first pair */
     uint32_t hash;           /* meaningful when hashed */
@@ -341,6 +340,7 @@ struct code {
     struct node *parameters; /* of a function or a macro */
     struct node *body;
     bool rest_parameter;
+    size_t memory; /* of all of it, as the context counts it */
 };
 
 /* --- Fibers --- */
@@ -543,6 +543,7 @@ struct slot_chunk {
 /* A handle outside any scope. */
 struct pin {
     struct istle_slot slot; /* first, since its address is the handle */
+    istle_context *context;
     struct pin *next;
     struct pin **link; /* the pointer to this pin, in the list or in the previous pin */
 };
@@ -553,10 +554,27 @@ struct plugin {
     char name[];
 };
 
+#define CORE_NO_LIMIT (-1)
+
 struct istle_context {
+    /*
+     * Limits (ADR-055). What each step reads comes first: how many steps are left until
+     * core_find_limit has to look again, and how many bytes of memory. It looks as soon as either
+     * is negative. The steps after those are in steps_left.
+     */
+    int64_t steps_until_look;
+    int64_t memory_left;
+    int64_t memory_limit; /* INT64_MAX without a limit */
+    int64_t steps_left;
+    bool steps_limited;
+    bool time_limited;
+    int64_t time_limit;   /* a moment of the clock of the event loop */
+    int pending_limit;    /* found where nothing could fault yet, or CORE_NO_LIMIT */
+    size_t nesting_limit; /* of calls in a fiber */
+
     struct hash_seed seed;
     struct symbol **buckets;
-    size_t bucket_count;
+    size_t bucket_count; /* zero or a power of two */
     size_t symbol_count;
     struct symbol *rest;
     uint64_t unique_count; /* of unique symbols created */
@@ -567,6 +585,7 @@ struct istle_context {
     struct plugin *declared; /* the one whose init function is running; NULL until it declares */
     char *fault;             /* the message; NULL when there is none */
     bool fault_located;
+    int reached;          /* the istle_limit that the fault is about, or CORE_NO_LIMIT */
     bool fault_at_caller; /* whether a fault of a module points to the code that called it */
 
     struct fiber *fibers;     /* every one that still exists */
@@ -667,6 +686,9 @@ static inline struct value core_channel(struct channel *channel) {
 struct string *core_string_new(istle_context *context,
                                size_t length); /* the caller fills in the bytes */
 
+/* Leaves out the end of a string that was just made, which may move. */
+struct string *core_string_shorten(istle_context *context, struct string *string, size_t length);
+
 /*
  * A buffer of the bytes of the first one followed by more, which the caller writes at the end. When
  * the first ends where its storage ends and there is room, the new one shares the storage.
@@ -683,15 +705,19 @@ struct function *core_function_new(istle_context *context, istle_function *nativ
                                    struct node *parameters, struct node *body, struct frame *scope);
 
 /*
- * Memory for an object of the core of this size, from a pool of the context when there is one. The
- * context may be NULL, and so may the memory given back.
+ * Memory for an object of the core of this size, from a pool of the context when there is one,
+ * which counts it.
  */
 void *core_allocate_object(istle_context *context, size_t size);
+
+/* The same for memory that never comes from a pool. The size given back is the one allocated. */
+void *core_allocate(istle_context *context, size_t size);
+void core_free(istle_context *context, void *memory, size_t size);
 
 /* Moves an object of the core to memory of another size, as istle_reallocate does. */
 void *core_resize_object(istle_context *context, void *memory, size_t size, size_t new_size);
 
-/* Gives back memory of at least this size, to a pool of the context if it has room. */
+/* Gives back memory of this size, to a pool of the context if it has room. */
 void core_free_object(istle_context *context, void *memory, size_t size);
 
 /* Frees every object in the pools of the context. */
@@ -699,7 +725,7 @@ void core_pools_destroy(istle_context *context);
 
 /*
  * Frees the object, whose last reference this was, and releases what it refers to. Releasing takes
- * the context of the value, so that what it frees goes back to the pools; NULL frees it at once.
+ * the context of the value, so that what it frees goes back to the pools and is no longer counted.
  */
 void core_release_last(istle_context *context, void *object);
 
@@ -753,7 +779,7 @@ static inline void core_release(istle_context *context, struct value value) {
 struct object core_object(enum object_kind kind); /* with one reference */
 
 const char *core_type_name(istle_type type); /* with its article */
-struct value core_to_text(struct value value);
+struct value core_to_text(istle_context *context, struct value value);
 
 bool core_is_sequence(struct value value);   /* a list or a vector */
 bool core_is_collection(struct value value); /* a sequence or a table */
@@ -775,6 +801,10 @@ bool core_cursor_next(struct cursor *cursor, struct value *element);
 
 /* Makes room for one more item in an array, which it may move. */
 void *core_make_room(void *items, size_t count, size_t *capacity, size_t item_size);
+
+/* The same, counted by the context. */
+void *core_make_counted_room(istle_context *context, void *items, size_t count, size_t *capacity,
+                             size_t item_size);
 
 /* The length of the longest valid UTF-8 prefix. */
 size_t core_utf8_prefix(const char *bytes, size_t length);
@@ -798,24 +828,28 @@ struct vector *core_vector_rest(istle_context *context, const struct vector *vec
 struct vector *core_vector_from_list(istle_context *context, const struct node *list);
 struct node *core_vector_to_list(istle_context *context, const struct vector *vector);
 
+/* Frees the positions, if any, before the vector changes or goes. */
+void core_vector_free_positions(istle_context *context, struct vector *vector);
+
 struct vector_cursor core_vector_cursor(const struct vector *vector);
 const struct value *core_vector_next(struct vector_cursor *cursor); /* NULL at the end */
 
 /* table.c: updates work like those of vectors, except that core_table_remove only reads the key. */
-struct table *core_table_new(istle_context *context,
-                             const struct hash_seed *seed); /* which must outlive it */
+struct table *core_table_new(istle_context *context);
 struct table *core_table_put(istle_context *context, struct table *table, struct value key,
                              struct value value);
 struct table *core_table_remove(istle_context *context, struct table *table, struct value key);
 
 /* NULL when the table does not have the key. */
-const struct value *core_table_get(const struct table *table, struct value key);
+const struct value *core_table_get(istle_context *context, const struct table *table,
+                                   struct value key);
 
 /*
  * Finds the only pair whose key may be equal to this one, which the caller checks. It allows
  * comparing nested tables without recursion, unless different keys have the same hash.
  */
-bool core_table_candidate(const struct table *table, struct value key, struct pair *pair);
+bool core_table_candidate(istle_context *context, const struct table *table, struct value key,
+                          struct pair *pair);
 
 struct table_cursor core_table_cursor(const struct table *table);
 bool core_table_next(struct table_cursor *cursor, struct pair *pair); /* false at the end */
@@ -828,10 +862,58 @@ size_t core_table_node_size(const struct object *node);
 void core_table_node_visit(struct object *node, void (*visit)(void *object, void *data),
                            void *data);
 
+/* limits.c (ADR-055) */
+
+void core_limits_start(istle_context *context); /* without limits, but that of nesting */
+
+/*
+ * Gives the limit that was reached, or that this many more bytes would go beyond, or CORE_NO_LIMIT.
+ * For limits.c, once core_must_look says so.
+ */
+int core_find_limit(istle_context *context, size_t bytes);
+istle_status core_fault_limit(istle_context *context, int limit);
+istle_status core_look(istle_context *context, size_t bytes); /* faults with what it finds */
+bool core_stop_walk(istle_context *context, size_t bytes);
+
+/* Whether anything has to be looked at before taking this many more bytes. */
+static inline bool core_must_look(const istle_context *context, size_t bytes) {
+    /* In one comparison, since each call does it. */
+    return (context->steps_until_look | context->memory_left) < 0 ||
+           (bytes > 0 && bytes > (uint64_t)context->memory_left);
+}
+
+/* The bytes that the context counts. */
+static inline int64_t core_memory_in_use(const istle_context *context) {
+    return context->memory_limit - context->memory_left;
+}
+
+static inline void core_count_steps(istle_context *context, uint64_t steps) {
+    context->steps_until_look -= steps > INT64_MAX / 2 ? INT64_MAX / 2 : (int64_t)steps;
+}
+
+/* Spends steps, and faults if a limit was reached or if this many more bytes would go beyond. */
+static inline istle_status core_spend(istle_context *context, uint64_t steps, size_t bytes) {
+    core_count_steps(context, steps);
+    return core_must_look(context, bytes) ? core_look(context, bytes) : ISTLE_OK;
+}
+
+/*
+ * The same where nothing can fault, as in the middle of comparing two values. Gives false when the
+ * caller must stop, with whatever result: the next core_spend faults, and nobody sees it.
+ */
+static inline bool core_walk(istle_context *context, uint64_t steps, size_t bytes) {
+    core_count_steps(context, steps);
+    return !core_must_look(context, bytes) || core_stop_walk(context, bytes);
+}
+
+/* Faults if a limit was reached before, or if the time is over. */
+istle_status core_check_limits(istle_context *context);
+
 /* error.c */
 
 /* Takes a keyword, a string and a table, which may be NULL, without taking over the references. */
-struct value core_error(struct value kind, struct value message, const struct value *details);
+struct value core_error(istle_context *context, struct value kind, struct value message,
+                        const struct value *details);
 
 /* A new table that describes an error. */
 struct value core_error_data(istle_context *context, struct value error);
@@ -840,10 +922,10 @@ struct value core_error_data(istle_context *context, struct value error);
 istle_status core_fault_uncaught(istle_context *context, struct value error);
 
 /* compare.c */
-bool core_equal(struct value a, struct value b);
+bool core_equal(istle_context *context, struct value a, struct value b);
 bool core_string_less(const struct string *a, const struct string *b); /* by code points */
 struct hash_seed core_hash_seed(const unsigned char bytes[ISTLE_SEED_SIZE]);
-uint32_t core_hash(const struct hash_seed *seed, struct value value);
+uint32_t core_hash(istle_context *context, struct value value);
 uint64_t core_hash_bytes(const struct hash_seed *seed, const char *bytes, size_t length);
 
 /* number.c */
@@ -865,8 +947,10 @@ bool core_less(struct value a, struct value b); /* compares two numbers exactly 
 
 /* context.c */
 struct symbol *core_intern(istle_context *context, const char *name, size_t length);
-void core_define(struct symbol *symbol, struct value value);          /* takes over the value */
-void core_define_macro(struct symbol *symbol, struct value function); /* takes it over */
+void core_define(istle_context *context, struct symbol *symbol,
+                 struct value value); /* takes over the value */
+void core_define_macro(istle_context *context, struct symbol *symbol,
+                       struct value function); /* takes it over */
 void core_define_native(istle_context *context, const char *name, istle_function *function);
 void core_define_core(istle_context *context, const char *name, core_native *function);
 
@@ -882,7 +966,7 @@ const struct node *core_defined_value(const struct node *operands);
 struct value core_defined_documentation(istle_context *context, const struct node *operands);
 
 /* Gives a name its documentation, a string or nil, which it takes over. */
-void core_document(struct symbol *symbol, struct value documentation);
+void core_document(istle_context *context, struct symbol *symbol, struct value documentation);
 
 /* Checks the operands of documentation, then finds the text of a name, or nil. */
 istle_status core_check_documentation(istle_context *context, const struct node *operands);
@@ -903,6 +987,12 @@ __attribute__((format(printf, 2, 3)))
 #endif
 istle_status core_fault(istle_context *context, const char *format, ...);
 void core_clear_fault(istle_context *context);
+
+/* Writes the message of the fault again, which the arguments may include, and keeps the rest. */
+#if defined(__GNUC__)
+__attribute__((format(printf, 2, 3)))
+#endif
+void core_extend_fault(istle_context *context, const char *format, ...);
 
 /* Goes one level deeper, up to a limit. After ISTLE_OK, the caller decrements the depth. */
 istle_status core_enter(istle_context *context, const char *activity);
@@ -987,8 +1077,8 @@ void core_pop(struct fiber *fiber);
 
 static inline void core_keep_value(struct fiber *fiber, struct value value) {
     if (fiber->value_count == fiber->value_capacity) {
-        fiber->values = core_make_room(fiber->values, fiber->value_count, &fiber->value_capacity,
-                                       sizeof fiber->values[0]);
+        fiber->values = core_make_counted_room(fiber->context, fiber->values, fiber->value_count,
+                                               &fiber->value_capacity, sizeof fiber->values[0]);
     }
     fiber->values[fiber->value_count++] = value;
 }
@@ -1141,7 +1231,8 @@ void core_channel_leave_lines(struct fiber *fiber);
 
 /* Frees what a cell or a channel holds, which is about to be freed itself. */
 void core_cell_free(struct cell *cell, void (*drop)(void *object, void *data), void *data);
-void core_channel_free(struct channel *channel, void (*drop)(void *object, void *data), void *data);
+void core_channel_free(istle_context *context, struct channel *channel,
+                       void (*drop)(void *object, void *data), void *data);
 
 /* Empties every cell and channel, after the fibers are gone. */
 void core_states_destroy(istle_context *context);

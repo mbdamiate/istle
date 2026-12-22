@@ -370,9 +370,14 @@ static istle_status read_at(istle_context *context, size_t count, const istle_va
     char *bytes = istle_allocate(capacity + 1);
     size_t length = 0;
     int failure = 0;
+    istle_status status = ISTLE_OK;
     while ((int64_t)length < wanted) {
         if (length == capacity) {
             capacity = wanted - (int64_t)length < (int64_t)length ? (size_t)wanted : 2 * length;
+            status = istle_limit_spend(context, 0, capacity);
+            if (status != ISTLE_OK) {
+                break;
+            }
             bytes = istle_reallocate(bytes, capacity);
         }
         ssize_t got = pread(file->descriptor, bytes + length, capacity - length,
@@ -387,10 +392,9 @@ static istle_status read_at(istle_context *context, size_t count, const istle_va
             break;
         }
     }
-    istle_status status = ISTLE_OK;
     if (failure != 0) {
         status = file_error(context, "read-failed", "read", file->path, strerror(failure), result);
-    } else if (length > 0 || wanted == 0) {
+    } else if (status == ISTLE_OK && (length > 0 || wanted == 0)) {
         *result = istle_buffer(context, bytes, length);
     }
     istle_free(bytes);

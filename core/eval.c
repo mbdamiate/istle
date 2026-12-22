@@ -220,9 +220,10 @@ void core_drop_values(struct fiber *fiber, size_t base) {
 void core_push(struct fiber *fiber, enum work work, enum place place, const struct node *at,
                struct frame *scope) {
     if (fiber->activation_count == fiber->activation_capacity) {
+        istle_context *context = fiber->context;
         fiber->activations =
-            core_make_room(fiber->activations, fiber->activation_count, &fiber->activation_capacity,
-                           sizeof fiber->activations[0]);
+            core_make_counted_room(context, fiber->activations, fiber->activation_count,
+                                   &fiber->activation_capacity, sizeof fiber->activations[0]);
     }
     fiber->activations[fiber->activation_count++] = (struct activation){
         .work = work, .place = place, .at = at, .scope = scope, .base = fiber->value_count};
@@ -298,9 +299,10 @@ static void trace_caller(istle_context *context, const struct fiber *fiber, size
     const struct symbol *name = fiber->activations[index].running->name;
     const char *shown = name == NULL ? "function" : name->name;
     struct position call = call_of(fiber, index);
-    core_fault(context, "%s\n  in %.*s, called at %s:%lu:%lu", context->fault,
-               (int)strcspn(shown, "."), /* without the number of a unique name */
-               shown, call.source->name, (unsigned long)call.line, (unsigned long)call.column);
+    core_extend_fault(context, "%s\n  in %.*s, called at %s:%lu:%lu", context->fault,
+                      (int)strcspn(shown, "."), /* without the number of a unique name */
+                      shown, call.source->name, (unsigned long)call.line,
+                      (unsigned long)call.column);
 }
 
 /*
@@ -355,7 +357,6 @@ void core_trace_callers(istle_context *context, const struct fiber *fiber) {
                                   ? locate_at_caller(context, fiber)
                                   : fiber->activation_count;
     core_locate_fault(context, core_fiber_position(fiber));
-    bool located = context->fault_located;
     size_t count = 0;
     for (size_t i = 0; i < activation_count; i++) {
         count += is_traced(fiber, i);
@@ -370,11 +371,10 @@ void core_trace_callers(istle_context *context, const struct fiber *fiber) {
             seen > count - CORE_MAX_TRACED_CALLS / 2) {
             trace_caller(context, fiber, i - 1);
         } else if (seen == CORE_MAX_TRACED_CALLS / 2 + 1) {
-            core_fault(context, "%s\n  ... %zu more", context->fault,
-                       count - CORE_MAX_TRACED_CALLS);
+            core_extend_fault(context, "%s\n  ... %zu more", context->fault,
+                              count - CORE_MAX_TRACED_CALLS);
         }
     }
-    context->fault_located = located;
 }
 
 void core_unwind(istle_context *context, struct fiber *fiber) {

@@ -132,11 +132,19 @@ $(BUILD)/test/layout_test $(BUILD)/test/fuzz_test: $(BUILD)/test/obj/cli/layout.
 $(BUILD)/test/istle: $(TEST_CLI_OBJS) $(TEST_LIB_OBJS)
 	$(CC) $(SANITIZE) $(LDFLAGS) -pthread $^ $(LIBS) -o $@
 
+# The example of Istle Embedding, which tests/embedding.sh runs.
+$(BUILD)/generated/embedding.c: docs/embedding.md
+	@mkdir -p $(@D)
+	awk '/^```$$/ { code = 0 } code; /^```c$$/ { code = 1 }' $< > $@
+
+$(BUILD)/test/embedding: $(BUILD)/generated/embedding.c $(TEST_LIB_OBJS)
+	$(CC) $(ISTLE_CFLAGS) $(SANITIZE) $(LDFLAGS) $^ $(LIBS) -MF $@.d -o $@
+
 # Every test runs on the machine, then on the tree walker that is its oracle (ADR-033); see
 # tests/run.sh. TEST_JOBS runs that many at the same time, which CI sets to the number of processors.
 TEST_JOBS ?= 1
 
-test: $(TEST_BINS) $(BUILD)/test/istle
+test: $(TEST_BINS) $(BUILD)/test/istle $(BUILD)/test/embedding
 	@sh tests/run.sh $(TEST_JOBS) $(BUILD)/test/runs $(BUILD)/test/istle $(TEST_BINS)
 
 # The colors and the indentation of the files in editors/, with the editors themselves. Not in CI.

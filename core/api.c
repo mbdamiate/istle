@@ -80,7 +80,7 @@ istle_status istle_global_define(istle_context *context, const char *name, istle
         return core_fault(context, "cannot define a value with the name: %s", name);
     }
     struct symbol *symbol = core_intern(context, name, strlen(name));
-    core_define(symbol, core_retain(value->value));
+    core_define(context, symbol, core_retain(value->value));
     symbol->shared = true;
     return ISTLE_OK;
 }
@@ -149,6 +149,9 @@ istle_status core_evaluate_source(istle_context *context, const struct symbol *n
 istle_status istle_evaluate(istle_context *context, const char *name, const char *source,
                             size_t length, istle_value *result) {
     core_clear_fault(context);
+    if (core_check_limits(context) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
     const struct symbol *source_name =
         name == NULL ? NULL : core_intern(context, name, strlen(name));
     struct module *outer = context->module; /* a plugin may evaluate code while a module loads */
@@ -198,8 +201,8 @@ istle_status istle_float(istle_context *context, double value, istle_value *resu
     return ISTLE_OK;
 }
 
-static struct string *copy_bytes(const char *bytes, size_t length) {
-    struct string *copy = core_string_new(NULL, length);
+static struct string *copy_bytes(istle_context *context, const char *bytes, size_t length) {
+    struct string *copy = core_string_new(context, length);
     if (length > 0) { /* bytes may be NULL when there are none */
         memcpy(copy->bytes, bytes, length);
     }
@@ -211,12 +214,12 @@ istle_status istle_string(istle_context *context, const char *bytes, size_t leng
     if (core_utf8_prefix(bytes, length) != length) {
         return core_fault(context, "string is not valid UTF-8");
     }
-    *result = core_handle(context, core_string(copy_bytes(bytes, length)));
+    *result = core_handle(context, core_string(copy_bytes(context, bytes, length)));
     return ISTLE_OK;
 }
 
 istle_value istle_buffer(istle_context *context, const char *bytes, size_t length) {
-    return core_handle(context, core_buffer(copy_bytes(bytes, length)));
+    return core_handle(context, core_buffer(copy_bytes(context, bytes, length)));
 }
 
 istle_status istle_keyword(istle_context *context, const char *name, istle_value *result) {
@@ -236,7 +239,7 @@ istle_value istle_vector(istle_context *context, size_t count, const istle_value
 }
 
 istle_value istle_table(istle_context *context, size_t pair_count, const istle_value *pairs) {
-    struct table *table = core_table_new(context, &context->seed);
+    struct table *table = core_table_new(context);
     for (size_t i = 0; i < pair_count; i++) {
         table = core_table_put(context, table, core_retain(pairs[2 * i]->value),
                                core_retain(pairs[2 * i + 1]->value));
@@ -348,7 +351,7 @@ istle_status istle_table_get(istle_context *context, istle_value table, istle_va
     if (expect_type(context, table, ISTLE_TABLE) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    const struct value *value = core_table_get(table->value.as.table, key->value);
+    const struct value *value = core_table_get(context, table->value.as.table, key->value);
     *result = core_handle(context, value == NULL ? core_nil() : core_retain(*value));
     return ISTLE_OK;
 }
@@ -356,7 +359,7 @@ istle_status istle_table_get(istle_context *context, istle_value table, istle_va
 /* --- Resources --- */
 
 istle_value istle_resource(istle_context *context, const istle_resource_type *type, void *data) {
-    struct resource *resource = istle_allocate(sizeof *resource);
+    struct resource *resource = core_allocate(context, sizeof *resource);
     *resource =
         (struct resource){.object = core_object(OBJECT_RESOURCE), .type = type, .data = data};
     return core_handle(context, (struct value){.type = ISTLE_RESOURCE, .as.resource = resource});
@@ -390,7 +393,7 @@ istle_status istle_error(istle_context *context, const char *kind, const char *m
     }
     const struct value *table = details == NULL ? NULL : &details->value;
     /* NOLINTNEXTLINE(clang-analyzer-core.NullDereference): core_fault always faults */
-    *result = core_handle(context, core_error(keyword->value, string->value, table));
+    *result = core_handle(context, core_error(context, keyword->value, string->value, table));
     return ISTLE_OK;
 }
 
@@ -403,5 +406,5 @@ istle_status istle_error_data(istle_context *context, istle_value error, istle_v
 }
 
 istle_value istle_to_text(istle_context *context, istle_value value) {
-    return core_handle(context, core_to_text(value->value));
+    return core_handle(context, core_to_text(context, value->value));
 }

@@ -472,6 +472,9 @@ static outcome parse_value(struct parser *parser, istle_value *result) {
         return invalid(parser, parser->offset, "expected a value");
     }
     istle_context *context = parser->context;
+    if (istle_limit_spend(context, 1, 0) != ISTLE_OK) {
+        return FAILED;
+    }
     switch (parser->bytes[parser->offset]) {
     case '{':
         return parse_object(parser, result);
@@ -702,6 +705,10 @@ static istle_status write_value(istle_context *context, istle_value value, size_
     istle_type type = istle_type_of(value);
     const char *bytes;
     size_t length;
+    /* A small value can be long as JSON, when it has the same parts many times. */
+    if (istle_limit_spend(context, 1, output->capacity) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
     switch (type) {
     case ISTLE_NIL:
         add_bytes(output, "null", 4);

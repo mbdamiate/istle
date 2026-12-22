@@ -202,7 +202,7 @@ static istle_status table(istle_context *context, size_t count, struct value *ar
         return core_fault(context, "table: expected each key with its value, got %zu argument%s",
                           count, count == 1 ? "" : "s");
     }
-    struct table *table = core_table_new(context, &context->seed);
+    struct table *table = core_table_new(context);
     for (size_t i = 0; i < count; i += 2) {
         table = core_table_put(context, table, core_retain(arguments[i]),
                                core_retain(arguments[i + 1]));
@@ -227,7 +227,7 @@ static istle_status has(istle_context *context, size_t count, struct value *argu
         return ISTLE_FAULT;
     }
     const struct table *table = arguments[0].as.table;
-    *result = core_boolean(core_table_get(table, arguments[1]) != NULL);
+    *result = core_boolean(core_table_get(context, table, arguments[1]) != NULL);
     return ISTLE_OK;
 }
 
@@ -372,7 +372,7 @@ static istle_status get(istle_context *context, size_t count, struct value *argu
     if (arguments[0].type != ISTLE_TABLE) {
         return get_at_index(context, arguments, result);
     }
-    const struct value *value = core_table_get(arguments[0].as.table, arguments[1]);
+    const struct value *value = core_table_get(context, arguments[0].as.table, arguments[1]);
     if (value != NULL) {
         *result = core_retain(*value);
     }
@@ -424,7 +424,7 @@ static istle_status error(istle_context *context, size_t count, struct value *ar
         return ISTLE_FAULT;
     }
     const struct value *details = count == 3 ? &arguments[2] : NULL;
-    *result = core_error(arguments[0], arguments[1], details);
+    *result = core_error(context, arguments[0], arguments[1], details);
     return ISTLE_OK;
 }
 
@@ -469,16 +469,21 @@ static istle_status fault(istle_context *context, size_t count, struct value *ar
 
 /* --- Strings and buffers --- */
 
+static size_t length_of(size_t count, const struct value *parts) {
+    size_t length = 0;
+    for (size_t i = 0; i < count; i++) {
+        length += has_bytes(parts[i]) ? parts[i].as.string->length : 1;
+    }
+    return length;
+}
+
 /*
  * Joins strings, buffers and integers, each of which stands for one byte. A buffer built from a
  * buffer goes on in its storage, so that building one a piece at a time is not quadratic.
  */
 static struct string *join(istle_context *context, size_t count, const struct value *parts,
                            bool buffer) {
-    size_t length = 0;
-    for (size_t i = 0; i < count; i++) {
-        length += has_bytes(parts[i]) ? parts[i].as.string->length : 1;
-    }
+    size_t length = length_of(count, parts);
     size_t first = 0;
     struct string *joined;
     if (buffer && count > 0 && parts[0].type == ISTLE_BUFFER) {
@@ -514,6 +519,9 @@ static istle_status buffer(istle_context *context, size_t count, struct value *a
                               part.as.integer);
         }
     }
+    if (core_spend(context, 0, length_of(count, arguments)) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
     *result = core_buffer(join(context, count, arguments, true));
     return ISTLE_OK;
 }
@@ -526,6 +534,9 @@ static istle_status string(istle_context *context, size_t count, struct value *a
                               core_type_name(arguments[i].type));
         }
     }
+    if (core_spend(context, 0, length_of(count, arguments)) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
     struct string *joined = join(context, count, arguments, false);
     if (core_utf8_prefix(joined->bytes, joined->length) < joined->length) {
         core_release_object(context, joined);
@@ -533,7 +544,7 @@ static istle_status string(istle_context *context, size_t count, struct value *a
         struct string *text = core_string_new(context, sizeof message - 1);
         memcpy(text->bytes, message, sizeof message - 1);
         struct value kind = core_keyword(core_intern(context, "invalid-text", 12));
-        *result = core_error(kind, core_string(text), NULL);
+        *result = core_error(context, kind, core_string(text), NULL);
         core_release_object(context, text);
         return ISTLE_OK;
     }
@@ -624,15 +635,25 @@ static istle_status close_stream(istle_context *context, size_t count, const ist
                : give_up(context, &answer, close_stream, count, arguments, result);
 }
 
-/* The values separated by spaces, with a line break at the end. The caller frees it. */
-static char *make_line(size_t count, const istle_value *values, size_t *length) {
+/*
+ * The values separated by spaces, with a line break at the end. The caller frees it. Gives NULL,
+ * with a fault, when a limit is reached.
+ */
+static char *make_line(istle_context *context, size_t count, const istle_value *values,
+                       size_t *length) {
     char *line = istle_allocate(1);
     line[0] = '\n';
     *length = 1;
     for (size_t i = 0; i < count; i++) {
         struct value value = values[i]->value;
-        struct value text = value.type == ISTLE_STRING ? core_retain(value) : core_to_text(value);
+        struct value text =
+            value.type == ISTLE_STRING ? core_retain(value) : core_to_text(context, value);
         size_t added = text.as.string->length;
+        if (core_spend(context, 0, *length + added) != ISTLE_OK) {
+            core_release(context, text);
+            istle_free(line);
+            return NULL;
+        }
         line = istle_reallocate(line, *length + added + 1);
         if (i > 0) {
             line[*length - 1] = ' ';
@@ -642,7 +663,7 @@ static char *make_line(size_t count, const istle_value *values, size_t *length) 
         memcpy(line + *length, text.as.string->bytes, added);
         *length += added;
         line[(*length)++] = '\n';
-        core_release(NULL, text);
+        core_release(context, text);
     }
     return line;
 }
@@ -669,7 +690,10 @@ static istle_status write_all(istle_context *context, size_t count, const istle_
 static istle_status write_line(istle_context *context, istle_value stream, size_t count,
                                const istle_value *values, istle_value *result) {
     size_t length;
-    char *line = make_line(count, values, &length);
+    char *line = make_line(context, count, values, &length);
+    if (line == NULL) {
+        return ISTLE_FAULT;
+    }
     istle_value arguments[] = {stream, istle_buffer(context, line, length)};
     istle_free(line);
     return write_all(context, 2, arguments, result);
@@ -948,7 +972,7 @@ static istle_status equal(istle_context *context, size_t count, struct value *ar
     if (core_check_count(context, "=", count, 2) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    *result = core_boolean(core_equal(arguments[0], arguments[1]));
+    *result = core_boolean(core_equal(context, arguments[0], arguments[1]));
     return ISTLE_OK;
 }
 

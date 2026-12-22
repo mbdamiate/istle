@@ -112,6 +112,14 @@ _Avoid_: Tail recursion
 A repetition written with `loop`, whose names `again` gives new values before its body runs once more. It uses no stack.
 _Avoid_: Recur, iteration
 
+**Step**:
+The unit of work that a **limit** of steps counts: a call, a turn of a **loop**, or an element that a function walks through.
+_Avoid_: Instruction, tick, gas
+
+**Limit**:
+How much memory, how many **steps**, how much time or how many nested calls an embedder lets a context spend. Going past one is a **fault**.
+_Avoid_: Quota, budget
+
 ## Errors
 
 **Error**:

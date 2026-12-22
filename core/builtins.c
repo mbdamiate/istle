@@ -1,3 +1,4 @@
+#include "arithmetic.h"
 #include "internal.h"
 
 #include <inttypes.h>
@@ -725,61 +726,59 @@ static istle_status print_to(istle_context *context, size_t count, const istle_v
 
 /* --- Numbers --- */
 
-struct operation {
-    const char *name;
-    bool (*integers)(int64_t a, int64_t b, int64_t *result); /* returns whether it overflowed */
-    double (*floats)(double a, double b);
-};
-
-static bool add_integers(int64_t a, int64_t b, int64_t *result) {
-    return __builtin_add_overflow(a, b, result);
+bool core_calculate_floats(enum calculation calculation, struct value a, struct value b,
+                           struct value *result) {
+    if (!is_number(a) || !is_number(b)) {
+        return false;
+    }
+    double left = core_to_float(a);
+    double right = core_to_float(b);
+    switch (calculation) {
+    case CALCULATION_ADD:
+        return core_fits(left + right, result);
+    case CALCULATION_SUBTRACT:
+        return core_fits(left - right, result);
+    case CALCULATION_MULTIPLY:
+        return core_fits(left * right, result);
+    case CALCULATION_DIVIDE:
+        return right != 0.0 && core_fits(left / right, result);
+    case CALCULATION_LESS: /* an integer may not be exact as a float, so core_less compares them */
+        *result = core_boolean(left < right);
+        return a.type == b.type;
+    case CALCULATION_EQUAL: /* values of different types never are */
+        *result = core_boolean(a.type == b.type && left == right);
+        return true;
+    case CALCULATION_REMAINDER:
+    case NO_CALCULATION:
+        break;
+    }
+    return false;
 }
 
-static bool subtract_integers(int64_t a, int64_t b, int64_t *result) {
-    return __builtin_sub_overflow(a, b, result);
-}
-
-static bool multiply_integers(int64_t a, int64_t b, int64_t *result) {
-    return __builtin_mul_overflow(a, b, result);
-}
-
-static double add_floats(double a, double b) { return a + b; }
-
-static double subtract_floats(double a, double b) { return a - b; }
-
-static double multiply_floats(double a, double b) { return a * b; }
-
-static const struct operation addition = {"+", add_integers, add_floats};
-static const struct operation subtraction = {"-", subtract_integers, subtract_floats};
-static const struct operation multiplication = {"*", multiply_integers, multiply_floats};
-
-static istle_status apply(istle_context *context, const struct operation *operation,
+/* Combines a total with one more number. */
+static istle_status apply(istle_context *context, enum calculation calculation, const char *name,
                           struct value *total, struct value number) {
-    if (total->type == ISTLE_INTEGER && number.type == ISTLE_INTEGER) {
-        if (operation->integers(total->as.integer, number.as.integer, &total->as.integer)) {
-            return core_fault(context, "%s: result does not fit in 64 bits", operation->name);
-        }
+    struct value a = *total;
+    if (core_calculate(calculation, a, number, total)) {
         return ISTLE_OK;
     }
-    *total = core_float(operation->floats(core_to_float(*total), core_to_float(number)));
-    if (!isfinite(total->as.floating)) {
-        return core_fault(context, "%s: result does not fit in a float", operation->name);
-    }
-    return ISTLE_OK;
+    return core_fault(context, "%s: result does not fit in %s", name,
+                      a.type == ISTLE_INTEGER && number.type == ISTLE_INTEGER ? "64 bits"
+                                                                              : "a float");
 }
 
 /* Combines the arguments from left to right. With none, the result is the given number. */
-static istle_status combine(istle_context *context, const struct operation *operation,
+static istle_status combine(istle_context *context, enum calculation calculation, const char *name,
                             int64_t otherwise, size_t count, struct value *arguments,
                             struct value *result) {
     struct value total = core_integer(otherwise);
     for (size_t i = 0; i < count; i++) {
-        if (check_number(context, operation->name, arguments[i]) != ISTLE_OK) {
+        if (check_number(context, name, arguments[i]) != ISTLE_OK) {
             return ISTLE_FAULT;
         }
         if (i == 0) {
             total = arguments[i];
-        } else if (apply(context, operation, &total, arguments[i]) != ISTLE_OK) {
+        } else if (apply(context, calculation, name, &total, arguments[i]) != ISTLE_OK) {
             return ISTLE_FAULT;
         }
     }
@@ -787,43 +786,38 @@ static istle_status combine(istle_context *context, const struct operation *oper
     return ISTLE_OK;
 }
 
-/* Two integers are the usual case, which takes no detour. */
-static bool both_integers(size_t count, const struct value *arguments) {
-    return count == 2 && arguments[0].type == ISTLE_INTEGER && arguments[1].type == ISTLE_INTEGER;
+/* Two numbers whose result fits are the usual case, which takes no detour. */
+static bool calculate_two(enum calculation calculation, size_t count, const struct value *arguments,
+                          struct value *result) {
+    return count == 2 && core_calculate(calculation, arguments[0], arguments[1], result);
 }
 
 static istle_status add(istle_context *context, size_t count, struct value *arguments,
                         struct value *result) {
-    if (both_integers(count, arguments) &&
-        !add_integers(arguments[0].as.integer, arguments[1].as.integer, &result->as.integer)) {
-        result->type = ISTLE_INTEGER;
+    if (calculate_two(CALCULATION_ADD, count, arguments, result)) {
         return ISTLE_OK;
     }
-    return combine(context, &addition, 0, count, arguments, result);
+    return combine(context, CALCULATION_ADD, "+", 0, count, arguments, result);
 }
 
 static istle_status multiply(istle_context *context, size_t count, struct value *arguments,
                              struct value *result) {
-    if (both_integers(count, arguments) &&
-        !multiply_integers(arguments[0].as.integer, arguments[1].as.integer, &result->as.integer)) {
-        result->type = ISTLE_INTEGER;
+    if (calculate_two(CALCULATION_MULTIPLY, count, arguments, result)) {
         return ISTLE_OK;
     }
-    return combine(context, &multiplication, 1, count, arguments, result);
+    return combine(context, CALCULATION_MULTIPLY, "*", 1, count, arguments, result);
 }
 
 static istle_status subtract(istle_context *context, size_t count, struct value *arguments,
                              struct value *result) {
-    if (both_integers(count, arguments) &&
-        !subtract_integers(arguments[0].as.integer, arguments[1].as.integer, &result->as.integer)) {
-        result->type = ISTLE_INTEGER;
+    if (calculate_two(CALCULATION_SUBTRACT, count, arguments, result)) {
         return ISTLE_OK;
     }
     if (count == 0) {
         return core_fault(context, "-: expected at least 1 argument, got 0");
     }
     if (count > 1) {
-        return combine(context, &subtraction, 0, count, arguments, result);
+        return combine(context, CALCULATION_SUBTRACT, "-", 0, count, arguments, result);
     }
     /* A single argument is negated. */
     if (check_number(context, "-", arguments[0]) != ISTLE_OK) {
@@ -835,7 +829,7 @@ static istle_status subtract(istle_context *context, size_t count, struct value 
         return ISTLE_OK;
     }
     struct value total = core_integer(0);
-    if (apply(context, &subtraction, &total, number) != ISTLE_OK) {
+    if (apply(context, CALCULATION_SUBTRACT, "-", &total, number) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     *result = total;
@@ -845,6 +839,9 @@ static istle_status subtract(istle_context *context, size_t count, struct value 
 /* Divides the first number by the others, or 1 by a single one. The result is always a float. */
 static istle_status divide(istle_context *context, size_t count, struct value *arguments,
                            struct value *result) {
+    if (calculate_two(CALCULATION_DIVIDE, count, arguments, result)) {
+        return ISTLE_OK;
+    }
     if (count == 0) {
         return core_fault(context, "/: expected at least 1 argument, got 0");
     }
@@ -853,18 +850,16 @@ static istle_status divide(istle_context *context, size_t count, struct value *a
             return ISTLE_FAULT;
         }
     }
-    double total = count == 1 ? 1.0 : core_to_float(arguments[0]);
+    struct value total = count == 1 ? core_integer(1) : arguments[0];
     for (size_t i = count == 1 ? 0 : 1; i < count; i++) {
-        double divisor = core_to_float(arguments[i]);
-        if (divisor == 0.0) {
+        if (core_to_float(arguments[i]) == 0.0) {
             return core_fault(context, "/: division by zero");
         }
-        total /= divisor;
-        if (!isfinite(total)) {
-            return core_fault(context, "/: result does not fit in a float");
+        if (apply(context, CALCULATION_DIVIDE, "/", &total, arguments[i]) != ISTLE_OK) {
+            return ISTLE_FAULT;
         }
     }
-    *result = core_float(total);
+    *result = total;
     return ISTLE_OK;
 }
 
@@ -900,13 +895,9 @@ static istle_status quotient(istle_context *context, size_t count, struct value 
 /* Has the sign of the first integer, as in C. */
 static istle_status remainder_of(istle_context *context, size_t count, struct value *arguments,
                                  struct value *result) {
-    if (check_division(context, "remainder", count, arguments) != ISTLE_OK) {
-        return ISTLE_FAULT;
-    }
-    int64_t a = arguments[0].as.integer;
-    int64_t b = arguments[1].as.integer;
-    *result = core_integer(b == -1 ? 0 : a % b); /* INT64_MIN % -1 */
-    return ISTLE_OK;
+    return calculate_two(CALCULATION_REMAINDER, count, arguments, result)
+               ? ISTLE_OK
+               : check_division(context, "remainder", count, arguments);
 }
 
 /* Turns a number into an integer, rounded by the given function when it is a float. */
@@ -965,8 +956,7 @@ static istle_status to_float(istle_context *context, size_t count, struct value 
 
 static istle_status equal(istle_context *context, size_t count, struct value *arguments,
                           struct value *result) {
-    if (both_integers(count, arguments)) {
-        *result = core_boolean(arguments[0].as.integer == arguments[1].as.integer);
+    if (calculate_two(CALCULATION_EQUAL, count, arguments, result)) {
         return ISTLE_OK;
     }
     if (core_check_count(context, "=", count, 2) != ISTLE_OK) {
@@ -978,8 +968,7 @@ static istle_status equal(istle_context *context, size_t count, struct value *ar
 
 static istle_status less(istle_context *context, size_t count, struct value *arguments,
                          struct value *result) {
-    if (both_integers(count, arguments)) {
-        *result = core_boolean(arguments[0].as.integer < arguments[1].as.integer);
+    if (calculate_two(CALCULATION_LESS, count, arguments, result)) {
         return ISTLE_OK;
     }
     if (core_check_count(context, "<", count, 2) != ISTLE_OK) {
@@ -1003,6 +992,17 @@ static istle_status less(istle_context *context, size_t count, struct value *arg
     }
     *result = core_boolean(core_less(a, b));
     return ISTLE_OK;
+}
+
+enum calculation core_calculation_of(core_native *function) {
+    return function == add            ? CALCULATION_ADD
+           : function == subtract     ? CALCULATION_SUBTRACT
+           : function == multiply     ? CALCULATION_MULTIPLY
+           : function == divide       ? CALCULATION_DIVIDE
+           : function == remainder_of ? CALCULATION_REMAINDER
+           : function == less         ? CALCULATION_LESS
+           : function == equal        ? CALCULATION_EQUAL
+                                      : NO_CALCULATION;
 }
 
 static istle_status type_of(istle_context *context, size_t count, const istle_value *arguments,

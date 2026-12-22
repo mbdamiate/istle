@@ -1,3 +1,4 @@
+#include "arithmetic.h"
 #include "internal.h"
 
 #include <string.h>
@@ -258,6 +259,45 @@ __attribute__((noinline)) static void fill_again(istle_context *context, struct 
     }
 }
 
+/* Where the value of a local name is, whose place an instruction has. */
+static inline struct value *find_local(struct frame *scope, const struct instruction *instruction) {
+    for (uint32_t depth = instruction->a; depth > 1; depth--) {
+        scope = scope->parent;
+    }
+    return &scope->slots[instruction->b];
+}
+
+/*
+ * The value of a simple argument, which stays where it is. A global name that would fault or that a
+ * plugin has yet to define (ADR-062) has no number, so what it gives here is never calculated.
+ */
+static inline const struct value *see(struct frame *scope, const struct value *constants,
+                                      const struct instruction *instruction, uint32_t operation) {
+    switch (operation) {
+    case OPERATION_CONSTANT:
+        return &constants[instruction->a];
+    case OPERATION_GLOBAL:
+        return &constants[instruction->a].as.symbol->global;
+    default: /* a number needs not be taken out of its frame at its last use */
+        return find_local(scope, instruction);
+    }
+}
+
+/* Whether the global name in a constant still holds the function of the core in the next one. */
+static inline bool holds_core(const struct value *constants, uint32_t name) {
+    const struct symbol *symbol = constants[name].as.symbol;
+    return symbol->global.type == ISTLE_FUNCTION &&
+           symbol->global.as.function == constants[name + 1].as.function && !symbol->macro;
+}
+
+/* Whether a core call is in tail position. */
+static inline bool is_tail(const struct instruction *core_call) { return (core_call->b & 1) != 0; }
+
+/* Whether a step can be counted without looking at the limits (ADR-055). */
+static inline bool has_step(const istle_context *context) {
+    return ((context->steps_until_look - 1) | context->memory_left) >= 0;
+}
+
 /*
  * Runs the innermost call from its instruction in progress until the fiber pauses, ends or faults.
  * The values of a call, below the base of its frame, belong to the calls around it.
@@ -271,27 +311,23 @@ static void run(istle_context *context, struct fiber *fiber) {
     uint32_t place = frame->place_in_code;
     for (;;) {
         const struct instruction *instruction = &instructions[place];
+        struct value outcome; /* of a combined instruction */
         switch ((enum instruction_operation)instruction->operation) {
         case OPERATION_CONSTANT:
+        constant:
             keep(fiber, core_retain(constants[instruction->a]));
             place++;
             break;
-        case OPERATION_LOCAL: {
-            const struct frame *scope = frame->scope;
-            for (uint32_t depth = instruction->a; depth > 1; depth--) {
-                scope = scope->parent;
-            }
-            keep(fiber, core_retain(scope->slots[instruction->b]));
+        case OPERATION_LOCAL:
+        local:
+            keep(fiber, core_retain(*find_local(frame->scope, instruction)));
             place++;
             break;
-        }
-        case OPERATION_MOVE: {
-            struct frame *scope = frame->scope;
-            for (uint32_t depth = instruction->a; depth > 1; depth--) {
-                scope = scope->parent;
-            }
-            keep(fiber, scope->slots[instruction->b]);
-            scope->slots[instruction->b] = core_nil();
+        case OPERATION_MOVE:
+        move: {
+            struct value *slot = find_local(frame->scope, instruction);
+            keep(fiber, *slot);
+            *slot = core_nil();
             place++;
             break;
         }
@@ -312,16 +348,69 @@ static void run(istle_context *context, struct fiber *fiber) {
             place++;
             break;
         }
-        case OPERATION_CORE_CALLEE: {
-            const struct symbol *symbol = constants[instruction->a].as.symbol;
-            if (symbol->global.type == ISTLE_FUNCTION &&
-                symbol->global.as.function == constants[instruction->a + 1].as.function &&
-                !symbol->macro) {
+        case OPERATION_CALCULATE: {
+            struct frame *scope = frame->scope;
+            const struct instruction *first = instruction + 2;
+            const struct instruction *second = instruction + 3;
+            if (!holds_core(constants, instruction->a) || !has_step(context) ||
+                !core_calculate((enum calculation)instruction->b,
+                                *see(scope, constants, first, first->operation),
+                                *see(scope, constants, second, second->operation), &outcome)) {
+                goto core_callee;
+            }
+            place += 4; /* the core call */
+            goto calculated;
+        }
+        case OPERATION_CALCULATE_LAST: {
+            struct value *values = &fiber->values[fiber->value_count - 2];
+            uint32_t operation = instruction->c & 0xFF;
+            if (values[0].type != ISTLE_NIL || !has_step(context) ||
+                !core_calculate((enum calculation)(instruction->c >> 8), values[1],
+                                *see(frame->scope, constants, instruction, operation), &outcome)) {
+                if (operation == OPERATION_CONSTANT) {
+                    goto constant;
+                }
+                if (operation == OPERATION_LOCAL) {
+                    goto local;
+                }
+                goto move;
+            }
+            fiber->value_count -= 2; /* only a number, which has nothing to release */
+            place++;
+            goto calculated;
+        }
+        case OPERATION_CALCULATE_KEPT: {
+            struct value *values = &fiber->values[fiber->value_count - 3];
+            if (values[0].type != ISTLE_NIL || !has_step(context) ||
+                !core_calculate((enum calculation)(instruction->b >> 1), values[1], values[2],
+                                &outcome)) {
+                goto core_call;
+            }
+            fiber->value_count -= 3;
+        }
+            /* fall through */
+        calculated: {
+            /* The core call at the place gives the result, a number or a boolean. */
+            core_count_steps(context, 1);
+            const struct instruction *next = &instructions[place + 1];
+            if (next->operation == OPERATION_JUMP_IF_FALSE) {
+                place = core_is_true(outcome) ? place + 2 : next->a;
+                break;
+            }
+            keep(fiber, outcome);
+            if (is_tail(&instructions[place])) {
+                goto leave;
+            }
+            place++;
+            break;
+        }
+        case OPERATION_CORE_CALLEE:
+        core_callee:
+            if (holds_core(constants, instruction->a)) {
                 keep(fiber, core_nil()); /* in place of the function, which the code keeps */
                 place += 2;
                 break;
             }
-        }
             /* fall through */
         case OPERATION_CALLEE: {
             const struct symbol *symbol = constants[instruction->a].as.symbol;
@@ -366,7 +455,8 @@ static void run(istle_context *context, struct fiber *fiber) {
             place++;
             break;
         }
-        case OPERATION_CORE_CALL: {
+        case OPERATION_CORE_CALL:
+        core_call: {
             size_t base = fiber->value_count - instruction->a - 1;
             if (fiber->values[base].type != ISTLE_NIL) {
                 goto call; /* the name holds another function now */
@@ -387,7 +477,7 @@ static void run(istle_context *context, struct fiber *fiber) {
                 fiber->values[base] = result;
                 fiber->value_count = base + 1;
                 place++;
-                if (instruction->b != 0) {
+                if (is_tail(instruction)) {
                     goto leave;
                 }
                 break;
@@ -403,7 +493,7 @@ static void run(istle_context *context, struct fiber *fiber) {
                 return;
             }
             place++;
-            if (instruction->b != 0) {
+            if (is_tail(instruction)) {
                 goto leave;
             }
             break;
@@ -412,7 +502,7 @@ static void run(istle_context *context, struct fiber *fiber) {
         case OPERATION_TAIL_CALL:
         call: {
             bool tail = instruction->operation == OPERATION_TAIL_CALL ||
-                        (instruction->operation == OPERATION_CORE_CALL && instruction->b != 0);
+                        (instruction->operation != OPERATION_CALL && is_tail(instruction));
             size_t base = fiber->value_count - instruction->a - 1;
             struct function *function = fiber->values[base].as.function;
             frame->place_in_code = place;
@@ -724,7 +814,7 @@ void core_machine_step(istle_context *context, struct fiber *fiber) {
         return;
     }
     if (frame->code == NULL) { /* a new expression */
-        frame->code = core_compile(context, frame->at);
+        frame->code = core_compile(context, frame->at, true);
         frame->place_in_code = 0;
         frame->work = WORK_BODY;
         reserve(fiber, frame->code->stack_size);

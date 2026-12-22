@@ -72,6 +72,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P59 More from tests | P52, ADR-063 | **Done (2026-12-22)** |
 | P60 Compression | P52, ADR-064 | **Done (2026-12-22)** |
 | P61 WebSockets | P54, ADR-065 | **Done (2026-12-22)** |
+| P62 Instructions that do more | P28, ADR-066 | **Done (2026-12-22)** |
 | P65 Static site generator | P57, ADR-069 | **Done (2026-12-22)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
@@ -1334,6 +1335,28 @@ An empty program takes 46.5 million instructions to start where it took 46.0 wit
 - What the plugin adds to every start is measured.
 
 The Autobahn Testsuite, run by hand, ran its 301 cases that are not about compression against the client and against the server, and none failed. In four, about text that is not UTF-8, it calls the answer right but late, since the text is only checked when the message ends. The client of Node 26 also talks to the server. Starting `istle` executes 0.4% more, about 200,000 instructions, since the names of the plugin wait for their first use (ADR-062); instructions are compared instead of times because the machine was busy.
+
+## P62 Instructions that do more
+
+**Goal:** programs that calculate execute fewer instructions of the processor, and behave exactly as before (ADR-066).
+
+**Scope:**
+
+- Three combined instructions, for `+`, `-`, `*`, `/`, `remainder`, `<` and `=` with two arguments: both simple, only the last one simple, or both already on the stack. A name or a constant is simple.
+- The machine calculates by itself with integers and floats, and a comparison that an `if` follows jumps at once.
+- A pass over the finished bytecode puts them in, and the sequences that they stand for stay, for everything else.
+- The functions of the core and the machine share one implementation of the arithmetic.
+- `include/istle.h` does not change, and the ABI stays at 3.
+- Left out: a combined call of any other function of the core, which saved 1% or less, and *Faster dispatch*, *Caches at calls*, *Inferring types* and *Folding constants*, in *Istle Ideas*.
+
+**Done when:**
+
+- `calls.ist` executes at least 30% fewer instructions, `loop.ist` 40%, and `collections.ist` and `fibers.ist` 15%.
+- No program of `make bench`, nor the start of `istle`, executes over 1% more.
+- Each combined instruction has tests on both evaluators, with every kind of argument, faults and their places, limits of steps, and names of the core that get another value, even while the arguments run.
+- `make stress`, `make fuzz`, `make tidy` and `make format-check` pass.
+
+`calls.ist` executes 34% fewer instructions, `loop.ist` 45%, `collections.ist` 19% and `fibers.ist` 16%, and no program executes more. *Istle Benchmarks* has the numbers.
 
 ## P65 Static site generator
 

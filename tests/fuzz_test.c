@@ -50,6 +50,7 @@ istle_init istle_system_init;
 istle_init istle_dates_init;
 istle_init istle_randomness_init;
 istle_init istle_isolation_init;
+istle_init istle_sqlite_init;
 
 /* --- Random numbers --- */
 
@@ -2292,6 +2293,119 @@ static void run_system(void) {
     require(chdir("/") == 0 && remove_tree(directory), "cannot remove the directory");
 }
 
+/* --- Databases --- */
+
+static const char *const database_functions[] = {
+    "query-database d",    "query-database d",  "execute-statement d",
+    "execute-statement d", "open-database",     "query-database",
+    "execute-statement",   "run-transaction d", "close",
+};
+
+static const char *const database_words[] = {
+    "select",   "insert into", "values",    "t",           "u",
+    "a",        "b",           "*",         "from",        "where",
+    "(",        ")",           ",",         ";",           "?",
+    ":a",       "?2",          "1",         "x'ff'",       "'text'",
+    "null",     "=",           "+",         "as",          "begin",
+    "commit",   "update",      "set",       "rollback",    "delete",
+    "union",    "1e999",       "returning", "savepoint s", "--",
+    "count(*)", "/*",          "order by",  "drop table",  "create table",
+};
+
+static const char *const database_arguments[] = {
+    "nil",
+    ":memory",
+    "\"file.db\"",
+    "\"\"",
+    "[1]",
+    "[nil 1.5]",
+    "[\"text\" (buffer 0 255)]",
+    "(table :a 1)",
+    "(table \"a\" true :b 2)",
+    "(table :mode :read)",
+    "(table :busy-limit 0)",
+    "\"select 1 as a\"",
+    "\"select * from t\"",
+    "\"select ? as a, ? as b\"",
+    "\"insert into t values (?, ?)\"",
+    "\"update t set a = :a\"",
+    "\"create table u (a, b)\"",
+    "\"with recursive c(x) as (select 1 union all select x + 1 from c) select x from c\"",
+    "(function (t) (execute-statement t \"insert into t values (1, 2)\"))",
+    "(function (t) (do (execute-statement t \"delete from t\") (error :no \"no\")))",
+    "(function (t) (do (pause) (query-database t \"select * from t\")))",
+    "(function (t) t)",
+};
+
+/* A string of Istle with a random statement of SQL, which is rarely valid. */
+static size_t write_statement(char *text, size_t size) {
+    size_t length = (size_t)snprintf(text, size, " \"");
+    for (size_t count = below(12); count > 0; count--) {
+        length += (size_t)snprintf(
+            text + length, size - length, "%s ",
+            database_words[below(sizeof database_words / sizeof database_words[0])]);
+    }
+    return length + (size_t)snprintf(text + length, size - length, "\"");
+}
+
+/*
+ * Random calls to the functions of databases, in fibers that are cancelled at random, with their
+ * results as arguments of the next calls. They give errors or fault, and never crash or stay stuck.
+ */
+static void run_sqlite(void) {
+    char directory[] = "/tmp/istle-fuzz-XXXXXX";
+    require(mkdtemp(directory) != NULL && chdir(directory) == 0, "cannot use a directory");
+    istle_context *context = istle_context_create(NULL);
+    require(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK &&
+                istle_plugin_load(context, istle_prelude_init) == ISTLE_OK &&
+                istle_plugin_load(context, istle_sqlite_init) == ISTLE_OK,
+            "cannot load sqlite");
+    static const char setup[] = "(define d (open-database \"file.db\"))"
+                                "(execute-statement d \"create table t (a unique, b)\")";
+    require(istle_evaluate(context, "sqlite", setup, sizeof setup - 1, NULL) == ISTLE_OK,
+            "cannot create a database");
+    for (size_t i = 0; i < VALUES; i++) {
+        char name[8];
+        snprintf(name, sizeof name, "v%zu", i);
+        require(istle_global_define(context, name, istle_nil(context)) == ISTLE_OK,
+                "cannot define a name");
+    }
+    for (int step = 0; step < 60; step++) {
+        istle_scope scope = istle_scope_open(context);
+        char source[1024];
+        size_t size = sizeof source;
+        size_t length = (size_t)snprintf(
+            source, size, "(let (f (start (function () (%s",
+            database_functions[below(sizeof database_functions / sizeof database_functions[0])]);
+        for (size_t count = below(4); count > 0; count--) {
+            size_t choice = below(4);
+            if (choice == 0) {
+                length += (size_t)snprintf(source + length, size - length, " v%zu", below(VALUES));
+            } else if (choice == 1) {
+                length += write_statement(source + length, size - length);
+            } else {
+                length += (size_t)snprintf(source + length, size - length, " %s",
+                                           database_arguments[below(sizeof database_arguments /
+                                                                    sizeof database_arguments[0])]);
+            }
+        }
+        snprintf(source + length, size - length,
+                 ")))) (let (r (wait f %zu)) (do (cancel f) (if (error? r) (wait f) r))))",
+                 below(8));
+        istle_value result;
+        if (istle_evaluate(context, "sqlite", source, strlen(source), &result) == ISTLE_OK) {
+            char name[8];
+            snprintf(name, sizeof name, "v%zu", below(VALUES));
+            require(istle_global_define(context, name, result) == ISTLE_OK, "cannot define");
+        } else {
+            require(istle_fault_message(context)[0] != '\0', "a fault has no message");
+        }
+        istle_scope_close(context, scope);
+    }
+    istle_context_destroy(context);
+    require(chdir("/") == 0 && remove_tree(directory), "cannot remove the directory");
+}
+
 /* --- The runs --- */
 
 static int compare_names(const void *a, const void *b) {
@@ -2375,7 +2489,8 @@ static void run_seed(uint64_t seed, bool verbose) {
         run_http_response();
         run_urls();
         run_tls();
-        run_system(); /* last, since it leaves the root of the repository */
+        run_system();
+        run_sqlite(); /* last, as run_system, since they leave the root of the repository */
         return;
     }
     if (seed % 4 == 1) {

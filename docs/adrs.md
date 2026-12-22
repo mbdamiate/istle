@@ -1448,6 +1448,38 @@ PCRE2 has more, such as references to earlier parts and conditions about what co
 - A loop that searches many short texts prepares the pattern each time. Searching one long text with `find-all-text` prepares it once.
 - The C part of the plugin is a second small compiler and machine to maintain, which the fuzzer compares with an engine that goes back.
 
+## ADR-060 — SQLite: a thread for each connection, and transactions as functions
+
+**Status:** Accepted
+
+**Context.** Programs kept data in files of their own or in the event store (ADR-040), without queries, indexes or a format that other programs read. SQLite gives them in a library, but its functions block: a statement can take long, and each commit waits for the disk. Fibers share a single thread (ADR-008), and plugins must not block it (ADR-007).
+
+**Decision.** The `sqlite` plugin, always loaded by the `istle` executable, offers `open-database`, `query-database`, `execute-statement` and `run-transaction`, and `close` closes a database.
+
+- **Dependency.** SQLite 3.37 or later, the one of the system, as OpenSSL is (ADR-029). It uses the allocator of the core, unless the program that embeds Istle already started it.
+- **Threads.** Each connection has a thread, which opens the database, runs one statement at a time and closes it. The fiber waits on a pipe meanwhile, and rows come to it in pieces. Fibers that share a connection take turns, in order. A program that wants to read in parallel opens more connections.
+- **Opening.** `(open-database path options)` creates the file unless `:mode` is `:read`, and `:memory` in place of the path gives a database in memory. A path is only a path: the names with a meaning for SQLite, such as `:memory:` in a string, have none here.
+- **Settings.** Foreign keys are enforced, a file that can be written uses the write-ahead log, and a commit returns once it is on the disk. The SQLite of macOS only keeps the order of what it writes, even with `fullfsync`, so the plugin empties the cache of the disk itself after each commit, as ADR-037 does for files.
+- **Statements.** One in each call. Values go as parameters: a vector by position, or a table by name. A count or a name that does not match is a fault. `query-database` gives rows and `execute-statement` the count of those changed, and using one for the other is a fault.
+- **Rows.** A vector of tables, whose keys are strings, as in JSON (ADR-026): names such as `count(*)` cannot be keywords. Two columns with the same name are a fault, since one would be lost.
+- **Types.** NULL, INTEGER, REAL, TEXT and BLOB are `nil`, an integer, a float, a string and a buffer. `true` and `false` go in as 1 and 0, and come out as integers, as SQLite has no booleans. An infinite number, or text that is not UTF-8, is an error.
+- **Transactions.** `(run-transaction database action)` calls the action with a transaction, which takes the place of the database, and commits. If the action gives an error, everything is undone. The transaction takes the right to write from its start, so it never finds later that another program has it. The other fibers wait until it ends. SQL cannot start or end one.
+- **Errors.** `:constraint-failed`, `:database-busy` and `:database-failed`, with the message of SQLite and its extended `:code`. Wrong SQL is an error, not a fault, because it can depend on the tables of the file.
+- **Busy databases.** While another program holds the database, a statement tries for 5 seconds, or for `:busy-limit`.
+- **Cancelling.** It interrupts the statement of the fiber and undoes its transaction. A statement that had already ended stays.
+- **Limits.** Rows spend steps and memory (ADR-055), and reaching a limit stops the statement.
+
+A copy of SQLite in the repository would fix its version, but adds a file of over 250,000 lines to every build with the sanitizers. A pool of threads would let statements of one connection move between them, for no gain, as SQLite runs one at a time. Keeping `begin` and `commit` as statements would let the work of another fiber into a transaction, on the same connection.
+
+**Consequences.**
+
+- `core/` and `include/istle.h` do not change.
+- Using the database, instead of the transaction, inside the action of that transaction waits forever, unless the wait has a limit. So does closing it there. The plugin cannot tell which fiber calls it.
+- The write-ahead log needs two files next to the database while it is open, and does not work over a network.
+- A result is all in memory at once. `limit` in SQL keeps it small.
+- Letting go of a database without closing it, or destroying the context, waits for its thread, which interrupts what it was doing, undoes a transaction left open and closes the file.
+- A program that reads the file of an open database by other means, as with `read-file`, can take away the locks that SQLite has on it, because of how POSIX defines them.
+
 ## Open questions
 
 - [ ] The language's name. Decided: Istle, after a plant fibre (a nod to cooperative fibers); source files use the .ist extension and C symbols the istle_ prefix.

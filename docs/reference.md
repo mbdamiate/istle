@@ -1339,6 +1339,98 @@ false
 - Compare signatures and codes with `same-bytes?` and not with `=`, which takes longer the more bytes are right. It gives `false` at once for different lengths.
 - An algorithm that is not one of the two, or an empty key, is a fault.
 
+## Databases
+
+The `sqlite` plugin adds these functions, for databases of SQLite. ADR-060 in *Istle ADRs* explains their choices.
+
+| Name | Meaning |
+| --- | --- |
+| `open-database` | `(open-database path options)`: opens the database in a file, which it creates if there is none, or a new one in memory if the path is `:memory`. The options are optional |
+| `query-database` | `(query-database database statement parameters)`: runs a statement of SQL that gives rows, and gives a vector of tables. The parameters are optional |
+| `execute-statement` | `(execute-statement database statement parameters)`: runs a statement of SQL that gives no rows, and gives how many it inserted, changed or deleted. The parameters are optional |
+| `run-transaction` | `(run-transaction database action)`: calls the action with a transaction, to use in place of the database, and gives its value. If that is an error, everything the action did is undone |
+
+```lisp
+(define database (try (open-database "people.db")))
+(try (execute-statement database "create table people (name text unique, age integer)"))
+(try (execute-statement database "insert into people values (?, ?), ('Bob', 41)" ["Ana" 30]))
+
+(define names
+  (function (limit)
+    (map
+      (function (row) (get row "name"))
+      (query-database
+        database
+        "select name from people where age < :limit order by name"
+        (table :limit limit)))))
+
+(print (names 100))
+(print (names 35))
+(print (query-database database "select avg(age) as average from people"))
+(print (get (error-data (execute-statement database "insert into people values ('Ana', 1)")) :kind))
+(close database)
+```
+
+```output
+["Ana" "Bob"]
+["Ana"]
+[(table "average" 35.5)]
+:constraint-failed
+```
+
+A transaction keeps everything or nothing:
+
+```lisp
+(define database (open-database :memory))
+(execute-statement database "create table accounts (name text, amount integer)")
+(execute-statement database "insert into accounts values ('Ana', 100), ('Bob', 0)")
+
+(define add
+  (function (transaction name amount)
+    (execute-statement
+      transaction
+      "update accounts set amount = amount + ? where name = ?"
+      [amount name])))
+
+(define move
+  (function (amount)
+    (run-transaction
+      database
+      (function (transaction)
+        (do
+          (try (add transaction "Ana" (- amount)))
+          (try (add transaction "Bob" amount))
+          (let ([row] (query-database transaction "select min(amount) as least from accounts"))
+            (if (< (get row "least") 0) (error :no-funds "too much") :moved)))))))
+
+(print (move 70))
+(print (move 70))
+(print (query-database database "select max(amount) as most from accounts"))
+```
+
+```output
+:moved
+(error :no-funds "too much")
+[(table "most" 70)]
+```
+
+- **Values.** `nil`, integers, floats, strings and buffers are NULL, INTEGER, REAL, TEXT and BLOB. `true` and `false` go in as 1 and 0, and come out as integers. Any other value is a fault.
+- **Parameters.** A list or a vector fills in each `?`, in order, and a table fills in the names, such as `:limit`, with keywords or strings as keys. Give values this way, never joined into the statement: a text from outside could change what the statement does. A value that is missing or left over is a fault.
+- **Rows.** The keys of each table are the names of the columns, as strings. Name computed columns with `as`. Two columns with the same name are a fault. All the rows come at once, so use `limit` for a large table.
+- **Statements.** One in each call. A statement that gives rows, such as `insert ... returning`, is for `query-database`, and any other for `execute-statement`; the wrong function is a fault.
+- **Transactions.** They start and end only with `run-transaction`, and `begin` in a statement is a fault. Other fibers that use the database wait until the transaction ends. Inside the action, use the transaction and not the database, which would wait forever. A transaction inside another is a fault, but `savepoint` works.
+- **Errors.** The kinds are `:constraint-failed`, `:database-busy`, when another program holds the database for too long, and `:database-failed` for everything else, wrong SQL and a file that is not a database included. The message is the one of SQLite, and the context has its `:code`.
+- **Fibers.** The others go on while a statement runs. Statements of one database run one at a time, in order; to read in parallel, open it more than once. Cancelling a fiber interrupts its statement and undoes its transaction.
+- **On disk.** What `execute-statement` or `run-transaction` changed survives a loss of power once it returns. While a database is open, there are two more files next to it, whose names end in `-wal` and `-shm`. It should not be on a network drive, nor be read with `read-file` while it is open. Foreign keys are enforced.
+- **Closing.** `close` waits for the statements and the transactions that came before it. A database that nothing refers to is closed too.
+
+The options are a table:
+
+| Option | Meaning | Without it |
+| --- | --- | --- |
+| `:mode` | `:read` only reads, and gives an error if there is no file; `:write` also writes | `:write` |
+| `:busy-limit` | How long to wait while another program holds the database, in milliseconds | 5,000 |
+
 ## HTTP
 
 The `http` plugin adds these functions, written in Istle over `networking` and `text`. ADR-028 in *Istle ADRs* explains their choices.

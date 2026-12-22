@@ -25,6 +25,7 @@ istle_init istle_http_init;
 istle_init istle_system_init;
 istle_init istle_randomness_init;
 istle_init istle_standard_streams_init;
+istle_init istle_sqlite_init;
 
 /* Those that only calculate, in an order that they can be loaded in. */
 static istle_init *const pure[] = {istle_text_init, istle_prelude_init, istle_sequences_init,
@@ -413,15 +414,15 @@ static void find_name(istle_context *context, const istle_name *name, void *data
  */
 static void test_sandbox(void) {
     static istle_init *const reaching[] = {
-        istle_event_loop_init,       istle_clock_init,       istle_files_init,
-        istle_networking_init,       istle_system_init,      istle_randomness_init,
-        istle_standard_streams_init, istle_cryptography_init};
+        istle_event_loop_init,       istle_clock_init,        istle_files_init,
+        istle_networking_init,       istle_system_init,       istle_randomness_init,
+        istle_standard_streams_init, istle_cryptography_init, istle_sqlite_init};
     static const char *const missing[] = {
         "(read-file \"/etc/hosts\")", "(connect \"localhost\" 80)",
         "(run-process [\"ls\"])",     "(current-time)",
         "(random-buffer 8)",          "(environment-variable \"HOME\")",
         "(print standard-output)",    "(sleep 1)",
-        "(hash-password \"x\")",
+        "(hash-password \"x\")",      "(open-database :memory)",
     };
     istle_context *sandbox = create();
     struct names inside = {NULL, 0};

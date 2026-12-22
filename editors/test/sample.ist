@@ -1,0 +1,32 @@
+; Each kind of token, for the colors of the editors: "strings" and 12 in a comment have none.
+(use "greetings" greet) ; a comment after code
+(export area sum-to)
+
+(define area
+  "The area of a rectangle.
+  It has \"two\" sides; no comment here, nor (define this)."
+  (function (width height) (* width height)))
+
+(define twice (macro (form) (template (do (unquote form) (unquote form)))))
+(define all
+  (macro ((rest forms)) (template (list (unquote-splicing forms)))))
+
+(define sum-to
+  (function (n)
+    (loop (i 1 total 0)
+      (if (> i n) total (again (+ i 1) (+ total i))))))
+
+(define numbers [0 -7 1.5 -0.5 1e3 1.5e-3])
+(define constants [nil true false :nil :keyword :a-b?])
+(define nothing? (function (value) (or (= value nil) (and value false))))
+
+; Names that hold a name with a color, or a number, have none.
+(let (nil-value 1 define-all 2 is-true 3 x1 4 café 5 a<b!%&_ 6)
+  (list nil-value define-all is-true x1 café a<b!%&_ - + -a if? when-ready))
+
+; A special form has its color only at the start of a list, quoted or not.
+(quote (if let match))
+(match (try (area 2 3))
+  6 (when true (print "tab\t, line\n, return\r, backslash\\"))
+  other (unless false (assert (= other 6))))
+(print (documentation area) "" "é;(" [(quote x)])

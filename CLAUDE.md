@@ -15,7 +15,7 @@ Scope rule: keep it as small as possible and ship something runnable early. The 
 | `docs/reference.md` (*Istle Reference*) | The rules of names (ADR-002), then every special form and built-in function. Its examples run in `make test`. |
 | `docs/tutorial.md` (*Istle Tutorial*) | Teaches the core of the language and how to think in functions, chapter by chapter. Its examples run in `make test`. |
 | `docs/event-store.md` (*Istle Event Store*) | How to use the event store of `projects/event-store/`. Its examples run in `make test`. |
-| `docs/language-server.md` (*Istle Language Server*) | How to run the language server of `projects/language-server/` and set up editors for it. |
+| `docs/language-server.md` (*Istle Language Server*) | How to set up editors for Istle: the colors of `editors/` and the language server of `projects/language-server/`. |
 | `docs/benchmarks.md` (*Istle Benchmarks*) | Results of `make bench`, where the time goes, and what they mean for ADR-016. |
 | `docs/ideas.md` (*Istle Ideas*) | Ideas for later that no phase holds yet: what each solves, and what it depends on. |
 | `GLOSSARY.md` | Language and runtime terms (fiber, stream, pin, opaque value). No implementation details. |
@@ -52,6 +52,7 @@ File names: convention files at the root in capitals (`README.md`, `CLAUDE.md`, 
 - `make stress` and `make fuzz`: large loads, and random code for a minute. Run both before the pull request of a phase that changes `core/` or an I/O plugin.
 - `make coverage`: show which lines the tests never reach.
 - `make tidy`: static analysis with clang-tidy. Run it before the pull request of a phase that changes C code.
+- `make editors-test`: test the colors and the indentation of `editors/` with the editors themselves. Run it before the pull request of a phase that changes `editors/` or the syntax.
 - `make bench`: time the benchmarks in `tests/bench/`, as *Istle Benchmarks* describes.
 - `make format-check`: check formatting, of C with clang-format and of Istle with `istle format`. `make format` applies it.
 - `make ci-linux-arm64`, `make ci-linux-x86_64`, `make ci-macos-arm64`, `make ci-macos-x86_64`: CI on the commit at `HEAD`, for the system and architecture in the name; Linux runs in the container of `ci/Dockerfile`. `make ci-logs` and `ci/logs.sh` read their logs in `build/ci/`.
@@ -79,7 +80,7 @@ The build tool and flags are recorded in *Istle Tech Stack*; change them there f
 ## Code conventions
 
 - C11, no dependencies in `core/` beyond the C standard library. Compile with `-std=c11 -Wall -Wextra -Wpedantic -Werror`.
-- Layout: `core/` (runtime), `include/istle.h` (public API), `plugins/<name>/` (one folder per plugin), `cli/` (the `istle` executable), `projects/<name>/` (programs and modules written in Istle, outside the executable), `tests/`.
+- Layout: `core/` (runtime), `include/istle.h` (public API), `plugins/<name>/` (one folder per plugin), `cli/` (the `istle` executable), `projects/<name>/` (programs and modules written in Istle, outside the executable), `editors/<name>/` (colors and indentation for each editor), `tests/`.
 - Public symbols carry the `istle_` prefix; everything else in `core/` is `static` or declared in internal headers under `core/`.
 - Plugin API (ADR-010): values are opaque handles; plugins never see internal structs. Each plugin exports one init function that registers its functions and types, and declares the ABI version it was built for. Plugins never touch reference counts: values live until the plugin call returns, and a value kept beyond the call is pinned and later unpinned explicitly.
 - No abbreviations in C names: `length`, `context`, `result`, never `len`, `ctx`, `res`. The exceptions are loop counters (`i`, `j`), the two sides of an operation (`a`, `b`), `argc` and `argv`, and names that come from C, the operating system or a library.

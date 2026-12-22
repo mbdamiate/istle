@@ -1,0 +1,92 @@
+" Indentation of Istle as istle format does it, in Vim and Neovim.
+if exists("b:did_indent")
+  finish
+endif
+let b:did_indent = 1
+
+setlocal nolisp autoindent
+setlocal indentexpr=IstleIndent(v:lnum)
+setlocal indentkeys=!^F,o,O
+
+let b:undo_indent = "setlocal lisp< autoindent< indentexpr< indentkeys<"
+
+if exists("*IstleIndent")
+  finish
+endif
+
+let s:cpo_save = &cpo
+set cpo&vim
+
+" The names after which istle format indents a body, as cli/layout.c lists them.
+let s:body = '^\%(define\|function\|macro\|let\|loop\|if\|match\|when\|unless\|use\|export\|test'
+      \ . '\|test-fault\|with-.*\)$'
+
+" The lists and vectors still open where the row starts, from the outermost to the innermost, or a
+" single -1 when it starts inside a string. Each one has the row and the column where it opens, both
+" from 1, and where the list that is its first element, if it is one, closes. It reads the text and
+" not its colors, which Vim is slow to give backwards, from the last line that starts with a
+" parenthesis: the code above the row is taken to have its layout already.
+function! s:Open(row) abort
+  let l:open = []
+  let l:string = 0
+  let l:current = max([search('^(', 'bnW'), 1])
+  while l:current < a:row
+    let l:text = getline(l:current)
+    let l:at = 0
+    while 1
+      let [l:token, l:start, l:at] = matchstrpos(l:text, l:string ? '\\.\|"' : '[][()";]', l:at)
+      if l:start < 0 || l:token ==# ';'
+        break
+      elseif l:token ==# '"'
+        let l:string = !l:string
+      elseif l:token ==# '(' || l:token ==# '['
+        call add(l:open, {'row': l:current, 'column': l:start + 1, 'first': [0, 0]})
+      elseif !l:string && !empty(l:open)
+        let l:closed = remove(l:open, -1)
+        if !empty(l:open) && l:open[-1].row == l:closed.row
+              \ && l:open[-1].column + 1 == l:closed.column
+          let l:open[-1].first = [l:current, l:start + 1]
+        endif
+      endif
+    endwhile
+    let l:current += 1
+  endwhile
+  return l:string ? [-1] : l:open
+endfunction
+
+function! IstleIndent(row) abort
+  call cursor(a:row, 1)
+  let l:open = s:Open(a:row)
+  if empty(l:open)
+    return 0
+  elseif l:open[-1] is -1
+    return -1
+  endif
+  let l:around = l:open[-1]
+  let l:text = getline(l:around.row)
+  let l:inside = virtcol([l:around.row, l:around.column])
+  let l:rest = l:text[l:around.column :]
+  " A vector, the parameters of a function, the names of a let or a loop, or a list of fixed values.
+  if l:text[l:around.column - 1] ==# '[' || l:rest =~# '^\s*\%($\|[]:";)[]\|-\=\d\)'
+        \ || strpart(l:text, 0, l:around.column - 1) =~# '(\%(function\|macro\|let\|loop\)\s\+$'
+    return l:inside
+  endif
+  if l:rest[0] ==# '('
+    if l:around.first[0] != l:around.row
+      return l:inside + 1
+    endif
+    let l:name = ''
+    let l:end = l:around.first[1]
+  else
+    let l:name = matchstr(l:rest, '^[^[:blank:]()\[\]";]*')
+    let l:end = l:around.column + strlen(l:name)
+  endif
+  let l:argument = matchend(l:text, '^\s*', l:end)
+  if l:name =~# s:body || l:argument >= strlen(l:text) || l:text[l:argument] ==# ';'
+    return l:inside + 1
+  endif
+  return virtcol([l:around.row, l:argument + 1]) - 1
+endfunction
+
+let &cpo = s:cpo_save
+unlet s:cpo_save

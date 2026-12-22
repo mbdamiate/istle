@@ -14,7 +14,7 @@ TEST_SRCS := $(wildcard tests/*_test.c)
 FORMAT_SRCS := $(wildcard core/*.[ch] include/*.h plugins/*/*.[ch] cli/*.[ch] tests/*.[ch] tests/bench/*.c)
 # All the code in Istle, but for the two files that test what cannot be read.
 FORMAT_ISTLE_SRCS := $(filter-out tests/lang/fault-syntax.ist tests/lang/fault-read-depth.ist, \
-	$(shell find plugins projects tests -name '*.ist'))
+	$(shell find plugins projects tests editors/test -name '*.ist'))
 
 CORE_OBJS := $(CORE_SRCS:%.c=$(BUILD)/obj/%.o)
 PLUGIN_OBJS := $(PLUGIN_SRCS:%.c=$(BUILD)/obj/%.o)
@@ -73,8 +73,9 @@ endif
 FUZZ_SECONDS ?= 60
 FUZZ_SEED ?= 1
 
-.PHONY: all test stress fuzz bench tidy coverage format format-check check-clang-format \
-	check-clang-tidy ci-macos-arm64 ci-macos-x86_64 ci-linux-arm64 ci-linux-x86_64 ci-logs ci-runner
+.PHONY: all test editors-test stress fuzz bench tidy coverage format format-check \
+	check-clang-format check-clang-tidy ci-macos-arm64 ci-macos-x86_64 ci-linux-arm64 ci-linux-x86_64 \
+	ci-logs ci-runner
 .SECONDARY:
 
 all: $(TARGETS)
@@ -137,6 +138,10 @@ TEST_JOBS ?= 1
 
 test: $(TEST_BINS) $(BUILD)/test/istle
 	@sh tests/run.sh $(TEST_JOBS) $(BUILD)/test/runs $(BUILD)/test/istle $(TEST_BINS)
+
+# The colors and the indentation of the files in editors/, with the editors themselves. Not in CI.
+editors-test:
+	@sh editors/test/run.sh $(BUILD)/editors-test $(FORMAT_ISTLE_SRCS)
 
 $(BUILD)/test/stress: $(BUILD)/test/obj/tests/stress.o $(TEST_LIB_OBJS)
 	$(CC) $(SANITIZE) $(LDFLAGS) -pthread $^ $(LIBS) -o $@

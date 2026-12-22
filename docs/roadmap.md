@@ -60,6 +60,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P47 Nested data and tables | P46, ADR-052 | **Done (2026-12-21)** |
 | P48 Formatter | P47, ADR-053 | **Done (2026-12-21)** |
 | P49 Linter | P48, ADR-054 | **Done (2026-12-21)** |
+| P50 Syntax highlighting | P49 | **Done (2026-12-22)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -1031,28 +1032,28 @@ Eighteen of the 125 files changed, in about 130 of their 5,900 lines of code. Th
 
 The linter found 19 names in the 17 files of the projects and the plugins: a function and a name of a `use` that were left behind, and 17 names of a `let` kept only for the effect of their value, which now start with `unused-`. No warning was wrong. In nine rounds that alternated the versions, every median is within 1.3% of the one before. The values dropped give a warning in every body, that of a `function`, a `let` or a `loop` as well as a `do`, since they are the same defect.
 
-## Draft phases
-
 ## P50 Syntax highlighting
 
 **Goal:** code in Istle with colors in the editors that people use.
 
 **Scope:**
 
-- `editors/vscode/`: an extension with a TextMate grammar, which also starts the language server.
-- `editors/vim/`: a syntax file for Vim and Neovim.
-- `editors/tree-sitter/`: a grammar and its highlight queries, for Helix and Zed.
+- `editors/vscode/`: an extension with a TextMate grammar, in plain JavaScript, which also starts the language server when `istle.languageServer` says where it is.
+- `editors/vim/`: colors and indentation for Vim and Neovim, which take `.ist` for a style of MakeIndex without it.
+- `editors/tree-sitter/`: a grammar with its queries for colors and indentation, for Helix. The parser that it generates is committed, so using it needs no `tree-sitter` command.
 - `editors/emacs/`: a major mode.
-- Each one colors comments, strings, numbers, keywords, constants, special forms and the name that a `define` gives, and has basic indentation and matching of parentheses.
-- *Istle Language Server* says how to install each one, and *Istle Tech Stack* records the `tree-sitter` command.
+- Each one colors comments, strings and their escapes, numbers, keywords, constants, special forms, the macros of the prelude and the name that a `define` gives, and has indentation and matching of parentheses.
+- A special form or a macro has its color only right after an opening parenthesis, inside `quote` too.
+- `make test` compares the names in each grammar with those of the core and the prelude, and `make editors-test`, which CI does not run, tests the colors and the indentation with the editors themselves.
+- *Istle Language Server* says how to install each one, and *Istle Tech Stack* records the tools.
 - `core/` and `include/istle.h` do not change, and the ABI stays at 3.
-- Left out: colors by meaning from the language server (*More from the language server* in *Istle Ideas*), and publishing in the stores of the editors.
+- Left out: Zed (*Colors in Zed* in *Istle Ideas*), colors by meaning from the language server (*More from the language server* there), and publishing in the stores of the editors.
 
 **Done when:**
 
 - A sample file with each kind of token has the expected colors in each grammar.
 - The Tree-sitter grammar reads all the code in Istle of the project without an error.
-- `make test` fails when a grammar lacks a special form.
+- `make test` fails when a grammar lacks a special form or a macro of the prelude.
 - Each one was tried in its editor, with the language server working in VS Code.
 
-The `tree-sitter` command only generates and tests the grammar. The parser that it generates is committed, so building Istle does not need it.
+One list of expected colors, `editors/test/sample.expected`, fits the four grammars. Vim, Neovim and Emacs indent the 6,000 lines of the project exactly as `istle format` lays them out. The indentation for Lisp that Vim has moved a fifth of them, so `editors/vim/` has its own. The language server was tried in VSCodium, the free build of VS Code, with diagnostics, hover, definitions and formatting, and in Neovim, Helix and Emacs with diagnostics; Vim has no client of its own.

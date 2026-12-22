@@ -16,6 +16,7 @@ You need a C11 compiler, GNU Make, OpenSSL 3.0 or later (`apt install libssl-dev
 | `make test` | Builds with AddressSanitizer and UndefinedBehaviorSanitizer and runs all tests. |
 | `make stress` | Runs large loads, with the same sanitizers. |
 | `make fuzz` | Runs random code for a minute, with the same sanitizers. |
+| `make editors-test` | Tests the colors in `editors/`. Needs the editors, as *Istle Tech Stack* says. |
 | `make coverage` | Shows how much of the code the tests reach. Needs clang. |
 | `make format-check` | Checks formatting, with clang-format and `istle format`. |
 | `make format` | Applies the formatting. |
@@ -144,7 +145,7 @@ To learn Istle:
 - [Istle Tutorial](docs/tutorial.md): learn the core of the language and how to think in functions, chapter by chapter
 - [Istle Reference](docs/reference.md): every special form and built-in function
 - [Istle Event Store](docs/event-store.md): a database of events written in Istle, as a module
-- [Istle Language Server](docs/language-server.md): diagnostics of `.ist` files in editors, from a server written in Istle
+- [Istle Language Server](docs/language-server.md): colors and diagnostics of `.ist` files in editors, the second from a server written in Istle
 - [Glossary](GLOSSARY.md): language and runtime terms
 
 To develop Istle:

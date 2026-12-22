@@ -60,8 +60,10 @@ endif
 # zstd, for the compression plugin: its static library, found in the same way. A static one adds
 # almost nothing to every start, and is the only one meant for the functions that take an allocator (ADR-064).
 ifeq ($(origin ZSTD_LIBS),undefined)
+# The directory that pkg-config gives is wrong on Ubuntu 24.04, where the compiler knows the right one.
 ZSTD_LIBS := $(if $(shell pkg-config --atleast-version=1.4.0 libzstd 2>/dev/null && echo yes),\
-	$(wildcard $(shell pkg-config --variable=libdir libzstd)/libzstd.a))
+	$(firstword $(wildcard $(shell pkg-config --variable=libdir libzstd)/libzstd.a \
+	$(shell $(CC) -print-file-name=libzstd.a))))
 ifneq ($(strip $(ZSTD_LIBS)),)
 ZSTD_CFLAGS := $(shell pkg-config --cflags libzstd)
 else

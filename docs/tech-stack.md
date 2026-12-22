@@ -77,7 +77,7 @@ The `compression` plugin uses [zlib](https://zlib.net) for gzip and [zstd](https
 - **Versions:** zlib 1.2.11 or later, and zstd 1.4.0 or later. In December 2026, macOS has zlib 1.2.12 and Homebrew has zstd 1.6; CI uses those of Ubuntu 24.04.
 - **License:** that of zlib, and BSD 3-Clause for zstd, which also offers the GPL 2.
 - **Installing:** `apt install zlib1g-dev libzstd-dev` on Debian and Ubuntu, and `brew install zstd` on macOS, which has zlib. `make test` also needs the commands `gzip` and `zstd`; the second is in the package `zstd` of Debian and Ubuntu.
-- **Static zstd:** `make` links `libzstd.a`, which it finds with `pkg-config libzstd`, or else in Homebrew, and stops with a message when there is none. The functions that take an allocator are declared under `ZSTD_STATIC_LINKING_ONLY`, since their dynamic versions may change, and a dynamic library makes every start slower. `ZSTD_LIBS=-lzstd` links the dynamic one anyway.
+- **Static zstd:** `make` links `libzstd.a`, which it finds with `pkg-config libzstd` and the compiler, since the first gives the wrong directory on Ubuntu 24.04, or else in Homebrew, and stops with a message when there is none. The functions that take an allocator are declared under `ZSTD_STATIC_LINKING_ONLY`, since their dynamic versions may change, and a dynamic library makes every start slower. `ZSTD_LIBS=-lzstd` links the dynamic one anyway.
 - **Memory:** both use the allocator of the core, which first asks the limit of memory of the context (ADR-055).
 
 ## Plugins written in Istle

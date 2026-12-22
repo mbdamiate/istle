@@ -228,7 +228,7 @@
   (assert (= (get (first (handle start-state (table :method "exit"))) :exit) 1)))
 
 (test "answers what it does not know only when it is a request"
-  (assert (= (get (get (get (written-of (handle start-state (table :id 2 :method "textDocument/formatting"))) 0) :error) :code)
+  (assert (= (get (get (get (written-of (handle start-state (table :id 2 :method "textDocument/references"))) 0) :error) :code)
              -32601))
   (assert (= (written-of (handle start-state (table :method "$/cancelRequest"))) [])))
 
@@ -275,6 +275,7 @@
         capabilities (get-in written [0 :result :capabilities]))
     (assert (= (get capabilities :definitionProvider) true))
     (assert (= (get capabilities :hoverProvider) true))
+    (assert (= (get capabilities :documentFormattingProvider) true))
     (assert (= (get capabilities :completionProvider) (table)))))
 
 (test "goes to the definition of a name inside a function, and of a global"
@@ -336,6 +337,17 @@
                                    "sleep" "slice" "sort" "sort-by" "split" "standard-error" "standard-input"
                                    "standard-output" "start" "start-process" "stop-process" "string"
                                    "sum"]))))
+
+(test "formats a document with one edit for all of it"
+  (let (format (function (text) (ask (opened text) "textDocument/formatting" 0 0)))
+    (assert (= (format "(define a\n1)\n(print   a \"é😀\")")
+               [(table :range (table :start (table :line 0 :character 0) :end (table :line 2 :character 17))
+                       :newText "(define a\n  1)\n(print a \"é😀\")\n")]))
+    (assert (= (get-in (format "(f  1)\n") [0 :range :end]) (table :line 1 :character 0)))
+    ; Nothing to change, and nothing that can be read.
+    (assert (= (format "(print 1)\n") []))
+    (assert (= (format "") []))
+    (assert (= (format "(print 1") nil))))
 
 (test "keeps the names of the last text that could be read"
   (let (state (opened "(define greet (function () 1))\n(greet)")

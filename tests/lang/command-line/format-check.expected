@@ -1,0 +1,5 @@
+cannot read does-not-exist.ist: No such file or directory
+messy.ist
+open.ist:2:3: list is never closed
+4 files, 1 to format, 2 problems
+exit status 1

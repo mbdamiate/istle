@@ -122,6 +122,9 @@ $(foreach plugin,prelude sequences http dates randomness clock repl,$(eval $(cal
 $(BUILD)/test/%_test: $(BUILD)/test/obj/tests/%_test.o $(TEST_LIB_OBJS)
 	$(CC) $(SANITIZE) $(LDFLAGS) -pthread $^ $(LIBS) -o $@
 
+# The layout of istle format is in cli/, not in the core.
+$(BUILD)/test/layout_test $(BUILD)/test/fuzz_test: $(BUILD)/test/obj/cli/layout.o
+
 $(BUILD)/test/istle: $(TEST_CLI_OBJS) $(TEST_LIB_OBJS)
 	$(CC) $(SANITIZE) $(LDFLAGS) -pthread $^ $(LIBS) -o $@
 

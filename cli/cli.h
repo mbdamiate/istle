@@ -35,4 +35,13 @@ istle_status cli_check_source_init(istle_context *context);
 /* istle check: checks these files without running them (ADR-047), and returns the exit status. */
 int cli_run_check(size_t count, char **paths);
 
+/* Registers format-source, which gives a source in the layout of istle format (ADR-053). */
+istle_status cli_format_source_init(istle_context *context);
+
+/*
+ * istle format: writes these files in the layout, or only says which ones are not in it yet
+ * (ADR-053), and returns the exit status.
+ */
+int cli_run_format(bool only_check, size_t count, char **paths);
+
 #endif

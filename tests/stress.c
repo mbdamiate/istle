@@ -37,6 +37,7 @@ istle_init istle_websockets_init;
 istle_init istle_tls_init;
 istle_init istle_system_init;
 istle_init istle_sqlite_init;
+istle_init istle_compression_init;
 
 /* --- Helpers --- */
 
@@ -58,7 +59,8 @@ static istle_context *start(void) {
           istle_plugin_load(context, istle_websockets_init) == ISTLE_OK &&
           istle_plugin_load(context, istle_tls_init) == ISTLE_OK &&
           istle_plugin_load(context, istle_system_init) == ISTLE_OK &&
-          istle_plugin_load(context, istle_sqlite_init) == ISTLE_OK);
+          istle_plugin_load(context, istle_sqlite_init) == ISTLE_OK &&
+          istle_plugin_load(context, istle_compression_init) == ISTLE_OK);
     return context;
 }
 
@@ -1196,6 +1198,43 @@ static void test_databases(void) {
     CHECK(unlink("file.db") == 0);
 }
 
+/*
+ * 70 MiB go into a compressed file, from one format to the other and back, with a limit of 16 MiB
+ * for the values.
+ */
+static void test_compression(void) {
+    int before = count_descriptors();
+    istle_context *context = start();
+    CHECK(istle_limit_set(context, ISTLE_LIMIT_MEMORY, 16 * 1024 * 1024) == ISTLE_OK);
+    CHECK(gives(context,
+                "(define piece (reduce (function (all i) (buffer all (digest :sha-512 (text-of i))"
+                "  \"some text that repeats\")) (buffer) (range 0 700)))"
+                "(define pump (function (from to) (let (bytes (try (read from)))"
+                "  (if (= bytes nil) (close to) (do (try (write-all to bytes)) (pump from to))))))"
+                "(define pack (function (format count) (let (file (open-file \"packed\" :write)"
+                "    writer (compressed-writer file format))"
+                "  (do (loop (left count) (when (> left 0) (do (try (write-all writer piece))"
+                "        (again (- left 1)))))"
+                "    (try (close writer))))))"
+                "(define count-bytes (function (format)"
+                "  (let (reader (compressed-reader (open-file \"packed\") format))"
+                "    (loop (count 0) (let (bytes (try (read reader)))"
+                "      (if (= bytes nil) (do (close reader) count)"
+                "        (again (+ count (length bytes)))))))))"
+                "(define repack (function (from to)"
+                "  (do (pump (compressed-reader (open-file \"packed\") from)"
+                "        (compressed-writer (open-file \"again\" :write) to))"
+                "    (rename-file \"again\" \"packed\"))))"
+                "(define all (function (count)"
+                "  (do (pack :gzip count) (repack :gzip :zstd) (repack :zstd :gzip)"
+                "    (= (count-bytes :gzip) (* count (length piece))))))"
+                "(all 1200)",
+                "true"));
+    istle_context_destroy(context);
+    CHECK(count_descriptors() == before);
+    CHECK(unlink("packed") == 0);
+}
+
 #define RUN_SHOWING_TIME(test)                                                                     \
     do {                                                                                           \
         time_t before = time(NULL);                                                                \
@@ -1249,6 +1288,7 @@ int main(void) {
     RUN_SHOWING_TIME(test_processes);
     RUN_SHOWING_TIME(test_durable_log);
     RUN_SHOWING_TIME(test_databases);
+    RUN_SHOWING_TIME(test_compression);
     CHECK(rmdir(directory) == 0); /* each test leaves it empty */
     return test_report("stress");
 }

@@ -57,12 +57,34 @@ OPENSSL_CFLAGS and OPENSSL_LIBS to make)
 endif
 endif
 endif
+# zstd, for the compression plugin: its static library, found in the same way. A static one adds
+# almost nothing to every start, and is the only one meant for the functions that take an allocator (ADR-064).
+ifeq ($(origin ZSTD_LIBS),undefined)
+# The directory that pkg-config gives is wrong on Ubuntu 24.04, where the compiler knows the right one.
+ZSTD_LIBS := $(if $(shell pkg-config --atleast-version=1.4.0 libzstd 2>/dev/null && echo yes),\
+	$(firstword $(wildcard $(shell pkg-config --variable=libdir libzstd)/libzstd.a \
+	$(shell $(CC) -print-file-name=libzstd.a))))
+ifneq ($(strip $(ZSTD_LIBS)),)
+ZSTD_CFLAGS := $(shell pkg-config --cflags libzstd)
+else
+ZSTD_PREFIX := $(shell brew --prefix zstd 2>/dev/null)
+ZSTD_LIBS := $(wildcard $(ZSTD_PREFIX)/lib/libzstd.a)
+ZSTD_CFLAGS := -I$(ZSTD_PREFIX)/include
+ifeq ($(ZSTD_LIBS),)
+$(error The static library of zstd 1.4.0 or later not found: install libzstd-dev or brew install \
+zstd, or give ZSTD_CFLAGS and ZSTD_LIBS to make)
+endif
+endif
+endif
 endif
 # SQLite, for the sqlite plugin: the one of the system, unless the command line gives another.
 SQLITE_CFLAGS ?=
 SQLITE_LIBS ?= -lsqlite3
+# zlib, for the compression plugin: the same.
+ZLIB_CFLAGS ?=
+ZLIB_LIBS ?= -lz
 
-LIBS := $(OPENSSL_LIBS) $(SQLITE_LIBS) -lm
+LIBS := $(OPENSSL_LIBS) $(SQLITE_LIBS) $(ZSTD_LIBS) $(ZLIB_LIBS) -lm
 
 # Each output exists only once its sources do.
 TARGETS :=
@@ -119,6 +141,8 @@ $(BUILD)/obj/plugins/websockets/%.o $(BUILD)/test/obj/plugins/websockets/%.o: \
 	ISTLE_CFLAGS += $(OPENSSL_CFLAGS)
 
 $(BUILD)/obj/plugins/sqlite/%.o $(BUILD)/test/obj/plugins/sqlite/%.o: ISTLE_CFLAGS += $(SQLITE_CFLAGS)
+$(BUILD)/obj/plugins/compression/%.o $(BUILD)/test/obj/plugins/compression/%.o: \
+	ISTLE_CFLAGS += $(ZSTD_CFLAGS) $(ZLIB_CFLAGS)
 
 # These plugins are written in Istle, some with a part in C, and go into the binary as lists of bytes.
 # A file in C has underscores where the name of its plugin has hyphens.
@@ -200,7 +224,8 @@ TIDY_SRCS := $(CORE_SRCS) $(PLUGIN_SRCS) $(CLI_SRCS)
 TIDY_STAMPS := $(TIDY_SRCS:%.c=$(BUILD)/tidy/%.stamp)
 TIDY_SYSROOT := $(shell xcrun --show-sdk-path 2>/dev/null)
 TIDY_FLAGS := -std=c11 -DCORE_ORACLE -Iinclude -Icore -I$(BUILD)/generated \
-	$(patsubst -I%,-isystem %,$(OPENSSL_CFLAGS) $(SQLITE_CFLAGS)) $(if $(TIDY_SYSROOT),-isysroot $(TIDY_SYSROOT))
+	$(patsubst -I%,-isystem %,$(OPENSSL_CFLAGS) $(SQLITE_CFLAGS) $(ZSTD_CFLAGS) $(ZLIB_CFLAGS)) \
+	$(if $(TIDY_SYSROOT),-isysroot $(TIDY_SYSROOT))
 
 tidy: $(TIDY_STAMPS)
 

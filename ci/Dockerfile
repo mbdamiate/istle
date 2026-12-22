@@ -5,7 +5,8 @@ FROM docker.io/library/ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        build-essential clang libclang-rt-18-dev libssl-dev libsqlite3-dev pkg-config git ca-certificates pipx \
+        build-essential clang libclang-rt-18-dev libssl-dev libsqlite3-dev zlib1g-dev libzstd-dev zstd \
+        pkg-config git ca-certificates pipx \
     && rm -rf /var/lib/apt/lists/*
 
 ENV PIPX_HOME=/opt/pipx PIPX_BIN_DIR=/usr/local/bin

@@ -157,9 +157,12 @@ static void wait_for_threads(void) {
     pthread_mutex_unlock(&mutex);
 }
 
-/* What is registered last runs first, so OpenSSL has to have started. */
+/*
+ * What is registered last runs first, so OpenSSL has to have started. It does nothing when no
+ * option is given, and then its end would come before the wait.
+ */
 static void register_wait(void) {
-    OPENSSL_init_crypto(0, NULL);
+    OPENSSL_init_crypto(OPENSSL_INIT_LOAD_CRYPTO_STRINGS, NULL);
     atexit(wait_for_threads);
 }
 

@@ -1,0 +1,24 @@
+gzip ["-c"] 0
+gzip ["-d" "-c"] 0
+:gzip read by the command true
+:gzip written by the command true
+gzip ["-d" "-c"] 0
+:gzip one after the other true true
+zstd ["-c"] 0
+zstd ["-d" "-c"] 0
+:zstd read by the command true
+:zstd written by the command true
+zstd ["-d" "-c"] 0
+:zstd one after the other true true
+-- streams over the streams of a command
+:gzip true nil
+:gzip true nil nil
+:zstd true nil
+:zstd true nil nil
+-- what is wrong
+(error :invalid-compressed-data "cannot decompress gzip: incorrect header check" (table :format :gzip))
+(error :invalid-compressed-data "cannot decompress gzip: it ends too early" (table :format :gzip))
+(error :decompressed-too-large "the decompressed data has more than 1000 bytes" (table :size-limit 1000))
+(error :invalid-compressed-data "cannot decompress zstd: Unknown frame descriptor" (table :format :zstd))
+(error :invalid-compressed-data "cannot decompress zstd: it ends too early" (table :format :zstd))
+(error :decompressed-too-large "the decompressed data has more than 1000 bytes" (table :size-limit 1000))

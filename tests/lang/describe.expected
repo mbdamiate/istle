@@ -1,0 +1,34 @@
+(area width height)
+The area of a rectangle.
+
+Both sides are *numbers*.
+nil
+(greet)
+It has no documentation.
+first-of
+It has no documentation.
+(together separator (rest pieces))
+It has no documentation.
+sides
+How many sides a rectangle has.
+(later form)
+Gives the form.
+`(if condition then else)`: chooses between two expressions. Only `false` and `nil` count as false. The last one is optional.
+`(first sequence)`: the first element of a list or a vector, or `nil` if it is empty.
+(map fn sequence)
+A new sequence with what the function gives for each element. Stops at the first error, and
+gives it.
+(when condition (rest body))
+Evaluates the body if the condition is true, and otherwise gives `nil`.
+(describe name)
+Writes how a name is called and its documentation.
+standard-output
+The stream that the process writes its output to.
+map
+Not the one of everybody.
+true
+anything
+It has no documentation.
+["in macro describe: undefined name: missing" "in macro describe: documentation: x is a local name, which has none"]
+describe.ist:40:1: in macro describe: undefined name: missing
+exit status 1

@@ -163,9 +163,9 @@ istle_context *cli_create_context(istle_init *last_plugin, istle_status *status)
     return context;
 }
 
-/* Evaluates the source and, if it is a program, waits for the fibers that it started. */
-static int run(const char *name, const char *source, size_t length, bool is_program,
-               size_t argument_count, char **arguments) {
+/* Evaluates the source of a program and waits for the fibers that it started. */
+static int run(const char *name, const char *source, size_t length, size_t argument_count,
+               char **arguments) {
     istle_status status;
     istle_context *context = cli_create_context(cli_command_line_init, &status);
     if (context == NULL) {
@@ -174,7 +174,7 @@ static int run(const char *name, const char *source, size_t length, bool is_prog
     int exit_status = EXIT_SUCCESS;
     if (status != ISTLE_OK || define_arguments(context, argument_count, arguments) != ISTLE_OK ||
         istle_evaluate(context, name, source, length, NULL) != ISTLE_OK ||
-        (is_program && istle_run(context) != ISTLE_OK)) {
+        istle_run(context) != ISTLE_OK) {
         fprintf(stderr, "%s\n", istle_fault_message(context));
         exit_status = EXIT_FAILURE;
     }
@@ -189,15 +189,75 @@ static int run_file(const char *path, size_t argument_count, char **arguments) {
         fprintf(stderr, "istle: cannot read %s: %s\n", path, strerror(errno));
         return EXIT_FAILURE;
     }
-    int exit_status = run(path, source, length, true, argument_count, arguments);
+    int exit_status = run(path, source, length, argument_count, arguments);
     free(source);
     return exit_status;
 }
 
+/* The path of the history of the REPL (ADR-051), to free, or NULL without one. */
+static char *history_path(void) {
+    const char *directory = "";
+    const char *name = getenv("ISTLE_HISTORY");
+    if (name == NULL) {
+        directory = getenv("HOME");
+        name = "/.istle-history";
+        if (directory == NULL || directory[0] == '\0') {
+            return NULL;
+        }
+    }
+    if (name[0] == '\0') {
+        return NULL;
+    }
+    size_t size = strlen(directory) + strlen(name) + 1;
+    char *path = istle_allocate(size);
+    snprintf(path, size, "%s%s", directory, name);
+    return path;
+}
+
+/* Starts the REPL, whose code has the path of the history as a string of the language. */
+static istle_status start_repl(istle_context *context) {
+    char *path = history_path();
+    istle_value value = NULL;
+    if (path != NULL && istle_string(context, path, strlen(path), &value) != ISTLE_OK) {
+        fprintf(stderr, "istle: the path of the history is not valid UTF-8\n");
+        value = NULL;
+    }
+    istle_free(path);
+    if (value == NULL) {
+        return istle_evaluate(context, "istle", "(repl)", strlen("(repl)"), NULL);
+    }
+    const char *text;
+    size_t length;
+    if (istle_get_string(context, istle_to_text(context, value), &text, &length) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    size_t size = length + sizeof "(repl (table :history ))";
+    char *source = istle_allocate(size);
+    snprintf(source, size, "(repl (table :history %s))", text);
+    istle_status status = istle_evaluate(context, "istle", source, size - 1, NULL);
+    istle_free(source);
+    return status;
+}
+
+static int run_repl(void) {
+    istle_status status;
+    istle_context *context = cli_create_context(cli_command_line_init, &status);
+    if (context == NULL) {
+        return EXIT_FAILURE;
+    }
+    int exit_status = EXIT_SUCCESS;
+    if (status != ISTLE_OK || define_arguments(context, 0, NULL) != ISTLE_OK ||
+        start_repl(context) != ISTLE_OK) {
+        fprintf(stderr, "%s\n", istle_fault_message(context));
+        exit_status = EXIT_FAILURE;
+    }
+    istle_context_destroy(context);
+    return exit_status;
+}
+
 int main(int argc, char **argv) {
-    static const char start_repl[] = "(repl)";
     if (argc < 2) {
-        return run("istle", start_repl, strlen(start_repl), false, 0, NULL);
+        return run_repl();
     }
     bool is_test = strcmp(argv[1], "test") == 0;
     bool is_check = strcmp(argv[1], "check") == 0;

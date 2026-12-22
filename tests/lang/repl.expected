@@ -9,4 +9,4 @@ repl:1:13: cannot call a string
 repl:4:5: *: expected a number, got a string
   in twice, called at repl:1:1
 repl:1:1: unexpected )
-repl:1:1: repl: expected no arguments
+repl:1:1: repl: expected the options in a table

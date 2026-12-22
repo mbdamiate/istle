@@ -1,6 +1,4 @@
-#include "istle.h"
-
-#include "line_editor.h"
+#include "repl.h"
 
 #include <errno.h>
 #include <string.h>
@@ -15,23 +13,18 @@
  * Other fibers run while the REPL waits. Without an event loop, it blocks in a terminal.
  */
 
-struct text {
-    char *bytes;
-    size_t length;
-    size_t capacity;
-};
-
 struct session {
     struct text input;      /* the lines since the last complete input */
     struct text incomplete; /* what the latest of them leaves open */
     struct text unread;     /* what came from standard-input after the latest line */
     struct text faults;     /* messages still to write */
     bool ended;             /* whether standard-input has */
+    char *history;          /* the path of its file, or NULL without one (ADR-051) */
 };
 
 enum outcome { LINE_READ, LINE_CANCELLED, LINE_NONE };
 
-static void add(struct text *text, const char *bytes, size_t length) {
+void repl_add(struct text *text, const char *bytes, size_t length) {
     if (text->capacity - text->length < length) {
         text->capacity = (text->length + length) * 2;
         text->bytes = istle_reallocate(text->bytes, text->capacity);
@@ -44,8 +37,8 @@ static void add(struct text *text, const char *bytes, size_t length) {
 
 static void add_fault(istle_context *context, struct text *text) {
     const char *message = istle_fault_message(context);
-    add(text, message, strlen(message));
-    add(text, "\n", 1);
+    repl_add(text, message, strlen(message));
+    repl_add(text, "\n", 1);
 }
 
 /* Lets the other fibers run. False, keeping the message, if one of them faulted first. */
@@ -102,6 +95,31 @@ static istle_status report_faults(istle_context *context, struct session *sessio
     return status;
 }
 
+/* --- History --- */
+
+/* Goes on without the file after a failure, which it reports once. */
+static void leave_history(struct session *session, int error) {
+    static const char start[] = "repl: cannot use the history in ";
+    const char *reason = strerror(error);
+    repl_add(&session->faults, start, strlen(start));
+    repl_add(&session->faults, session->history, strlen(session->history));
+    repl_add(&session->faults, ": ", 2);
+    repl_add(&session->faults, reason, strlen(reason));
+    repl_add(&session->faults, "\n", 1);
+    istle_free(session->history);
+    session->history = NULL;
+}
+
+static void remember(struct session *session, const char *line) {
+    if (line[0] == '\0' || linenoiseHistoryAdd(line) == 0 || session->history == NULL) {
+        return; /* also when it repeats the latest one */
+    }
+    int error = history_write(session->history, line);
+    if (error != 0) {
+        leave_history(session, error);
+    }
+}
+
 /* --- Input --- */
 
 static istle_status edit_line(istle_context *context, struct session *session, const char *prompt,
@@ -112,6 +130,7 @@ static istle_status edit_line(istle_context *context, struct session *session, c
     if (!line_editor_start(&state, prompt)) {
         return ISTLE_OK;
     }
+    completion_start(context, &state, &session->input);
     char *edited = linenoiseEditMore;
     istle_status status = ISTLE_OK;
     while (edited == linenoiseEditMore && status == ISTLE_OK &&
@@ -126,14 +145,16 @@ static istle_status edit_line(istle_context *context, struct session *session, c
         }
     }
     bool cancelled = edited == NULL && errno == EAGAIN; /* Ctrl-C */
+    completion_stop();
     line_editor_stop(&state);
     if (edited == NULL) {
         *outcome = cancelled ? LINE_CANCELLED : LINE_NONE;
     } else if (edited != linenoiseEditMore) {
         *outcome = LINE_READ;
-        linenoiseHistoryAdd(edited);
-        add(line, edited, strlen(edited));
+        remember(session, edited);
+        repl_add(line, edited, strlen(edited));
         linenoiseFree(edited);
+        status = report_faults(context, session, failure);
     }
     return status;
 }
@@ -147,7 +168,7 @@ static bool take_line(struct session *session, struct text *line) {
     }
     size_t length = end == NULL ? unread->length : (size_t)(end - unread->bytes);
     size_t taken = end == NULL ? length : length + 1;
-    add(line, unread->bytes, length);
+    repl_add(line, unread->bytes, length);
     unread->length -= taken;
     memmove(unread->bytes, unread->bytes + taken, unread->length);
     return true;
@@ -168,7 +189,7 @@ static istle_status read_line(istle_context *context, struct session *session, s
             return ISTLE_FAULT;
         }
         if (answer.state == ISTLE_STREAM_READY) {
-            add(&session->unread, bytes, answer.count);
+            repl_add(&session->unread, bytes, answer.count);
         } else if (answer.state == ISTLE_STREAM_END) {
             session->ended = true;
         } else if (answer.state == ISTLE_STREAM_ERROR) {
@@ -242,8 +263,8 @@ static istle_status evaluate(istle_context *context, struct session *session,
     size_t length;
     struct text line = {0};
     istle_get_string(context, istle_to_text(context, value), &bytes, &length);
-    add(&line, bytes, length);
-    add(&line, "\n", 1);
+    repl_add(&line, bytes, length);
+    repl_add(&line, "\n", 1);
     status = write_text(context, session, "standard-output", &line, failure);
     istle_free(line.bytes);
     if (status != ISTLE_OK || istle_type_of(*failure) == ISTLE_ERROR) {
@@ -260,8 +281,8 @@ static istle_status take_turn(istle_context *context, struct session *session, b
     istle_status status = next_line(context, session, &line, &outcome, failure);
     if (status == ISTLE_OK && outcome == LINE_READ &&
         (session->input.length > 0 || !is_blank(&line))) {
-        add(&session->input, line.bytes, line.length);
-        add(&session->input, "\n", 1);
+        repl_add(&session->input, line.bytes, line.length);
+        repl_add(&session->input, "\n", 1);
         status = evaluate(context, session, failure);
     } else if (outcome == LINE_CANCELLED) {
         session->input.length = 0;
@@ -272,15 +293,61 @@ static istle_status take_turn(istle_context *context, struct session *session, b
     return status;
 }
 
+/* Copies the path that the options give for the history, if any. *result receives an error. */
+static istle_status read_options(istle_context *context, istle_value options, char **history,
+                                 istle_value *result) {
+    if (istle_type_of(options) != ISTLE_TABLE) {
+        return istle_fault(context, "repl: expected the options in a table");
+    }
+    istle_value key;
+    istle_value value;
+    if (istle_keyword(context, "history", &key) != ISTLE_OK ||
+        istle_table_get(context, options, key, &value) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    if (istle_type_of(value) == ISTLE_NIL) {
+        return ISTLE_OK;
+    }
+    if (istle_type_of(value) != ISTLE_STRING) {
+        return istle_fault(context, "repl: expected the path of :history as a string");
+    }
+    const char *path;
+    size_t length;
+    if (istle_get_string(context, value, &path, &length) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    if (strlen(path) != length) {
+        istle_value pair[2] = {NULL, value};
+        if (istle_keyword(context, "path", &pair[0]) != ISTLE_OK) {
+            return ISTLE_FAULT;
+        }
+        return istle_error(context, "invalid-path", "a path cannot have a null byte",
+                           istle_table(context, 1, pair), result);
+    }
+    *history = istle_allocate(length + 1);
+    memcpy(*history, path, length + 1);
+    return ISTLE_OK;
+}
+
 static istle_status repl(istle_context *context, size_t count, const istle_value *arguments,
                          istle_value *result) {
-    (void)arguments;
-    if (count != 0) {
-        return istle_fault(context, "repl: expected no arguments");
+    if (count > 1) {
+        return istle_fault(context, "repl: expected at most a table of options");
     }
-    linenoiseSetMultiLine(1); /* wraps long lines instead of scrolling them */
     struct session session = {0};
     istle_status status = ISTLE_OK;
+    if (count == 1) {
+        status = read_options(context, arguments[0], &session.history, result);
+    }
+    linenoiseSetMultiLine(1); /* wraps long lines instead of scrolling them */
+    linenoiseHistorySetMaxLen(HISTORY_LIMIT);
+    if (session.history != NULL && line_editor_is_supported()) {
+        int error = history_open(session.history);
+        if (error != 0) {
+            leave_history(&session, error);
+            status = report_faults(context, &session, result);
+        }
+    }
     bool over = false;
     /* Without a way to write, the session ends. Its last scope closes when this returns. */
     while (status == ISTLE_OK && !over && istle_type_of(*result) != ISTLE_ERROR) {
@@ -291,26 +358,37 @@ static istle_status repl(istle_context *context, size_t count, const istle_value
         }
     }
     if (status == ISTLE_OK && istle_type_of(*result) != ISTLE_ERROR && session.input.length > 0) {
-        add(&session.faults, session.incomplete.bytes, session.incomplete.length);
+        repl_add(&session.faults, session.incomplete.bytes, session.incomplete.length);
         status = report_faults(context, &session, result);
     }
     istle_free(session.input.bytes);
     istle_free(session.incomplete.bytes);
     istle_free(session.unread.bytes);
     istle_free(session.faults.bytes);
+    istle_free(session.history);
     return status;
 }
+
+static const unsigned char source[] = {
+#include "repl_source.inc"
+};
 
 istle_init istle_repl_init;
 
 istle_status istle_repl_init(istle_context *context) {
-    if (istle_plugin_declare(context, "repl", ISTLE_ABI_VERSION) != ISTLE_OK) {
+    if (istle_plugin_declare(context, "repl", ISTLE_ABI_VERSION) != ISTLE_OK ||
+        istle_function_register(context, "repl", repl) != ISTLE_OK ||
+        istle_function_register(context, "name-description", name_description) != ISTLE_OK ||
+        istle_evaluate(context, NULL, (const char *)source, sizeof source, NULL) != ISTLE_OK ||
+        istle_documentation_set(context, "repl",
+                                "`(repl options)`: reads expressions from `standard-input` and "
+                                "prints their values, until the input ends. The options, a table, "
+                                "are optional: `:history` is the path of a file that keeps the "
+                                "lines typed in a terminal.") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    if (istle_function_register(context, "repl", repl) != ISTLE_OK) {
-        return ISTLE_FAULT;
-    }
-    return istle_documentation_set(context, "repl",
-                                   "`(repl)`: reads expressions from `standard-input` and prints "
-                                   "their values, until the input ends.");
+    return istle_documentation_set(context, "name-description",
+                                   "`(name-description symbol documentation)`: how the name is "
+                                   "called and its documentation, or `nil`, as `describe` writes "
+                                   "them.");
 }

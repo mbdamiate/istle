@@ -284,7 +284,7 @@ static int show_usage(void) {
     fprintf(stderr, "usage: istle [file.ist [argument ...]]\n"
                     "       istle [--memory bytes] [--steps count] [--time milliseconds] file.ist "
                     "[argument ...]\n"
-                    "       istle test file.ist ...\n"
+                    "       istle test [--name text] [--time milliseconds] path ...\n"
                     "       istle check file.ist ...\n"
                     "       istle lint file.ist ...\n"
                     "       istle format [--check] file.ist ...\n");
@@ -321,6 +321,16 @@ static bool read_limit(const char *text, bool is_bytes, int64_t *limit) {
     return *text == '\0' && number > 0;
 }
 
+/* Reads the limit that an option needs, or says what is wrong with it and gives false. */
+static bool read_limit_option(const char *option, const char *text, bool is_bytes, int64_t *limit) {
+    if (read_limit(text, is_bytes, limit)) {
+        return true;
+    }
+    fprintf(stderr, "istle: %s needs an integer greater than 0%s, not %s\n", option,
+            is_bytes ? ", which can end in K, M or G" : "", text);
+    return false;
+}
+
 /*
  * Reads the options before the file of a program. Gives the position of the file, or 0 when the
  * command line is not valid, after saying what is wrong with a limit.
@@ -333,16 +343,31 @@ static int read_limits(int argc, char **argv, struct limits *limits) {
                          : strcmp(argv[i], "--steps") == 0 ? &limits->steps
                          : strcmp(argv[i], "--time") == 0  ? &limits->time
                                                            : NULL;
-        if (limit == NULL || i + 1 == argc) {
-            return 0;
-        }
-        if (!read_limit(argv[i + 1], is_memory, limit)) {
-            fprintf(stderr, "istle: %s needs an integer greater than 0%s, not %s\n", argv[i],
-                    is_memory ? ", which can end in K, M or G" : "", argv[i + 1]);
+        if (limit == NULL || i + 1 == argc ||
+            !read_limit_option(argv[i], argv[i + 1], is_memory, limit)) {
             return 0;
         }
     }
     return i < argc ? i : 0;
+}
+
+/* istle test: reads the options before the paths, and runs the tests (ADR-063). */
+static int run_tests(int argc, char **argv) {
+    struct cli_test_options options = {istle_allocate((size_t)argc * sizeof *options.names), 0, 0};
+    int i = 2;
+    bool is_valid = true;
+    for (; is_valid && i < argc && argv[i][0] == '-'; i += 2) {
+        if (i + 1 < argc && strcmp(argv[i], "--name") == 0) {
+            options.names[options.name_count++] = argv[i + 1];
+        } else {
+            is_valid = i + 1 < argc && strcmp(argv[i], "--time") == 0 &&
+                       read_limit_option(argv[i], argv[i + 1], false, &options.time);
+        }
+    }
+    int exit_status =
+        is_valid && i < argc ? cli_run_tests(&options, (size_t)(argc - i), argv + i) : show_usage();
+    istle_free(options.names);
+    return exit_status;
 }
 
 static bool is_command(const char *name) {
@@ -362,6 +387,9 @@ int main(int argc, char **argv) {
         }
         return run_file(argv[file], &limits, (size_t)(argc - file - 1), argv + file + 1);
     }
+    if (strcmp(argv[1], "test") == 0) {
+        return run_tests(argc, argv);
+    }
     bool is_format = strcmp(argv[1], "format") == 0;
     bool only_check = is_format && argc > 2 && strcmp(argv[2], "--check") == 0;
     int first_file = only_check ? 3 : 2;
@@ -371,9 +399,6 @@ int main(int argc, char **argv) {
     size_t count = (size_t)(argc - first_file);
     if (is_format) {
         return cli_run_format(only_check, count, argv + first_file);
-    }
-    if (strcmp(argv[1], "test") == 0) {
-        return cli_run_tests(count, argv + first_file);
     }
     if (strcmp(argv[1], "check") == 0) {
         return cli_run_check(count, argv + first_file);

@@ -1508,6 +1508,33 @@ A macro that defines a name for each option would read well, but could not be pa
 - An argument that starts with `-` needs `--` before it.
 - The help aligns by bytes, so names beyond ASCII move its columns.
 
+## ADR-063 — Tests of larger projects: directories, names, time and cleaning up
+
+**Status:** Accepted
+
+**Context.** `istle test` (ADR-042) took only files and ran all their tests. A test that never ended stopped the command, and one that faulted left its files behind, since nothing after a fault runs.
+
+**Decision.** `istle test [--name text] [--time milliseconds] path ...`, and two functions that exist only where `test` does.
+
+- **Directories.** A path to a directory stands for the files in it, and in those inside it, whose names end in `-test.ist`, which `istle check` already took for tests. They run in the order of their names. Names that start with a dot and links to directories are left out. A directory without such files is a failure, as is one that cannot be read. A file given by its own path runs whatever its name, and `istle test` alone stays a wrong command line.
+- **Names.** With `--name`, only the tests whose name contains the text run. It can be repeated, and one of the texts is enough. The last line counts the tests left out, and choosing none is a failure, so that a name written wrong does not look like success.
+- **Time.** Each test has 60 seconds, or what `--time` says, by the limit of ADR-055. It includes evaluating the file for that test, and finding the names has as much. Going past it is always a failure, even for `test-fault`, and the next tests still run.
+- **Another time.** `(limit-test-time milliseconds)` gives a test this much from then on, whatever `--time` says. At the top level it is for every test of the file.
+- **Cleaning up.** `(after-test function)` keeps a function to call when the test has ended, in any way. They run from the last one to the first, in the context of the test, each with the whole limit of time. One that fails makes the test fail, also under `test-fault`, and the others still run. At the top level it is for each evaluation of the file, the one that finds the names included.
+- **Shared modules.** `istle check`, `istle lint` and the functions of ADR-048 know the names of tests in files called `test-*.ist` too, where modules that tests share can use them. `istle test` does not look for those.
+- **API.** Neither `core/` nor `include/istle.h` changes.
+
+A form around the body, with a part that always runs, would need new syntax, and could not be used by a function that makes what has to be cleaned up. An option in `test` itself for its time would change what its body is. Running tests in parallel is left out: the tests of a project share files and ports, and what they print would mix.
+
+**Consequences.**
+
+- A test that took more than a minute now fails, until it or the command line asks for more.
+- A function in C that blocks holds the limit of time until it returns (ADR-055).
+- Fibers that a test left behind still exist while it is cleaned up. They run when a function given to `after-test` waits, and a fault in one of them ends that function.
+- Ctrl-C ends the command without cleaning up.
+- `after-test` is not a name in programs, so a module that uses it only works under `istle test`.
+- `istle test` on a directory also runs files of tests that are there to fail, such as those in `tests/lang/command-line/`.
+
 ## Open questions
 
 - [ ] The language's name. Decided: Istle, after a plant fibre (a nod to cooperative fibers); source files use the .ist extension and C symbols the istle_ prefix.

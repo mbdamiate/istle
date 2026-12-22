@@ -20,9 +20,9 @@
  * changes, laid out as istle format would (ADR-053), checked without running them (ADR-047), then
  * run on the machine and on the tree walker that is its oracle, which must do the same, and run
  * once more in a context of their own (ADR-056), which must never reach who called it; random
- * calls that share their values, random values that are written and read back, random requests to
- * an HTTP server and random calls to the functions of files and processes. Runs from the root of
- * the repository.
+ * calls that share their values, random values that are written and read back, random patterns that
+ * a second engine looks for too (ADR-059), random requests to an HTTP server and random calls to
+ * the functions of files and processes. Runs from the root of the repository.
  *
  *     fuzz_test                     a short run, as part of make test
  *     fuzz_test <seed> <count>      this many cases, from a seed on
@@ -40,6 +40,7 @@ istle_init istle_sequences_init;
 istle_init istle_text_init;
 istle_init istle_json_init;
 istle_init istle_binary_init;
+istle_init istle_text_patterns_init;
 istle_init istle_cryptography_init;
 istle_init istle_networking_init;
 istle_init istle_http_init;
@@ -524,6 +525,7 @@ static istle_context *create_context(bool tree_walker, bool for_calls) {
                 istle_plugin_load(context, istle_text_init) == ISTLE_OK &&
                 istle_plugin_load(context, istle_json_init) == ISTLE_OK &&
                 istle_plugin_load(context, istle_binary_init) == ISTLE_OK &&
+                istle_plugin_load(context, istle_text_patterns_init) == ISTLE_OK &&
                 istle_plugin_load(context, istle_dates_init) == ISTLE_OK &&
                 istle_plugin_load(context, istle_isolation_init) == ISTLE_OK &&
                 (!for_calls || (istle_plugin_load(context, istle_randomness_init) == ISTLE_OK &&
@@ -900,6 +902,10 @@ static const char *const functions[] = {
     "json-of",
     "parse-binary",
     "binary-of",
+    "match-text",
+    "find-text",
+    "find-all-text",
+    "replace-text",
     "binary-size",
     "checksum",
     "hexadecimal-of",
@@ -987,6 +993,9 @@ static const char *const arguments[] = {
     "[:a :integer-16-little :b [:repeat 2 :float-32]]",
     "(table :b (buffer 1 2))",
     "(table :a 1 :b [1.5 2.5])",
+    "[:one-or-more [:one-of \"ab\" :digit]]",
+    "[[:name :a :letter] [:optional [:name :b :any]]]",
+    "(function (found) (get found :text))",
 };
 
 /* Writes a call such as (put v1 2 v3), with arguments that are often those of the function. */
@@ -1401,6 +1410,403 @@ static void run_binary(void) {
     if (!good) {
         fprintf(stderr, "%s\n%s\n", source, kind);
         require(false, "a value was not written back as its bytes");
+    }
+    istle_context_destroy(context);
+}
+
+/* --- Text patterns --- */
+
+/*
+ * The oracle of plugins/text-patterns/: an engine that tries each choice and goes back when what
+ * follows fails, as ADR-059 describes the matches. It takes exponential time, so it gives up after
+ * some work, and only sees small patterns and texts. A character is a byte of a buffer.
+ */
+
+enum piece_kind {
+    PIECE_TEXT,
+    PIECE_SET,
+    PIECE_START,
+    PIECE_END,
+    PIECE_SEQUENCE,
+    PIECE_OR,
+    PIECE_STAR, /* zero or more */
+    PIECE_PLUS, /* one or more */
+    PIECE_REPEAT,
+    PIECE_NAME
+};
+
+struct piece_node {
+    enum piece_kind kind;
+    char characters[16]; /* those of a text or a set, whose text for "\xC3\xA9" is 'e' */
+    bool negated;
+    size_t least; /* of a repeat, or the index of a name */
+    size_t most;
+    size_t count;
+    struct piece_node *parts[3];
+};
+
+/* What is left to accept after the current piece. */
+struct rest {
+    enum { REST_PIECE, REST_TURN, REST_TIMES, REST_CLOSE } kind;
+    const struct piece_node *piece;
+    size_t number; /* where a turn or a name started, or how many times a piece was repeated */
+    const struct rest *next;
+};
+
+enum { ORACLE_NAMES = 4, ORACLE_WORK = 200000, NO_PLACE = 1000 };
+
+static struct {
+    const char *text; /* with 'e' for the character of two bytes, one byte for each character */
+    size_t length;
+    bool whole;
+    size_t work;
+    size_t end;
+    size_t starts[ORACLE_NAMES];
+    size_t ends[ORACLE_NAMES]; /* NO_PLACE for a name that took no part */
+} oracle;
+
+static bool oracle_piece(const struct piece_node *piece, size_t at, const struct rest *next);
+
+static bool oracle_rest(size_t at, const struct rest *rest) {
+    if (rest == NULL) {
+        oracle.end = at;
+        return !oracle.whole || at == oracle.length;
+    }
+    const struct piece_node *piece = rest->piece;
+    if (rest->kind == REST_PIECE) {
+        return oracle_piece(piece, at, rest->next);
+    }
+    if (rest->kind == REST_CLOSE) {
+        size_t start = oracle.starts[piece->least];
+        size_t end = oracle.ends[piece->least];
+        oracle.starts[piece->least] = rest->number;
+        oracle.ends[piece->least] = at;
+        if (oracle_rest(at, rest->next)) {
+            return true;
+        }
+        oracle.starts[piece->least] = start;
+        oracle.ends[piece->least] = end;
+        return false;
+    }
+    if (rest->kind == REST_TURN) { /* a turn that accepts nothing does not count */
+        if (rest->number == at) {
+            return false;
+        }
+        struct rest turn = {REST_TURN, piece, at, rest->next};
+        return oracle_piece(piece->parts[0], at, &turn) || oracle_rest(at, rest->next);
+    }
+    struct rest again = {REST_TIMES, piece, rest->number + 1, rest->next};
+    if (rest->number < piece->most && oracle_piece(piece->parts[0], at, &again)) {
+        return true;
+    }
+    return rest->number >= piece->least && oracle_rest(at, rest->next);
+}
+
+static bool oracle_piece(const struct piece_node *piece, size_t at, const struct rest *next) {
+    if (++oracle.work > ORACLE_WORK) {
+        return false;
+    }
+    size_t length = strlen(piece->characters);
+    switch (piece->kind) {
+    case PIECE_TEXT:
+        return length <= oracle.length - at &&
+               memcmp(oracle.text + at, piece->characters, length) == 0 &&
+               oracle_rest(at + length, next);
+    case PIECE_SET:
+        return at < oracle.length &&
+               is_one_of(oracle.text[at], piece->characters) != piece->negated &&
+               oracle_rest(at + 1, next);
+    case PIECE_START:
+        return at == 0 && oracle_rest(at, next);
+    case PIECE_END:
+        return at == oracle.length && oracle_rest(at, next);
+    case PIECE_SEQUENCE: {
+        struct rest rests[3];
+        for (size_t i = piece->count; i-- > 0;) {
+            rests[i] = (struct rest){REST_PIECE, piece->parts[i], 0, next};
+            next = &rests[i];
+        }
+        return oracle_rest(at, next);
+    }
+    case PIECE_OR:
+        for (size_t i = 0; i < piece->count; i++) {
+            if (oracle_piece(piece->parts[i], at, next)) {
+                return true;
+            }
+        }
+        return false;
+    case PIECE_STAR: {
+        struct rest turn = {REST_TURN, piece, at, next};
+        return oracle_piece(piece->parts[0], at, &turn) || oracle_rest(at, next);
+    }
+    case PIECE_PLUS: { /* the first turn can accept nothing */
+        struct piece_node star = *piece;
+        star.kind = PIECE_STAR;
+        struct rest others = {REST_PIECE, &star, 0, next};
+        return oracle_piece(piece->parts[0], at, &others);
+    }
+    case PIECE_REPEAT: {
+        struct rest times = {REST_TIMES, piece, 0, next};
+        return oracle_rest(at, &times);
+    }
+    default: {
+        struct rest close = {REST_CLOSE, piece, at, next};
+        return oracle_piece(piece->parts[0], at, &close);
+    }
+    }
+}
+
+static bool may_be_empty(const struct piece_node *piece) {
+    switch (piece->kind) {
+    case PIECE_TEXT:
+        return piece->characters[0] == '\0';
+    case PIECE_SET:
+        return false;
+    case PIECE_SEQUENCE:
+        for (size_t i = 0; i < piece->count; i++) {
+            if (!may_be_empty(piece->parts[i])) {
+                return false;
+            }
+        }
+        return true;
+    case PIECE_OR:
+        for (size_t i = 0; i < piece->count; i++) {
+            if (may_be_empty(piece->parts[i])) {
+                return true;
+            }
+        }
+        return false;
+    case PIECE_REPEAT:
+        return piece->least == 0 || may_be_empty(piece->parts[0]);
+    case PIECE_PLUS:
+    case PIECE_NAME:
+        return may_be_empty(piece->parts[0]);
+    default:
+        return true;
+    }
+}
+
+static void free_piece(struct piece_node *piece) {
+    for (size_t i = 0; i < piece->count; i++) {
+        free_piece(piece->parts[i]);
+    }
+    istle_free(piece);
+}
+
+/* Writes characters between quotes, with the one of two bytes in place of each 'e'. */
+static void add_characters(char *source, size_t size, const char *characters) {
+    add_text(source, size, "\"");
+    for (const char *next = characters; *next != '\0'; next++) {
+        char text[2] = {*next, '\0'};
+        add_text(source, size, *next == 'e' ? "\xC3\xA9" : text);
+    }
+    add_text(source, size, "\"");
+}
+
+static void random_characters(char *characters, size_t count, bool wide) {
+    for (size_t i = 0; i < count; i++) {
+        characters[i] = "ab1e"[below(wide ? 4 : 3)];
+    }
+    characters[count] = '\0';
+}
+
+/* Makes a pattern and writes it. The names at each depth differ, so none is inside itself. */
+static struct piece_node *random_piece(char *source, size_t size, size_t depth, bool wide) {
+    static const char *const names[] = {":n0", ":n1", ":n2", ":n3"};
+    struct piece_node *piece = istle_allocate(sizeof *piece);
+    *piece = (struct piece_node){.kind = PIECE_TEXT};
+    size_t choice = below(depth > 0 ? 13 : 6);
+    char text[64];
+    if (choice < 2) {
+        random_characters(piece->characters, choice == 0 ? 1 : below(3), wide);
+        add_characters(source, size, piece->characters);
+        return piece;
+    }
+    if (choice < 5) {
+        piece->kind = PIECE_SET;
+        if (choice == 2) {
+            piece->negated = true;
+            add_text(source, size, ":any");
+        } else if (choice == 3) {
+            strcpy(piece->characters, below(2) == 0 ? "ab" : "1");
+            add_text(source, size, piece->characters[0] == '1' ? ":digit" : ":letter");
+        } else {
+            piece->negated = below(2) == 0;
+            random_characters(piece->characters, 1 + below(2), wide);
+            add_text(source, size, piece->negated ? "[:none-of " : "[:one-of ");
+            add_characters(source, size, piece->characters);
+            add_text(source, size, "]");
+        }
+        return piece;
+    }
+    if (choice == 5) {
+        piece->kind = below(2) == 0 ? PIECE_START : PIECE_END;
+        add_text(source, size, piece->kind == PIECE_START ? ":start" : ":end");
+        return piece;
+    }
+    piece->count = 1;
+    if (choice < 8) {
+        piece->kind = PIECE_SEQUENCE;
+        piece->count = below(4);
+        add_text(source, size, "[");
+    } else if (choice == 8) {
+        piece->kind = PIECE_OR;
+        piece->count = 1 + below(3);
+        add_text(source, size, "[:or ");
+    } else if (choice == 9) {
+        piece->kind = below(2) == 0 ? PIECE_STAR : PIECE_PLUS;
+        add_text(source, size, piece->kind == PIECE_STAR ? "[:zero-or-more " : "[:one-or-more ");
+    } else if (choice == 10) {
+        piece->kind = PIECE_REPEAT;
+        piece->most = 1;
+        add_text(source, size, "[:optional ");
+    } else if (choice == 11) {
+        piece->kind = PIECE_REPEAT;
+        piece->least = below(3);
+        piece->most = piece->least + below(3);
+        snprintf(text, sizeof text, "[:repeat %zu %zu ", piece->least, piece->most);
+        add_text(source, size, text);
+    } else {
+        piece->kind = PIECE_NAME;
+        piece->least = depth;
+        snprintf(text, sizeof text, "[:name %s ", names[depth]);
+        add_text(source, size, text);
+    }
+    for (size_t i = 0; i < piece->count; i++) {
+        piece->parts[i] = random_piece(source, size, depth - 1, wide);
+        add_text(source, size, " ");
+    }
+    add_text(source, size, "]");
+    return piece;
+}
+
+/* The position in bytes of a character. */
+static size_t bytes_before(const char *text, size_t count) {
+    size_t bytes = 0;
+    for (size_t i = 0; i < count; i++) {
+        bytes += text[i] == 'e' ? 2 : 1;
+    }
+    return bytes;
+}
+
+static void add_part(char *source, size_t size, const char *text, size_t start, size_t end,
+                     bool buffer) {
+    char part[32];
+    snprintf(part, sizeof part, "%.*s", (int)(end - start), text + start);
+    add_text(source, size, buffer ? "(buffer " : "");
+    add_characters(source, size, part);
+    add_text(source, size, buffer ? ")" : "");
+}
+
+/* Writes the match that the oracle found from a position on. */
+static void add_match(char *source, size_t size, size_t start, bool buffer) {
+    char text[128];
+    snprintf(text, sizeof text, " (table :start %zu :end %zu :text ",
+             bytes_before(oracle.text, start), bytes_before(oracle.text, oracle.end));
+    add_text(source, size, text);
+    add_part(source, size, oracle.text, start, oracle.end, buffer);
+    add_text(source, size, " :parts (table");
+    for (size_t i = 0; i < ORACLE_NAMES; i++) {
+        if (oracle.ends[i] != NO_PLACE) {
+            snprintf(text, sizeof text, " :n%zu ", i);
+            add_text(source, size, text);
+            add_part(source, size, oracle.text, oracle.starts[i], oracle.ends[i], buffer);
+        }
+    }
+    add_text(source, size, "))");
+}
+
+/* Where the first match from a position on starts, or NO_PLACE. */
+static size_t oracle_find(const struct piece_node *piece, size_t from, bool whole) {
+    oracle.whole = whole;
+    for (size_t start = from; start <= (whole ? from : oracle.length); start++) {
+        for (size_t i = 0; i < ORACLE_NAMES; i++) {
+            oracle.ends[i] = NO_PLACE;
+        }
+        if (oracle_piece(piece, start, NULL)) {
+            return start;
+        }
+    }
+    return NO_PLACE;
+}
+
+/*
+ * A random pattern looked for in a random text by the plugin and by the oracle, which must find the
+ * same: in the whole text, from a position on, every match, and each one replaced.
+ */
+static void run_text_patterns(void) {
+    char text[12];
+    char pattern[4096] = "";
+    char source[16384] = "(let (text ";
+    char part[64];
+    bool buffer = below(4) == 0;
+    size_t length = below(sizeof text);
+    random_characters(text, length, !buffer);
+    struct piece_node *piece = random_piece(pattern, sizeof pattern, 3, !buffer);
+    oracle.text = text;
+    oracle.length = length;
+    oracle.work = 0;
+
+    add_part(source, sizeof source, text, 0, length, buffer);
+    add_text(source, sizeof source, " pattern ");
+    add_text(source, sizeof source, pattern);
+    add_text(source, sizeof source, ") (list (= (match-text text pattern)");
+    if (oracle_find(piece, 0, true) == NO_PLACE) {
+        add_text(source, sizeof source, " nil");
+    } else {
+        add_match(source, sizeof source, 0, buffer);
+    }
+    size_t from = below(length + 1);
+    size_t start = oracle_find(piece, from, false);
+    snprintf(part, sizeof part, ") (= (find-text text pattern %zu)", bytes_before(text, from));
+    add_text(source, sizeof source, part);
+    if (start == NO_PLACE) {
+        add_text(source, sizeof source, " nil");
+    } else {
+        add_match(source, sizeof source, start, buffer);
+    }
+    add_text(source, sizeof source, ")");
+    if (!may_be_empty(piece)) {
+        char replaced[4 * sizeof text] = "";
+        size_t end = 0;
+        add_text(source, sizeof source, " (= (find-all-text text pattern) [");
+        while ((start = oracle_find(piece, end, false)) != NO_PLACE) {
+            size_t written = strlen(replaced);
+            snprintf(replaced + written, sizeof replaced - written, "%.*s--", (int)(start - end),
+                     text + end);
+            add_match(source, sizeof source, start, buffer);
+            end = oracle.end;
+        }
+        add_text(replaced, sizeof replaced, text + end);
+        add_text(source, sizeof source, "]) (= (replace-text text pattern ");
+        add_part(source, sizeof source, "--", 0, 2, buffer);
+        add_text(source, sizeof source, ") ");
+        add_part(source, sizeof source, replaced, 0, strlen(replaced), buffer);
+        add_text(source, sizeof source,
+                 ") (= (replace-text text pattern (function (found) (get found :text))) text)");
+    }
+    add_text(source, sizeof source, "))");
+    free_piece(piece);
+    if (oracle.work > ORACLE_WORK) {
+        return;
+    }
+
+    istle_context *context = istle_context_create(NULL);
+    istle_value result;
+    const char *written = "";
+    size_t written_length;
+    require(istle_plugin_load(context, istle_text_patterns_init) == ISTLE_OK,
+            "cannot load text-patterns");
+    if (istle_evaluate(context, "text-patterns", source, strlen(source), &result) != ISTLE_OK) {
+        fprintf(stderr, "%s\n%s\n", source, istle_fault_message(context));
+        require(false, "a valid pattern faulted");
+    }
+    require(istle_get_string(context, istle_to_text(context, result), &written, &written_length) ==
+                ISTLE_OK,
+            "cannot write the result");
+    if (strstr(written, "false") != NULL) {
+        fprintf(stderr, "%s\n%s\n", source, written);
+        require(false, "a search differs from its oracle");
     }
     istle_context_destroy(context);
 }
@@ -1961,6 +2367,7 @@ static void run_seed(uint64_t seed, bool verbose) {
             core_release_object(program_context, run_value());
             run_json();
             run_binary();
+            run_text_patterns();
             run_isolated();
         }
         run_cryptography();

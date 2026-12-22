@@ -66,6 +66,10 @@ _Avoid_: Byte string, blob
 A **value** that describes how a table is laid out in bytes: the name and the type of each field, in order. It serves to read and to write.
 _Avoid_: Schema, struct, layout, template
 
+**Text pattern**:
+A **value** that describes the shape of a piece of text: which characters come, in which order and how often, with names for its parts. It serves to find and to replace.
+_Avoid_: Regular expression, regex, **pattern** alone, which is what `match` compares values with
+
 **Checksum**:
 A number computed from bytes and kept beside them, which shows later whether they were damaged by accident.
 _Avoid_: Hash, signature, digest

@@ -1628,4 +1628,4 @@ The habit changes faster than it seems. When you get stuck, ask these questions:
 - *Where does this result go?* If nobody receives it, the call did nothing, unless it touches the world.
 - *Can I test this function by only calling it?* If not, take out the part that touches the world.
 
-This tutorial stayed with the core of the language. *Istle Reference* describes every name, including those it left out: buffers and streams, and the plugins for files, time, networking, HTTP, TLS, JSON, binary data, cryptography, dates, randomness and child processes.
+This tutorial stayed with the core of the language. *Istle Reference* describes every name, including those it left out: buffers and streams, and the plugins for files, time, networking, HTTP, TLS, JSON, binary data, text patterns, cryptography, dates, randomness and child processes.

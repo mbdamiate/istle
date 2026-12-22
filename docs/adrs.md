@@ -621,7 +621,7 @@ A server that gives the program each connection, or a stream for each body, woul
 - A client that sends a request in several pieces holds a fiber, not a thread, while the server waits for it.
 - The functions of the plugin are slower than in C, and they use global names such as `split` and `read-all`, so a program that gives those another value changes the plugin too.
 - A client opens a connection for each request.
-- ADR-029 adds TLS. ADR-058 adds bodies as streams, a limit for the client, redirects and decoding paths and queries.
+- ADR-029 adds TLS. ADR-058 adds bodies as streams, a limit for the client, redirects and decoding paths and queries. ADR-065 adds `Upgrade`.
 
 ## ADR-029 — TLS: OpenSSL, in a plugin of streams over streams
 
@@ -1418,7 +1418,7 @@ Reading and dropping what a handler left of a body would keep the connection, bu
 - A server that receives streams closes more connections, one for each body that is not read. A client that is still sending then may lose the response.
 - The client reads the response only after it sent the request, so a server that sends back a large body as it comes waits forever for such a client, or until a limit of time.
 - A part of a path can be `..` or have a `/`, and a program that uses it in the name of a file has to check it.
-- Saying the size of a stream, so that it goes with `Content-Length`, is left out, as are a pool of connections, `Upgrade`, multipart bodies, ranges, proxies and compression.
+- Saying the size of a stream, so that it goes with `Content-Length`, is left out, as are a pool of connections, `Upgrade`, multipart bodies, ranges, proxies and compression. ADR-065 adds `Upgrade`.
 
 ## ADR-059 — Text patterns: data in words, and a search that never goes back
 
@@ -1597,6 +1597,39 @@ Threads, as those of SQLite (ADR-060), would keep every piece away from the othe
 - What was written stays in the writer until there is enough of it. A log that has to be readable at any moment needs a way to push it out, which is left out.
 - A piece at the highest levels of zstd can hold the other fibers for tens of milliseconds.
 - Left out: pushing out what was written, dictionaries, deflate without gzip, the levels of zstd from 20 on, and compression in HTTP.
+
+## ADR-065 — WebSockets: a plugin over an Upgrade of HTTP
+
+**Status:** Accepted
+
+**Context.** With HTTP, only the client starts. A program that has news for a browser, or two programs that talk for long, need a connection that stays open for messages in both directions, which is what WebSocket (RFC 6455) gives. It starts as a request of HTTP that asks for `Upgrade`, which ADR-028 left out, and its handshake needs SHA-1, which ADR-057 left out on purpose.
+
+**Decision.** The `websockets` plugin offers `open-websocket`, `accept-websocket`, `send-message`, `receive-message`, `close-websocket` and `websocket-protocol`. The `istle` executable always loads it.
+
+- **A plugin of its own**, which requires `http`, so that a program that embeds only HTTP does not carry it. The handshake is in Istle, and the frames, the masks and the state of the conversation in C, since masks go byte by byte and code in Istle is read at every start.
+- **`Upgrade` in HTTP**, for any protocol. A handler gives a response with the `:status` 101 and `:upgrade`, a function that receives the connection as a stream. `request-http` takes `:upgrade` with the name of a protocol, and the `:body` of a response of 101 is a stream that reads and writes. `websockets` uses only this.
+- **SHA-1** comes from OpenSSL, inside the plugin, and no program can reach it. There it only shows that the server speaks WebSocket, and protects nothing. The random bytes of masks and keys come from the operating system.
+- **Accepting.** `accept-websocket` gives the response for a handler of `serve-http`, and its action receives the websocket, in the fiber of the connection. The websocket closes when the action ends, with the code 1000, or 1011 if it gave an error.
+- **Messages.** A string goes as text and a buffer as binary. A message is received whole, however many frames it came in, and sent in one.
+- **The end.** `receive-message` gives `nil` when the other side closes with 1000, 1001 or no code. Any other end is the error `:websocket-closed` with its `:code` and `:reason`, and 1006 when the connection ended without closing, as in browsers. After any end, receiving gives the same again, and sending gives an error, never a fault, since the other side can close at any moment.
+- **Closing.** `close-websocket` waits up to 5 seconds for the answer of the other side. `close` does not wait, as with TLS (ADR-029).
+- **What is not valid** closes with 1002, or 1007 for text that is not UTF-8, and is the error `:invalid-websocket`. A message above `:message-limit`, 1 MiB in a server and 64 MiB in a client, closes with 1009 and is `:message-too-large`. Memory grows with what arrives, not with what a frame announces.
+- **Presence.** The plugin answers pings while a fiber receives. When the limit of time of the connection passes in silence, it sends a ping, and when it passes again, the end is `:timed-out`. So the limit of `listen` finds clients that are gone without closing those that are only quiet.
+- **Several fibers.** Messages never mix. One waits for those before it to leave, so a slow reader holds back whoever sends, and memory does not grow. The state is in the websocket and not in the fiber, so cancelling one in the middle of a frame leaves the conversation whole.
+- **Origins.** A server refuses, with 403, a page of another host or port than those of the request, unless `:origins` allows it. Browsers let any page open a WebSocket to any server, with the cookies of that server. Programs that are not browsers send no origin, and pass.
+- **Refused handshakes.** In the client, any status but 101 is the error `:websocket-refused`, and redirects are not followed. The server answers 426 to what is not a WebSocket of version 13 and 400 to a malformed one, without calling the action.
+- **API.** Neither `core/` nor `include/istle.h` changes.
+
+Writing SHA-1 here would spare OpenSSL to who embeds the plugin, but puts an algorithm of our own where a library already is. Giving a websocket as two channels would let `receive-any` wait for several, but loses the errors of sending, and a fiber that moves messages to a channel does the same. Making a private way from `http` to `websockets` would hide something that serves other protocols.
+
+**Consequences.**
+
+- Programs that embed Istle need OpenSSL if they load this plugin.
+- Pings are only answered, and silence only noticed, while some fiber receives. A program that only sends needs one that receives too.
+- Two sides that both send large messages and never receive wait for each other, as over TCP.
+- After a frame that is too large, the plugin drops what comes for up to 5 seconds, so that the other side can read why.
+- The check of the origin compares with the `Host` of the request, so a proxy that changes it needs `:origins`.
+- Compressing messages and streams of messages are left out (*More from WebSockets* in *Istle Ideas*).
 
 ## Open questions
 

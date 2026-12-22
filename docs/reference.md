@@ -1524,7 +1524,7 @@ hello, Ada
 
 - A request is a table with `:method`, `:path` and `:query`, strings as the request wrote them, without decoding; `:query` is `nil` without `?`. It also has `:headers`, `:body`, a buffer that is empty when there is none, and the `:address` and `:port` of the client.
 - Headers are a table whose names are strings in lower case. A header that repeats has its values joined with `", "`.
-- A response is a table with `:status`, from 200 to 599, and optionally `:headers`, a table of strings, and `:body`, a string, a buffer or a stream. The plugin writes `content-length` and `connection` itself, and a response cannot have them, nor `transfer-encoding`. A response to `HEAD` has no body, and those of 204 and 304 have neither a body nor its length.
+- A response is a table with `:status`, from 200 to 599, and optionally `:headers`, a table of strings, and `:body`, a string, a buffer or a stream. The status 101 is for *Other protocols*, below. The plugin writes `content-length` and `connection` itself, and a response cannot have them, nor `transfer-encoding`. A response to `HEAD` has no body, and those of 204 and 304 have neither a body nor its length.
 - A handler runs in the fiber of its connection, so it can pause. If it gives an error, the client receives 500. A response that is not a table as above is a fault.
 - A connection stays open for the next request, unless the client is on HTTP/1.0 or asked to close it.
 - The plugin answers by itself, and then closes the connection: 400 for a request that is not valid HTTP, 431 for a head larger than 64 KiB and 413 for a body larger than the limit. The limit is 1 MiB, or `(table :body-limit bytes)` in the options.
@@ -1617,6 +1617,109 @@ A body that is a stream never has to be whole in memory. This server sends a fil
 - The headers `authorization`, `cookie` and `proxy-authorization` do not go to another scheme, host or port.
 - A redirect that cannot be followed is a response like any other: one from `https` to `http`, one without a valid location, and one that needs a stream to be sent again.
 - `:body-limit` and `:redirects` are integers from zero on, and anything else is an error of the kind `:invalid-request`.
+
+### Other protocols
+
+A connection can leave HTTP for another protocol that both sides agree on, as that of *WebSockets* does:
+
+```lisp
+(define shout
+  (function (stream)
+    (let (bytes (try (read stream)))
+      (if bytes
+        (do (try (write-all stream (upper-case bytes))) (shout stream))
+        nil))))
+(define listener (try (listen "127.0.0.1" 0 60000)))
+(define server
+  (start serve-http listener
+         (function (request)
+           (table :status 101 :headers (table "upgrade" "shout") :upgrade shout))))
+
+(define url (string "http://127.0.0.1:" (text-of (listening-port listener)) "/"))
+(define response (try (request-http (table :url url :upgrade "shout"))))
+(define stream (get response :body))
+(try (write-all stream (buffer "hello")))
+(print (get response :status) (string (try (read stream))))
+(close stream)
+(close listener)
+```
+
+```output
+101 HELLO
+```
+
+- A response with the `:status` 101 has an `:upgrade`, a function, and no `:body`. The function receives the connection as a stream that reads and writes, in the fiber of the connection, which closes when the function ends. The response names the protocol in the header `upgrade`, and the plugin writes `connection`.
+- The handler checks that the request asked for the protocol, in its header `upgrade`. A client on HTTP/1.0, or one that sent a body that the handler did not read, receives 400 instead.
+- `:upgrade` in the request for `request-http` is the name of a protocol. If the server agrees, the response has the `:status` 101 and its `:body` is a stream that reads and writes. If not, it is a response like any other.
+
+## WebSockets
+
+The `websockets` plugin adds these functions, for conversations with messages in both directions over a connection that stays open (RFC 6455). ADR-065 in *Istle ADRs* explains their choices.
+
+| Name | Meaning |
+| --- | --- |
+| `open-websocket` | `(open-websocket url options)`: connects to a server, and gives a websocket. The options are optional |
+| `accept-websocket` | `(accept-websocket request action options)`: the response with which a handler of `serve-http` accepts a websocket, which the action then receives. The options are optional |
+| `send-message` | `(send-message websocket message)`: sends a string as text, or a buffer as bytes, and gives `nil` once it left |
+| `receive-message` | `(receive-message websocket)`: waits for the next message, and gives a string or a buffer, or `nil` once the other side closed the websocket |
+| `close-websocket` | `(close-websocket websocket code reason)`: tells the other side that the conversation ends, waits for its answer, closes the connection and gives `nil`. The code, 1000 when left out, and the reason are optional |
+| `websocket-protocol` | `(websocket-protocol websocket)`: the protocol that both sides agreed on, a string, or `nil` |
+
+This server gives each message back, and a client talks to it in the same program:
+
+```lisp
+(define echo
+  (function (websocket)
+    (let (message (try (receive-message websocket)))
+      (if message
+        (do (try (send-message websocket message)) (echo websocket))
+        nil))))
+(define listener (try (listen "127.0.0.1" 0 60000)))
+(define server
+  (start serve-http listener (function (request) (accept-websocket request echo))))
+
+(define url (string "ws://127.0.0.1:" (text-of (listening-port listener)) "/echo"))
+(define websocket (try (open-websocket url)))
+(try (send-message websocket "hello"))
+(print (try (receive-message websocket)))
+(close-websocket websocket)
+(print (get (error-data (send-message websocket "too late")) :kind))
+(close listener)
+```
+
+```output
+hello
+:websocket-closed
+```
+
+- The URL is of `ws://`, or of `wss://` for TLS. The server speaks TLS with the option `:tls` of `serve-http`.
+- The action runs in the fiber of the connection, and the websocket closes when it ends: with the code 1000, or 1011 if it gave an error.
+- A message is received whole, even if the other side sent it in fragments.
+- **The end.** `receive-message` gives `nil` when the other side closes with the code 1000 or 1001, or without one, and after this side closes. Any other end is an error, the same each time:
+
+| Error | Meaning |
+| --- | --- |
+| `:websocket-closed` | The other side closed with another code. Its context has the `:code` and the `:reason`. The code is 1006 when the connection ended without closing |
+| `:invalid-websocket` | The other side sent what the protocol does not allow, or text that is not UTF-8 |
+| `:message-too-large` | A message was larger than the limit |
+| `:timed-out` | The other side is gone, as below |
+
+- `send-message` gives those errors too, and `:websocket-closed` when the conversation ended well.
+- `close-websocket` waits for up to 5 seconds, and drops the messages that arrive meanwhile. The code is one that can be sent, such as 1000, 1001, 1008 or, for the meanings of a program, one from 3000 to 4999, and the reason has at most 123 bytes. `close` closes a websocket too, without waiting.
+- **Pings.** The plugin answers those of the other side while a fiber waits in `receive-message`. When nothing arrives for as long as the limit of time of the connection, it sends a ping, and when nothing arrives for as long again, it gives `:timed-out`. A program that only sends should have a fiber that receives as well.
+- **Several fibers** can send at the same time, and each message goes whole. `send-message` waits while the other side does not read. When several receive, each message goes to one of them.
+- An address that expects a WebSocket answers 426 to a request that is not one, and 400 to one that is malformed.
+
+| Option | Of | Meaning | When left out |
+| --- | --- | --- | --- |
+| `:message-limit` | both | The most bytes of a message that is received | 1 MiB in a server, 64 MiB in a client |
+| `:protocols` | both | A vector of names of protocols, the preferred first. The server chooses the first of its own that the client offers | None |
+| `:origins` | `accept-websocket` | A vector with the origins that may connect, such as `"https://example.com"`, or `:any` | Only the host and port of the request |
+| `:headers` | `open-websocket` | More headers for the request, as in `request-http` | None |
+| `:limit` `:trust` | `open-websocket` | As in `request-http` | None |
+
+- **Origins.** A browser says which page connects, and lets any page connect to any server, with the cookies of the server. A page of another origin receives 403. A program that is not a browser usually says nothing, and is accepted, so the origin does not replace authentication.
+- `open-websocket` gives an error of the kind `:websocket-refused`, with the `:status` in its context, when the server answers with anything but a websocket. It does not follow redirects. Its other errors are those of `request-http`.
 
 ## TLS
 

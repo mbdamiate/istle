@@ -13,6 +13,7 @@ istle_init istle_text_init;
 istle_init istle_prelude_init;
 istle_init istle_sequences_init;
 istle_init istle_http_init;
+istle_init istle_websockets_init;
 istle_init istle_dates_init;
 istle_init istle_command_line_init;
 
@@ -471,7 +472,7 @@ static istle_context *create_with_plugins(void) {
         istle_networking_init,   istle_text_init,
         istle_prelude_init,      istle_sequences_init,
         istle_http_init,         istle_dates_init,
-        istle_command_line_init,
+        istle_command_line_init, istle_websockets_init,
     };
     istle_context *context = istle_context_create(NULL);
     for (size_t i = 0; i < sizeof plugins / sizeof plugins[0]; i++) {

@@ -1,6 +1,6 @@
 # Status
 
-**Current phase:** none in progress. P53 Cryptography, P54 More from HTTP, P55 Text patterns, P56 SQLite, P57 Command line, P58 Faster start, P59 More from tests and P60 Compression are done.
+**Current phase:** none in progress. P53 Cryptography, P54 More from HTTP, P55 Text patterns, P56 SQLite, P57 Command line, P58 Faster start, P59 More from tests, P60 Compression and P61 WebSockets are done.
 
 **Next step:** draft the next phase with the user, chosen from *Istle Ideas*.
 

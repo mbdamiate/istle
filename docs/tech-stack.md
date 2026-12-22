@@ -14,8 +14,8 @@
 | License | MIT, in `LICENSE` |
 | Event loop | kqueue on macOS, epoll on Linux, only in the `event-loop` plugin |
 | Names of hosts | `getaddrinfo` in POSIX threads, only in the `networking` plugin |
-| Random bytes | `getentropy`, only in the `randomness`, `cryptography` and `isolation` plugins and in `cli/` |
-| TLS and cryptography | OpenSSL 3.0 or later, only in the `tls` and `cryptography` plugins |
+| Random bytes | `getentropy`, only in the `randomness`, `cryptography`, `websockets` and `isolation` plugins and in `cli/` |
+| TLS and cryptography | OpenSSL 3.0 or later, only in the `tls`, `cryptography` and `websockets` plugins |
 | Databases | SQLite 3.37 or later, only in the `sqlite` plugin |
 | Compression | zlib 1.2.11 or later and zstd 1.4.0 or later, only in the `compression` plugin |
 | CI | `make ci-<system>-<architecture>`, Linux in a container of Podman; GitHub Actions runs it on GitHub |
@@ -25,7 +25,7 @@
 - Always: `-std=c11 -Wall -Wextra -Wpedantic -Werror`
 - Always, when linking too: `-pthread`, for the `networking`, `files`, `cryptography` and `sqlite` plugins
 - Always when linking: `-lm`, for the rounding functions of the core, which Linux keeps in a library of its own
-- For the `tls` and `cryptography` plugins and when linking: the flags of OpenSSL, from `pkg-config openssl`, or else `-I` and `-L` of Homebrew's `openssl`, then `-lssl -lcrypto`
+- For the `tls`, `cryptography` and `websockets` plugins and when linking: the flags of OpenSSL, from `pkg-config openssl`, or else `-I` and `-L` of Homebrew's `openssl`, then `-lssl -lcrypto`
 - For the `sqlite` plugin and when linking: `-lsqlite3`, or `SQLITE_CFLAGS` and `SQLITE_LIBS` on the command line of `make`
 - For the `compression` plugin and when linking: the path of `libzstd.a` and `-lz`, or `ZSTD_CFLAGS`, `ZSTD_LIBS`, `ZLIB_CFLAGS` and `ZLIB_LIBS` on the command line of `make`
 - `make`: `-O2 -g`, and `-falign-functions=64` for `core/machine.c`: without it, any change elsewhere moves the machine in the executable, and *Istle Benchmarks* saw that make a program up to 9% slower. The library is also made from nothing each time, so that the order of its files, which moves the machine too, does not depend on earlier builds
@@ -46,7 +46,7 @@ It was preferred over isocline, which is over four times larger and documents no
 
 ## OpenSSL
 
-The `tls` plugin uses [OpenSSL](https://openssl-library.org) for TLS (ADR-029), and the `cryptography` plugin for everything it does (ADR-057). With SQLite, zlib and zstd, it is one of the dependencies of the runtime that are not copied into the repository.
+The `tls` plugin uses [OpenSSL](https://openssl-library.org) for TLS (ADR-029), the `cryptography` plugin for everything it does (ADR-057), and the `websockets` plugin for the SHA-1 of its handshake (ADR-065). With SQLite, zlib and zstd, it is one of the dependencies of the runtime that are not copied into the repository.
 
 - **Version:** 3.0 or later. The plugins use only the API that 3.0 does not deprecate, with `OPENSSL_API_COMPAT` at 30000 and `OPENSSL_NO_DEPRECATED`, so OpenSSL 4 builds it too. Development uses Homebrew's `openssl`, 4.1 in December 2026; CI uses the one of each runner.
 - **License:** Apache 2.0.
@@ -103,6 +103,7 @@ The Makefile turns the source of `prelude`, `sequences` and `http`, such as `plu
 - **Order of tables:** C tests create contexts with the fixed seed, but the language tests run with a random one, so their output must not depend on the order of the pairs of a table.
 - **Files:** `tests/files_test.c` works in a temporary directory of its own, which it removes. No test cuts the power: they check that the system is asked to reach the disk, and what happens when it refuses, as it does for a device.
 - **TLS:** `tests/tls_test.c` and the language tests talk TLS only inside the machine, with the certificates of `tests/tls/`.
+- **WebSockets:** `tests/lang/websockets.ist` writes frames by hand, and has the key and the answer that RFC 6455 gives as an example. The [Autobahn Testsuite](https://github.com/crossbario/autobahn-testsuite) checks the plugin from outside, by hand and not in CI: its container, `crossbario/autobahn-testsuite`, runs in Podman as a client of an echo server in Istle, and as a server that a client in Istle asks for each case. Run it again after a change to `plugins/websockets/connection.c`, without the cases 12 and 13, which are about compression.
 - **Networking:** `tests/networking_test.c` only connects inside the machine, partly to sockets that the test itself handles. It looks up `localhost` and a name under `.invalid`, which never exists, though some systems need a network to say so. Connecting past the limit of time is only tested on Linux, because macOS refuses the connections that a full queue leaves waiting on Linux. No test provokes `:unreachable` or `:permission-denied`, which depend on the machine.
 - **REPL in a terminal:** `tests/repl_test.c` types into a pseudo-terminal, with the `repl` plugin alone and, for the path of the history, with the `istle` executable next to it. Its histories are in a temporary directory, which it removes.
 

@@ -71,6 +71,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P58 Faster start | P57, ADR-062 | **Done (2026-12-22)** |
 | P59 More from tests | P52, ADR-063 | **Done (2026-12-22)** |
 | P60 Compression | P52, ADR-064 | **Done (2026-12-22)** |
+| P61 WebSockets | P54, ADR-065 | **Done (2026-12-22)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -1308,3 +1309,27 @@ Every program starts about a tenth slower and with 0.4 MB more, since the source
 - The start of `istle` is measured by the instructions that it takes.
 
 An empty program takes 46.5 million instructions to start where it took 46.0 with P58, about 1% more, and the same memory. 602 MB go into a compressed file and back with a peak of 7 MB for gzip and 12 MB for zstd, the same as for 12 MB of data.
+
+## P61 WebSockets
+
+**Goal:** programs keep a conversation open with a browser or with another program, with messages in both directions (ADR-065).
+
+**Scope:**
+
+- `open-websocket`, `accept-websocket`, `send-message`, `receive-message`, `close-websocket` and `websocket-protocol`, in the new `websockets` plugin, over `ws://` and `wss://`.
+- `Upgrade` in `serve-http` and `request-http`, for any protocol.
+- Pings, the closing handshake, limits of size and of time, protocols and the check of the origin.
+- *Istle Reference*, *Istle Embedding* and *Istle Tech Stack* describe them.
+- `core/` and `include/istle.h` do not change, and the ABI stays at 3.
+- Left out: *More from WebSockets* in *Istle Ideas*.
+
+**Done when:**
+
+- Client and server have tests on both evaluators, with and without TLS, for messages in fragments, each kind of frame that is not valid, closing, limits and cancelling.
+- An implementation that is not Istle's agrees with it, as a client and as a server.
+- The fuzzer sends random frames to a server and to a client, which receive the messages that were sent.
+- A hundred conversations at once go on in `make stress`, and those cancelled in the middle leave nothing open.
+- `make stress`, `make fuzz`, `make tidy` and `make format-check` pass.
+- What the plugin adds to every start is measured.
+
+The Autobahn Testsuite, run by hand, ran its 301 cases that are not about compression against the client and against the server, and none failed. In four, about text that is not UTF-8, it calls the answer right but late, since the text is only checked when the message ends. The client of Node 26 also talks to the server. Starting `istle` executes 0.4% more, about 200,000 instructions, since the names of the plugin wait for their first use (ADR-062); instructions are compared instead of times because the machine was busy.

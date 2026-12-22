@@ -224,9 +224,9 @@ Pushing out what a `compressed-writer` still keeps, for logs and long connection
 
 Signatures, such as Ed25519, exchanging keys, encrypting a stream in pieces, digests computed in pieces, messages encrypted by other programs whose nonce is kept elsewhere, hashes of passwords with Argon2, once every system has OpenSSL 3.2, a cost of `hash-password` that programs choose, and the old MD5 and SHA-1 that some protocols still ask for, which P53 left out (ADR-057).
 
-### WebSockets
+### More from WebSockets
 
-Connections that stay open for messages in both directions, over the HTTP (ADR-028) and TLS (ADR-029) plugins.
+Compressed messages (`permessage-deflate`), sending and receiving a message as a stream, in pieces, and refusing text that is not UTF-8 before the message ends, which P61 left out (ADR-065).
 
 ### Terminal
 
@@ -324,7 +324,7 @@ Changing the environment of the process, creating parent directories, deleting w
 
 ### More from HTTP
 
-Saying the size of a body that is a stream, a client that reads the response while it still sends, a pool of client connections, `Upgrade`, multipart bodies, ranges, proxies and compression, which P20 and P54 left out (ADR-028, ADR-058).
+Saying the size of a body that is a stream, a client that reads the response while it still sends, a pool of client connections, multipart bodies, ranges, proxies and compression, which P20 and P54 left out (ADR-028, ADR-058).
 
 ### More from TLS
 

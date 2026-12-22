@@ -28,6 +28,7 @@ istle_init istle_compression_init;
 istle_init istle_prelude_init;
 istle_init istle_sequences_init;
 istle_init istle_http_init;
+istle_init istle_websockets_init;
 istle_init istle_dates_init;
 istle_init istle_command_line_init;
 istle_init istle_isolation_init;
@@ -153,7 +154,8 @@ istle_context *cli_create_context(istle_init *last_plugin, istle_status *status)
         istle_sequences_init,     istle_http_init,
         istle_dates_init,         istle_command_line_init,
         istle_isolation_init,     istle_sqlite_init,
-        istle_compression_init,   istle_repl_init,
+        istle_websockets_init,    istle_compression_init,
+        istle_repl_init,
     };
     unsigned char seed[ISTLE_SEED_SIZE];
     if (getentropy(seed, sizeof seed) != 0) {

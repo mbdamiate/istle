@@ -4,7 +4,7 @@ How to run Istle inside a program in C, how to run code that nobody can trust, a
 
 ## Building
 
-`make` gives `build/libistle.a`, which is the core, and one or more object files for each plugin, in `build/obj/plugins/<name>/`. A program links the core with the plugins that it loads, with OpenSSL only if it loads `tls` or `cryptography`, with SQLite only if it loads `sqlite`, and with zlib and zstd only if it loads `compression`:
+`make` gives `build/libistle.a`, which is the core, and one or more object files for each plugin, in `build/obj/plugins/<name>/`. A program links the core with the plugins that it loads, with OpenSSL only if it loads `tls`, `cryptography` or `websockets`, with SQLite only if it loads `sqlite`, and with zlib and zstd only if it loads `compression`:
 
 ```sh
 cc -std=c11 -Iinclude host.c build/libistle.a build/obj/plugins/text/text.o \
@@ -99,7 +99,7 @@ value: 3
 - Going past a limit is a fault: it ends the evaluation, and no program can intercept it. The process and its other contexts go on.
 - The same code takes the same steps each time, so a limit of steps stops it at the same place on every machine. One of time does not.
 - A limit of time needs an event loop, and without one setting it is a fault.
-- The names of `prelude`, `sequences`, `http`, `dates` and `command-line` take memory only once something uses one of them (ADR-062), so the limit can be reached there. Defining them spends no steps and no time.
+- The names of `prelude`, `sequences`, `http`, `websockets`, `dates` and `command-line` take memory only once something uses one of them (ADR-062), so the limit can be reached there. Defining them spends no steps and no time.
 - Setting a limit starts its count again. `run` above gives a million steps to each piece of code, while the memory is what all of them share.
 - Isolated code (`evaluate-isolated`) counts too: the steps given to it are spent before it starts, and the memory has to fit in what is left.
 - A plugin whose functions can take long, or allocate much for what a program gives them, calls `istle_limit_spend` as it goes. Those of the project do.
@@ -122,6 +122,7 @@ A context reaches only what the plugins loaded in it reach, and there is no othe
 | `networking` | Every address that the process can connect to, and listening on its ports |
 | `tls` | The certificates and the files of certificates and keys that code names |
 | `http` | What the streams of `networking` and `tls` reach, which it needs |
+| `websockets` | What `http` reaches, which it needs, and random bytes of the operating system |
 | `sqlite` | Every file that the process can read or write, as a database, since SQL can also open others, and threads |
 | `system` | Starting any program and stopping those that it started, and the variables of the environment |
 | `repl` | The terminal, and the file of its history |

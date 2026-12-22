@@ -36,7 +36,7 @@ CLANG_TIDY ?= $(shell command -v clang-tidy 2>/dev/null || \
 	ls /opt/homebrew/opt/llvm@$(CLANG_TIDY_MAJOR)/bin/clang-tidy \
 	/usr/local/opt/llvm@$(CLANG_TIDY_MAJOR)/bin/clang-tidy 2>/dev/null | head -n 1)
 
-# OpenSSL, for the tls and cryptography plugins: from pkg-config, or else from Homebrew, unless the
+# OpenSSL, for the tls, cryptography and websockets plugins: from pkg-config, or else from Homebrew, unless the
 # command line gives both. The targets of CI do not need it here: they build in a container or with a make of their own.
 # See docs/tech-stack.md.
 ifneq ($(if $(MAKECMDGOALS),$(filter-out ci-%,$(MAKECMDGOALS)),all),)
@@ -137,13 +137,16 @@ $(BUILD)/obj/plugins/tls/%.o $(BUILD)/test/obj/plugins/tls/%.o: ISTLE_CFLAGS += 
 $(BUILD)/obj/plugins/cryptography/%.o $(BUILD)/test/obj/plugins/cryptography/%.o: \
 	ISTLE_CFLAGS += $(OPENSSL_CFLAGS)
 
+$(BUILD)/obj/plugins/websockets/%.o $(BUILD)/test/obj/plugins/websockets/%.o: \
+	ISTLE_CFLAGS += $(OPENSSL_CFLAGS)
+
 $(BUILD)/obj/plugins/sqlite/%.o $(BUILD)/test/obj/plugins/sqlite/%.o: ISTLE_CFLAGS += $(SQLITE_CFLAGS)
 $(BUILD)/obj/plugins/compression/%.o $(BUILD)/test/obj/plugins/compression/%.o: \
 	ISTLE_CFLAGS += $(ZSTD_CFLAGS) $(ZLIB_CFLAGS)
 
 # These plugins are written in Istle, some with a part in C, and go into the binary as lists of bytes.
 # A file in C has underscores where the name of its plugin has hyphens.
-ISTLE_PLUGINS := prelude sequences http dates randomness clock repl text-patterns sqlite command-line
+ISTLE_PLUGINS := prelude sequences http dates randomness clock repl text-patterns sqlite command-line websockets
 
 define ISTLE_PLUGIN
 $(BUILD)/generated/$(subst -,_,$(1))_source.inc: plugins/$(1)/$(1).ist

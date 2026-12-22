@@ -6,7 +6,8 @@
 /*
  * The http plugin: evaluates http.ist, whose bytes the Makefile puts in http_source.inc (ADR-028),
  * over the parts below in C (ADR-058): the stream of a body that arrives, since only C can make
- * streams, and percent-encoding, which goes byte by byte.
+ * streams, that of a connection that left HTTP (ADR-065), and percent-encoding, which goes byte by
+ * byte.
  *
  * The source gives a vector with the functions of the plugin, which only this file defines, so that
  * the functions they use stay out of the global names.
@@ -283,6 +284,12 @@ static istle_status read_body(istle_context *context, void *data, char *bytes, s
     }
 }
 
+static istle_status write_upgraded(istle_context *context, void *data, const char *bytes,
+                                   size_t length, istle_stream_answer *answer) {
+    const struct body *body = data;
+    return istle_stream_write(context, body->connection, bytes, length, answer);
+}
+
 static istle_status close_body(istle_context *context, void *data, istle_stream_answer *answer) {
     const struct body *body = data;
     return body->owned ? istle_stream_close(context, body->connection, answer) : ISTLE_OK;
@@ -300,9 +307,19 @@ static const istle_resource_type body_type = {
     .name = "http-body", .release = release_body, .stream = &body_operations};
 
 /*
+ * A connection that goes on with another protocol (ADR-065): a body that lasts until its end, from
+ * the bytes that already arrived on, and that can be written to as well.
+ */
+static const istle_stream_operations upgraded_operations = {
+    .read = read_body, .write = write_upgraded, .close = close_body};
+static const istle_resource_type upgraded_type = {
+    .name = "upgraded-connection", .release = release_body, .stream = &upgraded_operations};
+
+/*
  * (open-body connection received framing limit owned): a stream with the body that comes next in
- * the connection, after the bytes received. The framing is its size, :chunked, or :end when it goes
- * on until the connection ends. The limit is nil when there is none.
+ * the connection, after the bytes received. The framing is its size, :chunked, :end when it goes on
+ * until the connection ends, or :upgraded for the connection itself, as another protocol uses it.
+ * The limit is nil when there is none.
  */
 static istle_status open_body(istle_context *context, size_t count, const istle_value *arguments,
                               istle_value *result) {
@@ -335,10 +352,11 @@ static istle_status open_body(istle_context *context, size_t count, const istle_
         body->received = istle_allocate(length);
         memcpy(body->received, received, length);
     }
+    bool upgraded = strcmp(framing, "upgraded") == 0;
     if (strcmp(framing, "chunked") == 0) {
         body->chunked = true;
         start_chunk(body);
-    } else if (strcmp(framing, "end") == 0) {
+    } else if (upgraded || strcmp(framing, "end") == 0) {
         body->step = STEP_UNTIL_END;
     } else if (size == 0) {
         body->step = STEP_DONE;
@@ -348,7 +366,7 @@ static istle_status open_body(istle_context *context, size_t count, const istle_
         body->step = STEP_DATA;
         body->remaining = size;
     }
-    *result = istle_resource(context, &body_type, body);
+    *result = istle_resource(context, upgraded ? &upgraded_type : &body_type, body);
     return ISTLE_OK;
 }
 

@@ -35,7 +35,7 @@
 (define begin
   (function ()
     (try (start-process (first program-arguments)
-           ["command-line/event-store.ist" (first program-arguments) path]))))
+                        ["command-line/event-store.ist" (first program-arguments) path]))))
 
 (let (process (begin))
   (print (read-lines 1 (get process :output)))

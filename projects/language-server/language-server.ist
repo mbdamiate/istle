@@ -203,11 +203,10 @@
   (function (state uri)
     (let (text (get-in state [:documents uri]))
       (notification "textDocument/publishDiagnostics"
-        (table :uri uri
-               :diagnostics (if (= text nil)
-                              []
-                              (diagnostics-of (path-of uri) text (get state :encoding))))))))
-
+                    (table :uri uri
+                           :diagnostics (if (= text nil)
+                                          []
+                                          (diagnostics-of (path-of uri) text (get state :encoding))))))))
 
 ; --- Names ---
 
@@ -459,13 +458,13 @@
                      "utf-32"))
       [(put state :encoding encoding)
        [(response id
-          (table :capabilities (table :positionEncoding encoding
-                                      :textDocumentSync (table :openClose true :change 1)
-                                      :definitionProvider true
-                                      :hoverProvider true
-                                      :completionProvider (table)
-                                      :documentFormattingProvider true)
-                 :serverInfo (table :name "istle")))]])))
+                  (table :capabilities (table :positionEncoding encoding
+                                              :textDocumentSync (table :openClose true :change 1)
+                                              :definitionProvider true
+                                              :hoverProvider true
+                                              :completionProvider (table)
+                                              :documentFormattingProvider true)
+                         :serverInfo (table :name "istle")))]])))
 
 ; A message, as a table, gives the new state and the messages to write.
 (define handle-message

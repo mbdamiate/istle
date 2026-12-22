@@ -200,8 +200,8 @@
 
 (test "takes code points when the client offers them"
   (let ([state written] (handle start-state
-                          (table :jsonrpc "2.0" :id 1 :method "initialize"
-                                 :params (table :capabilities (table :general (table :positionEncodings ["utf-16" "utf-32"]))))))
+                                (table :jsonrpc "2.0" :id 1 :method "initialize"
+                                       :params (table :capabilities (table :general (table :positionEncodings ["utf-16" "utf-32"]))))))
     (assert (= (get state :encoding) "utf-32"))
     (assert (= (get-in written [0 :result :capabilities :positionEncoding]) "utf-32")))
   (let ([state written] (handle start-state (table :jsonrpc "2.0" :id 1 :method "initialize" :params (table))))

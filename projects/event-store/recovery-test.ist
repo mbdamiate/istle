@@ -110,5 +110,5 @@
 (test "refuses a log of another version"
   (let (start (buffer (slice whole 0 11) 2 (slice whole 12 20)))
     (assert (= (events-in-log (buffer start (binary-of [:checksum :unsigned-32]
-                                              (table :checksum (checksum start)))))
+                                                       (table :checksum (checksum start)))))
                :unknown-format))))

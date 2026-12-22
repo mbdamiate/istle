@@ -42,9 +42,9 @@
 
 ; A result is in tail position, and can start the loop around it again.
 (print (loop (left [1 2 3 4] total 0)
-  (match left
-    [] total
-    [a (rest others)] (again others (+ total a)))))
+         (match left
+           [] total
+           [a (rest others)] (again others (+ total a)))))
 (define count-down (function (n) (match n 0 :done other (count-down (- other 1)))))
 (print (count-down 200000))
 

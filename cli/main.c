@@ -261,15 +261,17 @@ int main(int argc, char **argv) {
     }
     bool is_test = strcmp(argv[1], "test") == 0;
     bool is_check = strcmp(argv[1], "check") == 0;
+    bool is_lint = strcmp(argv[1], "lint") == 0;
     bool is_format = strcmp(argv[1], "format") == 0;
     bool only_check = is_format && argc > 2 && strcmp(argv[2], "--check") == 0;
     int first_file = only_check ? 3 : 2;
     if (argv[1][0] == '-' ||
-        ((is_test || is_check || is_format) &&
+        ((is_test || is_check || is_lint || is_format) &&
          (argc <= first_file || argv[first_file][0] == '-'))) { /* kept for options */
         fprintf(stderr, "usage: istle [file.ist [argument ...]]\n"
                         "       istle test file.ist ...\n"
                         "       istle check file.ist ...\n"
+                        "       istle lint file.ist ...\n"
                         "       istle format [--check] file.ist ...\n");
         return EXIT_USAGE;
     }
@@ -281,6 +283,9 @@ int main(int argc, char **argv) {
     }
     if (is_check) {
         return cli_run_check((size_t)argc - 2, argv + 2);
+    }
+    if (is_lint) {
+        return cli_run_lint((size_t)argc - 2, argv + 2);
     }
     return run_file(argv[1], (size_t)argc - 2, argv + 2);
 }

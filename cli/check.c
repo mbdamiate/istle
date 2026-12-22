@@ -6,13 +6,19 @@
 #include <string.h>
 
 /*
- * istle check (ADR-047). Each file is checked in a context of its own, with the names that it would
- * have when it runs: those of a program, or those of istle test for a file that ends in -test.ist.
+ * istle check (ADR-047) and istle lint (ADR-054). Each file is checked in a context of its own,
+ * with the names that it would have when it runs: those of a program, or those of istle test for a
+ * file that ends in -test.ist.
  */
+
+/* istle_check or istle_lint. */
+typedef istle_status check_function(istle_context *context, const char *name, const char *source,
+                                    size_t length, istle_check_report *report, void *data);
 
 struct counts {
     size_t problems;
     size_t not_checked;
+    size_t warnings;
 };
 
 static void report(istle_context *context, istle_finding finding, const char *message, void *data) {
@@ -20,6 +26,8 @@ static void report(istle_context *context, istle_finding finding, const char *me
     struct counts *counts = data;
     if (finding == ISTLE_NOT_CHECKED) {
         counts->not_checked++;
+    } else if (finding == ISTLE_WARNING) {
+        counts->warnings++;
     } else {
         counts->problems++;
     }
@@ -40,7 +48,7 @@ static bool is_test_file(const char *path) {
     return length >= sizeof ending - 1 && strcmp(path + length - (sizeof ending - 1), ending) == 0;
 }
 
-static void check_file(const char *path, struct counts *counts) {
+static void check_file(const char *path, check_function *check, struct counts *counts) {
     size_t length;
     char *source = cli_read_file(path, &length);
     if (source == NULL) {
@@ -57,15 +65,15 @@ static void check_file(const char *path, struct counts *counts) {
         printf("%s\n", istle_fault_message(context));
         counts->problems++;
     } else {
-        istle_check(context, path, source, length, report, counts);
+        check(context, path, source, length, report, counts);
     }
     istle_context_destroy(context);
     free(source);
 }
 
-/* --- check-source (ADR-048) --- */
+/* --- check-source (ADR-048) and lint-source (ADR-054) --- */
 
-/* A finding of check-source, kept until its context is gone. */
+/* A finding of either, kept until its context is gone. */
 struct kept_finding {
     istle_finding kind;
     char *message;
@@ -145,6 +153,18 @@ static istle_value keyword_value(istle_context *context, const char *name) {
     return result;
 }
 
+static const char *finding_name(istle_finding kind) {
+    switch (kind) {
+    case ISTLE_NOT_CHECKED:
+        return "not-checked";
+    case ISTLE_WARNING:
+        return "warning";
+    case ISTLE_PROBLEM:
+        break;
+    }
+    return "problem";
+}
+
 static istle_value finding_value(istle_context *context, const struct kept_finding *finding) {
     size_t source_length;
     int64_t line;
@@ -152,7 +172,7 @@ static istle_value finding_value(istle_context *context, const struct kept_findi
     const char *text;
     istle_value pairs[10] = {
         keyword_value(context, "kind"),
-        keyword_value(context, finding->kind == ISTLE_NOT_CHECKED ? "not-checked" : "problem"),
+        keyword_value(context, finding_name(finding->kind)),
         keyword_value(context, "message"),
         text_value(context, finding->message, strlen(finding->message)),
         keyword_value(context, "source"),
@@ -172,11 +192,12 @@ static istle_value finding_value(istle_context *context, const struct kept_findi
 }
 
 /*
- * Checks a source as istle check checks a file with its name, in a context of its own, and keeps
- * what it finds. Gives false, with the message, when the context cannot be made.
+ * Checks a source as a command checks a file with its name, in a context of its own, and keeps what
+ * it finds. Gives false, with the message, when the context cannot be made.
  */
-static bool check_in_own_context(const char *name, const char *source, size_t length,
-                                 struct kept_findings *findings, char **fault_message) {
+static bool check_in_own_context(check_function *check, const char *name, const char *source,
+                                 size_t length, struct kept_findings *findings,
+                                 char **fault_message) {
     istle_status status;
     istle_context *context =
         cli_create_context(is_test_file(name) ? cli_tests_init : program_init, &status);
@@ -192,14 +213,22 @@ static bool check_in_own_context(const char *name, const char *source, size_t le
         istle_context_destroy(context);
         return false;
     }
-    istle_check(context, name, source, length, keep, findings);
+    check(context, name, source, length, keep, findings);
     istle_context_destroy(context);
     return true;
 }
 
-/* (check-source name source): what istle check finds in the source, as a vector of tables. */
-static istle_status check_source(istle_context *context, size_t count, const istle_value *arguments,
-                                 istle_value *result) {
+/* Faults with a message that starts with the name of the function in Istle. */
+static istle_status fault_in(istle_context *context, const char *function, const char *problem) {
+    char message[128];
+    snprintf(message, sizeof message, "%s: %s", function, problem);
+    return istle_fault(context, message);
+}
+
+/* What a check finds in a source, as a vector of tables, for the function with this name. */
+static istle_status find_in_source(istle_context *context, const char *function,
+                                   check_function *check, size_t count,
+                                   const istle_value *arguments, istle_value *result) {
     const char *name_bytes;
     size_t name_length;
     const char *source;
@@ -207,26 +236,26 @@ static istle_status check_source(istle_context *context, size_t count, const ist
     if (count != 2 || istle_type_of(arguments[0]) != ISTLE_STRING ||
         istle_get_string(context, arguments[0], &name_bytes, &name_length) != ISTLE_OK ||
         memchr(name_bytes, '\0', name_length) != NULL) {
-        return istle_fault(context, "check-source: expected a name and a source");
+        return fault_in(context, function, "expected a name and a source");
     }
     istle_type type = istle_type_of(arguments[1]);
     if ((type != ISTLE_STRING ||
          istle_get_string(context, arguments[1], &source, &length) != ISTLE_OK) &&
         (type != ISTLE_BUFFER ||
          istle_get_buffer(context, arguments[1], &source, &length) != ISTLE_OK)) {
-        return istle_fault(context, "check-source: the source must be a string or a buffer");
+        return fault_in(context, function, "the source must be a string or a buffer");
     }
     char *name = istle_allocate(name_length + 1);
     memcpy(name, name_bytes, name_length);
     name[name_length] = '\0';
     struct kept_findings findings = {NULL, 0};
     char *fault_message;
-    bool checked = check_in_own_context(name, source, length, &findings, &fault_message);
+    bool checked = check_in_own_context(check, name, source, length, &findings, &fault_message);
     istle_free(name);
     if (!checked) {
-        istle_status status =
-            istle_fault(context, fault_message != NULL ? fault_message
-                                                       : "check-source: cannot create a context");
+        istle_status status = fault_message != NULL
+                                  ? istle_fault(context, fault_message)
+                                  : fault_in(context, function, "cannot create a context");
         istle_free(fault_message);
         return status;
     }
@@ -239,6 +268,18 @@ static istle_status check_source(istle_context *context, size_t count, const ist
     istle_free(values);
     istle_free(findings.items);
     return ISTLE_OK;
+}
+
+/* (check-source name source): what istle check finds in the source. */
+static istle_status check_source(istle_context *context, size_t count, const istle_value *arguments,
+                                 istle_value *result) {
+    return find_in_source(context, "check-source", istle_check, count, arguments, result);
+}
+
+/* (lint-source name source): what istle lint finds in the source. */
+static istle_status lint_source(istle_context *context, size_t count, const istle_value *arguments,
+                                istle_value *result) {
+    return find_in_source(context, "lint-source", istle_lint, count, arguments, result);
 }
 
 /* --- names-in-source (ADR-049) --- */
@@ -446,6 +487,9 @@ istle_status cli_check_source_init(istle_context *context) {
         {"check-source", check_source,
          "`(check-source name source)`: what `istle check` finds in a source, as a vector of "
          "tables, without running it."},
+        {"lint-source", lint_source,
+         "`(lint-source name source)`: what `istle lint` finds in a source, as a vector of "
+         "tables, without running it."},
     };
     for (size_t i = 0; i < sizeof functions / sizeof functions[0]; i++) {
         if (istle_function_register(context, functions[i].name, functions[i].function) !=
@@ -461,7 +505,7 @@ istle_status cli_check_source_init(istle_context *context) {
 int cli_run_check(size_t count, char **paths) {
     struct counts counts = {0};
     for (size_t i = 0; i < count; i++) {
-        check_file(paths[i], &counts);
+        check_file(paths[i], istle_check, &counts);
     }
     printf("%zu file%s, %zu problem%s", count, count == 1 ? "" : "s", counts.problems,
            counts.problems == 1 ? "" : "s");
@@ -470,4 +514,18 @@ int cli_run_check(size_t count, char **paths) {
     }
     printf("\n");
     return counts.problems == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+
+int cli_run_lint(size_t count, char **paths) {
+    struct counts counts = {0};
+    for (size_t i = 0; i < count; i++) {
+        check_file(paths[i], istle_lint, &counts);
+    }
+    printf("%zu file%s, %zu warning%s", count, count == 1 ? "" : "s", counts.warnings,
+           counts.warnings == 1 ? "" : "s");
+    if (counts.problems > 0) {
+        printf(", %zu problem%s", counts.problems, counts.problems == 1 ? "" : "s");
+    }
+    printf("\n");
+    return counts.warnings == 0 && counts.problems == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

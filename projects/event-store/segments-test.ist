@@ -2,7 +2,7 @@
 (use "event-store"
   open-store close-store append-events read-history read-events follow-events verify-store)
 (use "test-helpers"
-  with-path event texts kind log-of read-bytes write-bytes names-ending)
+  with-path event texts kind read-bytes write-bytes names-ending)
 
 ; Nothing here needs the disk to be reached, so each trip only lets other fibers run, unless it is
 ; told to wait or to fail.
@@ -11,7 +11,7 @@
 (define persist-file
   (function (file)
     (pause)
-    (when (cell-value gate) (let (opened (receive (cell-value gate))) nil))
+    (when (cell-value gate) (let (unused-opened (receive (cell-value gate))) nil))
     (if (cell-value broken) (error :persist-failed "the disk failed") nil)))
 (define persist-directory (function (path) (pause) nil))
 
@@ -37,7 +37,7 @@
 (define add-from
   (function (store from to)
     (each (function (i)
-            (let (version (try (append-events store (history-of i) :any [(event (text-of i))])))
+            (let (unused-version (try (append-events store (history-of i) :any [(event (text-of i))])))
               nil))
           (range from to))))
 
@@ -152,7 +152,7 @@
       (let (store (try (open-small path))
             name (function (i) (string "history-" (text-of i))))
         (each (function (i)
-                (let (version (try (append-events store (name i) 0 [(event (text-of i))]))) nil))
+                (let (unused-version (try (append-events store (name i) 0 [(event (text-of i))]))) nil))
               (range 0 5))
         (try (append-events store "many" 0
                             (map (function (i) (event (text-of i))) (range 0 2500))))

@@ -19,7 +19,7 @@
           (do (set-cell steps-left (- left 1)) nil))))))
 (define wait-for-gate
   (function ()
-    (do (pause) (when (cell-value gate) (let (opened (receive (cell-value gate))) nil)))))
+    (do (pause) (when (cell-value gate) (let (unused-opened (receive (cell-value gate))) nil)))))
 
 (define persist-file (function (file) (do (wait-for-gate) (step))))
 (define persist-directory (function (path) (do (wait-for-gate) (step))))
@@ -39,8 +39,8 @@
 (define add-from
   (function (store from to)
     (each (function (i)
-            (let (version (try (append-events store (if (= i 0) "gone" (history-of i)) :any
-                                              [(event (text-of i))])))
+            (let (unused-version (try (append-events store (if (= i 0) "gone" (history-of i)) :any
+                                                     [(event (text-of i))])))
               nil))
           (range from to))))
 

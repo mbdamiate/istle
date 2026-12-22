@@ -1,0 +1,215 @@
+; The generator of sites (ADR-069): its pages, its links, and what it writes and leaves alone.
+(use "static-site-generator" generate-site)
+
+(define write-file
+  (function (path text)
+    (let (file (try (open-file path :write)))
+      (try (write-all file (buffer text)))
+      (close file))))
+(define text-at (function (path) (string (try (read-all (try (open-file path)))))))
+(define has-text? (function (path text) (position-of (try (text-at path)) text)))
+(define kind (function (value) (if (error? value) (get (error-data value) :kind) :no-error)))
+(define path-in (function (value) (get-in (error-data value) [:context :path])))
+
+; Deletes a directory of a test with everything inside.
+(define delete-all
+  (function (path)
+    (do
+      (try (each (function (name)
+                   (let (inside (string path "/" name))
+                     (if (= (get (try (file-details inside)) :kind) :directory)
+                       (delete-all inside)
+                       (delete-file inside))))
+                 (try (list-directory path))))
+      (delete-directory path))))
+
+; Calls the action with a new directory, whose in/ has the files, a vector of [path text]. The site of
+; the tests goes to out/.
+(define with-files
+  (function (files action)
+    (let (root (string "static-site-generator-" (text-of (random-integer 0 1000000000000))))
+      (try (create-directory root))
+      (after-test (function () (delete-all root)))
+      (try (create-directory (string root "/in")))
+      (try (each (function ([path text])
+                   (let (parts (split path "/"))
+                     (if (= (length parts) 2)
+                       (when (error? (file-details (string root "/in/" (first parts))))
+                         (try (create-directory (string root "/in/" (first parts))))))
+                     (write-file (string root "/in/" path) text)))
+                 files))
+      (action root))))
+
+(define generate
+  (function (root options) (generate-site (string root "/in") (string root "/out") options)))
+
+(test "writes a page for each document, a copy of the rest and an index"
+  (with-files [["a.md" "# First *page*\n\n## Part `x`\n"] ["guide/b.md" "text"] ["guide/data.bin" "raw <b>"] [".hidden.md" "# no"]]
+    (function (root)
+      (let (result (try (generate root (table :title "My <site>"))))
+        (assert (= result
+                   (table :written ["a.html" "guide/b.html" "guide/data.bin" "index.html" "style.css"]
+                          :broken [] :left [])))
+        (assert (has-text? (string root "/out/a.html") "<title>First page - My &lt;site&gt;</title>"))
+        (assert (has-text? (string root "/out/a.html") "<li><a href=\"#part-x\">Part x</a></li>"))
+        (assert (has-text? (string root "/out/a.html") "<a href=\"a.html\" aria-current=\"page\">First page</a>"))
+        (assert (has-text? (string root "/out/guide/b.html") "<title>b - My &lt;site&gt;</title>"))
+        (assert (has-text? (string root "/out/guide/b.html") "<a href=\"../a.html\">First page</a>"))
+        (assert (has-text? (string root "/out/guide/b.html") "href=\"../style.css\""))
+        (assert (= (text-at (string root "/out/guide/data.bin")) "raw <b>"))
+        (assert (has-text? (string root "/out/index.html") "<li><a href=\"guide/b.html\">b</a></li>"))))))
+
+(test "takes the index and the title of the site from index.md"
+  (with-files [["index.md" "# Home\n\n[a](a.md)"] ["a.md" "# A"]]
+    (function (root)
+      (do
+        (assert (= (get (try (generate root (table))) :written) ["a.html" "index.html" "style.css"]))
+        (assert (has-text? (string root "/out/index.html") "<p><a href=\"a.html\">a</a></p>"))
+        (assert (has-text? (string root "/out/a.html") "<title>A - Home</title>"))))))
+
+(define links-in
+  (function (path)
+    (let (page (try (text-at path))
+          content (get (split page "<main>") 1))
+      (map (function (found) (get-in found [:parts :address]))
+           (find-all-text content ["href=\"" [:name :address [:zero-or-more [:none-of "\""]]] "\""])))))
+
+(test "points links at the pages of the site"
+  (with-files [["guide/a.md" (string "# A\n\n## Part\n\n[](b.md) [](b.md#x-y) [](../c.md?q=1#z) [](/c.md) [](.) [](..)\n"
+                                     "[](#part) [](my%20notes.md) [](c%3Ad.md) [](https://a.b/c.md) [](//a.b) [](b.html) [](../guide/b.md)")]
+               ["guide/b.md" "## X y"] ["guide/index.md" "# I"] ["guide/my notes.md" ""] ["guide/c:d.md" ""] ["c.md" "# Z"]]
+    (function (root)
+      (do
+        (assert (= (get (try (generate root (table))) :broken) []))
+        (assert (= (links-in (string root "/out/guide/a.html"))
+                   ["b.html" "b.html#x-y" "../c.html?q=1#z" "../c.html" "index.html" "../index.html"
+                    "#part" "my%20notes.html" "c%3Ad.html" "https://a.b/c.md" "//a.b" "b.html" "b.html"]))))))
+
+(test "shows the links that lead to nothing, and writes the site"
+  (with-files [["a.md" "[](b.md) [](#no) [](a.md#no) [](../x.md) [](../../in/a.md) [](%) *[![i](no.png)](a.md)* [](mailto:a@b)"]]
+    (function (root)
+      (let (result (try (generate root (table))))
+        (assert (= (map (function (link) (get link :address)) (get result :broken))
+                   ["b.md" "#no" "a.md#no" "../x.md" "../../in/a.md" "%" "no.png"]))
+        (assert (= (get-in result [:broken 0 :page]) "a.md"))
+        (assert (file-exists? (string root "/out/a.html")))))))
+
+(test "points images at the files copied"
+  (with-files [["guide/a.md" "![x](/logo.png) [![y](/logo.png)](a.md) ![z](../logo.png)"] ["logo.png" "image"]]
+    (function (root)
+      (do
+        (assert (= (get (try (generate root (table))) :broken) []))
+        (assert (= (length (split (text-at (string root "/out/guide/a.html")) "src=\"../logo.png\"")) 4))))))
+
+(test "links the titles in italics only when asked, to a page of its own"
+  (with-files [["a.md" "# The A\n\n*The B* *The A* *Twice* [*The B*](a.md) _The B_ *other*"]
+               ["b.md" "# The B"] ["c.md" "# Twice"] ["d.md" "# Twice"]]
+    (function (root)
+      (do
+        (try (generate root (table)))
+        (assert (= (links-in (string root "/out/a.html")) ["a.html"]))
+        (try (generate root (table :link-titles true)))
+        (assert (= (links-in (string root "/out/a.html")) ["b.html" "a.html" "b.html"]))
+        (assert (has-text? (string root "/out/a.html") "<a href=\"b.html\"><em>The B</em></a> <em>The A</em> <em>Twice</em>"))))))
+
+(test "colors only the code in Istle"
+  (with-files [["a.md" "```lisp test\n(if a)\n```\n```c\nif (a)\n```\n```\n(if a)\n```\n"]]
+    (function (root)
+      (do
+        (try (generate root (table)))
+        (assert (= (length (split (text-at (string root "/out/a.html")) "class=\"special\"")) 2))))))
+
+(test "takes another style and another layout"
+  (with-files [["a.md" "# A"]]
+    (function (root)
+      (do
+        (try (generate root (table :style "body {}"
+                                   :layout (function (page) (string (get page :title) ":" (get page :content))))))
+        (assert (= (text-at (string root "/out/style.css")) "body {}"))
+        (assert (= (text-at (string root "/out/a.html")) "A:<h1 id=\"a\">A</h1>\n"))))))
+
+; --- What was there ---
+
+(test "replaces only what it wrote before"
+  (with-files [["a.md" "# A"] ["b.md" "# B"]]
+    (function (root)
+      (do
+        (try (create-directory (string root "/out")))
+        (try (write-file (string root "/out/b.html") "mine"))
+        (let (refused (generate root (table)))
+          (assert (= (kind refused) :not-written-here))
+          (assert (= (path-in refused) (string root "/out/b.html"))))
+        ; Nothing was written.
+        (assert (= (list-directory (string root "/out")) ["b.html"]))
+        (assert (= (text-at (string root "/out/b.html")) "mine"))
+        (try (delete-file (string root "/out/b.html")))
+        (try (write-file (string root "/out/other.html") "mine"))
+        (try (generate root (table)))
+        (try (write-file (string root "/in/a.md") "# New"))
+        (try (generate root (table)))
+        (assert (has-text? (string root "/out/a.html") "New"))
+        (assert (= (text-at (string root "/out/other.html")) "mine"))))))
+
+(test "leaves a page that is no longer part of the site, and says so each time"
+  (with-files [["a.md" "# A"] ["b.md" "# B"]]
+    (function (root)
+      (do
+        (try (generate root (table)))
+        (try (delete-file (string root "/in/b.md")))
+        (assert (= (get (try (generate root (table))) :left) ["b.html"]))
+        (assert (= (get (try (generate root (table))) :left) ["b.html"]))
+        (assert (file-exists? (string root "/out/b.html")))
+        (try (delete-file (string root "/out/b.html")))
+        (assert (= (get (try (generate root (table))) :left) []))
+        ; A file that somebody puts there afterwards is not the generator's.
+        (try (write-file (string root "/out/b.html") "mine"))
+        (try (write-file (string root "/in/b.md") "# B"))
+        (assert (= (kind (generate root (table))) :not-written-here))))))
+
+(test "refuses a list of written files that it cannot read"
+  (with-files [["a.md" "# A"]]
+    (function (root)
+      (do
+        (try (generate root (table)))
+        (each (function (text)
+                (do
+                  (try (write-file (string root "/out/.static-site-generator.json") text))
+                  (assert (= (kind (generate root (table))) :invalid-list))))
+              ["" "{}" "[1]" "[\"a"])))))
+
+(test "refuses an output inside the input, but not beside it"
+  (with-files [["a.md" "# A"]]
+    (function (root)
+      (let (refusal (function (output) (kind (generate-site (string root "/in") output (table)))))
+        (assert (= (refusal (string root "/in")) :output-inside-input))
+        (assert (= (refusal (string root "/in/out")) :output-inside-input))
+        (assert (= (refusal (string "./" root "/x/../in//out")) :output-inside-input))
+        (assert (= (refusal (string root "/in-site")) :no-error))))))
+
+(test "refuses two files with the same path in the site"
+  (each (function (files)
+          (with-files files
+            (function (root)
+              (do
+                (assert (= (kind (generate root (table))) :same-path))
+                (assert (not (error? (list-directory root))))
+                (assert (= (kind (list-directory (string root "/out"))) :not-found))))))
+        [[["a.md" ""] ["a.html" ""]] [["style.css" ""]] [["index.md" ""] ["index.html" ""]]]))
+
+(test "gives an error for what it cannot read"
+  (with-files [["a.md" (buffer "a" 255)]]
+    (function (root)
+      (let (failure (generate root (table)))
+        (assert (= (kind failure) :invalid-text))
+        (assert (= (path-in failure) (string root "/in/a.md")))
+        (assert (= (kind (generate-site (string root "/no") (string root "/out") (table))) :not-found))))))
+
+(test "escapes what a page takes from the documents"
+  (with-files [["a.md" "# </title><script>\n\n## <i>\"\n"] ["<b>.md" ""]]
+    (function (root)
+      (do
+        (try (generate root (table)))
+        (let (page (text-at (string root "/out/a.html")))
+          (assert (= (position-of page "<script") nil))
+          (assert (= (position-of page "<i>") nil))
+          (assert (= (position-of page "<b>") nil)))))))

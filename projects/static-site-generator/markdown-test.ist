@@ -1,0 +1,253 @@
+; The reader of Markdown and what it writes as HTML (ADR-069).
+(use "markdown" read-markdown html-of plain-text change-inlines all-inlines safe-address?)
+
+(define html (function (text) (html-of (read-markdown text) (table))))
+
+; The HTML of a text that is a single paragraph, without its <p>.
+(define inline-html
+  (function (text)
+    (let (written (html text))
+      (slice written 3 (- (length written) 5)))))
+
+(define same-html?
+  (function (cases)
+    (each (function ([text expected])
+            (assert (= (html text) expected) (string text " gave " (html text))))
+          cases)))
+
+(define same-inlines?
+  (function (cases)
+    (each (function ([text expected])
+            (assert (= (inline-html text) expected) (string text " gave " (inline-html text))))
+          cases)))
+
+(define repeated
+  (function (text count) (join (map (function (unused-index) text) (range 0 count)) "")))
+
+; --- Blocks ---
+
+(test "gives a document as data"
+  (assert (= (read-markdown "# A *b*\n\ntext\n\n- [x] one\n\n```lisp\n(f)\n```\n\n> q\n\n---\n")
+             [[:heading 1 "a-b" ["A " [:emphasis ["b"]]]]
+              [:paragraph ["text"]]
+              [:list nil :tight [[:done [[:paragraph ["one"]]]]]]
+              [:code "lisp" "(f)\n"]
+              [:quote [[:paragraph ["q"]]]]
+              [:rule]])))
+
+(test "reads headings"
+  (same-html? [["# One" "<h1 id=\"one\">One</h1>\n"]
+               ["###### Six" "<h6 id=\"six\">Six</h6>\n"]
+               ["####### Seven" "<p>####### Seven</p>\n"]
+               ["#tag" "<p>#tag</p>\n"]
+               ["## Closed ##" "<h2 id=\"closed\">Closed</h2>\n"]
+               ["## C#" "<h2 id=\"c\">C#</h2>\n"]
+               ["text\n# After" "<p>text</p>\n<h1 id=\"after\">After</h1>\n"]
+               ["#" "<h1 id=\"section\"></h1>\n"]]))
+
+(define ids (function (text) (map (function (block) (get block 2)) (read-markdown text))))
+
+(test "gives headings the ids of GitHub"
+  (assert (= (ids "## ADR-014 — Errors, faults and `try`") ["adr-014--errors-faults-and-try"]))
+  (assert (= (ids "## 1. Running programs and the REPL") ["1-running-programs-and-the-repl"]))
+  (assert (= (ids "# Olá, mundo") ["olá-mundo"]))
+  (assert (= (ids "# a\n# a\n# a-1\n# a") ["a" "a-1" "a-1-1" "a-2"]))
+  (assert (= (ids "# !\n# ?") ["section" "section-1"]))
+  (assert (= (get-in (read-markdown "> # a") [0 1 0 2]) nil)))
+
+(test "joins the lines of a paragraph"
+  (same-html? [["one\n  two\n\nthree" "<p>one\ntwo</p>\n<p>three</p>\n"]
+               ["one\r\ntwo\r\n" "<p>one\ntwo</p>\n"]
+               ["" ""]
+               ["\n \n\t\n" ""]]))
+
+(test "breaks lines with two spaces or a backslash"
+  (same-inlines? [["one  \ntwo" "one<br>\ntwo"]
+                  ["one\\\ntwo" "one<br>\ntwo"]
+                  ["one \ntwo" "one \ntwo"]
+                  ["one  " "one"]]))
+
+(test "reads blocks of code as they are"
+  (same-html? [["```\n<b> *a* \\*\n\n  x\n```" "<pre><code>&lt;b&gt; *a* \\*\n\n  x\n</code></pre>\n"]
+               ["```lisp test\n(f)\n```" "<pre><code class=\"language-lisp\">(f)\n</code></pre>\n"]
+               ["~~~\n```\n~~~" "<pre><code>```\n</code></pre>\n"]
+               ["````\n```\n````" "<pre><code>```\n</code></pre>\n"]
+               ["```\n```" "<pre><code></code></pre>\n"]
+               ["```\nnever closed" "<pre><code>never closed\n</code></pre>\n"]
+               ["```\na\n``` b\n```" "<pre><code>a\n``` b\n</code></pre>\n"]
+               ["```\"><b>\nx\n```"
+                "<pre><code class=\"language-&quot;&gt;&lt;b&gt;\">x\n</code></pre>\n"]
+               ["  ```\n  a\n    b\n  ```" "<pre><code>a\n  b\n</code></pre>\n"]
+               ["```\n\ta\n```" "<pre><code>\ta\n</code></pre>\n"]
+               ["``` a`b" "<p>``` a`b</p>\n"]]))
+
+(test "lets a function write the code"
+  (let (options (table :code (function (language text) (if (= language "x") (upper-case text) nil))))
+    (assert (= (html-of (read-markdown "```x\na\n```\n```y\na<\n```") options)
+               "<pre><code class=\"language-x\">A\n</code></pre>\n<pre><code class=\"language-y\">a&lt;\n</code></pre>\n"))))
+
+(test "reads lists"
+  (same-html? [["- a\n- b" "<ul>\n<li>a</li>\n<li>b</li>\n</ul>\n"]
+               ["* a\n+ b" "<ul>\n<li>a</li>\n</ul>\n<ul>\n<li>b</li>\n</ul>\n"]
+               ["1. a\n2. b" "<ol>\n<li>a</li>\n<li>b</li>\n</ol>\n"]
+               ["3) a" "<ol start=\"3\">\n<li>a</li>\n</ol>\n"]
+               ["- a\n\n- b" "<ul>\n<li><p>a</p></li>\n<li><p>b</p></li>\n</ul>\n"]
+               ["- a\n\n  b" "<ul>\n<li><p>a</p>\n<p>b</p></li>\n</ul>\n"]
+               ["- a\n\nb" "<ul>\n<li>a</li>\n</ul>\n<p>b</p>\n"]
+               ["- a\n  b" "<ul>\n<li>a\nb</li>\n</ul>\n"]
+               ["-\n- a" "<ul>\n<li></li>\n<li>a</li>\n</ul>\n"]
+               ["-a" "<p>-a</p>\n"]
+               ["text\n- a" "<p>text</p>\n<ul>\n<li>a</li>\n</ul>\n"]
+               ["born in\n1815. In" "<p>born in\n1815. In</p>\n"]
+               ["- ```\n  x\n  ```" "<ul>\n<li><pre><code>x\n</code></pre></li>\n</ul>\n"]]))
+
+(test "reads lists inside lists"
+  (same-html? [["- a\n  - b\n    - c\n- d"
+                (string "<ul>\n<li>a\n<ul>\n<li>b\n<ul>\n<li>c</li>\n</ul></li>\n</ul></li>\n"
+                        "<li>d</li>\n</ul>\n")]
+               ["1. a\n   - b" "<ol>\n<li>a\n<ul>\n<li>b</li>\n</ul></li>\n</ol>\n"]
+               ["-\ta\n\n\tb" "<ul>\n<li><p>a</p>\n<p>b</p></li>\n</ul>\n"]]))
+
+(test "reads tasks"
+  (same-html? [["- [ ] a\n- [x] b\n- [y] c"
+                (string "<ul>\n<li><input type=\"checkbox\" disabled> a</li>\n"
+                        "<li><input type=\"checkbox\" checked disabled> b</li>\n<li>[y] c</li>\n</ul>\n")]]))
+
+(test "reads quotes and rules"
+  (same-html? [["> a\n> b\n\nc" "<blockquote>\n<p>a\nb</p>\n</blockquote>\n<p>c</p>\n"]
+               [">- a\n>> b" "<blockquote>\n<ul>\n<li>a</li>\n</ul>\n<blockquote>\n<p>b</p>\n</blockquote>\n</blockquote>\n"]
+               ["---" "<hr>\n"] ["* * *" "<hr>\n"] ["____" "<hr>\n"] ["--" "<p>--</p>\n"]]))
+
+(test "reads tables"
+  (same-html? [["| a | b |\n| --- | --: |\n| `x` | 1 |\ntext"
+                (string "<table>\n<thead>\n<tr><th>a</th><th class=\"right\">b</th></tr>\n</thead>\n<tbody>\n"
+                        "<tr><td><code>x</code></td><td class=\"right\">1</td></tr>\n</tbody>\n</table>\n<p>text</p>\n")]
+               ["a|b|c\n:-|:-:|-\n1\\|2||3|4"
+                (string "<table>\n<thead>\n<tr><th class=\"left\">a</th><th class=\"center\">b</th><th>c</th></tr>\n"
+                        "</thead>\n<tbody>\n<tr><td class=\"left\">1|2</td><td class=\"center\"></td><td>3</td></tr>\n"
+                        "</tbody>\n</table>\n")]
+               ["| a | b |\n| --- |" "<p>| a | b |\n| --- |</p>\n"]
+               ["a | b" "<p>a | b</p>\n"]]))
+
+; --- Inlines ---
+
+(test "reads strong text and emphasis"
+  (same-inlines? [["*a* _b_ **c** __d__" "<em>a</em> <em>b</em> <strong>c</strong> <strong>d</strong>"]
+                  ["***a***" "<em><strong>a</strong></em>"]
+                  ["**a *b* c**" "<strong>a <em>b</em> c</strong>"]
+                  ["*a **b** c*" "<em>a <strong>b</strong> c</em>"]
+                  ["**a*b**" "<strong>a*b</strong>"]
+                  ["2 * 3 * 4" "2 * 3 * 4"]
+                  ["snake_case_name" "snake_case_name"]
+                  ["a*b*c" "a<em>b</em>c"]
+                  ["*a" "*a"] ["a*" "a*"] ["**a*" "*<em>a</em>"] ["*a**" "<em>a</em>*"]
+                  ["*a _b* c_" "<em>a _b</em> c_"]
+                  ["**a.**—b" "<strong>a.</strong>—b"]
+                  ["(*a*)" "(<em>a</em>)"]
+                  ["a ****" "a ****"]]))
+
+(test "reads code"
+  (same-inlines? [["`a`" "<code>a</code>"]
+                  ["`` a`b ``" "<code>a`b</code>"]
+                  ["`<b> *a* [x](y) \\*`" "<code>&lt;b&gt; *a* [x](y) \\*</code>"]
+                  ["`a\\`" "<code>a\\</code>"]
+                  ["\\`a`" "`a`"]
+                  ["\\``a`" "`<code>a</code>"]
+                  ["`a" "`a"] ["``a`" "``a`"]
+                  ["*a `b* c`" "*a <code>b* c</code>"]
+                  ["`a\nb`" "<code>a b</code>"]]))
+
+(test "reads links and images"
+  (same-inlines? [["[a *b*](c.md#d)" "<a href=\"c.md#d\">a <em>b</em></a>"]
+                  ["[a](b_(c))" "<a href=\"b_(c)\">a</a>"]
+                  ["[a](b\\_c)" "<a href=\"b_c\">a</a>"]
+                  ["[a](b?c=1&d=\"2\")" "<a href=\"b?c=1&amp;d=&quot;2&quot;\">a</a>"]
+                  ["![a \"b\" *c*](d.png)" "<img src=\"d.png\" alt=\"a &quot;b&quot; *c*\">"]
+                  ["[![a](b.png)](c)" "<a href=\"c\"><img src=\"b.png\" alt=\"a\"></a>"]
+                  ["[a [b](c) d](e)" "[a <a href=\"c\">b</a> d](e)"]
+                  ["<https://a.b/c?d&e>" "<a href=\"https://a.b/c?d&amp;e\">https://a.b/c?d&amp;e</a>"]
+                  ["[a]" "[a]"] ["[a] (b)" "[a] (b)"] ["[a](b c)" "[a](b c)"] ["[a](b" "[a](b"] ["a](b)" "a](b)"]
+                  ["[`a](b)`" "[<code>a](b)</code>"]
+                  ["*a [b*](c)" "*a <a href=\"c\">b*</a>"]
+                  ["\\[a](b)" "[a](b)"]]))
+
+(test "takes the meaning of punctuation away"
+  (same-inlines? [["\\*a\\* \\_b\\_ \\\\ \\# \\a" "*a* _b_ \\ # \\a"]
+                  ["\\<b>" "&lt;b&gt;"]
+                  ["\\" "\\"]]))
+
+; --- What a page never gets ---
+
+(test "escapes HTML everywhere"
+  (same-html? [["<script>alert(1)</script>" "<p>&lt;script&gt;alert(1)&lt;/script&gt;</p>\n"]
+               ["<!-- a -->" "<p>&lt;!-- a --&gt;</p>\n"]
+               ["&copy; & &#60;" "<p>&amp;copy; &amp; &amp;#60;</p>\n"]
+               ["# <b>\"a\"" "<h1 id=\"ba\">&lt;b&gt;&quot;a&quot;</h1>\n"]
+               ["|<i>|\n|-|\n|<b>|"
+                (string "<table>\n<thead>\n<tr><th>&lt;i&gt;</th></tr>\n</thead>\n<tbody>\n"
+                        "<tr><td>&lt;b&gt;</td></tr>\n</tbody>\n</table>\n")]
+               ["![\"><b>](a)" "<p><img src=\"a\" alt=\"&quot;&gt;&lt;b&gt;\"></p>\n"]
+               ["[a](\"onclick=x)" "<p><a href=\"&quot;onclick=x\">a</a></p>\n"]]))
+
+(test "makes no link of an address that could run code"
+  (same-inlines? [["[a](javascript:alert)" "[a](javascript:alert)"]
+                  ["[a](JaVaScript:x)" "[a](JaVaScript:x)"]
+                  ["[a](java\\script:x)" "[a](java\\script:x)"]
+                  ["[a](javascript\\:x)" "[a](javascript:x)"]
+                  ["![a](data:text/html,x)" "![a](data:text/html,x)"]
+                  ["<javascript:x>" "&lt;javascript:x&gt;"]
+                  ["[a](javascript&colon;x)" "<a href=\"javascript&amp;colon;x\">a</a>"]])
+  (assert (= (map safe-address? ["a:b" "vbscript:x" (string (buffer 1) "javascript:x") "java\tscript:x" ":x" "a b"])
+             [false false false false false false]))
+  (assert (= (map safe-address? ["" "#a" "a/b:c" "?a:b" "HTTPS://a" "mailto:a@b" "/a" "é.md"])
+             [true true true true true true true true]))
+  ; Nor when a program makes the data.
+  (assert (= (html-of [[:paragraph [[:link "javascript:x" ["a"]] [:image "data:x" "<"]]]] (table))
+             "<p>a&lt;</p>\n")))
+
+(test "replaces the null character"
+  (assert (= (html (string "a" (buffer 0))) "<p>a�</p>\n")))
+
+(test "leaves out the mark of the order of bytes"
+  (assert (= (html (string (buffer 239 187 191) "# a")) "<h1 id=\"a\">a</h1>\n")))
+
+; --- Limits ---
+
+(define marks ["*" "_" "`" "[" "![" "](" "]" "[a](" "<" "\\" "**a " "_a " "a* " "*a_ " "> " ">" "- " "1. " "- a\n" "  "
+               "|" "|\n" "|-" "#" "# \n" "```\n" "~" "\n" "\t" "\t- " "[![" "](a)" "`a``" "é*" "<https://" "\\`" "a**b "
+               "- [ ] " "a|b\n-|-\n" "\"" "&"])
+
+(test "reads any repetition of marks without a fault"
+  (each (function (mark)
+          (do
+            (html (repeated mark 1500))
+            (html (string (repeated mark 1500) "a"))
+            (html (string "a" (repeated mark 700) "a " (repeated "*b* " 100)))))
+        marks))
+
+(test "reads any mix of marks without a fault"
+  (let (generator (random-generator 65))
+    (each (function (unused-round)
+            (html (join (map (function (unused-index) (get marks (random-integer 0 (length marks) generator)))
+                             (range 0 60))
+                        "")))
+          (range 0 300))))
+
+(test "stops at 32 levels, and the rest is text"
+  (assert (= (html (string (repeated ">" 34) "a"))
+             (string (repeated "<blockquote>\n" 32) "<p>&gt;&gt;a</p>\n" (repeated "</blockquote>\n" 32))))
+  (assert (= (html (string (repeated "- " 33) "a"))
+             (string (repeated "<ul>\n<li>" 32) "- a" (repeated "</li>\n</ul>" 32) "\n")))
+  (assert (= (length (split (html (string (repeated "*a _b " 20) (repeated "c_ d* " 20))) "<em>")) 33)))
+
+; --- Going through a document ---
+
+(test "gives the text of inlines"
+  (assert (= (plain-text ["a" "b" [:strong ["c" [:code "d"]]] [:link "e" ["f"]] [:image "g" "h"] [:break]])
+             "abcdfh ")))
+
+(test "changes inlines everywhere but inside links"
+  (let (blocks (read-markdown "# *a*\n\n- **b *a***\n\n> *a* [*a*](x)\n\n| *a* |\n|-|\n| *a* |\n")
+        change (function (inline) (match inline [:emphasis ["a"]] [:link "y" [inline]] other other)))
+    (assert (= (length (split (html-of (change-inlines change blocks) (table)) "<a href=\"y\"><em>a</em></a>")) 6))
+    (assert (= (length (filter (function (inline) (= inline [:emphasis ["a"]])) (all-inlines blocks))) 6))))

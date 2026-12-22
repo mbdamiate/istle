@@ -1,6 +1,6 @@
-Content-Length: 264
+Content-Length: 345
 
-{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"completionProvider":{},"definitionProvider":true,"documentFormattingProvider":true,"hoverProvider":true,"positionEncoding":"utf-16","textDocumentSync":{"change":1,"openClose":true}},"serverInfo":{"name":"istle"}}}Content-Length: 548
+{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"completionProvider":{},"definitionProvider":true,"documentFormattingProvider":true,"documentHighlightProvider":true,"hoverProvider":true,"positionEncoding":"utf-16","referencesProvider":true,"renameProvider":true,"textDocumentSync":{"change":1,"openClose":true}},"serverInfo":{"name":"istle"}}}Content-Length: 548
 
 {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[{"message":"undefined name: prnt","range":{"end":{"character":53,"line":0},"start":{"character":32,"line":0}},"severity":1,"source":"istle"},{"message":"undefined name: later","range":{"end":{"character":13,"line":1},"start":{"character":7,"line":1}},"severity":1,"source":"istle"},{"message":"unused name: greet","range":{"end":{"character":53,"line":0},"start":{"character":8,"line":0}},"severity":2,"source":"istle"}],"uri":"file:///nowhere/my%20session.ist"}}Content-Length: 102
 
@@ -12,7 +12,17 @@ Content-Length: 264
 
 {"id":7,"jsonrpc":"2.0","result":{"isIncomplete":false,"items":[{"detail":"value","documentation":{"kind":"markdown","value":"The time *after*.\nNot now."},"kind":6,"label":"later"}]}}Content-Length: 166
 
-{"id":9,"jsonrpc":"2.0","result":{"contents":{"kind":"markdown","value":"```istle\nlater\n```\n\nThe time *after*.\nNot now.\n\nvalue, defined at line 3, column 9"}}}Content-Length: 279
+{"id":9,"jsonrpc":"2.0","result":{"contents":{"kind":"markdown","value":"```istle\nlater\n```\n\nThe time *after*.\nNot now.\n\nvalue, defined at line 3, column 9"}}}Content-Length: 272
+
+{"id":10,"jsonrpc":"2.0","result":[{"range":{"end":{"character":12,"line":1},"start":{"character":7,"line":1}},"uri":"file:///nowhere/my%20session.ist"},{"range":{"end":{"character":13,"line":2},"start":{"character":8,"line":2}},"uri":"file:///nowhere/my%20session.ist"}]}Content-Length: 192
+
+{"id":11,"jsonrpc":"2.0","result":[{"range":{"end":{"character":29,"line":0},"start":{"character":25,"line":0}}},{"range":{"end":{"character":50,"line":0},"start":{"character":46,"line":0}}}]}Content-Length: 133
+
+{"id":12,"jsonrpc":"2.0","result":{"placeholder":"greet","range":{"end":{"character":13,"line":0},"start":{"character":8,"line":0}}}}Content-Length: 269
+
+{"id":13,"jsonrpc":"2.0","result":{"changes":{"file:///nowhere/my%20session.ist":[{"newText":"é","range":{"end":{"character":12,"line":1},"start":{"character":7,"line":1}}},{"newText":"é","range":{"end":{"character":13,"line":2},"start":{"character":8,"line":2}}}]}}}Content-Length: 111
+
+{"error":{"code":-32803,"message":"cannot rename later to print: print is a built-in"},"id":14,"jsonrpc":"2.0"}Content-Length: 279
 
 {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[{"message":"😀: expected 1 argument, got 2","range":{"end":{"character":8,"line":1},"start":{"character":0,"line":1}},"severity":1,"source":"istle"}],"uri":"file:///nowhere/my%20session.ist"}}Content-Length: 267
 

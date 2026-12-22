@@ -616,6 +616,9 @@ static void add_parts(istle_context *context, struct code_list *bindings, struct
         bool rest = core_is_rest_pattern(element);
         struct position position =
             vector->positions == NULL ? (struct position){0} : vector->positions[i];
+        if (rest && element.as.list->rest->position.source != NULL) {
+            position = element.as.list->rest->position;
+        }
         add_part(context, bindings, rest ? element.as.list->rest->first : element, position,
                  rest ? TAKE_REST : TAKE_ELEMENT, whole, core_integer((int64_t)i));
     }
@@ -767,19 +770,21 @@ struct node *core_simplify_patterns(istle_context *context, const struct node *c
 
 /* --- Taking match out of code --- */
 
-/* The code, which this takes over, where the names of a pattern stand for the parts of the whole.
+/*
+ * The code, which this takes over, where the names of the pattern in a node stand for the parts of
+ * the whole.
  */
-static struct value with_names(istle_context *context, struct value pattern, struct value whole,
-                               struct value code, struct position position) {
-    if (!has_names(context, pattern)) {
+static struct value with_names(istle_context *context, const struct node *pattern,
+                               struct value whole, struct value code, struct position position) {
+    if (!has_names(context, pattern->first)) {
         return code;
     }
     struct code_list bindings = {.tail = &bindings.first};
-    if (pattern.type == ISTLE_SYMBOL) {
-        add(context, &bindings, pattern, position);
-        add(context, &bindings, whole, position);
+    if (pattern->first.type == ISTLE_SYMBOL) {
+        add(context, &bindings, pattern->first, pattern->position);
+        add(context, &bindings, whole, pattern->position);
     } else {
-        add_parts(context, &bindings, pattern, whole);
+        add_parts(context, &bindings, pattern->first, whole);
     }
     struct node *body = core_node_new(context, code, NULL);
     body->position = position;
@@ -834,7 +839,7 @@ struct node *core_simplify_match(istle_context *context, const struct node *call
         }
         const struct node *result = branch->rest;
         struct value named =
-            with_names(context, at->first, whole, core_retain(result->first), result->position);
+            with_names(context, at, whole, core_retain(result->first), result->position);
         bool always = at->first.type == ISTLE_SYMBOL;
         if (always && !is_where) {
             add(context, &body, named, result->position);
@@ -843,8 +848,8 @@ struct node *core_simplify_match(istle_context *context, const struct node *call
         }
         struct value test = core_nil();
         if (is_where) {
-            test = with_names(context, at->first, whole, core_retain(condition->first),
-                              condition->position);
+            test =
+                with_names(context, at, whole, core_retain(condition->first), condition->position);
         }
         if (!always) {
             struct value shape = make_test(context, at->first, whole, at->position);

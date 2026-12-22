@@ -15,6 +15,20 @@ enum text {
     TEMPLATE /* only the expressions in its gaps are code */
 };
 
+/* A name that the source writes in the operands of a macro call. */
+struct operand {
+    const struct symbol *name;
+    struct position place;
+    bool nested;  /* whether in a list or a vector among the operands */
+    size_t taken; /* how many names of the code that the macro gave got this place */
+};
+
+struct operands {
+    struct operand *items;
+    size_t count;
+    size_t capacity;
+};
+
 struct expander {
     istle_context *context;
     bool resolve;                 /* whether local names become their places (ADR-032) */
@@ -25,6 +39,7 @@ struct expander {
     size_t *frames; /* where the names of each form around the current code start in locals */
     size_t frame_count;
     size_t frame_capacity;
+    struct operands operands; /* of the latest macro call, only under istle_check_names */
 };
 
 static istle_status expand(struct expander *expander, enum text text, struct value form,
@@ -104,6 +119,94 @@ static istle_status find_macro(const struct expander *expander, struct value nam
     return status;
 }
 
+/* --- The places of names that go through macros (ADR-067) --- */
+
+static bool is_written(struct position place) {
+    return place.source != NULL && place.macro == NULL;
+}
+
+/*
+ * The place of a name in the code that a macro gave. A name alone does not keep its place through
+ * the macro, as a list does, so it takes that of the same name in the operands of the call. The
+ * operands themselves come before what is inside them, and one written twice gives each place in
+ * turn.
+ */
+static struct position place_name(struct expander *expander, struct value name,
+                                  struct position position) {
+    if (expander->operands.count == 0 || name.type != ISTLE_SYMBOL || is_written(position)) {
+        return position;
+    }
+    struct operand *found = NULL;
+    for (size_t i = 0; i < expander->operands.count; i++) {
+        struct operand *operand = &expander->operands.items[i];
+        if (operand->name == name.as.symbol &&
+            (found == NULL ||
+             (operand->nested == found->nested && operand->taken < found->taken))) {
+            found = operand;
+        }
+    }
+    if (found == NULL) {
+        return position;
+    }
+    found->taken++;
+    return found->place;
+}
+
+static void add_operand(struct expander *expander, struct operands *operands, struct value name,
+                        struct position position, bool nested) {
+    struct position place = place_name(expander, name, position);
+    if (name.type != ISTLE_SYMBOL || !is_written(place)) {
+        return;
+    }
+    operands->items = core_make_room(operands->items, operands->count, &operands->capacity,
+                                     sizeof operands->items[0]);
+    operands->items[operands->count++] =
+        (struct operand){.name = name.as.symbol, .place = place, .nested = nested};
+}
+
+/*
+ * The names in the operands of a macro call, and in the lists and vectors among them, which a macro
+ * such as assert takes apart. Records the name of the macro as a use.
+ */
+static struct operands find_operands(struct expander *expander, const struct node *call) {
+    istle_context *context = expander->context;
+    struct operands operands = {0};
+    const struct checker *checker = context->checker;
+    if (checker == NULL || checker->names == NULL || checker->lint != NULL) {
+        return operands;
+    }
+    core_record_use(context, call->first, place_name(expander, call->first, call->position), 0);
+    for (const struct node *node = call->rest; node != NULL; node = node->rest) {
+        add_operand(expander, &operands, node->first, node->position, false);
+    }
+    for (const struct node *node = call->rest; node != NULL; node = node->rest) {
+        if (node->first.type == ISTLE_VECTOR) {
+            const struct vector *vector = node->first.as.vector;
+            for (size_t i = 0; vector->positions != NULL && i < vector->length; i++) {
+                add_operand(expander, &operands, core_vector_get(vector, i), vector->positions[i],
+                            true);
+            }
+        } else if (node->first.type == ISTLE_LIST && core_special(node->first) != SPECIAL_QUOTE) {
+            for (const struct node *part = node->first.as.list; part != NULL; part = part->rest) {
+                add_operand(expander, &operands, part->first, part->position, true);
+            }
+        }
+    }
+    return operands;
+}
+
+/* The parameters of a function, with the places of names that went through a macro. */
+static struct node *place_parameters(struct expander *expander, const struct node *parameters) {
+    struct node *first = NULL;
+    struct node **tail = &first;
+    for (; parameters != NULL; parameters = parameters->rest) {
+        *tail = core_node_new(expander->context, core_retain(parameters->first), NULL);
+        (*tail)->position = place_name(expander, parameters->first, parameters->position);
+        tail = &(*tail)->rest;
+    }
+    return first;
+}
+
 /* A list or a vector without a position of its own takes that of its first element. */
 static struct position find_position(const struct expander *expander, struct value form,
                                      struct position position) {
@@ -172,8 +275,15 @@ static istle_status expand_function(struct expander *expander, const struct node
     }
     close_frame(expander);
     if (status == ISTLE_OK) {
-        *result = copy_element(expander->context, call,
-                               copy_element(expander->context, parameters, body));
+        struct node *named;
+        if (expander->operands.count == 0) {
+            named = copy_element(expander->context, parameters, body);
+        } else {
+            struct node *placed = place_parameters(expander, parameters->first.as.list);
+            named = core_node_new(expander->context, core_list(placed), body);
+            named->position = parameters->position;
+        }
+        *result = copy_element(expander->context, call, named);
     }
     return status;
 }
@@ -186,6 +296,7 @@ static istle_status expand_bindings(struct expander *expander, const struct node
     while (bindings != NULL) {
         const struct node *name = bindings;
         *tail = copy_element(expander->context, name, NULL);
+        (*tail)->position = place_name(expander, name->first, name->position);
         tail = &(*tail)->rest;
         bindings = name->rest;
         if (bindings != NULL) {
@@ -247,11 +358,15 @@ static istle_status expand_macro(struct expander *expander, const struct node *c
                                  struct position *position, struct value *result) {
     istle_context *context = expander->context;
     core_lint_read(context, call->first, 0);
+    struct operands operands = find_operands(expander, call);
     struct value form;
     if (core_apply_macro(context, call, *position, &form) != ISTLE_OK) {
+        istle_free(operands.items);
         return ISTLE_FAULT;
     }
     struct position outer = expander->origin;
+    struct operands outer_operands = expander->operands;
+    expander->operands = operands;
     expander->origin = *position;
     if (expander->origin.macro == NULL) { /* otherwise another macro wrote this call */
         expander->origin.macro = call->first.as.symbol;
@@ -265,6 +380,8 @@ static istle_status expand_macro(struct expander *expander, const struct node *c
         status = expand(expander, CODE, form, position, result);
     }
     expander->origin = outer;
+    istle_free(expander->operands.items);
+    expander->operands = outer_operands;
     core_release(context, form);
     return status;
 }
@@ -370,6 +487,7 @@ static istle_status expand(struct expander *expander, enum text text, struct val
     *position = text == DATA ? (struct position){0} : find_position(expander, form, *position);
     bool is_list = form.type == ISTLE_LIST && form.as.list != NULL;
     if (text == CODE && form.type == ISTLE_SYMBOL) {
+        *position = place_name(expander, form, *position);
         istle_status status = resolve_name(expander, form, result);
         if (status != ISTLE_OK) {
             core_locate_fault(context, *position);

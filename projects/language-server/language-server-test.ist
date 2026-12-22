@@ -139,7 +139,7 @@
 (test "leaves out what macros write, and places what they define at their call"
   (let (names (names-in-source "a.ist" "(define define-one (macro (name) (template (define (unquote name) 1))))\n(define-one one)\n(print one)"))
     (assert (= (uses-of names)
-               [["name" 1 61 ["name" 1 28]] ["print" 3 2 nil] ["one" 3 8 ["one" 2 1]]]))))
+               [["name" 1 61 ["name" 1 28]] ["define-one" 2 2 ["define-one" 1 9]] ["print" 3 2 nil] ["one" 3 8 ["one" 2 1]]]))))
 
 (test "gives the names of a module that the source uses, with the exported ones"
   (write-file "helper.ist" "(export greet)\n(define greet (function (who) (print who)))\n(define hidden 1)\n")
@@ -156,6 +156,43 @@
 (test "gives no names for a source that cannot be read"
   (assert (= (names-in-source "a.ist" "(print") (table :definitions [] :uses [] :readable false)))
   (assert (= (get (names-in-source "a.ist" (buffer "(print 1)")) :readable) true)))
+
+(test "places names that go through macros, and those of patterns"
+  (assert (= (uses-of (names-in-source "a.ist" "(let (x 1) (or x (when x 2)))"))
+             [["or" 1 13 nil] ["when" 1 19 nil] ["x" 1 16 ["x" 1 7]] ["x" 1 24 ["x" 1 7]]]))
+  (assert (= (uses-of (names-in-source "a.ist" "(match [1 2] [a (rest b)] b other other)"))
+             [["b" 1 27 ["b" 1 23]] ["other" 1 35 ["other" 1 29]]])))
+
+(test "takes texts in the place of the files of modules"
+  (let (names (names-in-source "main.ist" "(use \"parts/one\" size)\n(size)"
+                               (table "parts/one.ist" "(use \"two\" size-of)\n(export size)\n(define size (function () (size-of)))"
+                                      "parts/two.ist" (buffer "(export size-of)\n(define size-of (function () 1))"))))
+    (assert (= (map (function (definition) [(get definition :name) (get definition :source)])
+                    (filter (function (definition) (get definition :exported)) (get names :definitions)))
+               [["size-of" "parts/two.ist"] ["size" "parts/one.ist"]]))
+    (assert (= (get (uses-of names) (- (length (get names :uses)) 1)) ["size" 2 2 ["size" 3 9]]))))
+
+(test-fault "refuses texts that are not text" "names-in-source: the texts must be a table with strings or buffers by their paths"
+  (names-in-source "a.ist" "1" (table "b.ist" 1)))
+
+(test-fault "refuses texts that are not a table" "names-in-source: the texts must be a table"
+  (names-in-source "a.ist" "1" ["b.ist"]))
+
+; --- source-files ---
+
+(test "finds the files of Istle in a directory and in those inside it"
+  (each create-directory ["found" "found/inner" "found/.hidden" "found/z.ist"])
+  (each (function (path) (write-file path "1"))
+        ["found/b.ist" "found/a-test.ist" "found/notes.txt" "found/.c.ist" "found/inner/a.ist" "found/.hidden/a.ist"])
+  (assert (= (source-files "found") ["found/a-test.ist" "found/b.ist" "found/inner/a.ist"]))
+  (assert (= (source-files "found/inner/") ["found/inner/a.ist"]))
+  (assert (= (source-files "found/z.ist") []))
+  (let (error (error-data (source-files "nowhere")))
+    (assert (= (get error :kind) :read-failed))
+    (assert (= (get-in error [:context :path]) "nowhere"))))
+
+(test-fault "refuses a directory that is not a path" "source-files: expected the path of a directory"
+  (source-files 1))
 
 (test-fault "refuses a name that is not a string to name" "names-in-source: expected a name and a source"
   (names-in-source :name "(print 1)"))
@@ -258,7 +295,7 @@
   (assert (= (get (first (handle start-state (table :method "exit"))) :exit) 1)))
 
 (test "answers what it does not know only when it is a request"
-  (assert (= (get (get (get (written-of (handle start-state (table :id 2 :method "textDocument/references"))) 0) :error) :code)
+  (assert (= (get (get (get (written-of (handle start-state (table :id 2 :method "textDocument/rangeFormatting"))) 0) :error) :code)
              -32601))
   (assert (= (written-of (handle start-state (table :method "$/cancelRequest"))) [])))
 
@@ -364,7 +401,7 @@
     (assert (= (labels state 1 49) ["summand" "sum-all" "sum"]))
     (assert (= (labels state 2 9) ["sum-all" "sum"]))
     (assert (= (labels state 2 8) ["shared-name" "sum-all" "same-bytes?" "send" "send-message" "serve-http" "set-cell"
-                                   "shuffle" "sleep" "slice" "sort" "sort-by" "split" "standard-error" "standard-input"
+                                   "shuffle" "sleep" "slice" "sort" "sort-by" "source-files" "split" "standard-error" "standard-input"
                                    "standard-output" "start" "start-process" "stop-process" "string"
                                    "sum"]))))
 
@@ -392,3 +429,114 @@
         state (opened text))
     (assert (= (start-of (ask state "textDocument/definition" 0 23)) [0 12]))
     (assert (= (start-of (ask state "textDocument/definition" 0 19)) [0 6]))))
+
+; --- References ---
+
+; The answer to a request at a position of a document, with more parameters.
+(define answer
+  (function (state method uri line character more)
+    (get (written-of (handle state (table :id 9 :method method
+                                          :params (reduce (function (parameters pair)
+                                                            (put parameters (get pair 0) (get pair 1)))
+                                                          (table :textDocument (table :uri uri)
+                                                                 :position (table :line line :character character))
+                                                          (pairs more)))))
+         0)))
+
+(define span
+  (function (found)
+    (let (range (get found :range))
+      [(get-in range [:start :line]) (get-in range [:start :character]) (get-in range [:end :character])])))
+
+(define with-open
+  (function (state uri text)
+    (first (handle state (table :method "textDocument/didOpen"
+                                :params (table :textDocument (table :uri uri :text text)))))))
+
+; A server with the folder of two modules on the disk, one of them open and changed.
+(define in-workspace
+  (function (encoding)
+    (do
+      (when (error? (file-details "space")) (create-directory "space"))
+      (write-file "space/my shapes.ist" "(export olá😀)\n(define olá😀 (function (r) r))\n")
+      (write-file "space/main.ist" "(use \"my shapes\" olá😀)\n(old)\n")
+      (with-open
+        (first (handle start-state
+                       (table :id 1 :method "initialize"
+                              :params (table :capabilities (table :general (table :positionEncodings [encoding]))
+                                             :workspaceFolders [(table :uri "file://space" :name "space")]))))
+        "file://space/main.ist"
+        "(use \"my shapes\" olá😀)\n[\"😀\" (olá😀 1)]\n"))))
+
+(test "offers references, highlights and renaming"
+  (let (capabilities (function (parameters)
+                       (get-in (written-of (handle start-state (table :id 1 :method "initialize" :params parameters)))
+                               [0 :result :capabilities]))
+        plain (capabilities (table)))
+    (assert (= (get plain :referencesProvider) true))
+    (assert (= (get plain :documentHighlightProvider) true))
+    (assert (= (get plain :renameProvider) true))
+    (assert (= (get (capabilities (table :capabilities (table :textDocument (table :rename (table :prepareSupport true)))))
+                    :renameProvider)
+               (table :prepareProvider true)))))
+
+(test "keeps the folders of the editor"
+  (let (folders (function (parameters)
+                  (get (first (handle start-state (table :id 1 :method "initialize" :params parameters))) :folders)))
+    (assert (= (folders (table :rootUri "file:///a%20b" :workspaceFolders [(table :uri "file:///c") (table :uri "file:///d")]))
+               ["/c" "/d"]))
+    (assert (= (folders (table :rootUri "file:///a%20b" :workspaceFolders nil)) ["/a b"]))
+    (assert (= (folders (table :rootUri nil)) []))))
+
+(test "gives the references of a name in every file, in both encodings"
+  (each
+    (function ([encoding start end first-start])
+      (let (state (in-workspace encoding)
+            ask (function (declaration)
+                  (map (function (found) [(get found :uri) (span found)])
+                       (get (answer state "textDocument/references" "file://space/main.ist" 1 (+ start 1)
+                                    (table :context (table :includeDeclaration declaration)))
+                            :result))))
+        (assert (= (ask true)
+                   [["file://space/main.ist" [0 17 (+ 17 (- end start))]]
+                    ["file://space/main.ist" [1 start end]]
+                    ["file://space/my%20shapes.ist" [0 8 (+ 8 (- end start))]]
+                    ["file://space/my%20shapes.ist" [1 8 (+ 8 (- end start))]]]))
+        (assert (= (ask false)
+                   [["file://space/main.ist" [0 17 (+ 17 (- end start))]]
+                    ["file://space/main.ist" [1 start end]]
+                    ["file://space/my%20shapes.ist" [0 8 (+ 8 (- end start))]]]))))
+    [["utf-16" 7 12 0] ["utf-32" 6 10 0]]))
+
+(test "highlights the places of a name in the document alone"
+  (let (state (in-workspace "utf-16"))
+    (assert (= (map span (get (answer state "textDocument/documentHighlight" "file://space/main.ist" 1 8 (table)) :result))
+               [[0 17 22] [1 7 12]]))
+    (assert (= (get (answer state "textDocument/documentHighlight" "file://space/main.ist" 1 0 (table)) :result) []))))
+
+(test "renames in every file, with the edits of each"
+  (let (state (in-workspace "utf-16")
+        changes (get-in (answer state "textDocument/rename" "file://space/main.ist" 1 8 (table :newName "é"))
+                        [:result :changes])
+        edits (function (uri) (map (function (edit) [(span edit) (get edit :newText)]) (get changes uri))))
+    (assert (= (length changes) 2))
+    (assert (= (edits "file://space/main.ist") [[[0 17 22] "é"] [[1 7 12] "é"]]))
+    (assert (= (edits "file://space/my%20shapes.ist") [[[0 8 13] "é"] [[1 8 13] "é"]]))))
+
+(test "says before renaming whether a name can be"
+  (let (state (in-workspace "utf-16")
+        prepare (function (line character)
+                  (answer state "textDocument/prepareRename" "file://space/main.ist" line character (table))))
+    (assert (= (span (get (prepare 1 9) :result)) [1 7 12]))
+    (assert (= (get-in (prepare 1 9) [:result :placeholder]) "olá😀"))
+    (assert (= (get (prepare 0 2) :error)
+               (table :code -32803 :message "cannot rename use: it is a built-in")))
+    (assert (= (get-in (prepare 1 0) [:error :message]) "there is no name here to rename"))))
+
+(test "answers an error when it cannot rename"
+  (let (state (in-workspace "utf-16")
+        message (function (more)
+                  (get-in (answer state "textDocument/rename" "file://space/main.ist" 1 8 more) [:error :message])))
+    (assert (= (message (table :newName "two words")) "cannot rename olá😀: \"two words\" is not a name"))
+    (assert (= (message (table)) "cannot rename olá😀: \"\" is not a name"))
+    (assert (= (message (table :newName "print")) "cannot rename olá😀 to print: print is a built-in"))))

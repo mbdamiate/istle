@@ -346,11 +346,7 @@ Finding a plugin that keeps a value beyond its call without pinning it (ADR-010)
 
 ### More from the language server
 
-Formatting only a part of a document, changes sent in pieces, finding the references of a name and renaming it, which P43, P44 and P48 left out (ADR-048, ADR-049, ADR-053). The last two can use the uses that `istle_check_names` reports.
-
-### Modes for editors
-
-Highlighting and indentation for VS Code, Vim and Emacs, and an extension that starts the language server (ADR-048).
+Formatting only a part of a document, changes sent in pieces, finding the references of a name and renaming it, which P43, P44 and P48 left out (ADR-048, ADR-049, ADR-053). The last two can use the uses that `istle_check_names` reports. Also colors by meaning, as semantic tokens that tell a macro, a function, a parameter and a local name apart, which the draft of P50 leaves out.
 
 ### Debugger
 

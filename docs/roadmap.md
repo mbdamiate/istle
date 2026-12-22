@@ -1033,4 +1033,26 @@ The linter found 19 names in the 17 files of the projects and the plugins: a fun
 
 ## Draft phases
 
-None yet.
+## P50 Syntax highlighting
+
+**Goal:** code in Istle with colors in the editors that people use.
+
+**Scope:**
+
+- `editors/vscode/`: an extension with a TextMate grammar, which also starts the language server.
+- `editors/vim/`: a syntax file for Vim and Neovim.
+- `editors/tree-sitter/`: a grammar and its highlight queries, for Helix and Zed.
+- `editors/emacs/`: a major mode.
+- Each one colors comments, strings, numbers, keywords, constants, special forms and the name that a `define` gives, and has basic indentation and matching of parentheses.
+- *Istle Language Server* says how to install each one, and *Istle Tech Stack* records the `tree-sitter` command.
+- `core/` and `include/istle.h` do not change, and the ABI stays at 3.
+- Left out: colors by meaning from the language server (*More from the language server* in *Istle Ideas*), and publishing in the stores of the editors.
+
+**Done when:**
+
+- A sample file with each kind of token has the expected colors in each grammar.
+- The Tree-sitter grammar reads all the code in Istle of the project without an error.
+- `make test` fails when a grammar lacks a special form.
+- Each one was tried in its editor, with the language server working in VS Code.
+
+The `tree-sitter` command only generates and tests the grammar. The parser that it generates is committed, so building Istle does not need it.

@@ -46,7 +46,7 @@ language-servers = ["istle"]
 
 ## Other editors
 
-Any editor with a client of the protocol can start the same command for files that end in `.ist`. VS Code has none without an extension, which *Modes for editors* in *Istle Ideas* holds.
+Any editor with a client of the protocol can start the same command for files that end in `.ist`. VS Code has none without an extension, which P50 in *Istle Roadmap* plans.
 
 ## What it does
 

@@ -45,6 +45,12 @@
   (assert (= (get (get (check-source "share.ist" "(test \"shares\" (assert true))") 0) :message)
              "undefined name: test")))
 
+(test "knows the names of tests in modules that tests share"
+  (let (source "(after-test (function () (limit-test-time 5)))")
+    (assert (= (check-source "shares/test-helpers.ist" source) []))
+    (assert (= (check-source "test-helpers.ist" source) []))
+    (assert (= (length (check-source "test-shares/helpers.ist" source)) 2))))
+
 (test "gives the place of a problem in a module that the source uses"
   (write-file "helper.ist" "(export greet)\n(define greet (function () (prnt 1)))\n")
   (let (finding (get (check-source "main.ist" "(use \"helper\" greet)\n(greet)") 0))

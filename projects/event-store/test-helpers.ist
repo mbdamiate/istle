@@ -36,14 +36,14 @@
                  (try (list-directory path))))
       (delete-directory path))))
 
-; Gives what the action gives for the path of a new store, which it closes, and deletes the store. A
-; test that faults leaves its store behind.
+; Gives what the action gives for the path of a new store, which it closes. The store is deleted after
+; the test, even when it faults.
 (define with-path
   (function (action)
-    (let (path (store-path)
-          outcome (action path))
-      (try (delete-store path))
-      outcome)))
+    (let (path (store-path))
+      (do
+        (after-test (function () (when (not (error? (file-details path))) (delete-store path))))
+        (action path)))))
 
 ; The same for the store itself, already open, which this closes.
 (define with-store

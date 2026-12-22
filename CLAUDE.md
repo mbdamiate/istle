@@ -57,7 +57,7 @@ File names: convention files at the root in capitals (`README.md`, `CLAUDE.md`, 
 - `make bench`: time the benchmarks in `tests/bench/`, as *Istle Benchmarks* describes.
 - `make format-check`: check formatting, of C with clang-format and of Istle with `istle format`. `make format` applies it.
 - `make ci-linux-arm64`, `make ci-linux-x86_64`, `make ci-macos-arm64`, `make ci-macos-x86_64`: CI on the commit at `HEAD`, for the system and architecture in the name; Linux runs in the container of `ci/Dockerfile`. `make ci-logs` and `ci/logs.sh` read their logs in `build/ci/`.
-- `./build/istle test file.ist ...`: run the tests of these files, written with `test` and `test-fault` (ADR-042).
+- `./build/istle test [--name text] [--time milliseconds] path ...`: run the tests of these files, and of the `-test.ist` files in these directories, written with `test` and `test-fault` (ADR-042, ADR-063).
 - `./build/istle check file.ist ...`: show what would fault in these files, without running them (ADR-047).
 - `./build/istle lint file.ist ...`: warn about names that are never used and forms that do nothing in these files (ADR-054).
 - `./build/istle format file.ist ...`: write these files in the layout of Istle code; `--check` before them only shows which would change (ADR-053).

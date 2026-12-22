@@ -1,0 +1,40 @@
+ends
+after: second
+after: first
+after: a fault
+failed: command-line/cleaning-test.ist: faults
+  command-line/cleaning-test.ist:6:38: a defect
+after: an expected fault
+after: an error
+failed: command-line/cleaning-test.ist: gives an error
+  the test gave (error :broken "it does not work")
+after: the limit of time
+failed: command-line/cleaning-test.ist: takes too long
+  command-line/cleaning-test.ist:9:65: the limit of time was reached
+waited
+after: a function that faults
+failed: command-line/cleaning-test.ist: faults after the test
+  after the test: command-line/cleaning-test.ist:13:28: another defect
+failed: command-line/cleaning-test.ist: gives an error after the test
+  after the test: the function gave (error :broken "it does not work")
+failed: command-line/cleaning-test.ist: fails twice
+  expected a fault with: a defect
+  command-line/cleaning-test.ist:15:58: another one
+  after the test: the function gave (error :broken "it does not work")
+after: a function that takes too long
+failed: command-line/cleaning-test.ist: takes too long after the test
+  after the test: command-line/cleaning-test.ist:18:28: the limit of time was reached
+failed: command-line/cleaning-test.ist: is interrupted after the test
+  command-line/cleaning-test.ist:22:3: a defect
+  after the test: command-line/cleaning-test.ist:20:37: left behind
+    in function, called at command-line/cleaning-test.ist:20:3
+failed: command-line/cleaning-test.ist: calls after-test too late
+  after the test: command-line/cleaning-test.ist:2:36: after-test: the test has already ended
+    in say-after, called at command-line/cleaning-test.ist:23:60
+after the file
+one
+after the file
+two
+after the file
+15 tests, 9 failures
+exit status 1

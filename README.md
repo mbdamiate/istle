@@ -113,6 +113,12 @@ A program can be split into files. A module exports some of its names and keeps 
 ./build/istle test double-test.ist
 ```
 
+Given a directory, it runs the files in it that end in `-test.ist`, and `--name` chooses tests by their names:
+
+```sh
+./build/istle test --name doubles .
+```
+
 `istle check` reads, expands and compiles files without running them, and shows what would fault, such as a name written wrong inside a function that nothing has called yet:
 
 ```sh

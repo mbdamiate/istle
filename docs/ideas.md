@@ -228,9 +228,9 @@ Signatures, such as Ed25519, exchanging keys, encrypting a stream in pieces, dig
 
 Compressed messages (`permessage-deflate`), sending and receiving a message as a stream, in pieces, and refusing text that is not UTF-8 before the message ends, which P61 left out (ADR-065).
 
-### Terminal
+### More from the terminal
 
-Colors, keys and the whole screen of a terminal, as a plugin. The editor would draw with it.
+The mouse, a pasted text as a single key, taking `/dev/tty` when the input or the output is something else, the width of emoji made of several characters, the kinds of cursor, and writing on a part of the screen without taking all of it, which P64 left out (ADR-068).
 
 ### Time zones
 

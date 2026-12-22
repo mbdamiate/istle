@@ -72,6 +72,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P59 More from tests | P52, ADR-063 | **Done (2026-12-22)** |
 | P60 Compression | P52, ADR-064 | **Done (2026-12-22)** |
 | P61 WebSockets | P54, ADR-065 | **Done (2026-12-22)** |
+| P64 Terminal | P61, ADR-068 | **Done (2026-12-22)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -1333,3 +1334,28 @@ An empty program takes 46.5 million instructions to start where it took 46.0 wit
 - What the plugin adds to every start is measured.
 
 The Autobahn Testsuite, run by hand, ran its 301 cases that are not about compression against the client and against the server, and none failed. In four, about text that is not UTF-8, it calls the answer right but late, since the text is only checked when the message ends. The client of Node 26 also talks to the server. Starting `istle` executes 0.4% more, about 200,000 instructions, since the names of the plugin wait for their first use (ADR-062); instructions are compared instead of times because the machine was busy.
+
+## P64 Terminal
+
+**Goal:** a program reads keys as they are pressed, writes in colors, knows the size of the terminal and draws on the whole screen, and always leaves the terminal as it found it (ADR-068).
+
+**Scope:**
+
+- `take-terminal`, `read-key`, `draw-screen`, `terminal-size`, `styled-text` and `text-width`, in the new `terminal` plugin. The `istle` executable always loads it.
+- Keys with Control, Alt and Shift, in the forms of the common terminals of macOS and Linux.
+- Colors by name, of the 256 and of 24 bits, `NO_COLOR`, and characters of zero, one and two columns.
+- The message of a fault is written once the terminal is given back.
+- *Istle Reference*, *Istle Embedding* and *Istle Tech Stack* describe it.
+- `core/` and `include/istle.h` do not change, and the ABI stays at 3.
+- Left out: *More from the terminal* in *Istle Ideas*, Windows, terminfo and ncurses.
+
+**Done when:**
+
+- Each function has tests in a pseudo-terminal, and for when the input or the output is not a terminal, on both evaluators.
+- Tests show that the terminal is restored after each way to end that can be caught, and the documents say which cannot.
+- Waiting for a key does not stop other fibers, and a fiber that waits can be cancelled.
+- The fuzzer gives random bytes as keys, and compares random screens written in full and only where they changed.
+- `make test`, `make stress`, `make fuzz`, `make tidy` and `make format-check` pass.
+- What the plugin adds to every start is measured by the instructions that it takes.
+
+An empty program executes 46.8 million instructions to start where it executed 46.4, about 1% more, as medians of 120 runs of each on macOS. The names of the plugin wait for their first use (ADR-062), so this is what loading it costs. The bytes of the keys come from terminfo, and no key was pressed by hand in each terminal.

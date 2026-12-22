@@ -99,7 +99,7 @@ value: 3
 - Going past a limit is a fault: it ends the evaluation, and no program can intercept it. The process and its other contexts go on.
 - The same code takes the same steps each time, so a limit of steps stops it at the same place on every machine. One of time does not.
 - A limit of time needs an event loop, and without one setting it is a fault.
-- The names of `prelude`, `sequences`, `http`, `websockets`, `dates` and `command-line` take memory only once something uses one of them (ADR-062), so the limit can be reached there. Defining them spends no steps and no time.
+- The names of `prelude`, `sequences`, `http`, `websockets`, `dates`, `command-line` and `terminal` take memory only once something uses one of them (ADR-062), so the limit can be reached there. Defining them spends no steps and no time.
 - Setting a limit starts its count again. `run` above gives a million steps to each piece of code, while the memory is what all of them share.
 - Isolated code (`evaluate-isolated`) counts too: the steps given to it are spent before it starts, and the memory has to fit in what is left.
 - A plugin whose functions can take long, or allocate much for what a program gives them, calls `istle_limit_spend` as it goes. Those of the project do.
@@ -125,7 +125,14 @@ A context reaches only what the plugins loaded in it reach, and there is no othe
 | `websockets` | What `http` reaches, which it needs, and random bytes of the operating system |
 | `sqlite` | Every file that the process can read or write, as a database, since SQL can also open others, and threads |
 | `system` | Starting any program and stopping those that it started, and the variables of the environment |
+| `terminal` | The terminal of the process: its keys, its screen and its size, and the signals that end the process while it is taken |
 | `repl` | The terminal, and the file of its history |
+
+The `terminal` plugin changes the process while code has the terminal (ADR-068), and puts everything back after it:
+
+- **Faults.** The terminal is given back when the evaluation that took it unwinds, or when the context is destroyed, if a fiber still has it. A message written before that is lost with the screen, so copy it, destroy the context and then show it, as `istle` does.
+- **Signals.** It handles those that end a process, `SIGTSTP`, `SIGCONT` and `SIGWINCH`. A signal that the program already ignores or handles stays with it, but for those of defects, such as `SIGSEGV`, and for `SIGCONT` and `SIGWINCH`, whose handlers are called after the ones of the plugin. A program that ends in a handler of its own, without `exit`, has to give the terminal back by destroying the context first. Do not change these handlers while code can have the terminal.
+- **One for the process.** Only one context can have it at a time, whatever the thread.
 
 A program can also register functions of its own that do one thing that code needs, such as reading one file, in place of a whole plugin.
 

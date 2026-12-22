@@ -1,0 +1,5 @@
+failed: tests/nothing
+  the directory has no files that end in -test.ist
+a-test
+1 test, 1 failure
+exit status 1

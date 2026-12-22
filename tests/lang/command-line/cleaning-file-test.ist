@@ -1,0 +1,4 @@
+; At the top level, after-test is for each evaluation of the file: here one for the names, and two more.
+(after-test (function () (print "after the file")))
+(test "one" (print "one"))
+(test "two" (print "two"))

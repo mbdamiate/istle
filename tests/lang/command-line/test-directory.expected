@@ -1,0 +1,9 @@
+a-test
+b-test
+directory-test.ist/d-test
+first/inner/c-test
+linked
+failed: tests/missing-test.ist
+  cannot read the file: No such file or directory
+5 tests, 1 failure
+exit status 1

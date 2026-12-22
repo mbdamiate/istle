@@ -1,6 +1,6 @@
 # Status
 
-**Current phase:** none in progress. P53 Cryptography is done.
+**Current phase:** none in progress. P53 Cryptography and P54 More from HTTP are done.
 
 **Next step:** draft the next phase with the user, chosen from *Istle Ideas*.
 

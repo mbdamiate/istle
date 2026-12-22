@@ -64,6 +64,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P51 Limits and sandbox | P50, ADR-055 | **Done (2026-12-22)** |
 | P52 Isolated code | P51, ADR-056 | **Done (2026-12-22)** |
 | P53 Cryptography | P52, ADR-057 | **Done (2026-12-22)** |
+| P54 More from HTTP | P51, ADR-058 | **Done (2026-12-22)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -1132,3 +1133,29 @@ No program is slower: in fifteen rounds that alternated the versions, every medi
 - No program in `make bench` is slower.
 
 A hash of a password takes about 0.2 s on the machine of *Istle Benchmarks*. No program is slower: in thirteen rounds that alternated the versions, every median is within 1.2% of the one before, but for `json.ist`, whose code did not change: it took 3.0% longer there, and 4.8% less in forty rounds of its own.
+
+## P54 More from HTTP
+
+**Goal:** serving and calling HTTP without holding bodies in memory, and reading URLs without decoding them by hand (ADR-058).
+
+**Scope:**
+
+- `parse-url-path`, `url-path-of`, `parse-query`, `query-pairs` and `query-of`.
+- Streams as the `:body` of responses and requests, sent in chunks as they are read.
+- `:stream true` in `serve-http` and `request-http`, which gives the body as a stream, made in C inside the plugin.
+- `:body-limit` in `request-http`, 64 MiB unless given.
+- `:redirects` in `request-http`, and the `:url` of each response.
+- *Istle Reference* describes them.
+- `core/` and `include/istle.h` do not change, and the ABI stays at 3.
+- Left out: the size of a stream, a pool of connections, `Upgrade`, multipart bodies, ranges, proxies and compression (*More from HTTP* in *Istle Ideas*).
+
+**Done when:**
+
+- Each function, option and error has tests on both evaluators, and streams and redirects over TLS too.
+- A body of hundreds of megabytes goes in each direction without the memory growing with it.
+- Other fibers run while a body is slow, and cancelling a transfer in the middle leaves nothing open.
+- The fuzzer sends random requests and responses, with bodies as streams or whole, and what the functions of URLs write reads back the same.
+- `make stress`, `make fuzz`, `make tidy` and `make format-check` pass.
+- No program of `make bench` is slower.
+
+Bodies of 300 MB go in each direction in a context limited to 32 MiB. Each program of `make bench` executes within 0.8% of the instructions it did before, compared instead of times because the machine was busy. Starting `istle` executes 6% more, about four million instructions, since the plugin has more code to read.

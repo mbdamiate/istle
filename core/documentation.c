@@ -55,15 +55,13 @@ static struct value without_indentation(istle_context *context, const char *byte
         used += size - left_out;
         start += size;
     }
-    text->length = used;
-    text->bytes[used] = '\0';
-    return core_string(text);
+    return core_string(core_string_shorten(context, text, used));
 }
 
-void core_document(struct symbol *symbol, struct value documentation) {
+void core_document(istle_context *context, struct symbol *symbol, struct value documentation) {
     struct string *previous = symbol->documentation;
     symbol->documentation = documentation.type == ISTLE_STRING ? documentation.as.string : NULL;
-    core_release_object(NULL, previous);
+    core_release_object(context, previous);
 }
 
 /* --- Forms --- */
@@ -132,7 +130,7 @@ istle_status istle_documentation_set(istle_context *context, const char *name, c
     if (core_utf8_prefix(text, length) != length) {
         return core_fault(context, "the documentation of %s is not valid UTF-8", name);
     }
-    core_document(symbol, without_indentation(context, text, length));
+    core_document(context, symbol, without_indentation(context, text, length));
     return ISTLE_OK;
 }
 
@@ -264,7 +262,7 @@ void core_document_built_ins(istle_context *context) {
     };
     for (size_t i = 0; i < sizeof texts / sizeof texts[0]; i++) {
         size_t length = strlen(texts[i].text);
-        core_document(core_intern(context, texts[i].name, strlen(texts[i].name)),
+        core_document(context, core_intern(context, texts[i].name, strlen(texts[i].name)),
                       without_indentation(context, texts[i].text, length));
     }
 }

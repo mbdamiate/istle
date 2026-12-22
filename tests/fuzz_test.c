@@ -307,12 +307,15 @@ static void change(struct tokens *program) {
     replace(program, range, source->items + form.start, form.end - form.start);
 }
 
+/* Has the sources of the programs, which outlive the contexts that run them. */
+static istle_context *program_context;
+
 static struct string *join_tokens(const struct tokens *tokens) {
     size_t length = 0;
     for (size_t i = 0; i < tokens->count; i++) {
         length += tokens->items[i].length;
     }
-    struct string *joined = core_string_new(NULL, length);
+    struct string *joined = core_string_new(program_context, length);
     char *end = joined->bytes;
     for (size_t i = 0; i < tokens->count; i++) {
         memcpy(end, tokens->items[i].bytes, tokens->items[i].length);
@@ -393,7 +396,7 @@ static istle_status read_any_module(istle_context *context, const char *path, vo
     }
     struct string *text = make_program();
     *source = istle_buffer(context, text->bytes, text->length);
-    core_release_object(context, text);
+    core_release_object(program_context, text);
     return ISTLE_OK;
 }
 
@@ -540,10 +543,13 @@ static void global_name_report(istle_context *context, const istle_name *name, v
 }
 
 /* Runs the program on one evaluator, and leaves in the transcript what it did. */
-static void run_on(const struct string *source, bool tree_walker) {
+static void run_on(const struct string *source, bool tree_walker, int64_t steps, int64_t bytes) {
     transcript.length = 0;
     writes = 0;
     istle_context *context = create_context(tree_walker, false);
+    require(istle_limit_set(context, ISTLE_LIMIT_STEPS, steps) == ISTLE_OK &&
+                istle_limit_set(context, ISTLE_LIMIT_MEMORY, bytes) == ISTLE_OK,
+            "cannot set the limits");
     istle_value result;
     istle_status status = istle_evaluate(context, "fuzz", source->bytes, source->length, &result);
     if (status == ISTLE_OK) {
@@ -562,6 +568,14 @@ static void run_on(const struct string *source, bool tree_walker) {
         }
         note_fault(context);
     }
+    /* Both evaluators spend the same steps, whatever is left of them. */
+    char left[32];
+    int written = snprintf(left, sizeof left, "\nsteps left: %lld",
+                           (long long)(context->steps_left + context->steps_until_look));
+    note(left, (size_t)written);
+    require(istle_limit_set(context, ISTLE_LIMIT_STEPS, 0) == ISTLE_OK &&
+                istle_limit_set(context, ISTLE_LIMIT_MEMORY, 0) == ISTLE_OK,
+            "cannot take the limits away");
     /* Whatever happened, the context goes on working, once the errors lost by fibers are over. */
     require(context->depth == 0, "the depth is wrong");
     int64_t number = 0;
@@ -675,7 +689,7 @@ static bool read_text(istle_context *context, const char *bytes, size_t length,
     if (core_read(context, NULL, bytes, length, &program) != ISTLE_OK) {
         return false;
     }
-    *text = core_to_text(core_list(program));
+    *text = core_to_text(context, core_list(program));
     core_release_object(context, program);
     return true;
 }
@@ -697,7 +711,7 @@ static void lay_out(const struct string *source) {
         require(read_text(context, result, length, &after) == readable,
                 "the layout changed whether a program can be read");
         if (readable) {
-            require(core_equal(before, after), "the layout changed a program");
+            require(core_equal(context, before, after), "the layout changed a program");
             core_release(context, after);
         }
         size_t again_length;
@@ -713,21 +727,29 @@ static void lay_out(const struct string *source) {
     istle_context_destroy(context);
 }
 
-/* On the machine and then on the tree walker, from the same random numbers. */
+/*
+ * On the machine and then on the tree walker, from the same random numbers. Some programs have a
+ * limit of steps, which both reach at the same place, or one of memory, of which each evaluator
+ * takes its own amount, so that they may differ.
+ */
 static void run_program(const struct string *source) {
     lay_out(source);
     uint64_t start = state;
     check_on(source, false);
     check_on(source, true);
     state = start;
-    run_on(source, false);
+    size_t limits = below(4);
+    int64_t steps = limits == 1 ? (int64_t)below(3000) + 1 : 0;
+    int64_t bytes = limits == 2 ? (int64_t)below(1000000) + 1 : 0;
+    start = state;
+    run_on(source, false, steps, bytes);
     char *machine = istle_allocate(transcript.length + 1);
     size_t machine_length = transcript.length;
     memcpy(machine, transcript.bytes, transcript.length);
     bool limited = reaches_depth();
     state = start;
-    run_on(source, true);
-    if (!limited && !reaches_depth() &&
+    run_on(source, true, steps, bytes);
+    if (bytes == 0 && !limited && !reaches_depth() &&
         (machine_length != transcript.length ||
          memcmp(machine, transcript.bytes, machine_length) != 0)) {
         fprintf(stderr, "fuzz: on the machine:\n%.*s\nfuzz: on the tree walker:\n%.*s\n",
@@ -941,7 +963,7 @@ static void keep(istle_context *context, size_t index, istle_value value, struct
     snprintf(name, sizeof name, "v%zu", index);
     require(istle_global_define(context, name, value) == ISTLE_OK, "cannot define a name");
     core_release(context, *text);
-    *text = core_to_text(value->value);
+    *text = core_to_text(context, value->value);
 }
 
 /*
@@ -994,8 +1016,8 @@ static void run_calls(bool verbose) {
             istle_value value;
             snprintf(name, sizeof name, "v%zu", i);
             require(istle_global_get(context, name, &value) == ISTLE_OK, "a name is gone");
-            struct value text = core_to_text(value->value);
-            require(core_equal(text, texts[i]), "a value has changed");
+            struct value text = core_to_text(context, value->value);
+            require(core_equal(context, text, texts[i]), "a value has changed");
             core_release(context, text);
         }
         istle_scope_close(context, scope);
@@ -1008,10 +1030,10 @@ static void run_calls(bool verbose) {
 
 /* --- Values written and read back --- */
 
-static struct value random_text(istle_type type) {
+static struct value random_text(istle_context *context, istle_type type) {
     struct value text = {.type = type};
     if (type == ISTLE_BUFFER) {
-        text.as.string = core_string_new(NULL, below(20));
+        text.as.string = core_string_new(context, below(20));
         for (size_t i = 0; i < text.as.string->length; i++) {
             text.as.string->bytes[i] = (char)next_random();
         }
@@ -1036,7 +1058,7 @@ static struct value random_text(istle_type type) {
             length += size;
         }
     }
-    text.as.string = core_string_new(NULL, length);
+    text.as.string = core_string_new(context, length);
     memcpy(text.as.string->bytes, bytes, length);
     return text;
 }
@@ -1071,7 +1093,7 @@ static struct value random_collection(istle_context *context, bool quoted, size_
         return core_list(list);
     }
     if (choice == 1) {
-        struct table *table = core_table_new(context, &context->seed);
+        struct table *table = core_table_new(context);
         for (; !quoted && count > 0; count--) {
             struct value key = random_value(context, quoted, depth - 1);
             table = core_table_put(context, table, key, random_value(context, quoted, depth - 1));
@@ -1083,12 +1105,12 @@ static struct value random_collection(istle_context *context, bool quoted, size_
     }
     if (choice == 2 && below(2) == 0) {
         struct value kind = random_name(context, ISTLE_KEYWORD);
-        struct value message = random_text(ISTLE_STRING);
-        struct table *table = core_table_new(context, &context->seed);
+        struct value message = random_text(context, ISTLE_STRING);
+        struct table *table = core_table_new(context);
         struct value details =
             core_table(core_table_put(context, table, random_name(context, ISTLE_KEYWORD),
                                       random_value(context, quoted, depth - 1)));
-        struct value error = core_error(kind, message, below(2) == 0 ? &details : NULL);
+        struct value error = core_error(context, kind, message, below(2) == 0 ? &details : NULL);
         core_release(context, message);
         core_release(context, details);
         return error;
@@ -1120,11 +1142,11 @@ static struct value random_value(istle_context *context, bool quoted, size_t dep
     case 4:
         return random_name(context, quoted ? ISTLE_SYMBOL : ISTLE_KEYWORD);
     case 5:
-        return random_text(quoted ? ISTLE_STRING : ISTLE_BUFFER);
+        return random_text(context, quoted ? ISTLE_STRING : ISTLE_BUFFER);
     case 6:
         return core_list(NULL);
     default:
-        return random_text(ISTLE_STRING);
+        return random_text(context, ISTLE_STRING);
     }
 }
 
@@ -1132,10 +1154,11 @@ static struct string *run_value(void) {
     istle_context *context = istle_context_create(NULL);
     bool quoted = below(2) == 0;
     struct value value = random_value(context, quoted, 5);
-    struct value text = core_to_text(value);
+    struct value text = core_to_text(context, value);
     static const char opening[] = "(quote ";
     size_t before = quoted ? sizeof opening - 1 : 0;
-    struct string *source = core_string_new(context, before + text.as.string->length + quoted);
+    struct string *source =
+        core_string_new(program_context, before + text.as.string->length + quoted);
     memcpy(source->bytes, opening, before);
     memcpy(source->bytes + before, text.as.string->bytes, text.as.string->length);
     if (quoted) {
@@ -1146,8 +1169,8 @@ static struct string *run_value(void) {
         fprintf(stderr, "%s\n", istle_fault_message(context));
         require(false, "a value was not read back");
     }
-    require(core_equal(value, result->value), "a value was read back as another one");
-    require(core_hash(&context->seed, value) == core_hash(&context->seed, result->value),
+    require(core_equal(context, value, result->value), "a value was read back as another one");
+    require(core_hash(context, value) == core_hash(context, result->value),
             "equal values have different hashes");
     core_release(context, value);
     core_release(context, text);
@@ -1734,7 +1757,7 @@ static void run_seed(uint64_t seed, bool verbose) {
     alarm(is_program(seed) ? LONGEST_PROGRAM : LONGEST);
     if (seed % 4 == 0) {
         for (int i = 0; i < 10; i++) {
-            core_release_object(NULL, run_value());
+            core_release_object(program_context, run_value());
             run_json();
             run_binary();
         }
@@ -1749,7 +1772,7 @@ static void run_seed(uint64_t seed, bool verbose) {
     }
     struct string *source = make_program();
     run_program(source);
-    core_release_object(NULL, source);
+    core_release_object(program_context, source);
 }
 
 static void report(const char *executable, uint64_t seed, int status) {
@@ -1769,7 +1792,7 @@ static void report(const char *executable, uint64_t seed, int status) {
         fclose(file);
         fprintf(stderr, "fuzz: the program is in %s\n", path);
     }
-    core_release_object(NULL, source);
+    core_release_object(program_context, source);
     istle_free(path);
 }
 
@@ -1779,6 +1802,7 @@ int main(int argc, char **argv) {
         fprintf(stderr, "fuzz: cannot read tests/lang; run it from the root of the repository\n");
         return 1;
     }
+    program_context = istle_context_create(NULL);
     uint64_t seed = argc > 2 ? strtoull(argv[1], NULL, 10) : 1;
     char *unit = "";
     unsigned long long limit = argc > 2 ? strtoull(argv[2], &unit, 10) : 400;
@@ -1791,6 +1815,7 @@ int main(int argc, char **argv) {
         pid_t process = fork();
         if (process == 0) {
             run_seed(seed, argc > 2 && limit == 1);
+            istle_context_destroy(program_context);
             exit(0); /* which also looks for leaks, on Linux */
         }
         int status = -1;
@@ -1805,6 +1830,7 @@ int main(int argc, char **argv) {
         seed++;
         count++;
     }
+    istle_context_destroy(program_context);
     for (size_t i = 0; i < file_count; i++) {
         istle_free(files[i].items);
     }

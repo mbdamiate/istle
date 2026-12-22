@@ -198,6 +198,9 @@ static istle_status random_buffer(istle_context *context, size_t count,
     if (length < 0) {
         return istle_fault(context, usage);
     }
+    if (istle_limit_spend(context, 0, (size_t)length) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
     char *bytes = istle_allocate((size_t)length + 1); /* never of size zero */
     istle_status status = fill(context, generator, bytes, (size_t)length);
     if (status == ISTLE_OK) {

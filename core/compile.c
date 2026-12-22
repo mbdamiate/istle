@@ -290,6 +290,7 @@ static uint32_t emit(struct writer *writer, enum instruction_operation operation
                      uint16_t b, uint32_t c, struct position position);
 static void free_made(struct builder *builder, struct ir *made, struct ir_binding *bindings);
 static void find_last_uses(const struct ir_code *code, struct ir *root);
+static void count_memory(struct writer *writer);
 
 /*
  * Looks at the body of a function or a macro, whose parameters have been checked, and writes it as
@@ -328,6 +329,7 @@ static uint32_t look_function(struct builder *builder, const struct node *operan
     find_last_uses(&code, root);
     write(&writer, root);
     emit(&writer, OPERATION_RETURN, 0, 0, 0, (struct position){0});
+    count_memory(&writer);
     free_made(builder, made, bindings);
 
     struct writer *around = outer->writer;
@@ -930,6 +932,17 @@ static uint32_t emit(struct writer *writer, enum instruction_operation operation
     return code->count++;
 }
 
+/* Counts the memory of the code, whose arrays no longer grow. */
+static void count_memory(struct writer *writer) {
+    struct code *code = writer->code;
+    code->memory =
+        sizeof *code +
+        writer->instruction_capacity * (sizeof code->instructions[0] + sizeof code->positions[0]) +
+        writer->constant_capacity * sizeof code->constants[0] +
+        writer->function_capacity * sizeof(struct code *);
+    writer->context->memory_left -= (int64_t)code->memory;
+}
+
 /* Makes a jump that was written before go to the next instruction. */
 static void land(struct writer *writer, uint32_t jump) {
     writer->code->instructions[jump].a = writer->code->count;
@@ -1162,6 +1175,7 @@ struct code *core_compile(istle_context *context, const struct node *at) {
     find_last_uses(&top, root);
     write(&writer, root);
     emit(&writer, OPERATION_RETURN, 0, 0, 0, (struct position){0});
+    count_memory(&writer);
     free_made(&builder, NULL, NULL);
     istle_free(builder.frames);
     return code;

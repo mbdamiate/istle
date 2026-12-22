@@ -1,10 +1,13 @@
 #include "internal.h"
 #include "test.h"
 
+/* Its memory must be all given back in the end, which destroying it checks. */
+static istle_context *context;
+
 static struct vector *filled(size_t length) {
-    struct vector *vector = core_vector_new(NULL);
+    struct vector *vector = core_vector_new(context);
     for (size_t i = 0; i < length; i++) {
-        vector = core_vector_append(NULL, vector, core_integer((int64_t)i));
+        vector = core_vector_append(context, vector, core_integer((int64_t)i));
     }
     return vector;
 }
@@ -28,7 +31,7 @@ static void test_sizes(void) {
     for (size_t i = 0; i < sizeof sizes / sizeof sizes[0]; i++) {
         struct vector *vector = filled(sizes[i]);
         CHECK(counts_from(vector, 0, sizes[i]));
-        core_release_object(NULL, vector);
+        core_release_object(context, vector);
     }
 }
 
@@ -36,40 +39,40 @@ static void test_updates_keep_the_original(void) {
     struct vector *original = filled(1100);
     for (size_t i = 0; i < 1100; i += 7) {
         core_retain_object(original);
-        struct vector *updated = core_vector_put(NULL, original, i, core_integer(-1));
+        struct vector *updated = core_vector_put(context, original, i, core_integer(-1));
         CHECK(updated != original);
         CHECK(core_vector_get(updated, i).as.integer == -1);
         CHECK(core_vector_get(updated, (i + 1) % 1100).as.integer == (int64_t)(i + 1) % 1100);
-        core_release_object(NULL, updated);
+        core_release_object(context, updated);
     }
     core_retain_object(original);
-    struct vector *longer = core_vector_append(NULL, original, core_integer(1100));
+    struct vector *longer = core_vector_append(context, original, core_integer(1100));
     CHECK(counts_from(longer, 0, 1101));
     CHECK(counts_from(original, 0, 1100));
-    core_release_object(NULL, longer);
+    core_release_object(context, longer);
     CHECK(original->object.references == 1);
-    core_release_object(NULL, original);
+    core_release_object(context, original);
 }
 
 static void test_reuse(void) {
     struct vector *vector = filled(1100);
     const struct vector_node *root = vector->root;
     const struct vector_node *leaf = root->slots[1].child->slots[2].child;
-    struct vector *updated = core_vector_put(NULL, vector, 1024 + 64, core_integer(-1));
+    struct vector *updated = core_vector_put(context, vector, 1024 + 64, core_integer(-1));
     CHECK(updated == vector && updated->root == root);
     CHECK(updated->root->slots[1].child->slots[2].child == leaf);
     CHECK(leaf->slots[0].item.as.integer == -1);
 
     /* With another reference, only the path to the item is copied. */
     core_retain_object(vector);
-    updated = core_vector_put(NULL, vector, 1024 + 64, core_integer(-2));
+    updated = core_vector_put(context, vector, 1024 + 64, core_integer(-2));
     CHECK(updated != vector && updated->root != root);
     CHECK(updated->root->slots[0].child == root->slots[0].child);
     CHECK(updated->root->slots[1].child->slots[1].child == root->slots[1].child->slots[1].child);
     CHECK(updated->root->slots[1].child->slots[2].child != leaf);
     CHECK(leaf->slots[0].item.as.integer == -1);
-    core_release_object(NULL, updated);
-    core_release_object(NULL, vector);
+    core_release_object(context, updated);
+    core_release_object(context, vector);
 }
 
 static void test_rest(void) {
@@ -77,23 +80,23 @@ static void test_rest(void) {
     struct vector *rest = vector;
     core_retain_object(rest);
     for (size_t i = 1; i <= 100; i++) {
-        struct vector *next = core_vector_rest(NULL, rest);
+        struct vector *next = core_vector_rest(context, rest);
         CHECK(counts_from(next, (int64_t)i, 100 - i));
-        core_release_object(NULL, rest);
+        core_release_object(context, rest);
         rest = next;
     }
     CHECK(rest->root == NULL);
-    core_release_object(NULL, rest);
+    core_release_object(context, rest);
     CHECK(counts_from(vector, 0, 100));
 
-    rest = core_vector_rest(NULL, vector);
-    rest = core_vector_put(NULL, rest, 0, core_integer(-1));
-    rest = core_vector_append(NULL, rest, core_integer(100));
+    rest = core_vector_rest(context, vector);
+    rest = core_vector_put(context, rest, 0, core_integer(-1));
+    rest = core_vector_append(context, rest, core_integer(100));
     CHECK(rest->length == 100 && core_vector_get(rest, 0).as.integer == -1);
     CHECK(core_vector_get(rest, 99).as.integer == 100);
     CHECK(counts_from(vector, 0, 100));
-    core_release_object(NULL, rest);
-    core_release_object(NULL, vector);
+    core_release_object(context, rest);
+    core_release_object(context, vector);
 }
 
 /* A queue does not keep what already left it. */
@@ -101,37 +104,38 @@ static void test_queue(void) {
     struct vector *queue = filled(10);
     size_t largest = 0;
     for (int64_t i = 10; i < 10000; i++) {
-        queue = core_vector_append(NULL, queue, core_integer(i));
-        struct vector *rest = core_vector_rest(NULL, queue);
-        core_release_object(NULL, queue);
+        queue = core_vector_append(context, queue, core_integer(i));
+        struct vector *rest = core_vector_rest(context, queue);
+        core_release_object(context, queue);
         queue = rest;
         largest = queue->offset > largest ? queue->offset : largest;
     }
     CHECK(counts_from(queue, 9990, 10));
     CHECK(largest <= 33);
-    core_release_object(NULL, queue);
+    core_release_object(context, queue);
 }
 
 static void test_deep_vectors(void) {
     struct value deep[2] = {core_integer(1), core_integer(1)};
     for (int i = 0; i < 200000; i++) {
         for (int j = 0; j < 2; j++) {
-            deep[j] = core_vector(core_vector_append(NULL, core_vector_new(NULL), deep[j]));
+            deep[j] = core_vector(core_vector_append(context, core_vector_new(context), deep[j]));
         }
     }
-    CHECK(core_equal(deep[0], deep[1]));
-    static const struct hash_seed seed = {0};
-    CHECK(core_hash(&seed, deep[0]) == core_hash(&seed, deep[1]));
-    core_release(NULL, deep[0]);
-    core_release(NULL, deep[1]);
+    CHECK(core_equal(context, deep[0], deep[1]));
+    CHECK(core_hash(context, deep[0]) == core_hash(context, deep[1]));
+    core_release(context, deep[0]);
+    core_release(context, deep[1]);
 }
 
 int main(void) {
+    context = istle_context_create(NULL);
     RUN(test_sizes);
     RUN(test_updates_keep_the_original);
     RUN(test_reuse);
     RUN(test_rest);
     RUN(test_queue);
     RUN(test_deep_vectors);
+    istle_context_destroy(context);
     return test_report("vector");
 }

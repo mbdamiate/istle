@@ -65,6 +65,7 @@ The Makefile turns the source of `prelude`, `sequences` and `http`, such as `plu
 - **Language tests:** `tests/lang.sh` runs each `tests/lang/*.ist` with a sanitized `istle` and compares the output with the `.expected` file next to it: stdout, then stderr, then the exit status when it is not zero. Each `tests/lang/*.input` goes to the standard input of the REPL in the same way. The files in `tests/lang/command-line/` run with the arguments that `tests/lang.sh` gives them. `istle check` (ADR-047) must find no problem in each test that runs without a fault. Those of the programs in `projects/` that need a second program are there too, and so is a whole session of the language server (ADR-048), framed as the protocol frames it.
 - **Tests of the projects:** `tests/projects.sh` runs `istle test` (ADR-042) on the files of each `projects/<name>/` that end in `-test.ist`, in an empty directory, and `istle check` and `istle lint` (ADR-054) on all the files of each project and of the plugins written in Istle, which must have no problem and no warning.
 - **Examples in documents:** `tests/docs.sh` takes from `README.md`, *Istle Reference*, *Istle Tutorial* and *Istle Event Store* each block marked `lisp` that a block marked `output` follows, runs it alone in an empty directory and compares the output in the same way. A block marked `lisp test` runs with `istle test`. `istle check` must find no problem in an example that runs without a fault. `tests/reference_test.c` checks that *Istle Reference* names every global of the core and of the bundled plugins.
+- **Example in C:** the Makefile takes the block marked `c` of *Istle Embedding* and builds it with the sanitizers, and `tests/embedding.sh` compares what it prints with the block marked `output` after it.
 - **Failures of I/O:** the tests provoke them with the operating system itself, such as a broken or full pipe, a limit on the size of files and a limit on descriptors. Nothing simulates system calls, so a failure that cannot be provoked has no test, like that of `getentropy`.
 - **Event loop:** `tests/fiber_test.c` runs fibers over pipes and sockets, with the real event loop, and also over simulated ones, which have a simulated clock.
 - **Clock:** `tests/clock_test.c` sleeps for real, and so does its `every`. Its upper limits are generous, because CI machines can be slow.
@@ -96,9 +97,11 @@ A client of the protocol written by hand was left out, as it would repeat what `
 - a changed program does the same on the machine and on the tree walker: it writes the same, and gives the same value or the same fault, from the same random numbers. Their clock is simulated, since with the real one the order of their fibers could depend on how busy the machine is. Programs that reach the limit of nesting are left out, as the two count it differently (ADR-033)
 - the layout of a changed program reads as the program does, or fails to as it does, and does not change when laid out again (ADR-053)
 - checking, linting and naming a changed program never fault, and leave the context working (ADR-047, ADR-049, ADR-054)
+- a changed program takes the same steps on both, and with a small limit of steps it stops at the same place. With one of memory, which each evaluator takes in its own way, it only has to stop and leave the context working (ADR-055)
 - a value never changes, whatever is made from it
 - a value read back is equal to the one written, with the same hash
 - a context goes on working after any fault
+- the memory that a context counts is zero once it is destroyed, or the sanitized build aborts (ADR-055)
 - a document read as JSON gives a value or an error, never a fault, and a value written as JSON reads back as itself
 - random bytes read with a valid binary format give a value or an error, never a fault, and a value written back gives the same bytes
 - random bytes received by a TLS server give an error, never a fault
@@ -117,7 +120,7 @@ It was preferred over libFuzzer, which Apple clang does not ship.
 
 ## Stack limits
 
-The machine keeps its stack on the heap (ADR-016, ADR-033), where up to 100,000 calls nest in each fiber; the tree walker counts expressions toward the same limit. The C stack limits the rest: code nests up to 1,000 levels in the reader, and macro expansions, templates and evaluations started from C up to 5,000 together. All three limits are in `core/internal.h`.
+The machine keeps its stack on the heap (ADR-016, ADR-033), where up to 100,000 calls nest in each fiber unless the embedder sets another limit (ADR-055); the tree walker counts expressions toward the same limit. The C stack limits the rest: code nests up to 1,000 levels in the reader, and macro expansions, templates and evaluations started from C up to 5,000 together. All three limits are in `core/internal.h`.
 
 On macOS, macros that expand each other up to the limit take up to 1.8 MiB of C stack in the `make` build and 4.2 MiB in the sanitized one, out of the 8 MiB a main thread usually has. An embedder that evaluates on a smaller thread stack can overflow it.
 

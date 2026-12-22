@@ -265,7 +265,7 @@ static istle_status read_string(struct reader *reader, struct value *result) {
         return fault_incomplete(reader, start, "string is never closed");
     }
     /* Escapes only shrink the text, so this is enough room. */
-    struct string *string = core_string_new(NULL, end - reader->offset);
+    struct string *string = core_string_new(reader->context, end - reader->offset);
     size_t length = 0;
     while (reader->offset < end) {
         char byte = peek(reader);
@@ -274,18 +274,17 @@ static istle_status read_string(struct reader *reader, struct value *result) {
             advance(reader);
             byte = unescape(peek(reader));
             if (byte == 0) {
-                core_release_object(NULL, string);
+                core_release_object(reader->context, string);
                 return fault_at(reader, escape, "unknown escape in string");
             }
         }
         string->bytes[length++] = byte;
         advance(reader);
     }
-    string->bytes[length] = '\0';
-    string->length = length;
+    string = core_string_shorten(reader->context, string, length);
     advance(reader);
     if (expect_delimiter(reader) != ISTLE_OK) {
-        core_release_object(NULL, string);
+        core_release_object(reader->context, string);
         return ISTLE_FAULT;
     }
     *result = (struct value){.type = ISTLE_STRING, .as.string = string};
@@ -329,11 +328,15 @@ static istle_status read_sequence(struct reader *reader, struct node **result) {
         struct position position = reader->position;
         struct value form = core_nil();
         istle_status status = read_form(reader, &form);
+        if (status == ISTLE_OK && core_spend(reader->context, 0, 0) != ISTLE_OK) {
+            core_release(reader->context, form);
+            status = ISTLE_FAULT; /* the source is too large for the limit of memory */
+        }
         if (status != ISTLE_OK) {
-            core_release_object(NULL, first);
+            core_release_object(reader->context, first);
             return status;
         }
-        *tail = core_node_new(NULL, form, NULL);
+        *tail = core_node_new(reader->context, form, NULL);
         (*tail)->position = position;
         tail = &(*tail)->rest;
     }
@@ -354,7 +357,7 @@ static istle_status read_enclosed(struct reader *reader, char closing, const cha
         status = fault_on_character(reader);
     }
     if (status != ISTLE_OK) {
-        core_release_object(NULL, *result);
+        core_release_object(reader->context, *result);
         return status;
     }
     advance(reader);
@@ -376,8 +379,8 @@ static istle_status read_vector(struct reader *reader, struct value *result) {
     if (status != ISTLE_OK) {
         return status;
     }
-    struct vector *vector = core_vector_from_list(NULL, list);
-    core_release_object(NULL, list);
+    struct vector *vector = core_vector_from_list(reader->context, list);
+    core_release_object(reader->context, list);
     *result = core_vector(vector);
     return ISTLE_OK;
 }

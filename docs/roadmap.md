@@ -61,6 +61,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P48 Formatter | P47, ADR-053 | **Done (2026-12-21)** |
 | P49 Linter | P48, ADR-054 | **Done (2026-12-21)** |
 | P50 Syntax highlighting | P49 | **Done (2026-12-22)** |
+| P51 Limits and sandbox | P50, ADR-055 | **Done (2026-12-22)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -1057,3 +1058,25 @@ The linter found 19 names in the 17 files of the projects and the plugins: a fun
 - Each one was tried in its editor, with the language server working in VS Code.
 
 One list of expected colors, `editors/test/sample.expected`, fits the four grammars. Vim, Neovim and Emacs indent the 6,000 lines of the project exactly as `istle format` lays them out. The indentation for Lisp that Vim has moved a fifth of them, so `editors/vim/` has its own. The language server was tried in VSCodium, the free build of VS Code, with diagnostics, hover, definitions and formatting, and in Neovim, Helix and Emacs with diagnostics; Vim has no client of its own.
+
+## P51 Limits and sandbox
+
+**Goal:** a program that embeds Istle can run code that it does not trust, and decide how much it spends and what it reaches (ADR-055).
+
+**Scope:**
+
+- `include/istle.h`: `istle_limit_set` for memory, steps, time and nesting, `istle_limit_reached`, and `istle_limit_spend` for plugins. The ABI stays at 3.
+- `core/limits.c`, and a count of the memory of each context. The machine and the tree walker take the same steps, and so do the functions that walk through nested values.
+- The plugins of the project spend steps and ask for memory where a program decides how much work there is.
+- *Istle Embedding*: embedding, the limits, what each plugin reaches, and what the limits do not promise. `make test` compiles and runs its example.
+- Left out, in *Istle Ideas*: options of the `istle` command, running isolated code from Istle, interrupting from another thread and permissions finer than whole plugins.
+
+**Done when:**
+
+- Endless repetition, recursion, growing memory, shared values that are written or compared, and fibers that sleep each stop at the right limit.
+- The memory counted returns to zero when a context is destroyed.
+- The fuzzer finds the same steps on both evaluators, and also runs programs with small limits.
+- A context with only the plugins that calculate reaches no files, networks, processes, clock or randomness.
+- No program of `make bench` is more than 2% slower.
+
+No program of `make bench` is more than 1.5% slower, and most are faster, by up to a fifth: a loop reuses the frame of its last turn when nothing else holds it, and everything small that the core allocates now comes from the pools of ADR-034.

@@ -114,7 +114,7 @@ static void dequeue(struct fiber *fiber) {
 /* --- Lifetime --- */
 
 struct fiber *core_fiber_new(istle_context *context) {
-    struct fiber *fiber = istle_allocate(sizeof *fiber);
+    struct fiber *fiber = core_allocate(context, sizeof *fiber);
     *fiber = (struct fiber){.object = core_object(OBJECT_FIBER),
                             .context = context,
                             .next_in_context = context->fibers,
@@ -152,8 +152,9 @@ struct value core_fiber_free(struct fiber *fiber) {
         result = core_nil();
     }
     unlink_from_context(fiber);
-    istle_free(fiber->activations);
-    istle_free(fiber->values);
+    core_free(fiber->context, fiber->activations,
+              fiber->activation_capacity * sizeof fiber->activations[0]);
+    core_free(fiber->context, fiber->values, fiber->value_capacity * sizeof fiber->values[0]);
     return result;
 }
 
@@ -381,11 +382,14 @@ static istle_status handle_event(istle_context *context, const istle_event *even
 
 /* How long the event loop can sleep before a deadline. */
 static int64_t find_timeout(const istle_context *context) {
-    if (context->timer_count == 0) {
+    if (context->timer_count == 0 && !context->time_limited) {
         return -1;
     }
     int64_t now = context->event_loop->now(context->event_loop_data);
-    int64_t deadline = context->timers[0]->deadline;
+    int64_t deadline = context->time_limited ? context->time_limit : INT64_MAX;
+    if (context->timer_count > 0 && context->timers[0]->deadline < deadline) {
+        deadline = context->timers[0]->deadline;
+    }
     return deadline > now ? deadline - now : 0;
 }
 
@@ -450,6 +454,7 @@ void core_cancel_pause(istle_context *context, struct fiber *fiber) {
     int descriptor = fiber->wait.descriptor;
     char *fault = context->fault;
     bool located = context->fault_located;
+    int reached = context->reached;
     dequeue(fiber);
     fiber->state = FIBER_RUNNING;
     context->fault = NULL;
@@ -457,14 +462,15 @@ void core_cancel_pause(istle_context *context, struct fiber *fiber) {
     istle_free(context->fault);
     context->fault = fault;
     context->fault_located = located;
+    context->reached = reached;
 }
 
 struct value core_make_error(istle_context *context, const char *kind, const char *message) {
     size_t length = strlen(message);
     struct string *text = core_string_new(context, length);
     memcpy(text->bytes, message, length);
-    struct value result =
-        core_error(core_keyword(core_intern(context, kind, strlen(kind))), core_string(text), NULL);
+    struct value result = core_error(
+        context, core_keyword(core_intern(context, kind, strlen(kind))), core_string(text), NULL);
     core_release_object(context, text);
     return result;
 }
@@ -521,6 +527,9 @@ static istle_status run_turn(istle_context *context, struct fiber *fiber) {
  * on. Sets *idle if no fiber can.
  */
 static istle_status run_next(istle_context *context, bool *idle) {
+    if (context->time_limited && core_check_limits(context) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
     struct fiber_queue *ready = &context->ready;
     bool has_waits = context->watched > 0 || context->timer_count > 0;
     if (!has_waits) {
@@ -618,7 +627,10 @@ static struct fiber *find_unresolved(const istle_context *context) {
 }
 
 istle_status istle_run(istle_context *context) {
-    istle_status status = core_check_lost_errors(context);
+    istle_status status = core_check_limits(context);
+    if (status == ISTLE_OK) {
+        status = core_check_lost_errors(context);
+    }
     bool idle = false;
     while (status == ISTLE_OK && !idle) {
         status = run_next(context, &idle);

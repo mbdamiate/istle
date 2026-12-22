@@ -408,6 +408,9 @@ static outcome parse_repeat(struct reader *reader, const struct type *type, uint
     if (!has_left(reader, multiply_sizes(count, type->element->smallest))) {
         return INVALID;
     }
+    if (istle_limit_spend(reader->context, 0, (size_t)count * sizeof(istle_value)) != ISTLE_OK) {
+        return FAILED;
+    }
     istle_value *elements = istle_allocate(((size_t)count + 1) * sizeof *elements);
     outcome state = PARSED;
     for (size_t i = 0; i < count && state == PARSED; i++) {
@@ -424,6 +427,9 @@ static outcome parse_type(struct reader *reader, const struct type *type, uint64
                           istle_value *result) {
     size_t start = reader->offset;
     const char *bytes = (const char *)reader->bytes + start;
+    if (istle_limit_spend(reader->context, 1, 0) != ISTLE_OK) {
+        return FAILED;
+    }
     switch (type->kind) {
     case BUFFER:
     case STRING:
@@ -626,6 +632,9 @@ static istle_status write_type(struct writer *writer, const struct type *type, i
     const char *bytes;
     istle_value *elements;
     istle_status status;
+    if (istle_limit_spend(context, 1, writer->capacity) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
     switch (type->kind) {
     case BUFFER:
     case STRING:

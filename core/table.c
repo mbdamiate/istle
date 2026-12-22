@@ -103,14 +103,13 @@ static void replace_value(istle_context *context, struct entry *entry, struct va
 }
 
 /* Takes over the node, which may be NULL, the key and the value. */
-static struct table_node *put(istle_context *context, const struct hash_seed *seed,
-                              struct table_node *node, uint32_t shift, uint32_t hash,
-                              struct value key, struct value value, bool *added) {
+static struct table_node *put(istle_context *context, struct table_node *node, uint32_t shift,
+                              uint32_t hash, struct value key, struct value value, bool *added) {
     struct entry pair = {.key = key, .value = value};
     node = node == NULL ? new_node(context) : own_node(context, node);
     if (shift >= HASH_BITS) {
         for (uint32_t i = 0; i < node->count; i++) {
-            if (core_equal(node->entries[i].key, key)) {
+            if (core_equal(context, node->entries[i].key, key)) {
                 replace_value(context, &node->entries[i], key, value);
                 return node;
             }
@@ -127,18 +126,18 @@ static struct table_node *put(istle_context *context, const struct hash_seed *se
     }
     struct entry *entry = &node->entries[index];
     if (entry->child == NULL) {
-        uint32_t other = core_hash(seed, entry->key);
-        if (other == hash && core_equal(entry->key, key)) {
+        uint32_t other = core_hash(context, entry->key);
+        if (other == hash && core_equal(context, entry->key, key)) {
             replace_value(context, entry, key, value);
             return node;
         }
         /* Two keys share the group, so the pair moves down to a child. */
         bool ignored;
         struct table_node *child =
-            put(context, seed, NULL, shift + BITS, other, entry->key, entry->value, &ignored);
+            put(context, NULL, shift + BITS, other, entry->key, entry->value, &ignored);
         *entry = (struct entry){.child = child};
     }
-    entry->child = put(context, seed, entry->child, shift + BITS, hash, key, value, added);
+    entry->child = put(context, entry->child, shift + BITS, hash, key, value, added);
     return node;
 }
 
@@ -148,7 +147,8 @@ static struct table_node *delete(istle_context *context, struct table_node *node
     node = own_node(context, node);
     uint32_t index = 0;
     if (shift >= HASH_BITS) {
-        while (!core_equal(node->entries[index].key, key)) {
+        /* The last one is the key, unless a limit was reached, and then nobody sees the table. */
+        while (index + 1 < node->count && !core_equal(context, node->entries[index].key, key)) {
             index++;
         }
     } else {
@@ -160,8 +160,7 @@ static struct table_node *delete(istle_context *context, struct table_node *node
         entry->child = child;
         if (child->count == 1 && child->entries[0].child == NULL) { /* a pair alone moves up */
             *entry = child->entries[0];
-            child->count = 0;
-            core_release_object(context, child);
+            core_free_object(context, child, size_for(1)); /* the pair has moved out of it */
         }
         return node;
     }
@@ -177,16 +176,16 @@ static struct table_node *delete(istle_context *context, struct table_node *node
 
 /* --- Tables --- */
 
-struct table *core_table_new(istle_context *context, const struct hash_seed *seed) {
+struct table *core_table_new(istle_context *context) {
     struct table *table = core_allocate_object(context, sizeof *table);
-    *table = (struct table){.object = core_object(OBJECT_TABLE), .seed = seed};
+    *table = (struct table){.object = core_object(OBJECT_TABLE)};
     return table;
 }
 
 /* Like own_node. The result forgets its hash, since it is about to change. */
 static struct table *own_table(istle_context *context, struct table *table) {
     if (table->object.references > 1) {
-        struct table *copy = core_table_new(context, table->seed);
+        struct table *copy = core_table_new(context);
         copy->length = table->length;
         copy->root = table->root;
         core_retain_object(copy->root);
@@ -199,32 +198,36 @@ static struct table *own_table(istle_context *context, struct table *table) {
 
 struct table *core_table_put(istle_context *context, struct table *table, struct value key,
                              struct value value) {
-    uint32_t hash = core_hash(table->seed, key);
+    uint32_t hash = core_hash(context, key);
     bool added = false;
     table = own_table(context, table);
-    table->root = put(context, table->seed, table->root, 0, hash, key, value, &added);
+    table->root = put(context, table->root, 0, hash, key, value, &added);
     table->length += added ? 1 : 0;
     return table;
 }
 
 struct table *core_table_remove(istle_context *context, struct table *table, struct value key) {
-    if (core_table_get(table, key) == NULL) {
+    if (core_table_get(context, table, key) == NULL) {
         return table;
     }
-    uint32_t hash = core_hash(table->seed, key);
+    uint32_t hash = core_hash(context, key);
+    if (context->pending_limit != CORE_NO_LIMIT) { /* the hash may be wrong, so the key is lost */
+        return table;
+    }
     table = own_table(context, table);
     table->root = delete(context, table->root, 0, hash, key);
     table->length--;
     return table;
 }
 
-bool core_table_candidate(const struct table *table, struct value key, struct pair *pair) {
-    uint32_t hash = core_hash(table->seed, key);
+bool core_table_candidate(istle_context *context, const struct table *table, struct value key,
+                          struct pair *pair) {
+    uint32_t hash = core_hash(context, key);
     const struct table_node *node = table->root;
     for (uint32_t shift = 0; node != NULL; shift += BITS) {
         uint32_t index = 0;
         if (shift >= HASH_BITS) {
-            while (index < node->count && !core_equal(node->entries[index].key, key)) {
+            while (index < node->count && !core_equal(context, node->entries[index].key, key)) {
                 index++;
             }
             if (index == node->count) {
@@ -247,9 +250,11 @@ bool core_table_candidate(const struct table *table, struct value key, struct pa
     return false;
 }
 
-const struct value *core_table_get(const struct table *table, struct value key) {
+const struct value *core_table_get(istle_context *context, const struct table *table,
+                                   struct value key) {
     struct pair pair;
-    bool found = core_table_candidate(table, key, &pair) && core_equal(*pair.key, key);
+    bool found =
+        core_table_candidate(context, table, key, &pair) && core_equal(context, *pair.key, key);
     return found ? pair.value : NULL;
 }
 

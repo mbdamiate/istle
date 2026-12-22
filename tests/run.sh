@@ -41,6 +41,7 @@ runs() {
     echo "language.machine machine sh tests/lang.sh $istle $build/lang"
     echo "documents.machine machine sh tests/docs.sh $istle $build/docs"
     echo "projects.machine machine sh tests/projects.sh $istle $build/projects"
+    echo "embedding.machine machine sh tests/embedding.sh $build/embedding $build/embedding-machine"
     for binary in "$@"; do
         case $binary in
         */fuzz_test) ;;
@@ -50,6 +51,7 @@ runs() {
     echo "language.tree tree sh tests/lang.sh $istle $build/lang-tree"
     echo "documents.tree tree sh tests/docs.sh $istle $build/docs-tree"
     echo "projects.tree tree sh tests/projects.sh $istle $build/projects-tree"
+    echo "embedding.tree tree sh tests/embedding.sh $build/embedding $build/embedding-tree"
 }
 
 runs "$@" | xargs -P "$jobs" -L 1 sh "$0" --one "$output"

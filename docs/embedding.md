@@ -1,0 +1,131 @@
+# Istle Embedding
+
+How to run Istle inside a program in C, how to run code that nobody can trust, and how far that goes. `include/istle.h` describes each function; ADR-010 has the reasons of the API and ADR-055 those of the limits. The example runs in `make test`.
+
+## Building
+
+`make` gives `build/libistle.a`, which is the core, and one or more object files for each plugin, in `build/obj/plugins/<name>/`. A program links the core with the plugins that it loads, and with OpenSSL only if it loads `tls`:
+
+```sh
+cc -std=c11 -Iinclude host.c build/libistle.a build/obj/plugins/text/text.o \
+    build/obj/plugins/prelude/prelude.o build/obj/plugins/sequences/sequences.o \
+    build/obj/plugins/json/json.o -lm -o host
+```
+
+## A program that runs code
+
+This one gives code only what it needs to calculate, and limits what it can spend:
+
+```c
+#include <istle.h>
+#include <stdio.h>
+#include <string.h>
+
+istle_init istle_text_init, istle_prelude_init, istle_sequences_init, istle_json_init;
+
+static istle_context *create(void) {
+    static istle_init *const plugins[] = {istle_text_init, istle_prelude_init,
+                                          istle_sequences_init, istle_json_init};
+    istle_context *context = istle_context_create(NULL); /* real programs give random bytes */
+    for (size_t i = 0; i < sizeof plugins / sizeof plugins[0]; i++) {
+        if (istle_plugin_load(context, plugins[i]) != ISTLE_OK) {
+            fprintf(stderr, "%s\n", istle_fault_message(context));
+            istle_context_destroy(context);
+            return NULL;
+        }
+    }
+    return context;
+}
+
+static void run(istle_context *context, const char *source) {
+    istle_limit_set(context, ISTLE_LIMIT_MEMORY, 16 << 20); /* bytes, with what is in use */
+    istle_limit_set(context, ISTLE_LIMIT_STEPS, 1000000);   /* from now on */
+    istle_scope scope = istle_scope_open(context);
+    istle_value value;
+    istle_limit limit;
+    const char *text;
+    size_t length;
+    if (istle_evaluate(context, "code", source, strlen(source), &value) == ISTLE_OK &&
+        istle_get_string(context, istle_to_text(context, value), &text, &length) == ISTLE_OK) {
+        printf("value: %.*s\n", (int)length, text);
+    } else if (istle_limit_reached(context, &limit)) {
+        printf("stopped by a limit: %s\n", istle_fault_message(context));
+    } else {
+        printf("fault: %s\n", istle_fault_message(context));
+    }
+    istle_scope_close(context, scope);
+}
+
+int main(void) {
+    istle_context *context = create();
+    if (context == NULL) {
+        return 1;
+    }
+    run(context, "(json-of (map (function (x) (* x x)) [1 2 3]))");
+    run(context, "(loop () (again))");
+    run(context, "(loop (all []) (again (append all all)))");
+    run(context, "(open-file \"/etc/passwd\")");
+    run(context, "(+ 1 2)");
+    istle_context_destroy(context);
+    return 0;
+}
+```
+
+```output
+value: "[1,4,9]"
+stopped by a limit: code:1:10: the limit of steps was reached
+stopped by a limit: code:1:23: the limit of memory was reached
+fault: code:1:2: undefined name: open-file
+value: 3
+```
+
+- **Values.** A value stays valid until the scope that it was made in closes, so a program that evaluates many times opens a scope for each one, as `run` does. `istle_pin` keeps a value for longer.
+- **Seed.** `istle_context_create` takes `ISTLE_SEED_SIZE` random bytes, which keep who writes the keys of a table from choosing ones that make it slow (ADR-021). Code that is not trusted needs them.
+- **Fibers.** With an event loop loaded, `istle_run` runs the fibers that code left behind, until all of them end. It can fault more than once, for a different fiber each time. After a limit of steps or of time it always faults, so a program that calls it again after a fault stops when `istle_limit_reached` is true.
+- **Modules.** `use` works only after `istle_set_module_reader`, whose function decides which paths can be read.
+
+## Limits
+
+`istle_limit_set(context, limit, value)` sets one, and 0 takes it away. A new context has only that of nesting.
+
+| Limit | Counts | Once it is reached |
+| --- | --- | --- |
+| `ISTLE_LIMIT_MEMORY` | The bytes that the core allocated for the values, the code and the stacks of the context, with those of the plugins loaded before it was set | What the evaluation held is free again, and the context works as soon as less is in use |
+| `ISTLE_LIMIT_STEPS` | A step for each call of a function and each turn of a loop, and for each element that some functions walk through, such as comparing, writing as text and reading JSON | Every evaluation faults until the limit is set again |
+| `ISTLE_LIMIT_TIME` | Milliseconds of real time from when it is set, by the clock of the event loop, even while every fiber waits | The same |
+| `ISTLE_LIMIT_NESTING` | Calls in progress at once in a fiber; 0 gives back the 100,000 of ADR-033 | The next evaluation starts from none |
+
+- Going past a limit is a fault: it ends the evaluation, and no program can intercept it. The process and its other contexts go on.
+- The same code takes the same steps each time, so a limit of steps stops it at the same place on every machine. One of time does not.
+- A limit of time needs an event loop, and without one setting it is a fault.
+- Setting a limit starts its count again. `run` above gives a million steps to each piece of code, while the memory is what all of them share.
+- A plugin whose functions can take long, or allocate much for what a program gives them, calls `istle_limit_spend` as it goes. Those of the project do.
+
+## Choosing plugins
+
+A context reaches only what the plugins loaded in it reach, and there is no other permission to give or to take. Leave out the plugins that code must not use, and look here for what each one opens:
+
+| Plugin | Reaches |
+| --- | --- |
+| `text`, `sequences`, `prelude`, `json`, `binary`, `dates` | Nothing outside the context |
+| `randomness` | Random bytes of the operating system |
+| `event-loop` | Nothing by itself: it lets fibers wait, and has the clock of the limits |
+| `clock` | The date, the running time, and waiting for as long as code asks |
+| `standard-streams` | The standard input, output and error of the process |
+| `files` | Every file and directory that the process can read, write or delete |
+| `networking` | Every address that the process can connect to, and listening on its ports |
+| `tls` | The certificates and the files of certificates and keys that code names |
+| `http` | What the streams of `networking` and `tls` reach, which it needs |
+| `system` | Starting any program and stopping those that it started, and the variables of the environment |
+| `repl` | The terminal, and the file of its history |
+
+A program can also register functions of its own that do one thing that code needs, such as reading one file, in place of a whole plugin.
+
+## What the limits do not promise
+
+- **Functions in C are not interrupted.** One that blocks or takes long, in a plugin or in the core, stops only when it returns, and the fault comes then. Searching in a long text, for example, is a single step.
+- **The memory of plugins is not counted.** The core counts what it allocates for a context, not what a plugin takes for itself, such as the buffers of a connection, nor what reading, compiling and checking code take while they run. Use can go past the limit by one allocation before the fault.
+- **Running out of memory ends the process.** The limit has to be below what the machine has, for all the contexts together.
+- **A defect in the core or in a plugin is not contained.** Everything runs in the same process, with the same memory.
+
+For code that someone may have written to attack the program, the limits are the first barrier and not the only one: run it in a process of its own, with the limits and the permissions of the operating system, and end that process if it does not answer.

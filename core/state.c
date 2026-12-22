@@ -32,26 +32,26 @@ void core_cell_free(struct cell *cell, void (*drop)(void *object, void *data), v
 }
 
 /* No fiber waits for the channel, since each one that does keeps it alive. */
-void core_channel_free(struct channel *channel, void (*drop)(void *object, void *data),
-                       void *data) {
+void core_channel_free(istle_context *context, struct channel *channel,
+                       void (*drop)(void *object, void *data), void *data) {
     unlink_state(&channel->in_context);
     for (size_t i = 0; i < channel->count; i++) {
         drop(core_counted_object(channel->items[(channel->start + i) % channel->room]), data);
     }
-    istle_free(channel->items);
+    core_free(context, channel->items, channel->room * sizeof channel->items[0]);
 }
 
 /* Takes what a cell or a channel holds, without freeing it yet. */
-static struct node *empty_state(struct object *owner) {
+static struct node *empty_state(istle_context *context, struct object *owner) {
     struct node *taken = NULL;
     if (owner->kind == OBJECT_CELL) {
         struct cell *cell = (struct cell *)owner;
-        taken = core_node_new(NULL, cell->value, NULL);
+        taken = core_node_new(context, cell->value, NULL);
         cell->value = core_nil();
     } else {
         struct channel *channel = (struct channel *)owner;
         while (channel->count > 0) {
-            taken = core_node_new(NULL, take_last_item(channel), taken);
+            taken = core_node_new(context, take_last_item(channel), taken);
         }
     }
     return taken;
@@ -66,7 +66,7 @@ void core_states_destroy(istle_context *context) {
     while (entry != NULL) {
         struct object *owner = entry->owner;
         core_retain_object(owner);
-        core_release_object(context, empty_state(owner));
+        core_release_object(context, empty_state(context, owner));
         entry = entry->next;
         core_release_object(context, owner);
     }
@@ -79,7 +79,7 @@ static istle_status make_cell(istle_context *context, size_t count, const istle_
     if (core_check_count(context, "cell", count, 1) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    struct cell *cell = istle_allocate(sizeof *cell);
+    struct cell *cell = core_allocate(context, sizeof *cell);
     *cell = (struct cell){.object = core_object(OBJECT_CELL),
                           .value = core_retain(arguments[0]->value)};
     link_state(context, &cell->in_context, &cell->object);
@@ -113,14 +113,14 @@ static istle_status set_cell(istle_context *context, size_t count, const istle_v
 
 /* --- Channels --- */
 
-static void add_item(struct channel *channel, struct value item) {
+static void add_item(istle_context *context, struct channel *channel, struct value item) {
     if (channel->count == channel->room) {
         size_t room = channel->room == 0 ? 4 : channel->room * 2;
-        struct value *items = istle_allocate(room * sizeof *items);
+        struct value *items = core_allocate(context, room * sizeof *items);
         for (size_t i = 0; i < channel->count; i++) {
             items[i] = channel->items[(channel->start + i) % channel->room];
         }
-        istle_free(channel->items);
+        core_free(context, channel->items, channel->room * sizeof *items);
         channel->items = items;
         channel->room = room;
         channel->start = 0;
@@ -262,7 +262,7 @@ static istle_status make_channel(istle_context *context, size_t count, const ist
                               (long long)capacity);
         }
     }
-    struct channel *channel = istle_allocate(sizeof *channel);
+    struct channel *channel = core_allocate(context, sizeof *channel);
     *channel =
         (struct channel){.object = core_object(OBJECT_CHANNEL),
                          .capacity = (uint64_t)capacity > SIZE_MAX ? SIZE_MAX : (size_t)capacity};
@@ -304,7 +304,7 @@ static istle_status send(istle_context *context, size_t count, struct value *arg
         return ISTLE_OK;
     }
     if (channel->accepted < channel->capacity) {
-        add_item(channel, core_retain(arguments[1]));
+        add_item(context, channel, core_retain(arguments[1]));
         channel->accepted++;
         return ISTLE_OK;
     }
@@ -315,7 +315,7 @@ static istle_status send(istle_context *context, size_t count, struct value *arg
     if (pause_fiber(context, "send", limit, finish_send, arguments[0]) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    add_item(channel, core_retain(arguments[1]));
+    add_item(context, channel, core_retain(arguments[1]));
     context->current->sending_to = channel;
     core_fiber_enqueue(&channel->senders, context->current);
     return ISTLE_OK;
@@ -491,7 +491,7 @@ static void give_back(struct fiber *fiber) {
         hand_over(channel, item);
         return;
     }
-    add_item(channel, item); /* makes room for one more */
+    add_item(fiber->context, channel, item); /* makes room for one more */
     channel->start = (channel->start + channel->room - 1) % channel->room;
     channel->items[channel->start] = item;
     channel->accepted++;

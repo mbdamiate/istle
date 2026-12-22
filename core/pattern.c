@@ -93,7 +93,7 @@ static istle_status take_value(istle_context *context, size_t count, struct valu
     if (check_whole(context, count, arguments, true) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    const struct value *value = core_table_get(arguments[0].as.table, arguments[1]);
+    const struct value *value = core_table_get(context, arguments[0].as.table, arguments[1]);
     if (value != NULL) {
         *result = core_retain(*value);
     }
@@ -150,7 +150,7 @@ static istle_status fits_table(istle_context *context, struct value value, const
                                bool *result) {
     *result = value.type == ISTLE_TABLE;
     for (; *result && parts != NULL && parts->rest != NULL; parts = parts->rest->rest) {
-        const struct value *part = core_table_get(value.as.table, parts->first);
+        const struct value *part = core_table_get(context, value.as.table, parts->first);
         *result = part != NULL;
         if (part != NULL && fits(context, *part, parts->rest->first, result) != ISTLE_OK) {
             return ISTLE_FAULT;
@@ -181,7 +181,7 @@ static istle_status fits(istle_context *context, struct value value, struct valu
         return ISTLE_OK;
     }
     if (pattern.type != ISTLE_VECTOR && pattern.type != ISTLE_LIST) {
-        *result = core_equal(value, pattern);
+        *result = core_equal(context, value, pattern);
         return ISTLE_OK;
     }
     if (core_enter(context, "pattern") != ISTLE_OK) {
@@ -198,7 +198,7 @@ static istle_status fits(istle_context *context, struct value value, struct valu
         const struct node *choice = pattern.as.list;
         do {
             choice = choice == NULL ? NULL : choice->rest;
-        } while (choice != NULL && !core_equal(value, choice->first));
+        } while (choice != NULL && !core_equal(context, value, choice->first));
         *result = choice != NULL;
     }
     context->depth--;
@@ -225,7 +225,7 @@ static istle_status no_match(istle_context *context, size_t count, struct value 
     }
     struct value single = core_vector(
         core_vector_append(context, core_vector_new(context), core_retain(arguments[0])));
-    struct value text = core_to_text(single);
+    struct value text = core_to_text(context, single);
     size_t length = text.as.string->length - 2;
     core_fault(context, "match: no pattern for %.*s", length < INT_MAX ? (int)length : INT_MAX,
                text.as.string->bytes + 1);
@@ -409,29 +409,29 @@ static istle_status check_pattern(istle_context *context, struct value pattern, 
 }
 
 /* Adds the names of a pattern that was checked to a list. */
-static void add_names(struct value pattern, struct node **names) {
+static void add_names(istle_context *context, struct value pattern, struct node **names) {
     if (pattern.type == ISTLE_VECTOR) {
         for (size_t i = 0; i < pattern.as.vector->length; i++) {
-            add_names(core_vector_get(pattern.as.vector, i), names);
+            add_names(context, core_vector_get(pattern.as.vector, i), names);
         }
     } else if (core_is_rest_pattern(pattern)) {
-        add_names(pattern.as.list->rest->first, names);
+        add_names(context, pattern.as.list->rest->first, names);
     } else if (core_is_table_pattern(pattern)) {
         for (const struct node *part = pattern.as.list->rest; part != NULL;
              part = part->rest->rest) {
-            add_names(part->rest->first, names);
+            add_names(context, part->rest->first, names);
         }
     } else if (core_is_error_pattern(pattern)) {
         for (const struct node *part = pattern.as.list->rest; part != NULL; part = part->rest) {
-            add_names(part->first, names);
+            add_names(context, part->first, names);
         }
     } else if (pattern.type == ISTLE_SYMBOL) {
-        *names = core_node_new(NULL, pattern, *names);
+        *names = core_node_new(context, pattern, *names);
     }
 }
 
 /* Takes over the names. The one that appears twice, or NULL. */
-static const struct symbol *find_repeated(struct node *names) {
+static const struct symbol *find_repeated(istle_context *context, struct node *names) {
     const struct symbol *repeated = NULL;
     for (const struct node *name = names; name != NULL && repeated == NULL; name = name->rest) {
         for (const struct node *other = name->rest; other != NULL; other = other->rest) {
@@ -440,7 +440,7 @@ static const struct symbol *find_repeated(struct node *names) {
             }
         }
     }
-    core_release_object(NULL, names);
+    core_release_object(context, names);
     return repeated;
 }
 
@@ -450,8 +450,8 @@ static istle_status check_whole_pattern(istle_context *context, struct value pat
         return ISTLE_FAULT;
     }
     struct node *names = NULL;
-    add_names(pattern, &names);
-    const struct symbol *repeated = find_repeated(names);
+    add_names(context, pattern, &names);
+    const struct symbol *repeated = find_repeated(context, names);
     if (repeated != NULL) {
         return core_fault(context, "pattern: repeated name: %.*s", core_shown_length(repeated),
                           repeated->name);
@@ -522,12 +522,12 @@ istle_status core_check_parameter_patterns(istle_context *context, const char *f
                                 name.as.symbol->name);
         }
         if (status != ISTLE_OK) {
-            core_release_object(NULL, names);
+            core_release_object(context, names);
             return ISTLE_FAULT;
         }
-        add_names(name, &names);
+        add_names(context, name, &names);
     }
-    const struct symbol *repeated = find_repeated(names);
+    const struct symbol *repeated = find_repeated(context, names);
     if (repeated != NULL) {
         return core_fault(context, "%s: repeated parameter: %.*s", form,
                           core_shown_length(repeated), repeated->name);
@@ -544,8 +544,9 @@ struct code_list {
 };
 
 /* Takes over the value. */
-static void add(struct code_list *list, struct value value, struct position position) {
-    *list->tail = core_node_new(NULL, value, NULL);
+static void add(istle_context *context, struct code_list *list, struct value value,
+                struct position position) {
+    *list->tail = core_node_new(context, value, NULL);
     (*list->tail)->position = position;
     list->tail = &(*list->tail)->rest;
 }
@@ -563,11 +564,11 @@ static struct value new_name(istle_context *context) {
 static void add_parts(istle_context *context, struct code_list *bindings, struct value pattern,
                       struct value whole);
 
-static bool has_names(struct value pattern) {
+static bool has_names(istle_context *context, struct value pattern) {
     struct node *names = NULL;
-    add_names(pattern, &names);
+    add_names(context, pattern, &names);
     bool found = names != NULL;
-    core_release_object(NULL, names);
+    core_release_object(context, names);
     return found;
 }
 
@@ -575,16 +576,16 @@ static bool has_names(struct value pattern) {
 static void add_part(istle_context *context, struct code_list *bindings, struct value target,
                      struct position position, const char *function, struct value whole,
                      struct value key) {
-    if (!has_names(target)) { /* only in match, which has compared this part already */
+    if (!has_names(context, target)) { /* only in match, which has compared this part already */
         return;
     }
     struct value name = holds_patterns(target) ? new_name(context) : target;
     struct code_list call = {.tail = &call.first};
-    add(&call, word(context, function), position);
-    add(&call, whole, position);
-    add(&call, core_retain(key), position);
-    add(bindings, name, position);
-    add(bindings, core_list(call.first), position);
+    add(context, &call, word(context, function), position);
+    add(context, &call, whole, position);
+    add(context, &call, core_retain(key), position);
+    add(context, bindings, name, position);
+    add(context, bindings, core_list(call.first), position);
     if (holds_patterns(target)) {
         add_parts(context, bindings, target, name);
     }
@@ -623,19 +624,19 @@ static void add_parts(istle_context *context, struct code_list *bindings, struct
 /* (let (bindings) body), which takes over both. */
 static struct value make_let(istle_context *context, struct node *bindings, struct node *body,
                              struct position position) {
-    struct node *names = core_node_new(NULL, core_list(bindings), body);
+    struct node *names = core_node_new(context, core_list(bindings), body);
     names->position = position;
-    struct node *let = core_node_new(NULL, word(context, "let"), names);
+    struct node *let = core_node_new(context, word(context, "let"), names);
     let->position = position;
     return core_list(let);
 }
 
 /* The form with other names, which this takes over, and another body, also taken over. */
-static struct node *replace_operands(const struct node *call, struct node *names,
-                                     struct node *body) {
-    struct node *operands = core_node_new(NULL, core_list(names), body);
+static struct node *replace_operands(istle_context *context, const struct node *call,
+                                     struct node *names, struct node *body) {
+    struct node *operands = core_node_new(context, core_list(names), body);
     operands->position = call->rest->position;
-    struct node *copy = core_node_new(NULL, core_retain(call->first), operands);
+    struct node *copy = core_node_new(context, core_retain(call->first), operands);
     copy->position = call->position;
     return copy;
 }
@@ -648,13 +649,13 @@ static struct node *simplify_let(istle_context *context, const struct node *call
          name = name->rest->rest) {
         bool is_pattern = core_is_pattern(name->first);
         struct value whole = is_pattern ? new_name(context) : name->first;
-        add(&bindings, whole, name->position);
-        add(&bindings, core_retain(name->rest->first), name->rest->position);
+        add(context, &bindings, whole, name->position);
+        add(context, &bindings, core_retain(name->rest->first), name->rest->position);
         if (is_pattern) {
             add_parts(context, &bindings, name->first, whole);
         }
     }
-    return replace_operands(call, bindings.first, retain_list(call->rest->rest));
+    return replace_operands(context, call, bindings.first, retain_list(call->rest->rest));
 }
 
 static bool binds(const struct node *bindings, const struct symbol *name) {
@@ -679,27 +680,27 @@ static struct node *simplify_loop(istle_context *context, const struct node *cal
         const struct node *at = name->rest;
         struct value value = core_retain(at->first);
         if (parts.first != NULL) {
-            struct node *body = core_node_new(NULL, value, NULL);
+            struct node *body = core_node_new(context, value, NULL);
             body->position = at->position;
-            value = make_let(context, core_list_copy(NULL, parts.first), body, at->position);
+            value = make_let(context, core_list_copy(context, parts.first), body, at->position);
         }
         bool is_pattern = core_is_pattern(name->first);
         bool again = !is_pattern && binds(parts.first, name->first.as.symbol);
         struct value whole = is_pattern || again ? new_name(context) : name->first;
-        add(&bindings, whole, name->position);
-        add(&bindings, value, at->position);
+        add(context, &bindings, whole, name->position);
+        add(context, &bindings, value, at->position);
         if (is_pattern) {
             add_parts(context, &parts, name->first, whole);
         } else if (again) {
-            add(&parts, name->first, name->position);
-            add(&parts, whole, name->position);
+            add(context, &parts, name->first, name->position);
+            add(context, &parts, whole, name->position);
         }
     }
     struct value body =
         make_let(context, parts.first, retain_list(call->rest->rest), call->rest->position);
-    struct node *single = core_node_new(NULL, body, NULL);
+    struct node *single = core_node_new(context, body, NULL);
     single->position = call->rest->position;
-    return replace_operands(call, bindings.first, single);
+    return replace_operands(context, call, bindings.first, single);
 }
 
 static struct node *simplify_function(istle_context *context, const struct node *call) {
@@ -708,17 +709,17 @@ static struct node *simplify_function(istle_context *context, const struct node 
     for (const struct node *node = call->rest->first.as.list; node != NULL; node = node->rest) {
         if (core_is_pattern(node->first)) {
             struct value whole = new_name(context);
-            add(&parameters, whole, node->position);
+            add(context, &parameters, whole, node->position);
             add_parts(context, &parts, node->first, whole);
         } else {
-            add(&parameters, core_retain(node->first), node->position);
+            add(context, &parameters, core_retain(node->first), node->position);
         }
     }
     struct value body =
         make_let(context, parts.first, retain_list(call->rest->rest), call->rest->position);
-    struct node *single = core_node_new(NULL, body, NULL);
+    struct node *single = core_node_new(context, body, NULL);
     single->position = call->rest->position;
-    return replace_operands(call, parameters.first, single);
+    return replace_operands(context, call, parameters.first, single);
 }
 
 /* Whether the names of a let or a loop have patterns, all of them right. */
@@ -770,17 +771,17 @@ struct node *core_simplify_patterns(istle_context *context, const struct node *c
  */
 static struct value with_names(istle_context *context, struct value pattern, struct value whole,
                                struct value code, struct position position) {
-    if (!has_names(pattern)) {
+    if (!has_names(context, pattern)) {
         return code;
     }
     struct code_list bindings = {.tail = &bindings.first};
     if (pattern.type == ISTLE_SYMBOL) {
-        add(&bindings, pattern, position);
-        add(&bindings, whole, position);
+        add(context, &bindings, pattern, position);
+        add(context, &bindings, whole, position);
     } else {
         add_parts(context, &bindings, pattern, whole);
     }
-    struct node *body = core_node_new(NULL, code, NULL);
+    struct node *body = core_node_new(context, code, NULL);
     body->position = position;
     return make_let(context, bindings.first, body, position);
 }
@@ -789,12 +790,12 @@ static struct value with_names(istle_context *context, struct value pattern, str
 static struct value make_test(istle_context *context, struct value pattern, struct value whole,
                               struct position position) {
     struct code_list quoted = {.tail = &quoted.first};
-    add(&quoted, word(context, "quote"), position);
-    add(&quoted, core_retain(pattern), position);
+    add(context, &quoted, word(context, "quote"), position);
+    add(context, &quoted, core_retain(pattern), position);
     struct code_list call = {.tail = &call.first};
-    add(&call, word(context, FITS_PATTERN), position);
-    add(&call, whole, position);
-    add(&call, core_list(quoted.first), position);
+    add(context, &call, word(context, FITS_PATTERN), position);
+    add(context, &call, whole, position);
+    add(context, &call, core_list(quoted.first), position);
     return core_list(call.first);
 }
 
@@ -803,9 +804,9 @@ static struct code_list make_if(istle_context *context, struct value condition,
                                 struct position condition_position, struct value result,
                                 struct position result_position) {
     struct code_list form = {.tail = &form.first};
-    add(&form, word(context, "if"), condition_position);
-    add(&form, condition, condition_position);
-    add(&form, result, result_position);
+    add(context, &form, word(context, "if"), condition_position);
+    add(context, &form, condition, condition_position);
+    add(context, &form, result, result_position);
     return form;
 }
 
@@ -836,7 +837,7 @@ struct node *core_simplify_match(istle_context *context, const struct node *call
             with_names(context, at->first, whole, core_retain(result->first), result->position);
         bool always = at->first.type == ISTLE_SYMBOL;
         if (always && !is_where) {
-            add(&body, named, result->position);
+            add(context, &body, named, result->position);
             open = false;
             break;
         }
@@ -853,17 +854,17 @@ struct node *core_simplify_match(istle_context *context, const struct node *call
                        : shape;
         }
         struct code_list form = make_if(context, test, branch->position, named, result->position);
-        add(&body, core_list(form.first), branch->position);
+        add(context, &body, core_list(form.first), branch->position);
         body.tail = form.tail;
     }
     if (open) {
         struct code_list fault = {.tail = &fault.first};
-        add(&fault, word(context, NO_MATCH), position);
-        add(&fault, whole, position);
-        add(&body, core_list(fault.first), position);
+        add(context, &fault, word(context, NO_MATCH), position);
+        add(context, &fault, whole, position);
+        add(context, &body, core_list(fault.first), position);
     }
     struct code_list bindings = {.tail = &bindings.first};
-    add(&bindings, whole, call->rest->position);
-    add(&bindings, core_retain(call->rest->first), call->rest->position);
+    add(context, &bindings, whole, call->rest->position);
+    add(context, &bindings, core_retain(call->rest->first), call->rest->position);
     return make_let(context, bindings.first, body.first, call->position).as.list;
 }

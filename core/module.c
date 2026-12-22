@@ -76,8 +76,9 @@ static struct value rename_symbol(istle_context *context, struct symbol *name, b
 }
 
 /* A new node with the position of another. Takes over the references. */
-static struct node *copy_node(const struct node *element, struct value first, struct node *rest) {
-    struct node *copy = core_node_new(NULL, first, rest);
+static struct node *copy_node(istle_context *context, const struct node *element,
+                              struct value first, struct node *rest) {
+    struct node *copy = core_node_new(context, first, rest);
     copy->position = element->position;
     return copy;
 }
@@ -88,7 +89,7 @@ static struct node *rename_elements(istle_context *context, const struct node *e
     struct node *first = NULL;
     struct node **tail = &first;
     for (; elements != NULL; elements = elements->rest) {
-        *tail = copy_node(elements, rename_form(context, elements->first), NULL);
+        *tail = copy_node(context, elements, rename_form(context, elements->first), NULL);
         tail = &(*tail)->rest;
     }
     return first;
@@ -103,12 +104,12 @@ static struct node *rename_parameters(istle_context *context, const struct node 
         struct value renamed;
         if (core_is_rest_parameter(context, parameter)) {
             const struct node *word = parameter.as.list;
-            renamed = core_list(
-                copy_node(word, core_retain(word->first), rename_elements(context, word->rest)));
+            renamed = core_list(copy_node(context, word, core_retain(word->first),
+                                          rename_elements(context, word->rest)));
         } else {
             renamed = rename_form(context, parameter);
         }
-        *tail = copy_node(parameters, renamed, NULL);
+        *tail = copy_node(context, parameters, renamed, NULL);
         tail = &(*tail)->rest;
     }
     return first;
@@ -123,16 +124,18 @@ static struct node *rename_list(istle_context *context, const struct node *list)
     case SPECIAL_DEFINE:
         if (second != NULL && second->first.type == ISTLE_SYMBOL) {
             struct value name = rename_symbol(context, second->first.as.symbol, true);
-            return copy_node(list, core_retain(list->first),
-                             copy_node(second, name, rename_elements(context, second->rest)));
+            return copy_node(
+                context, list, core_retain(list->first),
+                copy_node(context, second, name, rename_elements(context, second->rest)));
         }
         break;
     case SPECIAL_FUNCTION:
     case SPECIAL_MACRO:
         if (second != NULL && second->first.type == ISTLE_LIST) {
             struct value parameters = core_list(rename_parameters(context, second->first.as.list));
-            return copy_node(list, core_retain(list->first),
-                             copy_node(second, parameters, rename_elements(context, second->rest)));
+            return copy_node(
+                context, list, core_retain(list->first),
+                copy_node(context, second, parameters, rename_elements(context, second->rest)));
         }
         break;
     default:
@@ -162,7 +165,7 @@ static struct value rename_form(istle_context *context, struct value form) {
 }
 
 struct node *core_rename(istle_context *context, const struct node *at) {
-    return copy_node(at, rename_form(context, at->first), NULL);
+    return copy_node(context, at, rename_form(context, at->first), NULL);
 }
 
 /* --- Paths --- */
@@ -418,13 +421,13 @@ static istle_status bring_in(istle_context *context, const struct module *module
         }
         struct value value = core_retain(exported->private_name->global);
         if (exported->private_name->macro) {
-            core_define_macro(target, value);
+            core_define_macro(context, target, value);
         } else {
-            core_define(target, value);
+            core_define(context, target, value);
         }
         if (exported->private_name->documentation != NULL) {
             core_retain_object(exported->private_name->documentation);
-            core_document(target, core_string(exported->private_name->documentation));
+            core_document(context, target, core_string(exported->private_name->documentation));
         }
     }
     return ISTLE_OK;

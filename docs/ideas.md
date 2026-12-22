@@ -182,21 +182,25 @@ Compiling the core to WebAssembly, so that Istle runs in a browser, with plugins
 
 Putting a program, its modules and its plugins into one file that runs by itself.
 
-### Limits of resources
+### Limits from the command line
 
-A limit of memory, of instructions and of time for each context, so that an embedder can run code it does not trust.
+Options of `istle` that set the limits of ADR-055 for a program, such as `--memory`, for scripts that nobody wants to leave running.
 
-### Sandbox of capabilities
+### Isolated code from Istle
 
-A context that only has the plugins it is given, such as one without files or networking, so that code can only do what it was allowed to.
+A function that evaluates code in a context of its own, with some plugins and limits (ADR-055), and gives its value or an error. It would let a program in Istle run rules or plugins written by others.
+
+### Interrupting from outside
+
+A function that another thread or a handler of signals can call to stop the evaluation of a context, which P51 left out: a limit of time needs an event loop and is set before (ADR-055).
+
+### Finer permissions
+
+Plugins that open only part of what they reach, such as the files of one directory or the connections to one host, for what choosing whole plugins (ADR-055) does not separate.
 
 ### Hooks for embedders
 
 Letting the program that embeds Istle know of each fault, allocation or switch between fibers, through the API of `include/istle.h` (ADR-010).
-
-### A limit of nesting chosen by the embedder
-
-Letting the program that embeds Istle choose the limit of 100,000 nested calls (ADR-033).
 
 ## Plugins
 
@@ -602,9 +606,9 @@ A server that gives tokens to programs, as the client credentials of OAuth 2 do:
 
 ## Documentation and community
 
-### A guide to embedding
+### More on embedding
 
-A guide to the C API and to embedding Istle in a program, which P25 left out.
+What *Istle Embedding* leaves out: writing a plugin, with functions, resources and streams, and an event loop of the program's own.
 
 ### A guide for each plugin
 

@@ -13,7 +13,7 @@
 
 static void grow_buckets(istle_context *context) {
     size_t count = context->bucket_count == 0 ? 64 : context->bucket_count * 2;
-    struct symbol **buckets = istle_allocate(count * sizeof *buckets);
+    struct symbol **buckets = core_allocate(context, count * sizeof *buckets);
     for (size_t i = 0; i < count; i++) {
         buckets[i] = NULL;
     }
@@ -21,12 +21,12 @@ static void grow_buckets(istle_context *context) {
         struct symbol *symbol = context->buckets[i];
         while (symbol != NULL) {
             struct symbol *next = symbol->next;
-            symbol->next = buckets[symbol->hash % count];
-            buckets[symbol->hash % count] = symbol;
+            symbol->next = buckets[symbol->hash & (count - 1)];
+            buckets[symbol->hash & (count - 1)] = symbol;
             symbol = next;
         }
     }
-    istle_free(context->buckets);
+    core_free(context, context->buckets, context->bucket_count * sizeof *buckets);
     context->buckets = buckets;
     context->bucket_count = count;
 }
@@ -34,7 +34,7 @@ static void grow_buckets(istle_context *context) {
 struct symbol *core_intern(istle_context *context, const char *name, size_t length) {
     uint32_t hash = (uint32_t)core_hash_bytes(&context->seed, name, length);
     if (context->bucket_count > 0) {
-        struct symbol *symbol = context->buckets[hash % context->bucket_count];
+        struct symbol *symbol = context->buckets[hash & (context->bucket_count - 1)];
         for (; symbol != NULL; symbol = symbol->next) {
             if (symbol->hash == hash && symbol->length == length &&
                 memcmp(symbol->name, name, length) == 0) {
@@ -45,8 +45,8 @@ struct symbol *core_intern(istle_context *context, const char *name, size_t leng
     if (context->symbol_count == context->bucket_count) {
         grow_buckets(context);
     }
-    struct symbol **bucket = &context->buckets[hash % context->bucket_count];
-    struct symbol *symbol = istle_allocate(sizeof *symbol + length + 1);
+    struct symbol **bucket = &context->buckets[hash & (context->bucket_count - 1)];
+    struct symbol *symbol = core_allocate(context, sizeof *symbol + length + 1);
     *symbol = (struct symbol){.next = *bucket, .hash = hash, .length = length};
     memcpy(symbol->name, name, length);
     symbol->name[length] = '\0';
@@ -68,25 +68,26 @@ struct symbol *core_unique_symbol(istle_context *context, const struct symbol *n
     return symbol;
 }
 
-void core_define(struct symbol *symbol, struct value value) {
+void core_define(istle_context *context, struct symbol *symbol, struct value value) {
     struct value previous = symbol->defined ? symbol->global : core_nil();
     symbol->global = value;
     symbol->defined = true;
     symbol->macro = false;
     if (symbol->documentation != NULL) { /* it was about the previous value */
-        core_document(symbol, core_nil());
+        core_document(context, symbol, core_nil());
     }
-    core_release(NULL, previous);
+    core_release(context, previous);
 }
 
-void core_define_macro(struct symbol *symbol, struct value function) {
-    core_define(symbol, function);
+void core_define_macro(istle_context *context, struct symbol *symbol, struct value function) {
+    core_define(context, symbol, function);
     symbol->macro = true;
 }
 
 void core_define_native(istle_context *context, const char *name, istle_function *function) {
     struct symbol *symbol = core_intern(context, name, strlen(name));
-    core_define(symbol, core_function(core_function_new(context, function, NULL, NULL, NULL)));
+    core_define(context, symbol,
+                core_function(core_function_new(context, function, NULL, NULL, NULL)));
     symbol->shared = true;
 }
 
@@ -94,14 +95,14 @@ void core_define_core(istle_context *context, const char *name, core_native *fun
     struct symbol *symbol = core_intern(context, name, strlen(name));
     struct function *made = core_function_new(context, NULL, NULL, NULL, NULL);
     made->core = function;
-    core_define(symbol, core_function(made));
+    core_define(context, symbol, core_function(made));
     symbol->shared = true;
 }
 
 /* --- Scopes --- */
 
-static struct slot_chunk *new_chunk(struct slot_chunk *previous) {
-    struct slot_chunk *chunk = istle_allocate(sizeof *chunk);
+static struct slot_chunk *new_chunk(istle_context *context, struct slot_chunk *previous) {
+    struct slot_chunk *chunk = core_allocate(context, sizeof *chunk);
     chunk->before = previous == NULL ? 0 : previous->before + previous->used;
     chunk->previous = previous;
     chunk->next = NULL;
@@ -113,7 +114,7 @@ istle_value core_handle(istle_context *context, struct value value) {
     struct slot_chunk *chunk = context->slots;
     if (chunk->used == CORE_SLOTS_PER_CHUNK) {
         if (chunk->next == NULL) {
-            chunk->next = new_chunk(chunk);
+            chunk->next = new_chunk(context, chunk);
         }
         chunk = chunk->next;
         context->slots = chunk;
@@ -160,7 +161,8 @@ static void unlink_pin(struct pin *pin) {
 }
 
 istle_value istle_pin(istle_context *context, istle_value value) {
-    struct pin *pin = istle_allocate(sizeof *pin);
+    struct pin *pin = core_allocate(context, sizeof *pin);
+    pin->context = context;
     pin->slot.value = core_retain(value->value);
     link_pin(&context->pins, pin);
     return &pin->slot;
@@ -171,10 +173,11 @@ void istle_unpin(istle_value pinned) {
         return;
     }
     struct pin *pin = (struct pin *)pinned; /* only handles are read-only */
+    istle_context *context = pin->context;
     struct value value = pin->slot.value;
     unlink_pin(pin);
-    istle_free(pin);
-    core_release(NULL, value); /* last, as it may release a resource that unpins others */
+    core_free(context, pin, sizeof *pin);
+    core_release(context, value); /* last, as it may release a resource that unpins others */
 }
 
 /*
@@ -221,12 +224,21 @@ istle_status core_fault(istle_context *context, const char *format, ...) {
     va_end(arguments);
     context->fault_located = false;
     context->fault_at_caller = false;
+    context->reached = CORE_NO_LIMIT;
     return ISTLE_FAULT;
 }
 
 void core_clear_fault(istle_context *context) {
     istle_free(context->fault);
     context->fault = NULL;
+    context->reached = CORE_NO_LIMIT;
+}
+
+void core_extend_fault(istle_context *context, const char *format, ...) {
+    va_list arguments;
+    va_start(arguments, format);
+    set_fault(context, format, arguments);
+    va_end(arguments);
 }
 
 istle_status core_enter(istle_context *context, const char *activity) {
@@ -242,12 +254,13 @@ void core_locate_fault(istle_context *context, struct position position) {
         return;
     }
     const char *macro = position.macro == NULL ? "" : position.macro->name;
-    core_fault(context, "%s:%lu:%lu: %s%.*s%s%s", position.source->name,
-               (unsigned long)position.line, (unsigned long)position.column,
-               position.macro == NULL ? "" : "in macro ",
-               (int)strcspn(macro, "."), /* a unique name, as of a module, without its number */
-               macro, position.macro == NULL ? "" : ": ", context->fault);
+    core_extend_fault(
+        context, "%s:%lu:%lu: %s%.*s%s%s", position.source->name, (unsigned long)position.line,
+        (unsigned long)position.column, position.macro == NULL ? "" : "in macro ",
+        (int)strcspn(macro, "."), /* a unique name, as of a module, without its number */
+        macro, position.macro == NULL ? "" : ": ", context->fault);
     context->fault_located = true;
+    context->fault_at_caller = false;
 }
 
 /* --- Lifetime --- */
@@ -277,8 +290,9 @@ istle_context *istle_context_create(const unsigned char seed[ISTLE_SEED_SIZE]) {
         {"documentation", SPECIAL_DOCUMENTATION},
     };
     istle_context *context = istle_allocate(sizeof *context);
-    *context = (istle_context){.seed = core_hash_seed(seed == NULL ? fixed_seed : seed),
-                               .slots = new_chunk(NULL)};
+    *context = (istle_context){.seed = core_hash_seed(seed == NULL ? fixed_seed : seed)};
+    core_limits_start(context);
+    context->slots = new_chunk(context, NULL);
 #ifdef CORE_ORACLE
     /* Only the builds of the tests read the environment, to choose the oracle (ADR-033). */
     const char *evaluator = getenv("ISTLE_EVALUATOR");
@@ -309,7 +323,7 @@ void istle_context_destroy(istle_context *context) {
     core_states_destroy(context);
     while (chunk != NULL) {
         struct slot_chunk *next = chunk->next;
-        istle_free(chunk);
+        core_free(context, chunk, sizeof *chunk);
         chunk = next;
     }
     for (size_t i = 0; i < context->bucket_count; i++) {
@@ -320,7 +334,7 @@ void istle_context_destroy(istle_context *context) {
                 core_release(context, symbol->global);
             }
             core_release_object(context, symbol->documentation);
-            istle_free(symbol);
+            core_free(context, symbol, sizeof *symbol + symbol->length + 1);
             symbol = next;
         }
     }
@@ -334,8 +348,13 @@ void istle_context_destroy(istle_context *context) {
         istle_free(context->plugins);
         context->plugins = next;
     }
-    istle_free(context->buckets);
+    core_free(context, context->buckets, context->bucket_count * sizeof(struct symbol *));
     istle_free(context->fault);
     core_pools_destroy(context); /* last, as everything before may give objects back */
+#ifdef CORE_ORACLE
+    if (core_memory_in_use(context) != 0) {
+        abort(); /* every byte that was counted has been given back (ADR-055) */
+    }
+#endif
     istle_free(context);
 }

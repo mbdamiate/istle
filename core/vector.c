@@ -100,6 +100,13 @@ struct vector *core_vector_new(istle_context *context) {
     return vector;
 }
 
+void core_vector_free_positions(istle_context *context, struct vector *vector) {
+    if (vector->positions != NULL) {
+        core_free(context, vector->positions, vector->length * sizeof *vector->positions);
+        vector->positions = NULL;
+    }
+}
+
 /* Like own_node. The result has no positions, since it is about to change. */
 static struct vector *own_vector(istle_context *context, struct vector *vector) {
     if (vector->object.references > 1) {
@@ -112,8 +119,7 @@ static struct vector *own_vector(istle_context *context, struct vector *vector) 
         core_release_object(context, vector);
         return copy;
     }
-    istle_free(vector->positions);
-    vector->positions = NULL;
+    core_vector_free_positions(context, vector);
     return vector;
 }
 
@@ -182,7 +188,7 @@ struct vector *core_vector_from_list(istle_context *context, const struct node *
     for (const struct node *node = list; node != NULL; node = node->rest) {
         vector = core_vector_append(context, vector, core_retain(node->first));
     }
-    vector->positions = istle_allocate(vector->length * sizeof *vector->positions);
+    vector->positions = core_allocate(context, vector->length * sizeof *vector->positions);
     size_t index = 0;
     for (const struct node *node = list; node != NULL; node = node->rest) {
         vector->positions[index++] = node->position;

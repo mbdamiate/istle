@@ -20,6 +20,15 @@ struct string *core_string_new(istle_context *context, size_t length) {
     return string;
 }
 
+struct string *core_string_shorten(istle_context *context, struct string *string, size_t length) {
+    size_t size = sizeof *string + string->length + 1;
+    string = core_resize_object(context, string, size, sizeof *string + length + 1);
+    string->length = length;
+    string->bytes = string->own_bytes;
+    string->bytes[length] = '\0';
+    return string;
+}
+
 enum { BUFFER_STORAGE_MINIMUM = 64 };
 
 struct string *core_buffer_extend(istle_context *context, const struct string *first, size_t more) {
@@ -29,7 +38,7 @@ struct string *core_buffer_extend(istle_context *context, const struct string *f
         /* A new storage, with room to grow as much again. */
         size_t length = first->length + more;
         size_t capacity = length < BUFFER_STORAGE_MINIMUM / 2 ? BUFFER_STORAGE_MINIMUM : 2 * length;
-        storage = istle_allocate(sizeof *storage + capacity);
+        storage = core_allocate(context, sizeof *storage + capacity);
         *storage =
             (struct buffer_storage){.references = 0, .used = first->length, .capacity = capacity};
         memcpy(storage->bytes, first->bytes, first->length);
@@ -110,13 +119,13 @@ void core_release_last(istle_context *context, void *pointer) {
     while (dead != NULL) {
         struct object *object = dead;
         dead = object->next_dead;
-        size_t size = 0; /* of the memory of a pooled object, or at most that */
+        size_t size = 0; /* of the memory of a pooled object */
         switch ((enum object_kind)object->kind) {
         case OBJECT_STRING: {
             struct string *string = (struct string *)object;
             struct buffer_storage *storage = string->storage;
             if (storage != NULL && --storage->references == 0) {
-                istle_free(storage);
+                core_free(context, storage, sizeof *storage + storage->capacity);
             }
             size = storage != NULL ? sizeof *string : sizeof *string + string->length + 1;
             break;
@@ -131,7 +140,7 @@ void core_release_last(istle_context *context, void *pointer) {
         case OBJECT_VECTOR: {
             struct vector *vector = (struct vector *)object;
             drop(vector->root, &dead);
-            istle_free(vector->positions);
+            core_vector_free_positions(context, vector);
             size = sizeof *vector;
             break;
         }
@@ -184,6 +193,7 @@ void core_release_last(istle_context *context, void *pointer) {
             istle_free(code->positions);
             istle_free(code->constants);
             istle_free(code->functions);
+            core_free(context, code, code->memory);
             break;
         }
         case OBJECT_RESOURCE: {
@@ -191,22 +201,24 @@ void core_release_last(istle_context *context, void *pointer) {
             if (resource->type->release != NULL) {
                 resource->type->release(resource->data);
             }
+            core_free(context, resource, sizeof *resource);
             break;
         }
         case OBJECT_FIBER:
             drop(core_counted_object(core_fiber_free((struct fiber *)object)), &dead);
+            core_free(context, object, sizeof(struct fiber));
             break;
         case OBJECT_CELL:
             core_cell_free((struct cell *)object, drop, &dead);
+            core_free(context, object, sizeof(struct cell));
             break;
         case OBJECT_CHANNEL:
-            core_channel_free((struct channel *)object, drop, &dead);
+            core_channel_free(context, (struct channel *)object, drop, &dead);
+            core_free(context, object, sizeof(struct channel));
             break;
         }
         if (size > 0) {
             core_free_object(context, object, size);
-        } else {
-            istle_free(object);
         }
     }
 }
@@ -345,9 +357,19 @@ void *core_make_room(void *items, size_t count, size_t *capacity, size_t item_si
     return istle_reallocate(items, *capacity * item_size);
 }
 
+void *core_make_counted_room(istle_context *context, void *items, size_t count, size_t *capacity,
+                             size_t item_size) {
+    size_t before = *capacity;
+    items = core_make_room(items, count, capacity, item_size);
+    context->memory_left -= (int64_t)((*capacity - before) * item_size);
+    return items;
+}
+
 /* --- Text --- */
 
+/* It ends early when a limit is reached. */
 struct text {
+    istle_context *context;
     char *bytes;
     size_t length;
     size_t capacity;
@@ -358,7 +380,11 @@ static void append(struct text *text, const char *bytes, size_t length) {
         return; /* the bytes may still be NULL, which memcpy never accepts */
     }
     if (text->bytes == NULL || text->capacity - text->length < length) {
-        text->capacity = (text->length + length) * 2;
+        size_t capacity = (text->length + length) * 2;
+        if (!core_walk(text->context, 0, capacity)) {
+            return;
+        }
+        text->capacity = capacity;
         text->bytes = istle_reallocate(text->bytes, text->capacity);
     }
     memcpy(text->bytes + text->length, bytes, length);
@@ -509,18 +535,18 @@ static void append_collection(struct text *text, struct value collection) {
             append_words(text, nested[--count].type == ISTLE_VECTOR ? "]" : ")");
             separated = false;
         }
-    } while (count > 0);
+    } while (count > 0 && core_walk(text->context, 1, 0));
     istle_free(nested);
 }
 
-struct value core_to_text(struct value value) {
-    struct text text = {0};
+struct value core_to_text(istle_context *context, struct value value) {
+    struct text text = {.context = context};
     if (core_has_elements(value)) {
         append_collection(&text, value);
     } else {
         append_atom(&text, value);
     }
-    struct string *string = core_string_new(NULL, text.length);
+    struct string *string = core_string_new(context, text.length);
     if (text.length > 0) {
         memcpy(string->bytes, text.bytes, text.length);
     }

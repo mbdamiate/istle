@@ -1,5 +1,6 @@
 ; The http plugin: HTTP/1.1 servers and clients, described in the Istle Reference, in ADR-028 and in
-; ADR-058. It uses the prelude, networking and text, and tls for https, as ADR-029 adds.
+; ADR-058. ADR-065 adds leaving HTTP for another protocol. It uses the prelude, networking and text,
+; and tls for https, as ADR-029 adds.
 ;
 ; Everything is in one let, whose value is a vector with the functions of the plugin. The C part
 ; defines their names, so the others stay private. It has four functions of its own, which this
@@ -202,13 +203,13 @@
       ; --- Server ---
 
       reasons
-      (table 100 "Continue" 200 "OK" 201 "Created" 202 "Accepted" 204 "No Content"
-             301 "Moved Permanently" 302 "Found" 303 "See Other" 304 "Not Modified"
+      (table 100 "Continue" 101 "Switching Protocols" 200 "OK" 201 "Created" 202 "Accepted"
+             204 "No Content" 301 "Moved Permanently" 302 "Found" 303 "See Other" 304 "Not Modified"
              307 "Temporary Redirect" 308 "Permanent Redirect" 400 "Bad Request"
              401 "Unauthorized" 403 "Forbidden" 404 "Not Found" 405 "Method Not Allowed"
              408 "Request Timeout" 409 "Conflict" 413 "Content Too Large"
              415 "Unsupported Media Type" 422 "Unprocessable Content" 429 "Too Many Requests"
-             431 "Request Header Fields Too Large" 500 "Internal Server Error"
+             426 "Upgrade Required" 431 "Request Header Fields Too Large" 500 "Internal Server Error"
              501 "Not Implemented" 502 "Bad Gateway" 503 "Service Unavailable"
              504 "Gateway Timeout")
 
@@ -221,9 +222,13 @@
                         (fault (string "serve-http: " message))))
           (if (not (= (type-of response) :table))
             (invalid (string "the handler gave " (text-of (type-of response)) ", not a table"))
-            (let ((table :status status :headers headers :body body) response)
-              (if (not (and (= (type-of status) :integer) (>= status 200) (<= status 599)))
-                (invalid "the :status of a response must be an integer from 200 to 599")
+            (let ((table :status status :headers headers :body body :upgrade upgrade) response)
+              (if (not (if (= status 101)
+                         (and (= (type-of upgrade) :function) (= body nil))
+                         (and (= (type-of status) :integer) (>= status 200) (<= status 599)
+                              (= upgrade nil))))
+                (invalid (string "the :status of a response must be an integer from 200 to 599, "
+                                 "or 101 with a function as :upgrade and no :body"))
                 (if (not (or (= headers nil)
                              (and (= (type-of headers) :table)
                                   (headers-valid? headers server-reserved))))
@@ -234,14 +239,14 @@
                     (invalid "the :body of a response must be a string, a buffer or a stream")
                     nil)))))))
 
-      ; Writes a response, and closes its body if it is a stream. HEAD gives no body, 204 and 304
-      ; neither, nor its length. The size of a stream is not known, so it goes in chunks, or until
+      ; Writes a response, and closes its body if it is a stream. HEAD gives no body, 101, 204 and
+      ; 304 neither, nor its length. The size of a stream is not known, so it goes in chunks, or until
       ; the connection ends to a client on HTTP/1.0. Whatever fails in the middle gives an error of a
       ; kind of its own, as the client already has a part of the response.
       send-response
       (function (connection (table :status status :headers headers :body body) version keep-open
                  without-body)
-        (let (bodiless (or (= status 204) (= status 304))
+        (let (bodiless (or (= status 101) (= status 204) (= status 304))
               streamed (stream? body)
               chunked (and streamed (= version "HTTP/1.1"))
               bytes (if streamed (buffer) (buffer (or body "")))
@@ -252,7 +257,8 @@
                              (if streamed
                                (if chunked "Transfer-Encoding: chunked\r\n" "")
                                (string "Content-Length: " (text-of (length bytes)) "\r\n")))
-                           (if keep-open "" "Connection: close\r\n")
+                           (if (or (= status 101) (= status 426)) "Connection: Upgrade\r\n" "")
+                           (if (or keep-open (= status 101)) "" "Connection: close\r\n")
                            "\r\n")
               empty (or bodiless without-body)
               sent (write-all connection (if empty head (buffer head bytes)))
@@ -288,6 +294,20 @@
           :invalid (error :invalid-http "the body is not valid")
           :too-large (error :too-large "the body is too large")
           other otherwise))
+
+      ; Leaves HTTP: sends the response with the status 101, and gives the connection to the function
+      ; that it has, as a stream, until that one ends. An error that it gives has nobody to receive
+      ; it. A client that cannot leave HTTP, or that sent a body that nobody read, asked for what is
+      ; not valid.
+      upgrade-connection
+      (function (connection response version after-body)
+        (if (or (not (= version "HTTP/1.1")) (not (= (type-of after-body) :buffer)))
+          (error :invalid-http "the request cannot change the protocol")
+          (let (unused-sent (try (send-response connection response version true false))
+                stream (open-body connection after-body :upgraded nil true)
+                unused-outcome ((get response :upgrade) stream)
+                unused-closed (close stream))
+            nil)))
 
       ; Answers one request. Gives the bytes left for the next one, nil when the connection is to
       ; close, or an error. A handler that receives a stream may leave a part of it, and then the
@@ -327,11 +347,13 @@
               (body-failure body (error :handler-failed "the handler gave an error")))
             (do
               (check-response response)
-              (let (sent (send-response connection response version keep-open (= method "HEAD"))
-                    unused-closed (close body)
-                    after-body (body-outcome body))
-                (try sent)
-                (if (and keep-open (= (type-of after-body) :buffer)) after-body nil))))))
+              (if (= (get response :status) 101)
+                (upgrade-connection connection response version (body-outcome body))
+                (let (sent (send-response connection response version keep-open (= method "HEAD"))
+                      unused-closed (close body)
+                      after-body (body-outcome body))
+                  (try sent)
+                  (if (and keep-open (= (type-of after-body) :buffer)) after-body nil)))))))
 
       ; Answers the requests of a connection until it closes, and gives nil.
       serve-stream
@@ -422,7 +444,7 @@
 
       ; Gives the request, ready to send, or an error.
       encode-request
-      (function (method authority target headers body)
+      (function (method authority target headers body upgrade)
         (if (not (and (= (type-of method) :string) (token? method)))
           (error :invalid-request (string "request-http: the method must be a word, got "
                                           (text-of method)))
@@ -434,15 +456,19 @@
             (if (not (body? body))
               (error :invalid-request
                      "request-http: the :body must be a string, a buffer or a stream")
-              (buffer method " " target " HTTP/1.1\r\nHost: " authority "\r\n"
-                      (encode-headers headers)
-                      (if (= body nil)
-                        ""
-                        (if (stream? body)
-                          "Transfer-Encoding: chunked\r\n"
-                          (string "Content-Length: " (text-of (length body)) "\r\n")))
-                      "Connection: close\r\n\r\n"
-                      (if (or (= body nil) (stream? body)) (buffer) body))))))
+              (if (not (or (= upgrade nil) (and (= (type-of upgrade) :string) (token? upgrade))))
+                (error :invalid-request "request-http: the :upgrade must be the name of a protocol")
+                (buffer method " " target " HTTP/1.1\r\nHost: " authority "\r\n"
+                        (encode-headers headers)
+                        (if (= body nil)
+                          ""
+                          (if (stream? body)
+                            "Transfer-Encoding: chunked\r\n"
+                            (string "Content-Length: " (text-of (length body)) "\r\n")))
+                        (if upgrade
+                          (string "Connection: Upgrade\r\nUpgrade: " upgrade "\r\n\r\n")
+                          "Connection: close\r\n\r\n")
+                        (if (or (= body nil) (stream? body)) (buffer) body)))))))
 
       ; Checks the status line, and gives the status.
       parse-status-line
@@ -455,19 +481,23 @@
             (error :invalid-http "the status line is not a version and a status"))))
 
       ; Reads the head of the response to a request already sent, skipping those of 1xx, and gives
-      ; the response with its body as a stream, whose closing closes the connection.
+      ; the response with its body as a stream, whose closing closes the connection. When the request
+      ; asked to leave HTTP and the server did, that stream can also be written to.
       read-response
-      (function (connection without-body limit)
+      (function (connection without-body limit upgrade)
         (loop (received (buffer))
           (let ([status-line headers after-head] (try (read-head connection received))
                 status (try (parse-status-line status-line)))
-            (if (< status 200)
+            (if (and (< status 200) (not (and upgrade (= status 101))))
               (again after-head)
-              (let (framing (if (or without-body (= status 204) (= status 304))
-                              0
-                              (try (framing-of headers :end))))
+              (let (framing (if (= status 101)
+                              :upgraded
+                              (if (or without-body (= status 204) (= status 304))
+                                0
+                                (try (framing-of headers :end)))))
                 (table :status status :headers headers
-                       :body (open-body connection after-head framing limit true)))))))
+                       :body (open-body connection after-head framing
+                                        (if (= status 101) nil limit) true)))))))
 
       ; Errors that mean that the head of the response was not valid HTTP.
       malformed (table :head-too-large true :invalid-text true :incomplete true :invalid-http true)
@@ -476,8 +506,8 @@
       ; does. An error closes the connection.
       exchange
       (function ([host port authority target secure] method headers body
-                 (table :limit limit :trust trust) body-limit)
-        (let (bytes (try (encode-request method authority target headers body))
+                 (table :limit limit :trust trust :upgrade upgrade) body-limit)
+        (let (bytes (try (encode-request method authority target headers body upgrade))
               plain (try (if limit (connect host port limit) (connect host port)))
               connection (try (if secure (tls-client plain host (table :trust trust)) plain))
               head-sent (write-all connection bytes)
@@ -487,7 +517,7 @@
               ; The kind of an error of the body that was sent says nothing about the response.
               response (if (error? sent)
                          sent
-                         (read-response connection (= method "HEAD") body-limit)))
+                         (read-response connection (= method "HEAD") body-limit upgrade)))
           (if (error? response)
             (let (unused-closed (close connection))
               (if (and (not (error? sent)) (has? malformed (get (error-data response) :kind)))
@@ -627,7 +657,7 @@
                                 (string "request-http: :body-limit and :redirects must be "
                                         "integers from zero on")))
               unused-closed (if (stream? body) (close body) nil))
-          (if (or streaming (error? response))
+          (if (or streaming (error? response) (= (get response :status) 101))
             response
             (let (received (get response :body)
                   bytes (read-all received)

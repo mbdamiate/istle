@@ -1,0 +1,120 @@
+-- messages of each kind and size go and come back
+:string 5 true
+:string 0 true
+:buffer 0 true
+:buffer 3 true
+:string 11 true
+:string 125 true
+:string 126 true
+:string 65535 true
+:buffer 65536 true
+:string 1048576 true
+nil
+nil
+[nil true] nil [:websocket-closed 1000 ""]
+nil nil nil
+-- closing with a code, and what each side sees
+[[:websocket-closed 3000 "bye"] true]
+[nil true]
+[nil true] nil
+/ends nil [:websocket-closed 1000 ""]
+/fails [:websocket-closed 1011 ""] [:websocket-closed 1011 ""]
+/closes [:websocket-closed 4001 "enough"] [:websocket-closed 4001 "enough"]
+/drops [:websocket-closed 1006 ""] [:websocket-closed 1006 ""]
+/mask [:invalid-websocket nil nil] [:invalid-websocket nil nil]
+-- limits of size
+12345
+[:websocket-closed 1009 ""] [[:message-too-large nil nil] true]
+:message-too-large :message-too-large [[:websocket-closed 1009 ""] true]
+[:websocket-closed 1009 ""] [[:message-too-large nil nil] true]
+-- protocols
+one one
+two two
+nil nil
+nil nil
+-- handshakes that are refused
+:websocket-refused 404
+:invalid-url :invalid-url
+:invalid-request
+:invalid-request
+[101 "Upgrade" "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=" nil]
+[101 "Upgrade" "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=" nil]
+[426 "Upgrade" nil "13"]
+[426 "Upgrade, close" nil "13"]
+[426 "Upgrade" nil "13"]
+[400 nil nil nil]
+ 400
+short 400
+dGhlIHNhbXBsZSBub25jZQ=! 400
+dGhlIHNhbXBsZSBub25jZQAA 400
+dGhlIHNhbXBsZSBub25jZ=== 400
+-- origins
+101
+[[:websocket-closed 1006 ""] true]
+/echo https://example.com 403
+/echo http://127.0.0.1 403
+/echo null 403
+/any https://example.com 101
+/any null 101
+/origins https://example.com 101
+/origins HTTPS://EXAMPLE.COM 101
+/origins https://example.org 403
+/origins http://example.com 403
+-- frames
+fragments, with a ping between them 8a017081056162636465880203e8 [nil true]
+a character split between fragments 8102c3a7880203e8 [nil true]
+bytes one by one 81026869880203e8 [nil true]
+everything at once 810161820162880203e8 [nil true]
+pings, in order 8a01318a0132880203e8 [nil true]
+a mask 81026162880203e8 [nil true]
+close without a code 8800 [nil true]
+close with a reason 88020fa0 [[:websocket-closed 4000 "because"] true]
+-- what is not valid
+no mask 880203ea [[:invalid-websocket nil nil] true]
+an extension 880203ea [[:invalid-websocket nil nil] true]
+an unknown kind 880203ea [[:invalid-websocket nil nil] true]
+an unknown control frame 880203ea [[:invalid-websocket nil nil] true]
+a ping in parts 880203ea [[:invalid-websocket nil nil] true]
+a long ping 880203ea [[:invalid-websocket nil nil] true]
+goes on with no message 880203ea [[:invalid-websocket nil nil] true]
+a message inside another 880203ea [[:invalid-websocket nil nil] true]
+a length that could be shorter 880203ea [[:invalid-websocket nil nil] true]
+a long length that could be shorter 880203ea [[:invalid-websocket nil nil] true]
+a negative length 880203ea [[:invalid-websocket nil nil] true]
+a length above the limit 880203f1 [[:message-too-large nil nil] true]
+text that is not UTF-8 880203ef [[:invalid-websocket nil nil] true]
+a reason that is not UTF-8 880203ef [[:invalid-websocket nil nil] true]
+half a code 880203ea [[:invalid-websocket nil nil] true]
+0 880203ea [[:invalid-websocket nil nil] true]
+999 880203ea [[:invalid-websocket nil nil] true]
+1004 880203ea [[:invalid-websocket nil nil] true]
+1005 880203ea [[:invalid-websocket nil nil] true]
+1006 880203ea [[:invalid-websocket nil nil] true]
+1015 880203ea [[:invalid-websocket nil nil] true]
+2999 880203ea [[:invalid-websocket nil nil] true]
+5000 880203ea [[:invalid-websocket nil nil] true]
+1003 880203eb [[:websocket-closed 1003 ""] true]
+1012 880203f4 [[:websocket-closed 1012 ""] true]
+3000 88020bb8 [[:websocket-closed 3000 ""] true]
+4999 88021387 [[:websocket-closed 4999 ""] true]
+the connection ends in the middle  [[:websocket-closed 1006 ""] true]
+-- limits of time: a ping, then the end
+8900 [[:timed-out nil nil] true]
+still here
+[nil true]
+:timed-out :timed-out
+-- several fibers
+50
+-- cancelling
+after a receiver
+:timed-out
+20000000
+after a sender
+nil
+-- leaving HTTP for another protocol
+101 shout Upgrade
+QUIET
+:invalid-request
+HTTP/1.1 101 Switching Protocols | upgrade: shout | Connection: Upgrade |  | EARLY
+HTTP/1.1 400 Bad Request | Content-Length: 0 | Connection: close |  | 
+nil

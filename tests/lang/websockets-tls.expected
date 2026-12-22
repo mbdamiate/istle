@@ -1,0 +1,12 @@
+-- a conversation
+hello
+true
+nil nil
+-- a server that is not trusted, and one without TLS
+:untrusted-certificate
+true
+-- several fibers, one of them cancelled in the middle of a message
+5
+-- cancelling whoever receives, and closing without waiting
+again nil nil
+nil

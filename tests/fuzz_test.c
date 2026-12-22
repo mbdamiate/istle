@@ -21,8 +21,9 @@
  * run on the machine and on the tree walker that is its oracle, which must do the same, and run
  * once more in a context of their own (ADR-056), which must never reach who called it; random
  * calls that share their values, random values that are written and read back, random patterns that
- * a second engine looks for too (ADR-059), random requests to an HTTP server, random command lines
- * and random calls to the functions of files and processes. Runs from the root of the repository.
+ * a second engine looks for too (ADR-059), random requests to an HTTP server, random frames of
+ * WebSocket (ADR-065), random command lines and random calls to the functions of files and
+ * processes. Runs from the root of the repository.
  *
  *     fuzz_test                     a short run, as part of make test
  *     fuzz_test <seed> <count>      this many cases, from a seed on
@@ -44,6 +45,7 @@ istle_init istle_text_patterns_init;
 istle_init istle_cryptography_init;
 istle_init istle_networking_init;
 istle_init istle_http_init;
+istle_init istle_websockets_init;
 istle_init istle_tls_init;
 istle_init istle_files_init;
 istle_init istle_system_init;
@@ -2140,6 +2142,140 @@ static void run_http_response(void) {
     istle_context_destroy(context);
 }
 
+/* --- WebSockets --- */
+
+/* A frame with random bytes, masked if it is of a client. Gives its length. */
+static size_t make_frame(char *frame, unsigned first, const char *payload, size_t length,
+                         bool client) {
+    size_t used = 0;
+    unsigned char mask[4] = {0};
+    frame[used++] = (char)first;
+    frame[used++] = (char)((client ? 0x80 : 0) | (length < 126 ? length : 126));
+    if (length >= 126) {
+        frame[used++] = (char)(length >> 8);
+        frame[used++] = (char)(length & 0xff);
+    }
+    if (client) {
+        for (size_t i = 0; i < 4; i++) {
+            mask[i] = (unsigned char)below(256);
+            frame[used++] = (char)mask[i];
+        }
+    }
+    for (size_t i = 0; i < length; i++) {
+        frame[used++] = (char)((unsigned char)payload[i] ^ mask[i % 4]);
+    }
+    return used;
+}
+
+/*
+ * Messages in random fragments, with control frames between them and an end, that arrive in random
+ * pieces at a server or at a client: it receives the same messages. With some bytes changed, it
+ * still ends, with nothing or with an error, and never faults.
+ */
+static void run_websocket(void) {
+    enum { MESSAGE_LIMIT = 300, FRAMES = 12 };
+    istle_context *context = create_http_context();
+    require(istle_plugin_load(context, istle_websockets_init) == ISTLE_OK,
+            "cannot load websockets");
+    bool client = below(2) == 0; /* whether the frames are those of a client */
+    bool changed = below(2) == 0;
+    char bytes[FRAMES * (2 * MESSAGE_LIMIT + 64)];
+    char payload[MESSAGE_LIMIT];
+    size_t length = 0;
+    size_t message_length = 0; /* of the message in progress */
+    bool in_message = false;
+    istle_value messages[FRAMES];
+    char message[MESSAGE_LIMIT];
+    size_t message_count = 0;
+    for (size_t i = 0; i < FRAMES; i++) {
+        if (below(3) == 0) {
+            size_t size = below(126);
+            memset(payload, 'p', size);
+            length += make_frame(bytes + length, 0x89 + (unsigned)below(2), payload, size, client);
+            continue;
+        }
+        size_t size = below(MESSAGE_LIMIT - message_length + 1);
+        for (size_t j = 0; j < size; j++) {
+            payload[j] = (char)below(256);
+        }
+        bool final = below(2) == 0;
+        memcpy(message + message_length, payload, size);
+        message_length += size;
+        length += make_frame(bytes + length, (final ? 0x80 : 0) | (in_message ? 0 : 2), payload,
+                             size, client);
+        in_message = !final;
+        if (final) {
+            messages[message_count++] = istle_buffer(context, message, message_length);
+            message_length = 0;
+        }
+    }
+    length += make_frame(bytes + length, 0x88, "\x03\xE8", 2, client);
+    for (size_t left = changed ? 1 + below(4) : 0; left > 0; left--) {
+        bytes[below(length)] = (char)below(256);
+    }
+    require(
+        istle_global_define(context, "frames", istle_buffer(context, bytes, length)) == ISTLE_OK &&
+            istle_global_define(context, "sent", istle_vector(context, message_count, messages)) ==
+                ISTLE_OK &&
+            istle_global_define(context, "step", istle_integer(context, 1 + (int64_t)below(400))) ==
+                ISTLE_OK &&
+            istle_global_define(context, "client", istle_boolean(context, client)) == ISTLE_OK &&
+            istle_global_define(context, "changed", istle_boolean(context, changed)) == ISTLE_OK,
+        "cannot define");
+    static const char source[] =
+        "(define results (channel 1))"
+        "(define write-frames"
+        "  (function (stream)"
+        "    (let (reading (start read-all stream)"
+        "          written (loop (i 0)"
+        "                    (if (< i (length frames))"
+        "                      (let (end (+ i step)"
+        "                            end (if (< end (length frames)) end (length frames))"
+        "                            outcome (write-all stream (slice frames i end)))"
+        "                        (do (pause) (if (error? outcome) nil (again end))))"
+        "                      nil)))"
+        /* Changed bytes can announce a frame that never comes, so the end is not waited for. */
+        "      (do (if changed (wait reading 20) (wait reading)) (close stream) nil))))"
+        "(define receive-all"
+        "  (function (websocket)"
+        "    (loop (received [])"
+        "      (let (message (receive-message websocket))"
+        "        (if (or (= message nil) (error? message))"
+        "          (do (send results [received message]) nil)"
+        "          (again (append received message)))))))"
+        "(define listener (listen \"127.0.0.1\" 0 2000))"
+        "(define server"
+        "  (start serve-http listener"
+        "    (function (request)"
+        "      (let (answer (accept-websocket request receive-all (table :message-limit 300)))"
+        "        (if client answer (put answer :upgrade write-frames))))))"
+        "(define address (string \"//127.0.0.1:\" (text-of (listening-port listener)) \"/\"))"
+        "(if client"
+        "  (write-frames"
+        "    (get (request-http"
+        "           (table :url (string \"http:\" address) :upgrade \"websocket\""
+        "                  :headers (table \"sec-websocket-version\" \"13\""
+        "                                  \"sec-websocket-key\" \"dGhlIHNhbXBsZSBub25jZQ==\")))"
+        "         :body))"
+        "  (receive-all (open-websocket (string \"ws:\" address) (table :message-limit 300))))"
+        "(define result (receive results))"
+        "(close listener)"
+        "(wait server)"
+        "(let ([received end] result)"
+        "  (if (or (and changed"
+        "               (or (= end nil)"
+        "                   (has? (table :websocket-closed true :invalid-websocket true"
+        "                                :message-too-large true)"
+        "                         (get (error-data end) :kind))))"
+        "          (and (= received sent) (= end nil)))"
+        "    :valid :invalid))";
+    require(strcmp(keyword_of(context, source, bytes, length), "valid") == 0,
+            "a websocket did not receive what was sent");
+    istle_context_destroy(context);
+}
+
+/* --- URLs --- */
+
 /* Random paths and queries: what they mean stays the same when it is written and read again. */
 static void run_urls(void) {
     static const char *const pieces[] = {"/",   "//", "&", "=", "+",      "%",        "%2F",
@@ -2593,6 +2729,7 @@ static void run_seed(uint64_t seed, bool verbose) {
         run_http();
         run_http_response();
         run_urls();
+        run_websocket();
         run_tls();
         run_system();
         run_sqlite(); /* last, as run_system, since they leave the root of the repository */

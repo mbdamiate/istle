@@ -33,6 +33,7 @@ istle_init istle_binary_init;
 istle_init istle_text_patterns_init;
 istle_init istle_cryptography_init;
 istle_init istle_http_init;
+istle_init istle_websockets_init;
 istle_init istle_tls_init;
 istle_init istle_system_init;
 istle_init istle_sqlite_init;
@@ -54,6 +55,7 @@ static istle_context *start(void) {
           istle_plugin_load(context, istle_text_patterns_init) == ISTLE_OK &&
           istle_plugin_load(context, istle_cryptography_init) == ISTLE_OK &&
           istle_plugin_load(context, istle_http_init) == ISTLE_OK &&
+          istle_plugin_load(context, istle_websockets_init) == ISTLE_OK &&
           istle_plugin_load(context, istle_tls_init) == ISTLE_OK &&
           istle_plugin_load(context, istle_system_init) == ISTLE_OK &&
           istle_plugin_load(context, istle_sqlite_init) == ISTLE_OK);
@@ -911,6 +913,75 @@ static void test_http_streams(void) {
     CHECK(unlink("body") == 0);
 }
 
+/*
+ * A hundred websockets open at once, each with several fibers that send, a message of 60 MB in each
+ * direction, and many that are cancelled in the middle, which leave nothing open.
+ */
+static void test_websockets(void) {
+    istle_context *context = start();
+    int before = count_descriptors();
+    CHECK(gives(
+        context,
+        "(define echo"
+        "  (function (websocket)"
+        "    (let (message (try (receive-message websocket)))"
+        "      (if (= message nil)"
+        "        nil"
+        "        (do (try (send-message websocket message)) (echo websocket))))))"
+        "(define listener (listen \"127.0.0.1\" 0 30000))"
+        "(define server"
+        "  (start serve-http listener"
+        "         (function (request)"
+        "           (accept-websocket request echo (table :message-limit 60000000)))))"
+        "(define url (string \"ws://127.0.0.1:\" (text-of (listening-port listener)) \"/\"))"
+        "(define client"
+        "  (function ()"
+        "    (let (websocket (try (open-websocket url))"
+        "          senders (map (function (i)"
+        "                         (start (function ()"
+        "                                  (each (function (j)"
+        "                                          (try (send-message websocket (text-of j))))"
+        "                                        (range 0 20)))))"
+        "                       (range 0 5))"
+        "          total (reduce (function (total i)"
+        "                          (+ total (try (number"
+        "                                          (try (receive-message websocket))))))"
+        "                        0 (range 0 100)))"
+        "      (do (each wait senders) (close-websocket websocket) total))))"
+        "(define clients (map (function (i) (do (sleep 2) (start client))) (range 0 100)))"
+        "(define totals (map wait clients))"
+        "(define large"
+        "  (loop (bytes (buffer \"0123456789\") i 0)"
+        "    (if (< (length bytes) 60000000)"
+        "      (again (buffer bytes bytes) 0)"
+        "      (slice bytes 0 60000000))))"
+        "(define websocket (open-websocket url))"
+        "(send-message websocket large)"
+        "(define same (= (receive-message websocket) large))"
+        "(close-websocket websocket)"
+        "[(= totals (map (function (i) 950) (range 0 100))) same]",
+        "[true true]"));
+    CHECK(
+        gives(context,
+              "(define piece (slice large 0 5000000))"
+              "(define broken"
+              "  (map (function (i)"
+              "         (do (sleep 2)"
+              "             (start (function ()"
+              "                      (let (websocket (try (open-websocket url)))"
+              "                        (loop () (try (send-message websocket piece)) (again)))))))"
+              "       (range 0 50)))"
+              "(sleep 100)"
+              "(each cancel broken)"
+              "(define broken nil)"
+              "(sleep 500)"
+              "(close listener)"
+              "(wait server)",
+              "nil"));
+    CHECK(count_descriptors() == before);
+    istle_context_destroy(context);
+}
+
 /* The root of the repository, where the certificates of tests/tls are. */
 static char root[1024];
 
@@ -1170,6 +1241,7 @@ int main(void) {
     RUN_SHOWING_TIME(test_modules);
     RUN_SHOWING_TIME(test_http);
     RUN_SHOWING_TIME(test_http_streams);
+    RUN_SHOWING_TIME(test_websockets);
     RUN_SHOWING_TIME(test_tls);
     RUN_SHOWING_TIME(test_processes);
     RUN_SHOWING_TIME(test_durable_log);

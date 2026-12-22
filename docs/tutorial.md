@@ -1619,6 +1619,35 @@ Look for what you learned:
 - A line that cannot be read is a value. `parse-sale` uses `try` to give up at the first problem, and `add-line` decides what to do with it. Calling `parse-sale` with `map` would not do, because `map` stops at the first error.
 - Only the last line prints. To take the sales from somewhere else, or send the report elsewhere, change that line and the one before it.
 
+#### Reading the command line
+
+The edge of a program is also where its arguments arrive. A table describes them, and `parse-arguments` gives a table with their values, or an error with a message for whoever typed them:
+
+```lisp
+(define command
+  (table :name "sales"
+         :options [(table :name :top :type :integer :default 10
+                          :description "How many products to show")]
+         :arguments [(table :name :file :description "The sales of the day")]))
+
+(define describe
+  (function (arguments)
+    (match (parse-arguments command arguments)
+      (error kind message) (string "sales: " message)
+      (table :help true) (command-help command)
+      (table :file file :top top) (string "the best " (text-of top) " of " file))))
+
+(each print (map describe [["monday.txt" "--top" "3"] ["--top" "few"] ["monday.txt"]]))
+```
+
+```output
+the best 3 of monday.txt
+sales: --top needs an integer, not "few"
+the best 10 of monday.txt
+```
+
+The description is data, so the help comes from it too, and `describe` can be tested by calling it. A real program passes `program-arguments`, the vector with what came after its file.
+
 ## Where to go from here
 
 The habit changes faster than it seems. When you get stuck, ask these questions:
@@ -1628,4 +1657,4 @@ The habit changes faster than it seems. When you get stuck, ask these questions:
 - *Where does this result go?* If nobody receives it, the call did nothing, unless it touches the world.
 - *Can I test this function by only calling it?* If not, take out the part that touches the world.
 
-This tutorial stayed with the core of the language. *Istle Reference* describes every name, including those it left out: buffers and streams, and the plugins for files, time, networking, HTTP, TLS, JSON, binary data, dates, randomness and child processes.
+This tutorial stayed with the core of the language. *Istle Reference* describes every name, including those it left out: buffers and streams, and the plugins for files, time, networking, HTTP, TLS, JSON, binary data, dates, the command line, randomness and child processes.

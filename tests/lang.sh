@@ -91,6 +91,16 @@ check http-server command-line/http-server.expected command-line/http-server.ist
 check http-server-invalid-port command-line/http-server-invalid-port.expected \
     command-line/http-server.ist port
 
+# A program that describes its command line (ADR-061), with a variable of the environment too.
+check command-line-help command-line/backup-help.expected command-line/backup.ist --help
+check command-line-values command-line/backup-values.expected command-line/backup.ist \
+    photos --retries=5 -v
+check command-line-error command-line/backup-error.expected command-line/backup.ist --retries many
+ISTLE_TEST_RETRIES=7
+export ISTLE_TEST_RETRIES
+check command-line-variable command-line/backup-variable.expected command-line/backup.ist photos
+unset ISTLE_TEST_RETRIES
+
 check copy command-line/copy.expected command-line/copy.ist command-line/copy.ist "$output/copy.txt"
 
 # istle test, which goes on after a failure and after a file that it cannot run.

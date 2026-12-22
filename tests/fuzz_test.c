@@ -21,8 +21,8 @@
  * run on the machine and on the tree walker that is its oracle, which must do the same, and run
  * once more in a context of their own (ADR-056), which must never reach who called it; random
  * calls that share their values, random values that are written and read back, random requests to
- * an HTTP server and random calls to the functions of files and processes. Runs from the root of
- * the repository.
+ * an HTTP server, random command lines and random calls to the functions of files and processes.
+ * Runs from the root of the repository.
  *
  *     fuzz_test                     a short run, as part of make test
  *     fuzz_test <seed> <count>      this many cases, from a seed on
@@ -46,6 +46,7 @@ istle_init istle_tls_init;
 istle_init istle_files_init;
 istle_init istle_system_init;
 istle_init istle_dates_init;
+istle_init istle_command_line_init;
 istle_init istle_randomness_init;
 istle_init istle_isolation_init;
 
@@ -524,6 +525,7 @@ static istle_context *create_context(bool tree_walker, bool for_calls) {
                 istle_plugin_load(context, istle_json_init) == ISTLE_OK &&
                 istle_plugin_load(context, istle_binary_init) == ISTLE_OK &&
                 istle_plugin_load(context, istle_dates_init) == ISTLE_OK &&
+                istle_plugin_load(context, istle_command_line_init) == ISTLE_OK &&
                 istle_plugin_load(context, istle_isolation_init) == ISTLE_OK &&
                 (!for_calls || istle_plugin_load(context, istle_randomness_init) == ISTLE_OK) &&
                 istle_global_define(context, "standard-output",
@@ -914,6 +916,10 @@ static const char *const functions[] = {
     "random-generator",
     "random-integer",
     "random-float",
+    "command-help",
+    "command-help (table :name \"x\" :options [(table :name :a :many true)])",
+    "parse-arguments",
+    "parse-arguments (table :name \"x\" :arguments [(table :name :a :many true)])",
 };
 
 static const char *const arguments[] = {
@@ -1389,6 +1395,104 @@ static void run_binary(void) {
     istle_context_destroy(context);
 }
 
+/* --- The command line --- */
+
+static const char *const item_pieces[] = {
+    ":type :string",
+    ":type :integer",
+    ":type :float",
+    ":type :boolean",
+    ":many true",
+    ":many false",
+    ":required true",
+    ":optional true",
+    ":default \"a\"",
+    ":default 1",
+    ":default [\"a\"]",
+    ":default []",
+    ":default true",
+    ":choices [\"a\" \"b\"]",
+    ":type :integer :choices [1 2]",
+    ":variable \"V\"",
+    ":variable \"N\"",
+    ":short \"a\"",
+    ":short \"b\"",
+    ":short \"h\"",
+    ":description \"text\\nand more\"",
+    ":description \"\"",
+    ":other 1",
+};
+
+static const char *const command_arguments[] = {
+    "a",        "1",    "-1",        "1.5",   "",     "-",        "--",           "--a",
+    "--a=1",    "-a",   "--b",       "--b=a", "--b=", "--c=true", "--c=\xc3\xa9", "--c",
+    "-b",       "-b=1", "-",         "--=",   "=",    "--help",   "-h",           "--help=1",
+    "\xc3\xa9", "true", "-\xc3\xa9",
+};
+
+/* A vector of items, named after letters from the one given on. */
+static void add_items(char *source, size_t size, char letter) {
+    add_text(source, size, "[");
+    for (size_t count = below(4); count > 0; count--) {
+        char name[] = "(table :name :a ";
+        name[14] = letter++;
+        add_text(source, size, name);
+        for (size_t pieces = below(3); pieces > 0; pieces--) {
+            add_text(source, size, item_pieces[below(sizeof item_pieces / sizeof item_pieces[0])]);
+            add_text(source, size, " ");
+        }
+        add_text(source, size, ")");
+    }
+    add_text(source, size, "]");
+}
+
+/*
+ * A random command that reads random arguments. A description that is wrong is a fault; with any
+ * other, whatever the arguments are, the result is the help, a value for each name or an error.
+ */
+static void run_command_line(void) {
+    static const char check[] =
+        "(let (result (parse-arguments command arguments"
+        "               (function (name) (if (= name \"V\") \"1\" nil)))"
+        "      items (concatenate (get command :options) (get command :arguments)))"
+        "  (if (error? result)"
+        "    (= (get (error-data result) :kind) :invalid-arguments)"
+        "    (or (= result (table :help true))"
+        "        (and (= (get result :help) false)"
+        "             (= (length result) (+ (length items) 1))"
+        "             (reduce (function (found item) (and found (has? result (get item :name))))"
+        "                     true items)))))";
+    char source[2048] = "(define command (table :name \"x\" :options ";
+    istle_context *context = create_context(below(2) == 0, false);
+    add_items(source, sizeof source, 'a');
+    add_text(source, sizeof source, " :arguments ");
+    add_items(source, sizeof source, 'd');
+    add_text(source, sizeof source, ")) (define arguments [");
+    for (size_t count = below(6); count > 0; count--) {
+        add_text(source, sizeof source, "\"");
+        add_text(source, sizeof source,
+                 command_arguments[below(sizeof command_arguments / sizeof command_arguments[0])]);
+        add_text(source, sizeof source, "\" ");
+    }
+    add_text(source, sizeof source, "])");
+    istle_value result;
+    bool holds;
+    require(istle_evaluate(context, "command", source, strlen(source), NULL) == ISTLE_OK,
+            "cannot define a command");
+    static const char help[] = "(command-help command)";
+    if (istle_evaluate(context, "help", help, sizeof help - 1, NULL) == ISTLE_OK) {
+        if (istle_evaluate(context, "check", check, sizeof check - 1, &result) != ISTLE_OK ||
+            istle_get_boolean(context, result, &holds) != ISTLE_OK || !holds) {
+            fprintf(stderr, "%s\n%s\n", source, istle_fault_message(context));
+            require(false, "the values of a command line are not complete");
+        }
+    } else {
+        require(strstr(istle_fault_message(context), "command-help: ") != NULL,
+                "a wrong command has a fault of its own");
+    }
+    istle_context_destroy(context);
+}
+
 /* --- HTTP --- */
 
 /* Pieces of requests, valid and not, that random requests are made of. */
@@ -1792,6 +1896,7 @@ static void run_seed(uint64_t seed, bool verbose) {
             run_json();
             run_binary();
             run_isolated();
+            run_command_line();
         }
         run_http();
         run_tls();

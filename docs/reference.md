@@ -1268,6 +1268,79 @@ a
 - The errors of `start-process` have the kinds `:not-found`, for a program or a directory that does not exist, `:permission-denied`, `:start-failed`, `:invalid-path`, for a program or a directory with a null byte, and `:invalid-argument`, for an argument or a variable with one. A variable whose value is not valid UTF-8 gives `:invalid-text`.
 - A wait learns that the child ended up to 50 ms late.
 
+## Command line
+
+The `command-line` plugin adds these functions, written in Istle. ADR-061 in *Istle ADRs* explains their choices.
+
+| Name | Meaning |
+| --- | --- |
+| `parse-arguments` | `(parse-arguments command arguments environment)`: a table with the values that the arguments, a sequence of strings, give to a command, or an error. The last argument, a function that reads a variable of the environment, is needed only by options with a `:variable` |
+| `command-help` | `(command-help command)`: a string that explains how to call the command |
+
+A command is a table that describes its options and its arguments. This program keeps the arguments in a vector so that the example runs alone. One of your own passes `program-arguments`:
+
+```lisp
+(define command
+  (table :name "backup"
+         :description "Copies a directory."
+         :options [(table :name :retries :type :integer :default 3 :variable "BACKUP_RETRIES"
+                          :description "How many times to try")
+                   (table :name :verbose :type :boolean :short "v"
+                          :description "Shows each file")]
+         :arguments [(table :name :source :description "What to copy")]))
+
+(define run
+  (function (arguments)
+    (match (parse-arguments command arguments environment-variable)
+      (error :invalid-arguments message) (print "backup:" message)
+      (table :help true) (print (command-help command))
+      (table :source source :retries retries :verbose verbose) (print source retries verbose))))
+
+(run ["photos" "--retries=5" "-v"])
+(run ["--retries" "many"])
+(run ["--help"])
+```
+
+```output
+photos 5 true
+backup: --retries needs an integer, not "many"
+Usage: backup [options] <source>
+
+Copies a directory.
+
+Arguments:
+  <source>  What to copy
+
+Options:
+      --retries <integer>  How many times to try (default 3; or BACKUP_RETRIES)
+  -v, --verbose            Shows each file
+  -h, --help               Shows this help
+```
+
+A command has a `:name`, a string, and, optionally, a `:description` and sequences of `:options` and `:arguments`. Each option and each argument is a table:
+
+| Key | Meaning | Without it |
+| --- | --- | --- |
+| `:name` | A keyword: the key of the value in the result. The option `:retries` is written `--retries` | It is a fault |
+| `:description` | What the help says about it | Nothing |
+| `:type` | `:string`, `:integer`, `:float` or, only for options, `:boolean` | `:string` |
+| `:choices` | A sequence with the only values that it accepts | Any value of the type |
+| `:default` | The value when none is given; with `:many`, a sequence | `nil`, `false` for a boolean, `[]` with `:many` |
+| `:many` | With `true`, the option can repeat, or the last argument takes all that are left, and the value is a vector | One value |
+| `:required` | Only for options: with `true`, leaving it out is an error | It can be left out |
+| `:optional` | Only for arguments: with `true`, it can be left out, as with a `:default` | It is required |
+| `:short` | Only for options: a string with one ASCII letter, as `"r"` for `-r` | Only the long form |
+| `:variable` | Only for options: the variable of the environment that gives the value when the command line does not | None |
+
+- An option takes its value as `--retries 5`, `--retries=5` or `-r 5`. It takes the next argument whatever it is, so `--offset -5` works.
+- A boolean option is `true` when it is there. It never takes the next argument: `--verbose=false` turns it off.
+- Options and arguments can come in any order. After `--`, everything is an argument, and `-` alone always is. An argument such as `-5` has to come after `--`.
+- `--help` and `-h` exist in every command, and make the result `(table :help true)`, whatever else is there. Otherwise `:help` is `false`, and the result has a key for each option and argument.
+- A value comes from the command line, then from the variable, then from the default. A variable that is empty counts as not set, and one for a boolean has to be `true` or `false`.
+- What the user got wrong is an error of the kind `:invalid-arguments`, whose message is ready to show. Its context has the `:name` of the option or argument, or the `:text` of an unknown option or of an argument too many. Only the first problem shows. An error of the function that reads the environment is given as it is.
+- A mistake in the description is a fault, whatever the arguments are, and so is a `:variable` without a function to read it.
+- Neither function writes anything or ends the program, which chooses where the message goes and calls `exit` with a status.
+
 ## Isolated code
 
 The `isolation` plugin adds this function, for code that a program does not trust, such as rules that others write. ADR-056 in *Istle ADRs* explains its choices.

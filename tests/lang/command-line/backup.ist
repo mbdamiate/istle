@@ -1,0 +1,15 @@
+; A program that reads its command line, with the environment, and ends with a status.
+(define command
+  (table :name "backup"
+         :description "Copies a directory."
+         :options [(table :name :retries :type :integer :default 3
+                          :variable "ISTLE_TEST_RETRIES" :description "How many times to try")
+                   (table :name :verbose :type :boolean :short "v"
+                          :description "Shows each file")]
+         :arguments [(table :name :source :description "What to copy")]))
+
+(match (parse-arguments command program-arguments environment-variable)
+  (error :invalid-arguments message) (do (print-to standard-error (string "backup: " message))
+                                         (exit 2))
+  (table :help true) (print (command-help command))
+  (table :source source :retries retries :verbose verbose) (print source retries verbose))

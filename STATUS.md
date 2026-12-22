@@ -1,6 +1,6 @@
 # Status
 
-**Current phase:** none in progress. P52 Isolated code is done.
+**Current phase:** none in progress. P57 Command line is done. P53 to P56 are in sessions of their own.
 
 **Next step:** draft the next phase with the user, chosen from *Istle Ideas*.
 

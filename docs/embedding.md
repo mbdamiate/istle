@@ -108,8 +108,8 @@ A context reaches only what the plugins loaded in it reach, and there is no othe
 
 | Plugin | Reaches |
 | --- | --- |
-| `text`, `sequences`, `prelude`, `json`, `binary`, `dates` | Nothing outside the context |
-| `isolation` | Nothing outside: it runs code in other contexts that have the six plugins above, which it needs to be linked with |
+| `text`, `sequences`, `prelude`, `json`, `binary`, `dates`, `command-line` | Nothing outside the context |
+| `isolation` | Nothing outside: it runs code in other contexts that have the first six plugins above, which it needs to be linked with |
 | `randomness` | Random bytes of the operating system |
 | `event-loop` | Nothing by itself: it lets fibers wait, and has the clock of the limits |
 | `clock` | The date, the running time, and waiting for as long as code asks |

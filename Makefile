@@ -109,19 +109,21 @@ $(BUILD)/obj/plugins/repl/line_editor.o $(BUILD)/test/obj/plugins/repl/line_edit
 
 $(BUILD)/obj/plugins/tls/%.o $(BUILD)/test/obj/plugins/tls/%.o: ISTLE_CFLAGS += $(OPENSSL_CFLAGS)
 
-# These plugins are written in Istle and go into the binary as lists of bytes.
+# These plugins are written in Istle and go into the binary as lists of bytes. The rules receive the
+# name of the plugin and that of its file in C, which has _ in place of -.
 define ISTLE_PLUGIN
 $(BUILD)/generated/$(1)_source.inc: plugins/$(1)/$(1).ist
 	@mkdir -p $$(@D)
 	od -An -v -tu1 $$< | sed 's/[0-9][0-9]*/&,/g' > $$@
 
-$(BUILD)/obj/plugins/$(1)/$(1).o $(BUILD)/test/obj/plugins/$(1)/$(1).o: \
+$(BUILD)/obj/plugins/$(1)/$(2).o $(BUILD)/test/obj/plugins/$(1)/$(2).o: \
 	$(BUILD)/generated/$(1)_source.inc
-$(BUILD)/obj/plugins/$(1)/$(1).o $(BUILD)/test/obj/plugins/$(1)/$(1).o: \
+$(BUILD)/obj/plugins/$(1)/$(2).o $(BUILD)/test/obj/plugins/$(1)/$(2).o: \
 	ISTLE_CFLAGS += -I$(BUILD)/generated
 endef
 
-$(foreach plugin,prelude sequences http dates randomness clock repl,$(eval $(call ISTLE_PLUGIN,$(plugin))))
+$(foreach plugin,prelude sequences http dates randomness clock repl command-line,\
+	$(eval $(call ISTLE_PLUGIN,$(plugin),$(subst -,_,$(plugin)))))
 
 $(BUILD)/test/%_test: $(BUILD)/test/obj/tests/%_test.o $(TEST_LIB_OBJS)
 	$(CC) $(SANITIZE) $(LDFLAGS) -pthread $^ $(LIBS) -o $@
@@ -195,8 +197,9 @@ $(BUILD)/tidy/%.stamp: %.c .clang-tidy $(wildcard core/*.h include/*.h plugins/*
 	$(CLANG_TIDY) --quiet $< -- $(TIDY_FLAGS)
 	@touch $@
 
-$(foreach plugin,prelude sequences http dates randomness clock repl,\
-	$(eval $(BUILD)/tidy/plugins/$(plugin)/$(plugin).stamp: $(BUILD)/generated/$(plugin)_source.inc))
+$(foreach plugin,prelude sequences http dates randomness clock repl command-line,\
+	$(eval $(BUILD)/tidy/plugins/$(plugin)/$(subst -,_,$(plugin)).stamp: \
+	$(BUILD)/generated/$(plugin)_source.inc))
 
 check-clang-tidy:
 	@test -n "$(CLANG_TIDY)" || { echo "clang-tidy $(CLANG_TIDY_MAJOR) not found" >&2; exit 1; }

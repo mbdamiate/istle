@@ -1,6 +1,6 @@
 # Status
 
-**Current phase:** none in progress. P52 Isolated code is done.
+**Current phase:** P53, P54, P55 and P57, about cryptography, HTTP, text patterns and the command line, each in its own session and with a pull request of its own. P56 SQLite is done.
 
 **Next step:** draft the next phase with the user, chosen from *Istle Ideas*.
 

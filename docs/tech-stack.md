@@ -16,6 +16,7 @@
 | Names of hosts | `getaddrinfo` in POSIX threads, only in the `networking` plugin |
 | Random bytes | `getentropy`, only in the `randomness` and `isolation` plugins and in `cli/` |
 | TLS | OpenSSL 3.0 or later, only in the `tls` plugin |
+| Databases | SQLite 3.37 or later, only in the `sqlite` plugin |
 | CI | `make ci-<system>-<architecture>`, Linux in a container of Podman; GitHub Actions runs it on GitHub |
 
 ## Compiler flags
@@ -24,6 +25,7 @@
 - Always, when linking too: `-pthread`, for the `networking` and `files` plugins
 - Always when linking: `-lm`, for the rounding functions of the core, which Linux keeps in a library of its own
 - For the `tls` plugin and when linking: the flags of OpenSSL, from `pkg-config openssl`, or else `-I` and `-L` of Homebrew's `openssl`, then `-lssl -lcrypto`
+- For the `sqlite` plugin and when linking: `-lsqlite3`, or `SQLITE_CFLAGS` and `SQLITE_LIBS` on the command line of `make`
 - `make`: `-O2 -g`, and `-falign-functions=64` for `core/machine.c`: without it, any change elsewhere moves the machine in the executable, and *Istle Benchmarks* saw that make a program up to 9% slower. The library is also made from nothing each time, so that the order of its files, which moves the machine too, does not depend on earlier builds
 - `make test`: `-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -g -O1 -DCORE_ORACLE`, which also builds the tree walker that checks the machine (ADR-033). `make tidy` defines `CORE_ORACLE` too, so that it reads the tree walker as well.
 
@@ -42,7 +44,7 @@ It was preferred over isocline, which is over four times larger and documents no
 
 ## OpenSSL
 
-The `tls` plugin uses [OpenSSL](https://openssl-library.org) for TLS (ADR-029). It is the only dependency of the runtime beyond the C standard library and the operating system, and the only one that is not copied into the repository.
+The `tls` plugin uses [OpenSSL](https://openssl-library.org) for TLS (ADR-029). With SQLite, it is one of the two dependencies of the runtime that are not copied into the repository.
 
 - **Version:** 3.0 or later. The plugin uses only the API that 3.0 does not deprecate, with `OPENSSL_API_COMPAT` at 30000 and `OPENSSL_NO_DEPRECATED`, so OpenSSL 4 builds it too. Development uses Homebrew's `openssl`, 4.1 in December 2026; CI uses the one of each runner.
 - **License:** Apache 2.0.
@@ -52,6 +54,19 @@ The `tls` plugin uses [OpenSSL](https://openssl-library.org) for TLS (ADR-029). 
 - **Certificates of the tests:** `tests/tls/` holds an authority, a certificate that it signed for `localhost`, `127.0.0.1` and `::1`, its key, a certificate that signs itself with its own key, and a file that is not PEM. The certificates are valid for a hundred years, and `tests/tls/make-certificates.sh` makes them again. The key of the authority is not kept.
 
 It was preferred over mbedTLS, which cannot read the certificates that the system trusts, and whose sources would be copied into the repository and compiled with the sanitizers in every build.
+
+## SQLite
+
+The `sqlite` plugin uses [SQLite](https://sqlite.org) for databases (ADR-060). It is the one of the system, and is not copied into the repository.
+
+- **Version:** 3.37 or later, which has the counts of changes in 64 bits. In December 2026, macOS has 3.54 and Ubuntu 24.04, where CI runs, 3.45.
+- **License:** public domain.
+- **Installing:** `apt install libsqlite3-dev` on Debian and Ubuntu. macOS has it, with its headers in the Command Line Tools. Without it, compiling stops with a message that says so.
+- **Threads:** each connection is used by a thread of its own, so SQLite runs without locks of its own around it (`SQLITE_OPEN_NOMUTEX`). A library compiled for a single thread, with `SQLITE_THREADSAFE=0`, does not serve.
+- **Memory:** the plugin gives SQLite the allocator of the core, unless SQLite was already started.
+- **macOS:** its SQLite uses `F_BARRIERFSYNC` where others use `F_FULLFSYNC`, so the plugin calls the latter after each commit. It also keeps the files of the write-ahead log after closing, unless told not to, which the plugin does.
+
+It was preferred over a copy in the repository, a file of over 250,000 lines, which every build with the sanitizers would compile.
 
 ## Plugins written in Istle
 
@@ -92,7 +107,7 @@ A client of the protocol written by hand was left out, as it would repeat what `
 
 ## Fuzzing
 
-`tests/fuzz_test.c` runs code that nobody wrote, with the sanitizers: the programs of `tests/lang/` with random changes, random calls that share their values, random values that are written and read back, random documents read as JSON, random bytes read with random binary formats, and random bytes received by a TLS server. Besides crashes and leaks, it checks that:
+`tests/fuzz_test.c` runs code that nobody wrote, with the sanitizers: the programs of `tests/lang/` with random changes, random calls that share their values, random values that are written and read back, random documents read as JSON, random bytes read with random binary formats, random bytes received by a TLS server, and random statements to a database from fibers that are cancelled. Besides crashes and leaks, it checks that:
 
 - a changed program does the same on the machine and on the tree walker: it writes the same, and gives the same value or the same fault, from the same random numbers. Their clock is simulated, since with the real one the order of their fibers could depend on how busy the machine is. Programs that reach the limit of nesting are left out, as the two count it differently (ADR-033)
 - the layout of a changed program reads as the program does, or fails to as it does, and does not change when laid out again (ADR-053)
@@ -159,7 +174,7 @@ CI is a command of the project, not of a service. Four targets of the `Makefile`
 | `make ci-macos-arm64` | macOS with Apple silicon | clang | `make` and `make test` |
 | `make ci-macos-x86_64` | macOS on Intel | clang | `make` and `make test` |
 
-- **Linux environment:** `ci/Dockerfile` holds Ubuntu 24.04 with gcc, clang, OpenSSL, `pkg-config`, and clang-format and clang-tidy 22.1.8 from PyPI. `ci/run.sh` builds it with Podman, without root, and copies the commit into it. Podman is a tool for development, not a dependency of Istle; on macOS it needs a virtual machine, `podman machine init` and `podman machine start`. The machine itself needs no compiler and no OpenSSL for the Linux targets.
+- **Linux environment:** `ci/Dockerfile` holds Ubuntu 24.04 with gcc, clang, OpenSSL, SQLite, `pkg-config`, and clang-format and clang-tidy 22.1.8 from PyPI. `ci/run.sh` builds it with Podman, without root, and copies the commit into it. Podman is a tool for development, not a dependency of Istle; on macOS it needs a virtual machine, `podman machine init` and `podman machine start`. The machine itself needs no compiler and no OpenSSL for the Linux targets.
 - **Changes of text:** `ci/changes.sh` compares the commit with its merge base with `origin/main`. When every changed file is plain text that no test reads (`STATUS.md`, `README.md`, `GLOSSARY.md`, `LICENSE`, and `roadmap.md`, `adrs.md`, `ideas.md`, `benchmarks.md` and `tech-stack.md` in `docs/`), no step runs. When the changes also touch *Istle Reference* or *Istle Tutorial*, whose examples run, only `make` and their examples run, on both evaluators. Any other file, `CLAUDE.md` included, runs every step. The steps not run show as "skipped (text only)", with the changed files, in the log, the summary and the report to the pull request. `CI_FULL=yes` runs every step anyway.
 - **Parallel:** each step runs `make` with as many jobs as the machine has processors, through `MAKEFLAGS`, and `make test` with as many runs (`TEST_JOBS`); `CI_JOBS` gives fewer. Most of the memory of `make test` goes to `tls_test`, up to 2.7 GB in a run, held by the quarantine of AddressSanitizer, so a machine with little memory needs a lower `CI_JOBS`: with 3 GB, as WSL2 had, two or three jobs fit. The compilers run one after the other, and the local runner runs one target at a time: two containers of tests at once ran out of the 8 GB of Docker on a Mac, and made cases of the fuzzer pass their limit of time.
 - **arm64:** the Linux targets on arm64 turn off `detect_stack_use_after_return` of AddressSanitizer, whose fake stacks make some tests built by gcc take minutes there instead of a second. `make ci-linux-x86_64` keeps it.

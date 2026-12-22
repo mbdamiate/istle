@@ -58,7 +58,11 @@ endif
 endif
 endif
 endif
-LIBS := $(OPENSSL_LIBS) -lm
+# SQLite, for the sqlite plugin: the one of the system, unless the command line gives another.
+SQLITE_CFLAGS ?=
+SQLITE_LIBS ?= -lsqlite3
+
+LIBS := $(OPENSSL_LIBS) $(SQLITE_LIBS) -lm
 
 # Each output exists only once its sources do.
 TARGETS :=
@@ -109,6 +113,8 @@ $(BUILD)/obj/plugins/repl/line_editor.o $(BUILD)/test/obj/plugins/repl/line_edit
 
 $(BUILD)/obj/plugins/tls/%.o $(BUILD)/test/obj/plugins/tls/%.o: ISTLE_CFLAGS += $(OPENSSL_CFLAGS)
 
+$(BUILD)/obj/plugins/sqlite/%.o $(BUILD)/test/obj/plugins/sqlite/%.o: ISTLE_CFLAGS += $(SQLITE_CFLAGS)
+
 # These plugins are written in Istle and go into the binary as lists of bytes.
 define ISTLE_PLUGIN
 $(BUILD)/generated/$(1)_source.inc: plugins/$(1)/$(1).ist
@@ -121,7 +127,7 @@ $(BUILD)/obj/plugins/$(1)/$(1).o $(BUILD)/test/obj/plugins/$(1)/$(1).o: \
 	ISTLE_CFLAGS += -I$(BUILD)/generated
 endef
 
-$(foreach plugin,prelude sequences http dates randomness clock repl,$(eval $(call ISTLE_PLUGIN,$(plugin))))
+$(foreach plugin,prelude sequences http dates randomness clock repl sqlite,$(eval $(call ISTLE_PLUGIN,$(plugin))))
 
 $(BUILD)/test/%_test: $(BUILD)/test/obj/tests/%_test.o $(TEST_LIB_OBJS)
 	$(CC) $(SANITIZE) $(LDFLAGS) -pthread $^ $(LIBS) -o $@
@@ -181,12 +187,12 @@ ifneq ($(JANET),)
 endif
 
 # Static analysis of the core, the plugins without linenoise, and cli/. One stamp for each file, so
-# make -j runs them at once. Headers of OpenSSL and of the system are not ours to fix.
+# make -j runs them at once. Headers of libraries and of the system are not ours to fix.
 TIDY_SRCS := $(CORE_SRCS) $(PLUGIN_SRCS) $(CLI_SRCS)
 TIDY_STAMPS := $(TIDY_SRCS:%.c=$(BUILD)/tidy/%.stamp)
 TIDY_SYSROOT := $(shell xcrun --show-sdk-path 2>/dev/null)
 TIDY_FLAGS := -std=c11 -DCORE_ORACLE -Iinclude -Icore -I$(BUILD)/generated \
-	$(patsubst -I%,-isystem %,$(OPENSSL_CFLAGS)) $(if $(TIDY_SYSROOT),-isysroot $(TIDY_SYSROOT))
+	$(patsubst -I%,-isystem %,$(OPENSSL_CFLAGS) $(SQLITE_CFLAGS)) $(if $(TIDY_SYSROOT),-isysroot $(TIDY_SYSROOT))
 
 tidy: $(TIDY_STAMPS)
 
@@ -195,7 +201,7 @@ $(BUILD)/tidy/%.stamp: %.c .clang-tidy $(wildcard core/*.h include/*.h plugins/*
 	$(CLANG_TIDY) --quiet $< -- $(TIDY_FLAGS)
 	@touch $@
 
-$(foreach plugin,prelude sequences http dates randomness clock repl,\
+$(foreach plugin,prelude sequences http dates randomness clock repl sqlite,\
 	$(eval $(BUILD)/tidy/plugins/$(plugin)/$(plugin).stamp: $(BUILD)/generated/$(plugin)_source.inc))
 
 check-clang-tidy:

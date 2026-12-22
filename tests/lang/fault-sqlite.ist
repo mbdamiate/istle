@@ -1,0 +1,8 @@
+; A statement with values joined into it, which are then a second statement.
+(define database (open-database :memory))
+(define find
+  (function (name) (query-database database (string (buffer "select '" name "' as name")))))
+
+(print (find "Ana"))
+(print (find "Ana'; drop table people; --"))
+(print "not reached")

@@ -33,6 +33,7 @@ istle_init istle_binary_init;
 istle_init istle_http_init;
 istle_init istle_tls_init;
 istle_init istle_system_init;
+istle_init istle_sqlite_init;
 
 /* --- Helpers --- */
 
@@ -50,7 +51,8 @@ static istle_context *start(void) {
           istle_plugin_load(context, istle_binary_init) == ISTLE_OK &&
           istle_plugin_load(context, istle_http_init) == ISTLE_OK &&
           istle_plugin_load(context, istle_tls_init) == ISTLE_OK &&
-          istle_plugin_load(context, istle_system_init) == ISTLE_OK);
+          istle_plugin_load(context, istle_system_init) == ISTLE_OK &&
+          istle_plugin_load(context, istle_sqlite_init) == ISTLE_OK);
     return context;
 }
 
@@ -999,6 +1001,56 @@ static void test_durable_log(void) {
     CHECK(unlink("log") == 0 && unlink("pages") == 0);
 }
 
+/*
+ * A thousand fibers that share a connection, each with transactions of its own, a third of which
+ * are undone and another third cancelled, while others read through connections of their own.
+ */
+static void test_databases(void) {
+    int before = count_descriptors();
+    istle_context *context = start();
+    CHECK(
+        gives(context,
+              "(define d (open-database \"file.db\"))"
+              "(execute-statement d \"create table accounts (id integer primary key, amount "
+              "integer)\")"
+              "(each (function (i) (execute-statement d \"insert into accounts values (?, 1000)\" "
+              "[i])) (range 0 10))"
+              "(define total (function (database) (get (first (query-database database \"select "
+              "sum(amount) as n from accounts\")) \"n\")))"
+              "(define move (function (i) (run-transaction d (function (t) (do"
+              "  (execute-statement t \"update accounts set amount = amount - 1 where id = ?\" "
+              "[(remainder i 10)])"
+              "  (when (= (remainder i 3) 1) (pause))"
+              "  (execute-statement t \"update accounts set amount = amount + 1 where id = ?\" "
+              "[(remainder (+ i 1) 10)])"
+              "  (if (= (remainder i 3) 0) (error :undone \"no\") i))))))"
+              "(define reader (function (i) (let (own (open-database \"file.db\" (table :mode "
+              ":read)))"
+              "  (loop (left 20) (if (= left 0) (close own)"
+              "    (if (= (total own) 10000) (again (- left 1)) (fault \"half of a "
+              "transaction\")))))))"
+              "(define readers (map (function (i) (start reader i)) (range 0 8)))"
+              "(define movers (map (function (i) (start move i)) (range 0 1000)))"
+              "(sleep 5)"
+              "(each (function (i) (when (= (remainder i 3) 1) (cancel (get movers i)))) "
+              "(range 0 1000))"
+              "(define kept (filter (function (fiber) (not (error? (wait fiber)))) movers))"
+              "(each wait readers)"
+              "[(>= (length kept) 333) (total d)]",
+              "[true 10000]"));
+    CHECK(gives(context,
+                "(execute-statement d \"create table numbers (n, text)\")"
+                "(run-transaction d (function (t) (each (function (n) (execute-statement t "
+                "\"insert into numbers values (?, ?)\" [n (text-of n)])) (range 0 20000))))"
+                "(define rows (query-database d \"select a.n as n, b.text as text from numbers a "
+                "join (select text from numbers limit 10) b\"))"
+                "[(length rows) (close d)]",
+                "[200000 nil]"));
+    istle_context_destroy(context);
+    CHECK(count_descriptors() == before);
+    CHECK(unlink("file.db") == 0);
+}
+
 #define RUN_SHOWING_TIME(test)                                                                     \
     do {                                                                                           \
         time_t before = time(NULL);                                                                \
@@ -1048,6 +1100,7 @@ int main(void) {
     RUN_SHOWING_TIME(test_tls);
     RUN_SHOWING_TIME(test_processes);
     RUN_SHOWING_TIME(test_durable_log);
+    RUN_SHOWING_TIME(test_databases);
     CHECK(rmdir(directory) == 0); /* each test leaves it empty */
     return test_report("stress");
 }

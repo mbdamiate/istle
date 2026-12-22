@@ -63,6 +63,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P50 Syntax highlighting | P49 | **Done (2026-12-22)** |
 | P51 Limits and sandbox | P50, ADR-055 | **Done (2026-12-22)** |
 | P52 Isolated code | P51, ADR-056 | **Done (2026-12-22)** |
+| P56 SQLite | P52, ADR-060 | **Done (2026-12-22)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -1106,3 +1107,27 @@ No program of `make bench` is more than 1.5% slower, and most are faster, by up 
 - No program in `make bench` is slower.
 
 No program is slower: in fifteen rounds that alternated the versions, every median is within 0.6% of the one before or below it, and `hello.ist` starts in the same 6.2 ms. The fuzzer ran about 1,500 cases without a failure. The error for a limit of nesting, and the limit of 512 levels in what is copied, were not planned.
+
+## P56 SQLite
+
+**Goal:** a program in Istle keeps and queries data in a SQLite database, without holding back its other fibers (ADR-060).
+
+**Scope:**
+
+- `open-database`, `query-database`, `execute-statement` and `run-transaction`, in the new `sqlite` plugin, and `close`.
+- A thread for each connection, which runs one statement at a time.
+- Parameters by position and by name, rows as tables, and the five types of SQLite.
+- Transactions that are undone when their action gives an error or their fiber is cancelled.
+- Errors for constraints, for a busy database and for the rest.
+- SQLite 3.37 or later, the one of the system, in *Istle Tech Stack* and in the container of CI.
+- `core/` and `include/istle.h` do not change, and the ABI stays at 3.
+- Left out, in *Istle Ideas*: rows one at a time, prepared statements, functions of Istle in SQL, backups and nested transactions.
+
+**Done when:**
+
+- Each function, type and kind of error has tests on both evaluators.
+- Other fibers go on while a statement runs or waits for a busy database.
+- Cancelling at any moment of a transaction leaves nothing written and the connection free.
+- `make test`, `make stress`, `make fuzz`, `make tidy` and `make format-check` pass.
+
+The SQLite of macOS turned out not to empty the cache of the disk after a commit, even when told to, so the plugin does it: a hundred commits ask for it a hundred times, where they asked for none. The tests of the plugin also pass with ThreadSanitizer.

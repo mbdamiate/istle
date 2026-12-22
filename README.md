@@ -1,6 +1,6 @@
 # Istle
 
-Istle is a small, embeddable Lisp written from scratch in C, in the spirit of Janet. Its core performs no I/O: standard input and output, files, the clock, randomness, networking, TLS, HTTP and the event loop all come in as plugins behind a C API, so whoever embeds the language decides what it can do.
+Istle is a small, embeddable Lisp written from scratch in C, in the spirit of Janet. Its core performs no I/O: standard input and output, files, the clock, randomness, networking, TLS, HTTP, databases and the event loop all come in as plugins behind a C API, so whoever embeds the language decides what it can do.
 
 The name comes from istle, a plant fibre, a nod to the language's cooperative fibers. Source files use the `.ist` extension.
 
@@ -8,7 +8,7 @@ The name comes from istle, a plant fibre, a nod to the language's cooperative fi
 
 ## Build
 
-You need a C11 compiler, GNU Make, OpenSSL 3.0 or later (`apt install libssl-dev` or `brew install openssl`) and, for the format check, clang-format 22.
+You need a C11 compiler, GNU Make, OpenSSL 3.0 or later (`apt install libssl-dev` or `brew install openssl`), SQLite 3.37 or later (`apt install libsqlite3-dev`; macOS has it) and, for the format check, clang-format 22.
 
 | Command | What it does |
 | --- | --- |
@@ -41,7 +41,7 @@ hello, world
 ./build/istle hello.ist
 ```
 
-Macros and functions such as `or`, `when` and `map` come from the prelude, and `sort`, `range` and others on sequences from the `sequences` plugin. Both are written in Istle, and an embedder can leave them out. Turning text into numbers, taking parts of it, searching in it, changing its case and replacing in it come from the `text` plugin, dates at UTC or at a fixed offset, as tables and as ISO 8601 text, from the `dates` plugin, also written in Istle, reading and writing JSON from the `json` plugin, binary data and checksums from the `binary` plugin, HTTP servers and clients from the `http` plugin, also written in Istle, and TLS, for `https://` too, from the `tls` plugin.
+Macros and functions such as `or`, `when` and `map` come from the prelude, and `sort`, `range` and others on sequences from the `sequences` plugin. Both are written in Istle, and an embedder can leave them out. Turning text into numbers, taking parts of it, searching in it, changing its case and replacing in it come from the `text` plugin, dates at UTC or at a fixed offset, as tables and as ISO 8601 text, from the `dates` plugin, also written in Istle, reading and writing JSON from the `json` plugin, binary data and checksums from the `binary` plugin, HTTP servers and clients from the `http` plugin, also written in Istle, TLS, for `https://` too, from the `tls` plugin, and databases of SQLite from the `sqlite` plugin.
 
 Fibers wait without holding back the others:
 
@@ -142,7 +142,7 @@ Istle is under the MIT License, in `LICENSE`.
 
 ## Third-party code
 
-The REPL includes [linenoise](https://github.com/antirez/linenoise), under the license in `plugins/repl/linenoise/LICENSE`. The `tls` plugin links [OpenSSL](https://openssl-library.org), under the Apache License 2.0, which is not part of this repository.
+The REPL includes [linenoise](https://github.com/antirez/linenoise), under the license in `plugins/repl/linenoise/LICENSE`. The `tls` plugin links [OpenSSL](https://openssl-library.org), under the Apache License 2.0, and the `sqlite` plugin links [SQLite](https://sqlite.org), which is in the public domain. Neither is part of this repository.
 
 ## Documents
 

@@ -4,7 +4,7 @@ How to run Istle inside a program in C, how to run code that nobody can trust, a
 
 ## Building
 
-`make` gives `build/libistle.a`, which is the core, and one or more object files for each plugin, in `build/obj/plugins/<name>/`. A program links the core with the plugins that it loads, and with OpenSSL only if it loads `tls`:
+`make` gives `build/libistle.a`, which is the core, and one or more object files for each plugin, in `build/obj/plugins/<name>/`. A program links the core with the plugins that it loads, with OpenSSL only if it loads `tls`, and with SQLite only if it loads `sqlite`:
 
 ```sh
 cc -std=c11 -Iinclude host.c build/libistle.a build/obj/plugins/text/text.o \
@@ -118,6 +118,7 @@ A context reaches only what the plugins loaded in it reach, and there is no othe
 | `networking` | Every address that the process can connect to, and listening on its ports |
 | `tls` | The certificates and the files of certificates and keys that code names |
 | `http` | What the streams of `networking` and `tls` reach, which it needs |
+| `sqlite` | Every file that the process can read or write, as a database, since SQL can also open others, and threads |
 | `system` | Starting any program and stopping those that it started, and the variables of the environment |
 | `repl` | The terminal, and the file of its history |
 

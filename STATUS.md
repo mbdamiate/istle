@@ -1,8 +1,8 @@
 # Status
 
-**Current phase:** none in progress. P48 Formatter is done.
+**Current phase:** none in progress. P49 Linter is done.
 
-**Next step:** choose the next phase with the user, from *Istle Ideas*, and draft it in *Istle Roadmap*. No phase is drafted yet.
+**Next step:** P50 Syntax highlighting, drafted in *Istle Roadmap*. Limits of resources and the sandbox (*Istle Ideas*) come after it.
 
 **Pending decisions:** none
 

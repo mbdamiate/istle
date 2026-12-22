@@ -2,8 +2,8 @@
 # Runs the tests of the projects: sh tests/projects.sh <istle executable> <output directory>
 #
 # Each projects/<name>/ has its tests in files that end in -test.ist, which istle test runs in an
-# empty directory, where they can leave files. istle check checks all the files of each project, and
-# those of the plugins written in Istle.
+# empty directory, where they can leave files. istle check and istle lint look at all the files of
+# each project, and at those of the plugins written in Istle.
 
 set -u
 
@@ -19,7 +19,12 @@ for project in "$root"/projects/*/; do
     # istle check finds no problem in the files of a project, nor in those of the plugins in Istle.
     printf '%s, checked: ' "$(basename "$project")"
     "$istle" check "$project"*.ist || failures=$((failures + 1))
+    # Nor does istle lint warn about anything in them.
+    printf '%s, linted: ' "$(basename "$project")"
+    "$istle" lint "$project"*.ist || failures=$((failures + 1))
 done
 printf 'plugins, checked: '
 "$istle" check "$root"/plugins/*/*.ist || failures=$((failures + 1))
+printf 'plugins, linted: '
+"$istle" lint "$root"/plugins/*/*.ist || failures=$((failures + 1))
 [ "$failures" -eq 0 ]

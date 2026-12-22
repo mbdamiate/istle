@@ -1,6 +1,6 @@
-; A server of the Language Server Protocol for .ist files: what check-source finds in each open
-; document (ADR-048), going to definitions, hover and completion from what names-in-source finds
-; (ADR-049), and formatting with format-source (ADR-053).
+; A server of the Language Server Protocol for .ist files: what check-source (ADR-048) and
+; lint-source (ADR-054) find in each open document, going to definitions, hover and completion from
+; what names-in-source finds (ADR-049), and formatting with format-source (ADR-053).
 (export take-message frame-message start-state handle-body diagnostics-of path-of uri-of serve)
 
 ; --- Messages ---
@@ -176,7 +176,8 @@
 
 ; --- Diagnostics ---
 
-; A finding of check-source as a diagnostic of the document at the path, whose lines are buffers.
+; A finding of check-source or lint-source as a diagnostic of the document at the path, whose lines
+; are buffers.
 (define diagnostic
   (function (finding path lines encoding)
     (let (here (and (= (get finding :source) path) (get finding :line))
@@ -188,16 +189,27 @@
                             (text-of (get finding :column)) ": " (get finding :message))))
       (table :range (table :start (position index (if here (character-of line (get finding :column) encoding) 0))
                            :end (position index (character-of line nil encoding)))
-             :severity (if (= (get finding :kind) :problem) 1 3)
+             :severity (match (get finding :kind)
+                         :problem 1
+                         :warning 2
+                         :not-checked 3)
              :source "istle"
              :message message))))
+
+; What istle check finds in a text, and then the warnings of istle lint. A text that cannot be read
+; is a problem in both, which shows once.
+(define findings-in
+  (function (path text)
+    (concatenate (check-source path text)
+                 (filter (function (finding) (= (get finding :kind) :warning))
+                         (lint-source path text)))))
 
 (define diagnostics-of
   "The diagnostics of a text, checked with the path as its name, with positions in the encoding."
   (function (path text encoding)
     (let (lines (split (buffer text) (buffer "\n")))
       (map (function (finding) (diagnostic finding path lines encoding))
-           (check-source path text)))))
+           (findings-in path text)))))
 
 (define publish
   (function (state uri)

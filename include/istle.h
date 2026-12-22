@@ -114,15 +114,16 @@ istle_status istle_evaluate(istle_context *context, const char *name, const char
  */
 istle_status istle_run(istle_context *context);
 
-/* What istle_check reports. */
+/* What istle_check and istle_lint report. */
 typedef enum {
-    ISTLE_PROBLEM,    /* something that would fault if the code ran */
-    ISTLE_NOT_CHECKED /* a top-level form that needs a value that only running computes */
+    ISTLE_PROBLEM,     /* something that would fault if the code ran */
+    ISTLE_NOT_CHECKED, /* a top-level form that needs a value that only running computes */
+    ISTLE_WARNING      /* code that runs, but likely not as meant; only from istle_lint */
 } istle_finding;
 
 /*
- * Receives what istle_check finds: its kind, and a message that starts with the place, as that of a
- * fault does. The message is valid only during the call.
+ * Receives what istle_check and istle_lint find: its kind, and a message that starts with the
+ * place, as that of a fault does. The message is valid only during the call.
  */
 typedef void istle_check_report(istle_context *context, istle_finding finding, const char *message,
                                 void *data);
@@ -136,6 +137,16 @@ typedef void istle_check_report(istle_context *context, istle_finding finding, c
  */
 istle_status istle_check(istle_context *context, const char *name, const char *source,
                          size_t length, istle_check_report *report, void *data);
+
+/*
+ * Checks the source as istle_check does, and reports only warnings about the source itself, in
+ * order (ADR-054): names that are never used and forms that do nothing. A name that starts with
+ * unused- gives none. The problems are left out, but for that of a source that cannot be read, and
+ * a source with a malformed form gives no warnings about names. Gives ISTLE_OK when it ran,
+ * whatever it found, and ISTLE_FAULT, with a message, only if the name or the report is NULL.
+ */
+istle_status istle_lint(istle_context *context, const char *name, const char *source, size_t length,
+                        istle_check_report *report, void *data);
 
 /* What istle_check_names reports of a name (ADR-049). */
 typedef enum {

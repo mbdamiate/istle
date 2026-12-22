@@ -112,6 +112,12 @@ A program can be split into files. A module exports some of its names and keeps 
 ./build/istle check main.ist greetings.ist
 ```
 
+`istle lint` warns about code that runs but does nothing, such as a name that is never used:
+
+```sh
+./build/istle lint main.ist greetings.ist
+```
+
 With no file, `istle` starts a REPL, where Tab completes names, Ctrl-C discards the current input and Ctrl-D leaves:
 
 ```text

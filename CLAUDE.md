@@ -10,7 +10,7 @@ Scope rule: keep it as small as possible and ship something runnable early. The 
 |----------|-------|
 | `STATUS.md` | Work in progress: current phase, next step, blockers. **Read it first in every session.** |
 | `docs/roadmap.md` (*Istle Roadmap*) | Phases, dependencies, done criteria, milestones, and phase status (**Done (date)**). |
-| `docs/adrs.md` (*Istle ADRs*) | Architecture decisions (ADR-001 to ADR-053) and open questions. |
+| `docs/adrs.md` (*Istle ADRs*) | Architecture decisions (ADR-001 to ADR-054) and open questions. |
 | `docs/tech-stack.md` (*Istle Tech Stack*) | Compilers, build tool, sanitizers, test and fuzz tools, with versions. |
 | `docs/reference.md` (*Istle Reference*) | The rules of names (ADR-002), then every special form and built-in function. Its examples run in `make test`. |
 | `docs/tutorial.md` (*Istle Tutorial*) | Teaches the core of the language and how to think in functions, chapter by chapter. Its examples run in `make test`. |
@@ -57,6 +57,7 @@ File names: convention files at the root in capitals (`README.md`, `CLAUDE.md`, 
 - `make ci-linux-arm64`, `make ci-linux-x86_64`, `make ci-macos-arm64`, `make ci-macos-x86_64`: CI on the commit at `HEAD`, for the system and architecture in the name; Linux runs in the container of `ci/Dockerfile`. `make ci-logs` and `ci/logs.sh` read their logs in `build/ci/`.
 - `./build/istle test file.ist ...`: run the tests of these files, written with `test` and `test-fault` (ADR-042).
 - `./build/istle check file.ist ...`: show what would fault in these files, without running them (ADR-047).
+- `./build/istle lint file.ist ...`: warn about names that are never used and forms that do nothing in these files (ADR-054).
 - `./build/istle format file.ist ...`: write these files in the layout of Istle code; `--check` before them only shows which would change (ADR-053).
 - `./build/istle file.ist [argument ...]`: run a program; `./build/istle` with no file starts the REPL.
 

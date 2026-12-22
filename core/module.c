@@ -410,6 +410,7 @@ static istle_status bring_in(istle_context *context, const struct module *module
         if (context->checker != NULL && context->checker->names != NULL) { /* ADR-049 */
             core_record_alias(context, target, exported->private_name);
             core_record_use(context, core_symbol_value(target), names->position, 0);
+            core_lint_brought(context, target, names->position);
         }
         if (!exported->private_name->defined) { /* known only, under istle_check */
             target->known = true;

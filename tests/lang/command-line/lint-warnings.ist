@@ -1,0 +1,19 @@
+; What istle lint warns about (ADR-054), and what it leaves alone.
+(use "../modules/shapes" area)
+
+(define helper (function (x) (+ x 1)))
+(define unused-helper (function (x) (+ x 1)))
+(define countdown (function (n) (if (= n 0) 0 (countdown (- n 1)))))
+
+(define show
+  (function (value ignored)
+    (let (size 1
+          unused-size 2
+          [first-one second-one] value)
+      (do
+        value
+        5
+        (if true first-one (try 3))))))
+
+(show [1 2] nil)
+(print (table :a 1 :b 2 :a 3) undefined)

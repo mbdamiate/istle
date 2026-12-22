@@ -346,11 +346,7 @@ Finding a plugin that keeps a value beyond its call without pinning it (ADR-010)
 
 ### More from the language server
 
-Formatting only a part of a document, changes sent in pieces, finding the references of a name and renaming it, which P43, P44 and P48 left out (ADR-048, ADR-049, ADR-053). The last two can use the uses that `istle_check_names` reports.
-
-### Modes for editors
-
-Highlighting and indentation for VS Code, Vim and Emacs, and an extension that starts the language server (ADR-048).
+Formatting only a part of a document, changes sent in pieces, finding the references of a name and renaming it, which P43, P44 and P48 left out (ADR-048, ADR-049, ADR-053). The last two can use the uses that `istle_check_names` reports. Also colors by meaning, as semantic tokens that tell a macro, a function, a parameter and a local name apart, which the draft of P50 leaves out.
 
 ### Debugger
 
@@ -380,9 +376,9 @@ Showing which lines of a `.ist` program its tests reach, as `make coverage` does
 
 Breaking long lines, laying out the macros of a program that take a body as such, and formatting the examples in documents, which P48 left out (ADR-053).
 
-### A linter
+### More from the linter
 
-Warnings for names that are never used, a `try` that does nothing and other suspicious forms, which `istle check` leaves out, as it shows only what would fault (ADR-047).
+Warnings about parameters and names in patterns that are never used, names that hide one of the core or of a plugin, and functions that only call each other, which P49 left out (ADR-054).
 
 ### A documentation generator
 

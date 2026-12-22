@@ -61,6 +61,24 @@
 (test-fault "refuses a source that is not text" "check-source: the source must be a string or a buffer"
   (check-source "a.ist" 42))
 
+; --- lint-source ---
+
+(test "gives each warning with its place"
+  (assert (= (lint-source "a.ist" "(let (x 1) (print later))")
+             [(table :kind :warning :message "unused name: x" :source "a.ist" :line 1 :column 7)]))
+  (assert (= (lint-source "a.ist" (buffer "(print 1)")) [])))
+
+(test "gives the problem of a source that cannot be linted"
+  (let (finding (get (lint-source "open.ist" "(print") 0))
+    (assert (= (get finding :kind) :problem))
+    (assert (= (get finding :message) "list is never closed"))))
+
+(test-fault "refuses to lint a name that is not a string" "lint-source: expected a name and a source"
+  (lint-source :name "(print 1)"))
+
+(test-fault "refuses to lint a source that is not text" "lint-source: the source must be a string or a buffer"
+  (lint-source "a.ist" 42))
+
 ; --- names-in-source ---
 
 (define own-definitions
@@ -189,6 +207,12 @@
 (test "shows a form not checked as information"
   (let (text "(define m (macro () (template (unquote factor))))\n(define factor (+ 1 2))\n(m)")
     (assert (= (get (get (diagnostics-of "a.ist" text "utf-16") 0) :severity) 3))))
+
+(test "shows a warning as one, after the problems"
+  (let (diagnostics (diagnostics-of "a.ist" "(let (x 1) (print later))" "utf-16"))
+    (assert (= (map (function (diagnostic) (get diagnostic :severity)) diagnostics) [1 2]))
+    (assert (= (get (get diagnostics 1) :message) "unused name: x"))
+    (assert (= (ranges diagnostics) [[0 18 25] [0 6 25]]))))
 
 (test "puts a finding in another file at the start, with its place"
   (write-file "shapes.ist" "(export area)\n(define area (function () (prnt 1)))\n")

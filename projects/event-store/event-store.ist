@@ -121,8 +121,6 @@
 
 ; A wrong argument is a fault, which points to the program that gave it.
 
-(define kind-of (function (problem) (get (error-data problem) :kind)))
-
 (define check-natural
   (function (value message)
     (unless (and (= (type-of value) :integer) (>= value 0)) (fault message))))
@@ -260,7 +258,7 @@
 ; Gives nil, not the value, which can be an error that nobody receives.
 (define set-state
   (function (owner name value)
-    (let (kept (set-cell (get owner name) value)) nil)))
+    (let (unused-kept (set-cell (get owner name) value)) nil)))
 
 ; Gives a value of the store to a function and keeps what it gives. The cell lets go of the value
 ; first, so that the function can change it in place.
@@ -284,7 +282,7 @@
 
 (define wait-for-change
   (function (store)
-    (let (closed (receive (state store :change))) nil)))
+    (let (unused-closed (receive (state store :change))) nil)))
 
 (define make-segment
   (function (path start file)
@@ -401,7 +399,7 @@
           (try (write-values file index-header-size entries [:record index-entry] step))
           [by-history-start] (try (write-values file places-start places :unsigned-64 step))
           by-history (try (places-by-history segment entries step))
-          end (try (write-values file by-history-start by-history :unsigned-64 step))
+          unused-end (try (write-values file by-history-start by-history :unsigned-64 step))
           start (binary-of index-start
                            (table :name index-name
                                   :format index-version
@@ -963,7 +961,7 @@
               (do
                 (try (scan-closed segment (state segment :end)
                                   (function (name) (version-before store name number))))
-                (let (written (write-index segment (entries-of segment no-pause) no-pause)) nil)
+                (let (unused-written (write-index segment (entries-of segment no-pause) no-pause)) nil)
                 (again)))))))))
 
 (define check-range

@@ -100,6 +100,15 @@ check check-files command-line/check-files.expected check does-not-exist.ist \
 (cd "$output" && echo '(print "a file named check" program-arguments)' >check)
 check check-file-name command-line/check-file-name.expected "$output/check" check
 
+# istle lint, whose warnings leave out what istle check finds.
+check lint-usage command-line/usage.expected lint
+check lint-option command-line/usage.expected lint --option
+check lint-warnings command-line/lint-warnings.expected lint command-line/lint-warnings.ist
+check lint-files command-line/lint-files.expected lint does-not-exist.ist \
+    command-line/lint-warnings.ist fault-syntax.ist modules/shapes.ist
+(cd "$output" && echo '(print "a file named lint" program-arguments)' >lint)
+check lint-file-name command-line/lint-file-name.expected "$output/lint" lint
+
 # istle format, which rewrites only what is not in the layout, and goes on after a file that it
 # cannot read or lay out.
 check format-usage command-line/usage.expected format

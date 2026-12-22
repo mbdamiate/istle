@@ -1337,11 +1337,54 @@ greet.ist:4:8: undefined name: later
 - A call at the top level is checked against the function that the name holds then. A call inside a function is checked only when the name has one definition: a single `define`, or a function of a plugin that the program never defines again. Functions in C check their own arguments when they run.
 - Nothing runs but the `define` of a macro, of a `function` and of a fixed value, alone or in a `do`, so that macros can expand. The macros of the program run as they would. A macro that needs a value that only running gives, such as that of `(define factor (+ 1 2))`, leaves its form *not checked*, which shows and is not a problem.
 - The problems show in the order of their places, and those of a module once, with its own place. A file with an `export` is checked as a module.
-- A file whose name ends in `-test.ist` has `test` and `test-fault`, as under `istle test`, and every file has `exit`, `check-source`, `names-in-source`, `format-source` and `program-arguments`.
+- A file whose name ends in `-test.ist` has `test` and `test-fault`, as under `istle test`, and every file has `exit`, `check-source`, `lint-source`, `names-in-source`, `format-source` and `program-arguments`.
 - A value of a wrong type, and everything else that depends on what running computes, still faults only when it runs. A name used in a branch that never runs is a problem all the same.
 - The exit status is 0 without problems, 1 when there are any, including a file that cannot be read, and 2 for a wrong command line. A program in a file named `check` runs as `./check`.
 - `check-source` does the same from a program, `names-in-source` gives the definitions and the uses of names that the check finds, and *Istle Language Server* shows both in editors.
 - ADR-047 in *Istle ADRs* explains the rest.
+
+## Linting
+
+`istle lint file.ist ...` warns about code that runs, but likely not as meant. It runs nothing, as `istle check`, and shows no problem that `istle check` finds. Given `area.ist`:
+
+```text
+(define double (function (x) (* 2 x)))
+(define area
+  (function (width height)
+    (let (scale 2
+          unused-log (print "area" width height))
+      (* width height))))
+(print (area 2 3) (table :unit "cm" :unit "m"))
+```
+
+```text
+area.ist:1:9: unused name: double
+area.ist:4:11: unused name: scale
+area.ist:7:37: table: repeated key: :unit
+1 file, 3 warnings
+```
+
+It warns about names that nothing reads:
+
+- A name that a `let` or a `loop` binds. Parameters and the names inside patterns give no warning, as they are often there only for the shape.
+- A global that the file defines and does not export. A function that only calls itself counts as unused. A global with the name of one of the core or of a plugin gives no warning, since modules may read it.
+- A name that a `use` brings in.
+
+And about forms that do nothing:
+
+- A `try` around a fixed value, which is never an error. A fixed value is a number, a string, a keyword, a boolean, `nil`, a quoted form or a vector of those.
+- A fixed value or a name that is not the last expression of a `do`, or of the body of a `function`, a `let` or a `loop`, whose value is dropped.
+- An `if` whose condition is a fixed value.
+- A key written twice in a `table`, where the last one wins.
+
+The rest:
+
+- A name that starts with `unused-` gives no warning. It says that the value is left out on purpose, such as that of `(let (unused-closed (close connection)) nil)`.
+- Only what the file writes gives warnings: not the code that a macro makes, nor the modules that it uses. A name that reaches code through macros, or that a template or quoted data has, counts as read.
+- A file with a malformed form gives no warnings about names, as those in the form are not known. A file that cannot be read shows why, as a problem.
+- The exit status is 0 without warnings, 1 when there are any or a file cannot be read, and 2 for a wrong command line. A program in a file named `lint` runs as `./lint`.
+- `lint-source` does the same from a program, and *Istle Language Server* shows the warnings in editors.
+- ADR-054 in *Istle ADRs* explains the rest.
 
 ## Formatting
 
@@ -1406,6 +1449,17 @@ The `istle` executable itself defines `program-arguments`, a vector of strings w
 
 ```output
 [[2 "pair: expected 2 arguments, got 1"]]
+```
+
+`(lint-source name source)` gives in the same way what `istle lint` finds, with the `:kind` `:warning`, or `:problem` for a source that cannot be read (ADR-054):
+
+```lisp
+(print (map (function (finding) [(get finding :column) (get finding :message)])
+            (lint-source "sum.ist" "(let (x 1 y 2) (print (+ x 1)))")))
+```
+
+```output
+[[11 "unused name: y"]]
 ```
 
 `(names-in-source name source)` gives the definitions and the uses of names in a source, checked as `check-source` checks it, in a context of its own (ADR-049). It gives a table:

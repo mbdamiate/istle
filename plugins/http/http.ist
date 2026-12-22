@@ -287,13 +287,13 @@
               too-large (if (and size (> size limit))
                           (error :too-large "the body is too large")
                           nil)
-              checked (try too-large)
+              unused-checked (try too-large)
               continue (and (= version "HTTP/1.1")
                             (has-word? headers "expect" "100-continue")
                             (or (get headers "transfer-encoding") (and size (> size 0))))
-              continued (if continue
-                          (try (write-all connection (buffer "HTTP/1.1 100 Continue\r\n\r\n")))
-                          nil)
+              unused-continued (if continue
+                                 (try (write-all connection (buffer "HTTP/1.1 100 Continue\r\n\r\n")))
+                                 nil)
               [body after-body] (try (read-body connection after-head headers limit false))
               question (position-of target "?")
               response (handler (table :method method
@@ -323,8 +323,8 @@
                        (error (or :invalid-http :invalid-text)) 400
                        (error :handler-failed) 500
                        other nil)
-              answered (if status (write-all connection (plain-response status)) nil)
-              closed (close connection))
+              unused-answered (if status (write-all connection (plain-response status)) nil)
+              unused-closed (close connection))
           nil))
 
       ; Speaks TLS first, with the options of :tls, if there are any. A certificate or a key that
@@ -454,7 +454,7 @@
               connection (try (if secure (tls-client plain host (table :trust trust)) plain))
               sent (write-all connection bytes)
               outcome (if (error? sent) sent (read-response connection (= method "HEAD")))
-              closed (close connection))
+              unused-closed (close connection))
           (if (and (error? outcome) (has? malformed (get (error-data outcome) :kind)))
             (error :invalid-http (string "the response is not valid HTTP: "
                                          (get (error-data outcome) :message)))

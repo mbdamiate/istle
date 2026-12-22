@@ -59,6 +59,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P46 A better REPL | P45, ADR-051 | **Done (2026-12-21)** |
 | P47 Nested data and tables | P46, ADR-052 | **Done (2026-12-21)** |
 | P48 Formatter | P47, ADR-053 | **Done (2026-12-21)** |
+| P49 Linter | P48, ADR-054 | **Done (2026-12-21)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -1005,6 +1006,53 @@ No program is slower: in nine rounds that alternated the versions, and fifteen f
 
 Eighteen of the 125 files changed, in about 130 of their 5,900 lines of code. Their tokens are the same as before.
 
+## P49 Linter
+
+**Goal:** warning about code that runs, but likely not as meant, in the terminal and in editors (ADR-054).
+
+**Scope:**
+
+- `istle_lint` in `include/istle.h` and `core/lint.c`, over the check, with the new kind of finding `ISTLE_WARNING`.
+- It warns about names of `let` and `loop`, globals and names brought in by `use` that nothing reads, and about a `try` around a fixed value, a value dropped in a body, an `if` with a fixed condition and a key written twice in a `table`.
+- A name that starts with `unused-` gives no warning.
+- `istle lint file.ist ...`, and `lint-source`, whose warnings the language server shows.
+- The files of the projects and the plugins in Istle give no warning, which `make test` checks.
+- *Istle Reference* and *Istle Language Server* describe it, and `CLAUDE.md` lists the command.
+- `istle_check` and `istle check` do not change, and the ABI stays at 3.
+- Left out: parameters, names in patterns, names that hide others, and options (*More from the linter* in *Istle Ideas*).
+
+**Done when:**
+
+- `tests/lint_test.c` has tests for each warning, for names used only through macros, templates, quoted data and modules, and for sources with problems.
+- The command, `lint-source` and the diagnostics of the language server have tests.
+- The fuzzer lints changed programs, and that never faults or breaks.
+- `make stress`, `make fuzz`, `make tidy` and `make format-check` pass.
+- No program in `make bench` is slower.
+
+The linter found 19 names in the 17 files of the projects and the plugins: a function and a name of a `use` that were left behind, and 17 names of a `let` kept only for the effect of their value, which now start with `unused-`. No warning was wrong. In nine rounds that alternated the versions, every median is within 1.3% of the one before. The values dropped give a warning in every body, that of a `function`, a `let` or a `loop` as well as a `do`, since they are the same defect.
+
 ## Draft phases
 
-None yet.
+## P50 Syntax highlighting
+
+**Goal:** code in Istle with colors in the editors that people use.
+
+**Scope:**
+
+- `editors/vscode/`: an extension with a TextMate grammar, which also starts the language server.
+- `editors/vim/`: a syntax file for Vim and Neovim.
+- `editors/tree-sitter/`: a grammar and its highlight queries, for Helix and Zed.
+- `editors/emacs/`: a major mode.
+- Each one colors comments, strings, numbers, keywords, constants, special forms and the name that a `define` gives, and has basic indentation and matching of parentheses.
+- *Istle Language Server* says how to install each one, and *Istle Tech Stack* records the `tree-sitter` command.
+- `core/` and `include/istle.h` do not change, and the ABI stays at 3.
+- Left out: colors by meaning from the language server (*More from the language server* in *Istle Ideas*), and publishing in the stores of the editors.
+
+**Done when:**
+
+- A sample file with each kind of token has the expected colors in each grammar.
+- The Tree-sitter grammar reads all the code in Istle of the project without an error.
+- `make test` fails when a grammar lacks a special form.
+- Each one was tried in its editor, with the language server working in VS Code.
+
+The `tree-sitter` command only generates and tests the grammar. The parser that it generates is committed, so building Istle does not need it.

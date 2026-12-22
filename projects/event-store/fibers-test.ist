@@ -13,7 +13,7 @@
   (function (file)
     (do
       (set-cell asked (+ (cell-value asked) 1))
-      (when (cell-value gate) (let (opened (receive (cell-value gate))) nil))
+      (when (cell-value gate) (let (unused-opened (receive (cell-value gate))) nil))
       (if (cell-value broken) (error :persist-failed "the disk failed") (real-persist-file file)))))
 (define hold-disk (function () (set-cell gate (channel))))
 (define release-disk
@@ -78,7 +78,7 @@
       (set-cell asked 0)
       (hold-disk)
       (let (writers (write-many)
-            settled (settle)
+            unused-settled (settle)
             others (write-many))
         (settle)
         (assert (= (read-history store "held" 0 100) []))
@@ -137,7 +137,7 @@
               follower (start follow-events store 0 (function (event) nil)))
           (hold-disk)
           (let (writer (start append-events store "closing" 0 [(event "in time")])
-                settled (settle)
+                unused-settled (settle)
                 closing (start close-store store))
             (settle)
             (assert (= (kind (wait closing 0)) :timed-out))

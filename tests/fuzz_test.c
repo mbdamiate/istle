@@ -40,6 +40,7 @@ istle_init istle_sequences_init;
 istle_init istle_text_init;
 istle_init istle_json_init;
 istle_init istle_binary_init;
+istle_init istle_cryptography_init;
 istle_init istle_networking_init;
 istle_init istle_http_init;
 istle_init istle_tls_init;
@@ -506,7 +507,7 @@ static istle_status simulated_clock_init(istle_context *context) {
 
 /*
  * For a program, which must do the same on both evaluators, or for calls, which also have
- * randomness and the real clock.
+ * randomness, cryptography and the real clock.
  */
 static istle_context *create_context(bool tree_walker, bool for_calls) {
     static const istle_stream_operations operations = {.write = write_nowhere};
@@ -526,7 +527,8 @@ static istle_context *create_context(bool tree_walker, bool for_calls) {
                 istle_plugin_load(context, istle_binary_init) == ISTLE_OK &&
                 istle_plugin_load(context, istle_dates_init) == ISTLE_OK &&
                 istle_plugin_load(context, istle_isolation_init) == ISTLE_OK &&
-                (!for_calls || istle_plugin_load(context, istle_randomness_init) == ISTLE_OK) &&
+                (!for_calls || (istle_plugin_load(context, istle_randomness_init) == ISTLE_OK &&
+                                istle_plugin_load(context, istle_cryptography_init) == ISTLE_OK)) &&
                 istle_global_define(context, "standard-output",
                                     istle_resource(context, &type, NULL)) == ISTLE_OK,
             "cannot prepare the context");
@@ -901,6 +903,20 @@ static const char *const functions[] = {
     "binary-of",
     "binary-size",
     "checksum",
+    "hexadecimal-of",
+    "parse-hexadecimal",
+    "base64-of",
+    "parse-base64",
+    "base64-url-of",
+    "parse-base64-url",
+    "digest",
+    "digest :sha-256",
+    "authentication-code :sha-512",
+    "derive-key (buffer 1 2)",
+    "encrypt (digest :sha-256 v1)",
+    "decrypt (digest :sha-256 v1)",
+    "password-matches?",
+    "same-bytes?",
     "upper-case",
     "lower-case",
     "trim",
@@ -1390,6 +1406,59 @@ static void run_binary(void) {
     istle_context_destroy(context);
 }
 
+/* --- Cryptography and bytes as text --- */
+
+/*
+ * Random bytes are written as text and encrypted, which gives them back, and read as each of the
+ * two and as the hash of a password, which gives a value or an error, never a fault. A text that
+ * can be read is the only one for its bytes. One case in many computes the hash of a password.
+ */
+static void run_cryptography(void) {
+    istle_context *context = create_context(false, true);
+    static const char digits[] = "0aF+/-_=Zz9";
+    char bytes[200];
+    size_t length = below(sizeof bytes + 1);
+    bool text = below(2) == 0; /* mostly what the encodings can have */
+    for (size_t i = 0; i < length; i++) {
+        bytes[i] = text ? digits[below(sizeof digits - 1)] : (char)next_random();
+    }
+    require(
+        istle_global_define(context, "bytes", istle_buffer(context, bytes, length)) == ISTLE_OK &&
+            istle_global_define(context, "slow", istle_boolean(context, below(64) == 0)) ==
+                ISTLE_OK &&
+            istle_global_define(context, "place",
+                                istle_integer(context, (int64_t)below(length + 28))) == ISTLE_OK,
+        "cannot define");
+    static const char source[] =
+        "(define key (random-buffer 32))"
+        "(define kind (function (value) (if (error? value) (get (error-data value) :kind) :read)))"
+        "(define reads-one? (function (parse write) (let (value (parse bytes))"
+        "  (or (error? value) (= (buffer (write value)) bytes)))))"
+        "(define message (encrypt key bytes bytes))"
+        "(define changed (buffer (slice message 0 place) (remainder (+ (get message place) 1) 256)"
+        "  (slice message (+ place 1))))"
+        "(and (= (parse-hexadecimal (hexadecimal-of bytes)) bytes)"
+        "  (= (parse-base64 (base64-of bytes)) bytes)"
+        "  (= (parse-base64-url (base64-url-of bytes)) bytes)"
+        "  (reads-one? parse-base64 base64-of) (reads-one? parse-base64-url base64-url-of)"
+        "  (or (error? (parse-hexadecimal bytes)) true)"
+        "  (= (decrypt key message bytes) bytes)"
+        "  (= (kind (decrypt key changed bytes)) :cannot-decrypt)"
+        "  (= (kind (decrypt key bytes)) :cannot-decrypt)"
+        "  (= (kind (password-matches? \"\" (string \"$scrypt$\" (base64-of bytes))))"
+        "    :invalid-password-hash)"
+        "  (or (not slow) (password-matches? bytes (hash-password bytes))))";
+    istle_value result;
+    bool good = false;
+    if (istle_evaluate(context, "cryptography", source, strlen(source), &result) != ISTLE_OK) {
+        fprintf(stderr, "%s\n", istle_fault_message(context));
+        require(false, "cryptography faulted");
+    }
+    require(istle_get_boolean(context, result, &good) == ISTLE_OK && good,
+            "bytes were not given back, or a changed message was");
+    istle_context_destroy(context);
+}
+
 /* --- HTTP --- */
 
 /* Pieces of requests, valid and not, that random requests are made of. */
@@ -1421,6 +1490,13 @@ static const char *const http_pieces[] = {
     "1f",
     "ffffffffffffffff",
     "-1",
+    "HTTP/1.1 200 OK\r\n",
+    "HTTP/1.1 302 Found\r\n",
+    "Transfer-Encoding: chunked\r\n\r\n",
+    "Location: /next?a#b",
+    "5\r\nhello\r\n",
+    "0\r\n\r\n",
+    "\r",
     "abc",
     "hello",
     "\t",
@@ -1429,12 +1505,36 @@ static const char *const http_pieces[] = {
     "",
 };
 
-/*
- * A request of random pieces, written over a connection to serve-http: the server never faults,
- * and answers with HTTP or with nothing. Its listener waits only a little for each read, so that a
- * request that never ends closes the connection soon.
- */
-static void run_http(void) {
+/* Random pieces next to each other. */
+static size_t join_pieces(const char *const *pieces, size_t piece_count, char *bytes,
+                          size_t capacity) {
+    size_t length = 0;
+    for (size_t left = below(40); left > 0; left--) {
+        const char *piece = pieces[below(piece_count)];
+        size_t size = strlen(piece);
+        if (length + size > capacity) {
+            break;
+        }
+        memcpy(bytes + length, piece, size);
+        length += size;
+    }
+    return length;
+}
+
+/* Evaluates the source, which must not fault, and gives the name of the keyword that it gives. */
+static const char *keyword_of(istle_context *context, const char *source, const char *bytes,
+                              size_t length) {
+    istle_value result;
+    const char *name = "";
+    if (istle_evaluate(context, "http", source, strlen(source), &result) != ISTLE_OK) {
+        fprintf(stderr, "%.*s\n%s\n", (int)length, bytes, istle_fault_message(context));
+        require(false, "http faulted");
+    }
+    require(istle_get_keyword(context, result, &name) == ISTLE_OK, "http gave no keyword");
+    return name;
+}
+
+static istle_context *create_http_context(void) {
     istle_context *context = istle_context_create(NULL);
     require(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK &&
                 istle_plugin_load(context, istle_networking_init) == ISTLE_OK &&
@@ -1442,27 +1542,32 @@ static void run_http(void) {
                 istle_plugin_load(context, istle_prelude_init) == ISTLE_OK &&
                 istle_plugin_load(context, istle_http_init) == ISTLE_OK,
             "cannot load http");
+    return context;
+}
+
+/*
+ * A request of random pieces, written over a connection to serve-http: the server never faults,
+ * and answers with HTTP or with nothing. Its listener waits only a little for each read, so that a
+ * request that never ends closes the connection soon. Half of the servers receive bodies as
+ * streams, and send them back as they come.
+ */
+static void run_http(void) {
+    istle_context *context = create_http_context();
     char bytes[512];
-    size_t length = 0;
-    for (size_t pieces = below(40); pieces > 0; pieces--) {
-        const char *piece = http_pieces[below(sizeof http_pieces / sizeof http_pieces[0])];
-        size_t size = strlen(piece);
-        if (length + size > sizeof bytes) {
-            break;
-        }
-        memcpy(bytes + length, piece, size);
-        length += size;
-    }
+    size_t length =
+        join_pieces(http_pieces, sizeof http_pieces / sizeof http_pieces[0], bytes, sizeof bytes);
     require(
         istle_global_define(context, "request", istle_buffer(context, bytes, length)) == ISTLE_OK &&
-            istle_global_define(context, "end-early", istle_boolean(context, below(2))) == ISTLE_OK,
+            istle_global_define(context, "end-early", istle_boolean(context, below(2))) ==
+                ISTLE_OK &&
+            istle_global_define(context, "streaming", istle_boolean(context, below(2))) == ISTLE_OK,
         "cannot define");
     /* Half of the clients end their writing side, so the server reads the end at once. */
     static const char source[] =
         "(let (listener (listen \"127.0.0.1\" 0 50)"
         "      server (start serve-http listener"
         "                    (function (request) (table :status 200 :body (get request :body)))"
-        "                    (table :body-limit 64))"
+        "                    (table :body-limit 64 :stream streaming))"
         "      connection (connect \"127.0.0.1\" (listening-port listener) 2000)"
         "      written (write-all connection request)"
         "      ended (if end-early (close-writing connection) nil)"
@@ -1472,15 +1577,80 @@ static void run_http(void) {
         "  (if (error? answer) (get (error-data answer) :kind)"
         "    (if (or (empty? answer) (= (position-of answer (buffer \"HTTP/1.1 \")) 0))"
         "      :valid :invalid)))";
-    istle_value result;
-    const char *kind = "";
-    if (istle_evaluate(context, "http", source, strlen(source), &result) != ISTLE_OK) {
-        fprintf(stderr, "%.*s\n%s\n", (int)length, bytes, istle_fault_message(context));
-        require(false, "serve-http faulted");
-    }
-    require(istle_get_keyword(context, result, &kind) == ISTLE_OK &&
-                (strcmp(kind, "valid") == 0 || strcmp(kind, "connection-closed") == 0),
+    const char *kind = keyword_of(context, source, bytes, length);
+    require(strcmp(kind, "valid") == 0 || strcmp(kind, "connection-closed") == 0,
             "serve-http did not answer with HTTP");
+    istle_context_destroy(context);
+}
+
+/*
+ * A response of random pieces, most of them after a head that is valid: request-http gives a
+ * response or an error, whether it reads the body as a stream or not.
+ */
+static void run_http_response(void) {
+    static const char *const heads[] = {
+        "", "HTTP/1.1 200 OK\r\n\r\n", "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n", "HTTP/1.1 307 Moved\r\nLocation: "};
+    istle_context *context = create_http_context();
+    char bytes[512];
+    const char *head = heads[below(sizeof heads / sizeof heads[0])];
+    size_t length = strlen(head);
+    memcpy(bytes, head, length);
+    length += join_pieces(http_pieces, sizeof http_pieces / sizeof http_pieces[0], bytes + length,
+                          sizeof bytes - length);
+    require(istle_global_define(context, "response", istle_buffer(context, bytes, length)) ==
+                    ISTLE_OK &&
+                istle_global_define(context, "streaming", istle_boolean(context, below(2))) ==
+                    ISTLE_OK,
+            "cannot define");
+    static const char source[] =
+        "(let (listener (listen \"127.0.0.1\" 0 500)"
+        "      answer (function ()"
+        "               (loop ()"
+        "                 (let (connection (accept listener))"
+        "                   (if (or (not connection) (error? connection))"
+        "                     nil"
+        "                     (let (request (read connection)"
+        "                           written (write-all connection response)"
+        "                           closed (close connection))"
+        "                       (again))))))"
+        "      server (start answer)"
+        "      port (text-of (listening-port listener))"
+        "      got (request-http (table :url (string \"http://127.0.0.1:\" port \"/a/b\")"
+        "                               :stream streaming :body-limit 64 :redirects 2"
+        "                               :limit 500))"
+        "      body (if (error? got) nil (get got :body))"
+        "      all (if (and streaming body) (read-all body) body)"
+        "      ended (if (and streaming body) (close body) nil)"
+        "      closed (close listener)"
+        "      served (wait server))"
+        "  (if (or (error? got) (error? all) (<= (length all) 64)) :valid :invalid))";
+    require(strcmp(keyword_of(context, source, bytes, length), "valid") == 0,
+            "request-http gave more than its limit");
+    istle_context_destroy(context);
+}
+
+/* Random paths and queries: what they mean stays the same when it is written and read again. */
+static void run_urls(void) {
+    static const char *const pieces[] = {"/",   "//", "&", "=", "+",      "%",        "%2F",
+                                         "%2f", "%C", "a", "?", "%C3%A9", "\xC3\xA9", "\xFF",
+                                         "%00", "..", "b", "#", " ",      "%E2%82%AC"};
+    istle_context *context = create_http_context();
+    char bytes[256];
+    size_t length = join_pieces(pieces, sizeof pieces / sizeof pieces[0], bytes, sizeof bytes);
+    require(istle_global_define(context, "text", istle_buffer(context, bytes, length)) == ISTLE_OK,
+            "cannot define");
+    static const char source[] =
+        "(let (path (parse-url-path text)"
+        "      pairs (query-pairs text)"
+        "      values (parse-query text))"
+        "  (if (and (or (error? path) (= path (parse-url-path (url-path-of path))))"
+        "           (or (error? pairs) (= pairs (query-pairs (query-of pairs))))"
+        "           (or (error? values) (= values (parse-query (query-of values))))"
+        "           (= (error? pairs) (error? values)))"
+        "    :valid :invalid))";
+    require(strcmp(keyword_of(context, source, bytes, length), "valid") == 0,
+            "a URL is not the same after it is written and read again");
     istle_context_destroy(context);
 }
 
@@ -1907,7 +2077,10 @@ static void run_seed(uint64_t seed, bool verbose) {
             run_binary();
             run_isolated();
         }
+        run_cryptography();
         run_http();
+        run_http_response();
+        run_urls();
         run_tls();
         run_system();
         run_sqlite(); /* last, as run_system, since they leave the root of the repository */

@@ -36,8 +36,8 @@ CLANG_TIDY ?= $(shell command -v clang-tidy 2>/dev/null || \
 	ls /opt/homebrew/opt/llvm@$(CLANG_TIDY_MAJOR)/bin/clang-tidy \
 	/usr/local/opt/llvm@$(CLANG_TIDY_MAJOR)/bin/clang-tidy 2>/dev/null | head -n 1)
 
-# OpenSSL, for the tls plugin: from pkg-config, or else from Homebrew, unless the command line gives
-# both. The targets of CI do not need it here: they build in a container or with a make of their own.
+# OpenSSL, for the tls and cryptography plugins: from pkg-config, or else from Homebrew, unless the
+# command line gives both. The targets of CI do not need it here: they build in a container or with a make of their own.
 # See docs/tech-stack.md.
 ifneq ($(if $(MAKECMDGOALS),$(filter-out ci-%,$(MAKECMDGOALS)),all),)
 ifeq ($(origin OPENSSL_LIBS),undefined)
@@ -112,6 +112,8 @@ $(BUILD)/obj/plugins/repl/line_editor.o $(BUILD)/test/obj/plugins/repl/line_edit
 	ISTLE_CFLAGS += -w
 
 $(BUILD)/obj/plugins/tls/%.o $(BUILD)/test/obj/plugins/tls/%.o: ISTLE_CFLAGS += $(OPENSSL_CFLAGS)
+$(BUILD)/obj/plugins/cryptography/%.o $(BUILD)/test/obj/plugins/cryptography/%.o: \
+	ISTLE_CFLAGS += $(OPENSSL_CFLAGS)
 
 $(BUILD)/obj/plugins/sqlite/%.o $(BUILD)/test/obj/plugins/sqlite/%.o: ISTLE_CFLAGS += $(SQLITE_CFLAGS)
 

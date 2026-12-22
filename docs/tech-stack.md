@@ -14,17 +14,17 @@
 | License | MIT, in `LICENSE` |
 | Event loop | kqueue on macOS, epoll on Linux, only in the `event-loop` plugin |
 | Names of hosts | `getaddrinfo` in POSIX threads, only in the `networking` plugin |
-| Random bytes | `getentropy`, only in the `randomness` and `isolation` plugins and in `cli/` |
-| TLS | OpenSSL 3.0 or later, only in the `tls` plugin |
+| Random bytes | `getentropy`, only in the `randomness`, `cryptography` and `isolation` plugins and in `cli/` |
+| TLS and cryptography | OpenSSL 3.0 or later, only in the `tls` and `cryptography` plugins |
 | Databases | SQLite 3.37 or later, only in the `sqlite` plugin |
 | CI | `make ci-<system>-<architecture>`, Linux in a container of Podman; GitHub Actions runs it on GitHub |
 
 ## Compiler flags
 
 - Always: `-std=c11 -Wall -Wextra -Wpedantic -Werror`
-- Always, when linking too: `-pthread`, for the `networking` and `files` plugins
+- Always, when linking too: `-pthread`, for the `networking`, `files`, `cryptography` and `sqlite` plugins
 - Always when linking: `-lm`, for the rounding functions of the core, which Linux keeps in a library of its own
-- For the `tls` plugin and when linking: the flags of OpenSSL, from `pkg-config openssl`, or else `-I` and `-L` of Homebrew's `openssl`, then `-lssl -lcrypto`
+- For the `tls` and `cryptography` plugins and when linking: the flags of OpenSSL, from `pkg-config openssl`, or else `-I` and `-L` of Homebrew's `openssl`, then `-lssl -lcrypto`
 - For the `sqlite` plugin and when linking: `-lsqlite3`, or `SQLITE_CFLAGS` and `SQLITE_LIBS` on the command line of `make`
 - `make`: `-O2 -g`, and `-falign-functions=64` for `core/machine.c`: without it, any change elsewhere moves the machine in the executable, and *Istle Benchmarks* saw that make a program up to 9% slower. The library is also made from nothing each time, so that the order of its files, which moves the machine too, does not depend on earlier builds
 - `make test`: `-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -g -O1 -DCORE_ORACLE`, which also builds the tree walker that checks the machine (ADR-033). `make tidy` defines `CORE_ORACLE` too, so that it reads the tree walker as well.
@@ -44,13 +44,13 @@ It was preferred over isocline, which is over four times larger and documents no
 
 ## OpenSSL
 
-The `tls` plugin uses [OpenSSL](https://openssl-library.org) for TLS (ADR-029). With SQLite, it is one of the two dependencies of the runtime that are not copied into the repository.
+The `tls` plugin uses [OpenSSL](https://openssl-library.org) for TLS (ADR-029), and the `cryptography` plugin for everything it does (ADR-057). With SQLite, it is one of the two dependencies of the runtime that are not copied into the repository.
 
-- **Version:** 3.0 or later. The plugin uses only the API that 3.0 does not deprecate, with `OPENSSL_API_COMPAT` at 30000 and `OPENSSL_NO_DEPRECATED`, so OpenSSL 4 builds it too. Development uses Homebrew's `openssl`, 4.1 in December 2026; CI uses the one of each runner.
+- **Version:** 3.0 or later. The plugins use only the API that 3.0 does not deprecate, with `OPENSSL_API_COMPAT` at 30000 and `OPENSSL_NO_DEPRECATED`, so OpenSSL 4 builds it too. Development uses Homebrew's `openssl`, 4.1 in December 2026; CI uses the one of each runner.
 - **License:** Apache 2.0.
 - **Installing:** `apt install libssl-dev` on Debian and Ubuntu, and `brew install openssl` on macOS, whose own LibreSSL has no headers. Without OpenSSL, `make` stops with a message that says so.
 - **Finding it:** `make` asks `pkg-config openssl`, and without `pkg-config` uses Homebrew's `openssl`, or else its `openssl@3`. The macOS job of CI uses the `openssl@3` of its image, since Homebrew has no ready builds of newer ones for Intel and would compile them for ten minutes. `OPENSSL_CFLAGS` and `OPENSSL_LIBS` on the command line of `make` replace both.
-- **Memory:** the plugin gives OpenSSL the allocator of the core, unless OpenSSL has already allocated.
+- **Memory:** each plugin gives OpenSSL the allocator of the core, unless OpenSSL has already allocated.
 - **Certificates of the tests:** `tests/tls/` holds an authority, a certificate that it signed for `localhost`, `127.0.0.1` and `::1`, its key, a certificate that signs itself with its own key, and a file that is not PEM. The certificates are valid for a hundred years, and `tests/tls/make-certificates.sh` makes them again. The key of the authority is not kept.
 
 It was preferred over mbedTLS, which cannot read the certificates that the system trusts, and whose sources would be copied into the repository and compiled with the sanitizers in every build.
@@ -87,6 +87,7 @@ The Makefile turns the source of `prelude`, `sequences` and `http`, such as `plu
 - **Randomness:** `tests/randomness_test.c` checks limits and rough frequencies of real random values, with margins so wide that chance alone practically never breaks them.
 - **Hash:** `tests/table_test.c` compares SipHash-1-3 with values from CPython, which uses the same function.
 - **Checksum:** `tests/binary_test.c` compares CRC-32C with the values that RFC 3720 publishes, and each entry of its table with the definition, one bit at a time.
+- **Cryptography:** `tests/cryptography_test.c` compares each algorithm with the examples that its standard publishes: FIPS 180-4, RFC 4231, RFC 5869, RFC 7914 and the specification of GCM. A hash of a password written by passlib, another library, is read too. `tests/binary_test.c` does the same for hexadecimal and base64, with RFC 4648. No test provokes a failure of OpenSSL.
 - **Order of tables:** C tests create contexts with the fixed seed, but the language tests run with a random one, so their output must not depend on the order of the pairs of a table.
 - **Files:** `tests/files_test.c` works in a temporary directory of its own, which it removes. No test cuts the power: they check that the system is asked to reach the disk, and what happens when it refuses, as it does for a device.
 - **TLS:** `tests/tls_test.c` and the language tests talk TLS only inside the machine, with the certificates of `tests/tls/`.
@@ -107,7 +108,7 @@ A client of the protocol written by hand was left out, as it would repeat what `
 
 ## Fuzzing
 
-`tests/fuzz_test.c` runs code that nobody wrote, with the sanitizers: the programs of `tests/lang/` with random changes, random calls that share their values, random values that are written and read back, random documents read as JSON, random bytes read with random binary formats, random bytes received by a TLS server, and random statements to a database from fibers that are cancelled. Besides crashes and leaks, it checks that:
+`tests/fuzz_test.c` runs code that nobody wrote, with the sanitizers: the programs of `tests/lang/` with random changes, random calls that share their values, random values that are written and read back, random documents read as JSON, random bytes read with random binary formats, random bytes encrypted and written as text, random bytes received by a TLS server, and random statements to a database from fibers that are cancelled. Besides crashes and leaks, it checks that:
 
 - a changed program does the same on the machine and on the tree walker: it writes the same, and gives the same value or the same fault, from the same random numbers. Their clock is simulated, since with the real one the order of their fibers could depend on how busy the machine is. Programs that reach the limit of nesting are left out, as the two count it differently (ADR-033)
 - the layout of a changed program reads as the program does, or fails to as it does, and does not change when laid out again (ADR-053)
@@ -120,6 +121,7 @@ A client of the protocol written by hand was left out, as it would repeat what `
 - the memory that a context counts is zero once it is destroyed, or the sanitized build aborts (ADR-055)
 - a document read as JSON gives a value or an error, never a fault, and a value written as JSON reads back as itself
 - random bytes read with a valid binary format give a value or an error, never a fault, and a value written back gives the same bytes
+- random bytes encrypted, or written in hexadecimal or base64, are given back, a changed message is not, and reading them as any of these or as the hash of a password gives a value or an error, never a fault
 - random bytes received by a TLS server give an error, never a fault
 
 Each case runs in a process of its own and depends only on its seed and on the files in `tests/lang/`. A failure shows the seed and the command that repeats it. `make test` runs 400 cases, always the same ones, and `make fuzz` runs for a minute; `make fuzz FUZZ_SECONDS=600 FUZZ_SEED=1000000` goes further. A changed program may repeat forever, so it stops after two seconds without failing. The other cases always end, and fail if they take more than thirty seconds.

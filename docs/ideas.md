@@ -220,9 +220,9 @@ Matching, searching and replacing text with patterns, as a plugin, with position
 
 Compressing and decompressing, such as gzip and zstd, as streams over streams, the way TLS is (ADR-029). zlib and zstd both take an allocator and work in pieces.
 
-### Cryptography
+### More from cryptography
 
-Hashes, message authentication, signatures and encryption, as a plugin. It could use OpenSSL, which TLS already depends on (ADR-029), or libsodium, whose interface is much simpler, for hashing passwords and signatures. Servers that keep secrets need authenticated encryption (AEAD), HMAC, hashing of passwords with Argon2 or scrypt, keys derived from a password or another key (HKDF), and comparisons that take the same time whatever the bytes; random keys and nonces come from the `randomness` plugin (ADR-021).
+Signatures, such as Ed25519, exchanging keys, encrypting a stream in pieces, digests computed in pieces, messages encrypted by other programs whose nonce is kept elsewhere, hashes of passwords with Argon2, once every system has OpenSSL 3.2, a cost of `hash-password` that programs choose, and the old MD5 and SHA-1 that some protocols still ask for, which P53 left out (ADR-057).
 
 ### WebSockets
 
@@ -324,7 +324,7 @@ Changing the environment of the process, creating parent directories, deleting w
 
 ### More from HTTP
 
-Bodies as streams and chunked bodies, following redirects, a pool of client connections, `Upgrade`, multipart bodies, ranges, proxies, and decoding paths and queries, which P20 left out (ADR-028).
+Saying the size of a body that is a stream, a client that reads the response while it still sends, a pool of client connections, `Upgrade`, multipart bodies, ranges, proxies and compression, which P20 and P54 left out (ADR-028, ADR-058).
 
 ### More from TLS
 
@@ -594,11 +594,11 @@ Applying changes to a database in order, over SQLite.
 
 ### A vault
 
-A server of secrets in the spirit of HashiCorp Vault, over the HTTP plugin (ADR-028), with a fiber for each connection. Secrets would be encrypted at rest under a master key, which an operator gives to unseal the vault after it starts, and which sealing forgets again. Each secret would keep its versions, could have a time to live after which it is gone, and every read and write would go to an audit log that only grows. It depends on *Cryptography*, builds on the durable files of ADR-037, and could keep its log in *Istle Event Store*.
+A server of secrets in the spirit of HashiCorp Vault, over the HTTP plugin (ADR-028), with a fiber for each connection. Secrets would be encrypted at rest under a master key, which an operator gives to unseal the vault after it starts, and which sealing forgets again. Each secret would keep its versions, could have a time to live after which it is gone, and every read and write would go to an audit log that only grows. It builds on the cryptography of ADR-057 and the durable files of ADR-037, and could keep its log in *Istle Event Store*.
 
 ### A manager of scopes and credentials
 
-A server that gives tokens to programs, as the client credentials of OAuth 2 do: each client has an identifier and a secret, kept as a hash of a password, and asks for a token with the scopes it needs, which the server grants only within those the client was allowed. Tokens would be signed, would expire, and could be renewed, checked and revoked; other servers would ask it whether a token holds a scope. It would serve programs only, without users who log in or pages to show. It depends on *Cryptography* and on the HTTP plugin (ADR-028), and could keep the secrets of clients in *A vault*.
+A server that gives tokens to programs, as the client credentials of OAuth 2 do: each client has an identifier and a secret, kept as a hash of a password, and asks for a token with the scopes it needs, which the server grants only within those the client was allowed. Tokens would be signed, would expire, and could be renewed, checked and revoked; other servers would ask it whether a token holds a scope. It would serve programs only, without users who log in or pages to show. It builds on the cryptography of ADR-057 and on the HTTP plugin (ADR-028), and could keep the secrets of clients in *A vault*.
 
 ## Documentation and community
 

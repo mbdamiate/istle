@@ -621,7 +621,7 @@ A server that gives the program each connection, or a stream for each body, woul
 - A client that sends a request in several pieces holds a fiber, not a thread, while the server waits for it.
 - The functions of the plugin are slower than in C, and they use global names such as `split` and `read-all`, so a program that gives those another value changes the plugin too.
 - A client opens a connection for each request.
-- A stream for each body and decoding paths and queries wait for a need. ADR-029 adds TLS.
+- ADR-029 adds TLS. ADR-058 adds bodies as streams, a limit for the client, redirects and decoding paths and queries.
 
 ## ADR-029 — TLS: OpenSSL, in a plugin of streams over streams
 
@@ -1366,6 +1366,60 @@ Copying through text, writing a value and reading it back, would let lists throu
 - Two contexts can be in the middle of macro expansions on the same C stack, so the deepest use of it is twice the one in *Istle Tech Stack*.
 - It is no stronger than ADR-055: a defect in the core or in a plugin is not contained.
 
+## ADR-057 — Cryptography: a few safe functions over OpenSSL
+
+**Status:** Accepted
+
+**Context.** Programs that keep secrets, check passwords or give tokens need cryptography, and nobody should write their own in Istle. Most mistakes with it are of use, not of algorithm: a nonce used twice, a password used as a key, encryption that does not notice changes, a comparison that tells where it stopped. OpenSSL already serves TLS (ADR-029).
+
+**Decision.** The `cryptography` plugin, written in C, offers `digest`, `authentication-code`, `derive-key`, `encrypt`, `decrypt`, `hash-password`, `password-matches?` and `same-bytes?`. The `istle` executable always loads it.
+
+- **OpenSSL, 3.0 or later.** libsodium has a simpler interface, but would be a second dependency for the same work.
+- **Few algorithms.** SHA-256 and SHA-512, HMAC with them, HKDF with SHA-256, AES-256-GCM and scrypt. Only digests and codes let the program choose, since they often have to agree with other programs.
+- **Encryption.** Always authenticated. The plugin takes the nonce from the operating system and puts it before the message, and no program can choose it. It cannot read messages of other programs that keep the nonce elsewhere, unless the program puts it there.
+- **Keys** of encryption are buffers of 32 bytes, and those that make others are buffers too, so that a password never becomes a key by mistake. The key of a code can be a string, as those that other services give are.
+- **Passwords.** scrypt with N of 2^15, r of 8 and p of 3, which takes 32 MiB. An N of 2^17 with p of 1 is about as strong, but takes 128 MiB for each login at once. Argon2 is only in OpenSSL since 3.2, and Ubuntu 24.04 has 3.0. The result is a text with the algorithm, the cost and the salt, in the format that other libraries use, so that another algorithm can come later without losing old passwords. The cost has a ceiling when a text is read, so that a forged one cannot take all the memory.
+- **Threads.** Each hash of a password runs in a thread of its own that wakes the fiber through a pipe, as name lookups do (ADR-022). A process that ends waits for those still at work, since OpenSSL frees what they use. The other functions take as long as their data and run in place.
+- **Errors.** What comes from outside gives errors: `:cannot-decrypt`, which does not say what was wrong, and `:invalid-password-hash`. A wrong password is `false`. A key of the wrong size or an unknown algorithm is a fault, and so is an operating system without random bytes, as in ADR-021.
+- **Limits.** Each function spends steps for its bytes, and those of passwords also spend steps for their cost and ask for their memory before they start (ADR-055).
+- **Bytes as text.** Hexadecimal and base64 go into the `binary` plugin, as they serve more than cryptography, with the names of `binary-of` and `parse-binary` (ADR-038). They are strict: a text gives an error, `:invalid-hexadecimal` or `:invalid-base64`, unless it is the one that Istle would write, but for uppercase hexadecimal. Two texts for the same bytes would let someone change a token that is still accepted.
+- **Left out.** Signatures and any other use of public keys, encrypting streams, Argon2, MD5 and SHA-1.
+
+**Consequences.**
+
+- Programs that embed Istle need OpenSSL if they load this plugin.
+- Random nonces repeat by chance after billions of messages, so a key serves about four billion.
+- Secrets stay in the memory of values until something else takes their place: values are immutable and shared, and nothing wipes them. Only the copies that the plugin makes are wiped.
+- A program that is not trusted, without a limit of memory, can start many hashes of passwords at once.
+- A hash in progress goes on until it ends, even if its fiber is cancelled.
+
+## ADR-058 — More from HTTP: bodies as streams, redirects and URLs
+
+**Status:** Accepted
+
+**Context.** The `http` plugin (ADR-028) held every body whole in memory, and its client had no limit for them. A program could not send a large file, answer little by little, or safely call a server that it does not trust. It also gave paths and queries undecoded, so each program had to decode them, and a redirect was up to the program.
+
+**Decision.** `serve-http` and `request-http` keep what they do, with options that add to it, and five functions deal with URLs.
+
+- **Sending streams.** The `:body` of a response or of a request can be any stream (ADR-007). Its size is not known, so it goes in chunks, one for each read, written at once. To a client on HTTP/1.0 it goes until the connection closes. The plugin closes the stream in every case.
+- **Receiving streams.** With `:stream true`, for a whole server or for a request, the `:body` is a stream. Only C can make a stream, so the plugin has one in C that reads a body with a size, in chunks or until the end of the connection. Whole bodies are read through it too.
+- **The end of a body.** A server goes on with the next request only if the handler read the body to its end; otherwise the connection closes after the response. In a client, closing the body closes the connection.
+- **Limits.** The client takes `:body-limit`, 64 MiB unless given, and gives `:body-too-large` beyond it. A body that is a stream only has the limit that the program gives, and reading beyond it is the error.
+- **Failures.** When a stream fails while it is sent, the status has already gone, so the server closes the connection without the last chunk, and the client gives the error of the stream.
+- **Redirects.** The client follows them only with `:redirects`, the most that it follows, and then gives `:too-many-redirects`. 303 becomes `GET`, and so do 301 and 302 after `POST`, as browsers do. Headers with credentials do not go to another origin. A redirect from `https` to `http`, with a location that is not valid, or that needs a stream again is given as a response. Each response has its `:url`.
+- **URLs.** `parse-url-path`, `url-path-of`, `parse-query`, `query-pairs` and `query-of` decode and encode. The path is split before it is decoded, so that `%2F` does not separate. `:path` and `:query` stay as they came. What is malformed is `:invalid-url-encoding`.
+- **API.** Neither `core/` nor `include/istle.h` changes.
+
+Reading and dropping what a handler left of a body would keep the connection, but could cost gigabytes for an upload that was refused. Following redirects unless told otherwise would send requests where the program did not say. A function that gives each piece, in place of a stream, would need no C, but would not work with `read`, `read-all` or a body that is passed on.
+
+**Consequences.**
+
+- A response larger than 64 MiB, which `request-http` used to accept, is now an error unless the request says otherwise.
+- A server that receives streams closes more connections, one for each body that is not read. A client that is still sending then may lose the response.
+- The client reads the response only after it sent the request, so a server that sends back a large body as it comes waits forever for such a client, or until a limit of time.
+- A part of a path can be `..` or have a `/`, and a program that uses it in the name of a file has to check it.
+- Saying the size of a stream, so that it goes with `Content-Length`, is left out, as are a pool of connections, `Upgrade`, multipart bodies, ranges, proxies and compression.
+
 ## ADR-060 — SQLite: a thread for each connection, and transactions as functions
 
 **Status:** Accepted
@@ -1397,7 +1451,7 @@ A copy of SQLite in the repository would fix its version, but adds a file of ove
 - A result is all in memory at once. `limit` in SQL keeps it small.
 - Letting go of a database without closing it, or destroying the context, waits for its thread, which interrupts what it was doing, undoes a transaction left open and closes the file.
 - A program that reads the file of an open database by other means, as with `read-file`, can take away the locks that SQLite has on it, because of how POSIX defines them.
-- The numbers from ADR-057 to ADR-059 belong to phases drafted at the same time as this one.
+- The number ADR-059 belongs to a phase drafted at the same time as this one.
 
 ## Open questions
 

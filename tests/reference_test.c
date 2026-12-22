@@ -18,6 +18,7 @@ istle_init istle_tls_init;
 istle_init istle_text_init;
 istle_init istle_json_init;
 istle_init istle_binary_init;
+istle_init istle_cryptography_init;
 istle_init istle_prelude_init;
 istle_init istle_sequences_init;
 istle_init istle_http_init;
@@ -74,10 +75,11 @@ static void test_every_global_is_in_the_reference(void) {
         istle_clock_init,      istle_randomness_init,
         istle_networking_init, istle_tls_init,
         istle_text_init,       istle_json_init,
-        istle_binary_init,     istle_prelude_init,
-        istle_sequences_init,  istle_http_init,
-        istle_dates_init,      istle_isolation_init,
-        istle_sqlite_init,     istle_repl_init,
+        istle_binary_init,     istle_cryptography_init,
+        istle_prelude_init,    istle_sequences_init,
+        istle_http_init,       istle_dates_init,
+        istle_isolation_init,  istle_sqlite_init,
+        istle_repl_init,
     };
     for (size_t i = 0; i < sizeof plugins / sizeof plugins[0]; i++) {
         CHECK(istle_plugin_load(context, plugins[i]) == ISTLE_OK);

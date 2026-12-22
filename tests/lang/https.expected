@@ -6,6 +6,12 @@
 :untrusted-certificate
 -- plain HTTP to a server of TLS
 :invalid-http
+-- streams and redirects, but never to http
+200 true
+200 true
+200 4
+302 
+nil
 -- the server goes on
 200 GET /f  from 127.0.0.1
 nil

@@ -1,6 +1,6 @@
 # Status
 
-**Current phase:** P53, P54, P55 and P57, about cryptography, HTTP, text patterns and the command line, each in its own session and with a pull request of its own. P56 SQLite is done.
+**Current phase:** P55 and P57, about text patterns and the command line, each in its own session and with a pull request of its own. P53 Cryptography, P54 More from HTTP and P56 SQLite are done.
 
 **Next step:** draft the next phase with the user, chosen from *Istle Ideas*.
 

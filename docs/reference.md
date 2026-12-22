@@ -1074,6 +1074,12 @@ The `binary` plugin adds these functions, written in C. ADR-038 in *Istle ADRs* 
 | `binary-of` | `(binary-of format table)`: a buffer with the table written as bytes |
 | `binary-size` | `(binary-size format table)`: how many bytes the table takes. The table is optional when the format has a fixed size |
 | `checksum` | `(checksum buffer previous)`: the CRC-32C of the bytes, an integer from 0 to 4294967295. The previous one, optional, is that of the bytes that come before them |
+| `hexadecimal-of` | `(hexadecimal-of data)`: the bytes of a buffer or a string as text, two lowercase hexadecimal digits for each |
+| `parse-hexadecimal` | `(parse-hexadecimal text)`: a buffer with the bytes that hexadecimal digits stand for |
+| `base64-of` | `(base64-of data)`: the bytes of a buffer or a string as text in base64, completed with `=` |
+| `parse-base64` | `(parse-base64 text)`: a buffer with the bytes that a text in base64 stands for |
+| `base64-url-of` | `(base64-url-of data)`: the same in the base64 of URLs, with `-` and `_` in place of `+` and `/`, and without `=` |
+| `parse-base64-url` | `(parse-base64-url text)`: a buffer with the bytes that a text in the base64 of URLs stands for |
 
 A format is a vector with the name of each field, a keyword, followed by its type:
 
@@ -1148,7 +1154,102 @@ false
 - A format that is not valid, a position outside the buffer, a field that the table does not have and a value that its type cannot hold are faults. A float field takes only floats, and an integer one only integers. What a table has besides the fields of the format is left out.
 - `:float-32` rounds to the nearest float of 32 bits, so `0.1` reads back as `0.10000000149011612`.
 - `:repeat` does not take a type that can take no bytes, such as a buffer whose size is in another field. Put it in a `:record` together with its size. Types nest up to 512 levels.
-- A checksum finds damage by accident. It protects nothing from someone who changes the bytes on purpose, who can compute it again.
+- A checksum finds damage by accident. It protects nothing from someone who changes the bytes on purpose, who can compute it again. `authentication-code` does protect.
+
+Hexadecimal and base64 write any bytes as text (ADR-057):
+
+```lisp
+(define bytes (buffer "istle" 255 254))
+
+(print (hexadecimal-of bytes))
+(print (base64-of bytes) (base64-url-of bytes))
+(print (= (parse-base64 (base64-of bytes)) bytes))
+(print (parse-hexadecimal "ff0"))
+```
+
+```output
+6973746c65fffe
+aXN0bGX//g== aXN0bGX__g
+true
+(error :invalid-hexadecimal "the text ends in the middle of a byte" (table :position 3))
+```
+
+- A text that stands for no bytes gives an error of the kind `:invalid-hexadecimal` or `:invalid-base64`, for both kinds of base64, with the `:position` in its context. Spaces and ends of lines are not accepted: take them out first.
+- `parse-hexadecimal` accepts uppercase letters too.
+- Only one text in base64 stands for each buffer. `parse-base64` requires the `=` at the end, `parse-base64-url` refuses them, and both refuse a last digit with bits that belong to no byte.
+
+## Cryptography
+
+The `cryptography` plugin adds these functions, written in C over OpenSSL. ADR-057 in *Istle ADRs* explains their choices. Data, passwords and what is associated with a message are strings or buffers.
+
+| Name | Meaning |
+| --- | --- |
+| `digest` | `(digest algorithm data)`: a buffer with the digest of the data. The algorithm is `:sha-256` or `:sha-512` |
+| `authentication-code` | `(authentication-code algorithm key data)`: a buffer with the HMAC of the data, which only who has the key can make. The algorithms are the same |
+| `derive-key` | `(derive-key key count purpose salt)`: a new key, a buffer of as many bytes as the count, made from another one with HKDF and SHA-256. The salt is optional |
+| `encrypt` | `(encrypt key data associated)`: a buffer with the data encrypted with AES-256-GCM. What is associated with it is optional |
+| `decrypt` | `(decrypt key bytes associated)`: a buffer with the data that `encrypt` received |
+| `hash-password` | `(hash-password password)`: a string to keep in place of the password, made with scrypt |
+| `password-matches?` | `(password-matches? password hash)`: whether the password is the one that `hash-password` received |
+| `same-bytes?` | `(same-bytes? a b)`: whether two strings or buffers have the same bytes, in a time that does not tell where they differ |
+
+A secret encrypted for one name cannot be read as that of another, nor after any change:
+
+```lisp
+(define master (random-buffer 32))
+(define key (derive-key master 32 "secrets"))
+
+(define sealed (encrypt key "p4ssw0rd" "database"))
+
+(print (string (decrypt key sealed "database")))
+(print (get (error-data (decrypt key sealed "mail")) :kind))
+```
+
+```output
+p4ssw0rd
+:cannot-decrypt
+```
+
+A server keeps the hash of each password, and signs what it gives to its clients:
+
+```lisp
+(define kept (hash-password "correct horse"))
+
+(print (password-matches? "correct horse" kept))
+(print (password-matches? "battery staple" kept))
+
+(define sign
+  (function (key text)
+    (base64-url-of (authentication-code :sha-256 key text))))
+
+(define genuine?
+  (function (key text signature)
+    (same-bytes? (sign key text) signature)))
+
+(define key (random-buffer 32))
+(define signature (sign key "client 7"))
+
+(print (genuine? key "client 7" signature))
+(print (genuine? key "client 8" signature))
+```
+
+```output
+true
+false
+true
+false
+```
+
+- The key of `encrypt` and `decrypt` is a buffer of 32 bytes, from `(random-buffer 32)` or `derive-key`. Anything else, such as a password, is a fault. That of `derive-key` is a buffer too, and has to be as hard to guess as a random one.
+- `encrypt` gives 28 bytes more than it receives: a random nonce of 12 bytes first, and a tag of 16 bytes last. Nobody chooses the nonce, since using one twice with the same key gives the messages away. One key is good for four billion messages; make another with `derive-key` before that.
+- `decrypt` gives an error of the kind `:cannot-decrypt` when the key, the bytes or what is associated with them is not the same, without saying which.
+- What is associated with a message is not encrypted nor included in it. It says what the message is for, and `decrypt` needs the same.
+- `derive-key` gives the same key for the same arguments, and keys that say nothing about each other for different purposes. It gives from 1 to 8160 bytes, and the purpose has up to 1024.
+- `hash-password` and `password-matches?` take a fraction of a second and 32 MiB on purpose, so that guessing costs as much. They pause the fiber while a thread works, and the others go on. Many at once take as much memory each: a server can hold them back with a channel.
+- A hash is written `$scrypt$ln=15,r=8,p=3$salt$hash`, as other libraries write it, and says how it was made, so old ones go on working if the cost changes. `password-matches?` reads any with up to 128 MiB and about five times the work, and gives an error of the kind `:invalid-password-hash` for the others and for text that is not a hash. A wrong password is only `false`.
+- `digest` is not for passwords, since it is fast, nor for signing, since anyone can compute it.
+- Compare signatures and codes with `same-bytes?` and not with `=`, which takes longer the more bytes are right. It gives `false` at once for different lengths.
+- An algorithm that is not one of the two, or an empty key, is a fault.
 
 ## Databases
 
@@ -1250,6 +1351,11 @@ The `http` plugin adds these functions, written in Istle over `networking` and `
 | --- | --- |
 | `serve-http` | `(serve-http listener handler options)`: answers the requests of each connection that the listener accepts, with the table that the handler gives for each one, until the listener is closed; then gives `nil`. The options are optional |
 | `request-http` | `(request-http request)`: sends a request, described by a table, and gives the response as a table |
+| `parse-url-path` | `(parse-url-path path)`: a vector with the parts of the path of a URL, decoded |
+| `url-path-of` | `(url-path-of parts)`: the path of a URL with these parts, encoded |
+| `parse-query` | `(parse-query query)`: a table with the names and the values of a query or a form, decoded. When a name repeats, the last value stays |
+| `query-pairs` | `(query-pairs query)`: a vector with each name and value of a query or a form, decoded, in order |
+| `query-of` | `(query-of values)`: the text of a query, encoded, from a table or from pairs of names and values |
 
 This service greets in JSON whoever sends a name, and a client asks it in the same program:
 
@@ -1278,17 +1384,99 @@ hello, Ada
 
 - A request is a table with `:method`, `:path` and `:query`, strings as the request wrote them, without decoding; `:query` is `nil` without `?`. It also has `:headers`, `:body`, a buffer that is empty when there is none, and the `:address` and `:port` of the client.
 - Headers are a table whose names are strings in lower case. A header that repeats has its values joined with `", "`.
-- A response is a table with `:status`, from 200 to 599, and optionally `:headers`, a table of strings, and `:body`, a string or a buffer. The plugin writes `content-length` and `connection` itself, and a response cannot have them, nor `transfer-encoding`. A response to `HEAD` has no body, and those of 204 and 304 have neither a body nor its length.
+- A response is a table with `:status`, from 200 to 599, and optionally `:headers`, a table of strings, and `:body`, a string, a buffer or a stream. The plugin writes `content-length` and `connection` itself, and a response cannot have them, nor `transfer-encoding`. A response to `HEAD` has no body, and those of 204 and 304 have neither a body nor its length.
 - A handler runs in the fiber of its connection, so it can pause. If it gives an error, the client receives 500. A response that is not a table as above is a fault.
 - A connection stays open for the next request, unless the client is on HTTP/1.0 or asked to close it.
 - The plugin answers by itself, and then closes the connection: 400 for a request that is not valid HTTP, 431 for a head larger than 64 KiB and 413 for a body larger than the limit. The limit is 1 MiB, or `(table :body-limit bytes)` in the options.
 - The limit of time of the listener covers each wait for a request. Without one, a connection that stays open waits for as long as the client wants.
-- A request for `request-http` has the `:url`, such as `"http://host:8080/path?query"`, and optionally the `:method`, `"GET"` when left out, `:headers`, `:body` and a `:limit` of time, as `connect` takes. The port is 80 when left out, and an address of IPv6 goes between brackets.
+- A request for `request-http` has the `:url`, such as `"http://host:8080/path?query"`, and optionally the `:method`, `"GET"` when left out, `:headers`, `:body`, a string, a buffer or a stream, and a `:limit` of time, as `connect` takes. The port is 80 when left out, and an address of IPv6 goes between brackets.
 - A URL of `https://` speaks TLS, with port 443 when it is left out, and the request may have `:trust`, as `tls-client` takes.
 - `(table :tls (table :certificate path :key path))` in the options of `serve-http` makes it speak TLS on each connection, as `tls-server` does. A server that cannot read its certificate or its key is a fault, at the first connection; any other failure of TLS closes the connection.
 - The plugin writes `host`, `content-length` and `connection` itself, and the headers of a request cannot have them, nor `transfer-encoding`.
-- A response of `request-http` has the `:status`, the `:headers` and the `:body`, a buffer. A status of 4xx or 5xx is a response like any other.
+- A response of `request-http` has the `:status`, the `:headers`, the `:body`, a buffer, and the `:url` that gave it. A status of 4xx or 5xx is a response like any other.
+- The body of a response goes up to 64 MiB, or up to the `:body-limit` of the request. Beyond it, `request-http` gives an error of the kind `:body-too-large`.
 - `request-http` gives an error of the kind `:invalid-url`, with the `:url` in its context, for a URL that is not of `http://` or `https://`; `:invalid-request` for a method that is not a word, or headers or a body that cannot be sent; and `:invalid-http` for a response that is not valid HTTP. Errors of the connection come from `networking`, and those of TLS from `tls`.
+
+### Paths and queries
+
+`:path` and `:query` are as the request wrote them. These functions give what they mean, and write them from what a program has:
+
+```lisp
+(print (parse-url-path "/authors/Ana%20Mar%C3%ADa/books"))
+(print (url-path-of ["authors" "Ana María" "a/b"]))
+(print (get (parse-query "q=two+words&page=2") "q"))
+(print (query-pairs "tag=a&tag=b"))
+(print (query-of [["q" "two words"] ["page" "2"]]))
+```
+
+```output
+["authors" "Ana María" "books"]
+/authors/Ana%20Mar%C3%ADa/a%2Fb
+two words
+[["tag" "a"] ["tag" "b"]]
+q=two%20words&page=2
+```
+
+- The path is split at each `/` before it is decoded, so a `/` that was encoded stays inside its part. `"/"` has no parts, and `"/a/"` has two, the last one empty.
+- **A part can be `..` or have a `/` in it.** It comes from whoever sent the request, so check it before using it in the name of a file.
+- `parse-url-path`, `parse-query` and `query-pairs` take a string or a buffer, so the last two also read the body of a form sent as `application/x-www-form-urlencoded`. They take `nil`, the `:query` of a request without `?`, as an empty query. A name without `=` has an empty value.
+- What is not valid, such as `%` without two hexadecimal digits or bytes that are not UTF-8, gives an error of the kind `:invalid-url-encoding`.
+- `url-path-of` and `query-of` take strings only, and anything else is a fault. A table gives its pairs in no particular order.
+
+### Bodies as streams
+
+A body that is a stream never has to be whole in memory. This server sends a file and counts what it receives, and both directions go piece by piece:
+
+```lisp
+(define count-bytes
+  (function (stream)
+    (loop (total 0)
+      (let (bytes (try (read stream)))
+        (if bytes (again (+ total (length bytes))) total)))))
+
+(define answer
+  (function (request)
+    (if (= (get request :method) "PUT")
+      (table :status 200 :body (text-of (try (count-bytes (get request :body)))))
+      (table :status 200 :body (try (open-file "notes.txt" :read))))))
+
+(let (file (try (open-file "notes.txt" :write)))
+  (try (write-all file (buffer "a long text")))
+  (close file))
+(define listener (try (listen "127.0.0.1" 0 60000)))
+(define server (start serve-http listener answer (table :stream true)))
+(define url (string "http://127.0.0.1:" (text-of (listening-port listener)) "/"))
+
+(define sent
+  (try (request-http (table :url url :method "PUT" :body (open-file "notes.txt" :read)))))
+(print (string (get sent :body)))
+(define received (try (request-http (table :url url :stream true))))
+(print (try (count-bytes (get received :body))))
+(close (get received :body))
+(close listener)
+(try (delete-file "notes.txt"))
+```
+
+```output
+11
+11
+```
+
+- **Sending.** Any stream that can be read can be the `:body` of a response or of a request. Each piece goes as soon as it is read, in a chunk of its own, so a response can last for as long as its stream does. A client on HTTP/1.0 receives it until the connection closes. The plugin closes the stream in the end, also when it fails or is not read, as for `HEAD`.
+- **When the stream that is sent gives an error,** `request-http` gives that error, and `serve-http` closes the connection without the end of the body, so that the client knows that a part is missing.
+- `request-http` reads the response only after it sent the whole body. A server that answers with the stream it receives, as it comes, needs a client that reads and writes at the same time, or both wait for each other once the body is large.
+- **Receiving.** With `:stream true`, in the options of `serve-http` or in the request for `request-http`, the `:body` is a stream, even when it is empty. There is no limit then, unless `:body-limit` gives one.
+- In a server, the stream is valid until the response was sent. When the handler did not read it to its end, the connection closes after the response, as what was left could be of any size, and a client that is still sending may miss the response.
+- In a client, close the stream when done, which closes the connection.
+- Reading gives an error of the kind `:body-too-large` when the body goes beyond the limit, and `:invalid-http` when it is not valid or ends too early. A handler that gives an error after that answers with 413 or 400, as with whole bodies.
+
+### Redirects
+
+- `request-http` follows redirects only with `:redirects`, the most of them that it may follow. One more gives an error of the kind `:too-many-redirects`. The `:url` of the response says where it came from.
+- 303 goes on with `GET` and without the body, and so do 301 and 302 after `POST`. In any other case the method and the body are the same.
+- The headers `authorization`, `cookie` and `proxy-authorization` do not go to another scheme, host or port.
+- A redirect that cannot be followed is a response like any other: one from `https` to `http`, one without a valid location, and one that needs a stream to be sent again.
+- `:body-limit` and `:redirects` are integers from zero on, and anything else is an error of the kind `:invalid-request`.
 
 ## TLS
 

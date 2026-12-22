@@ -1,0 +1,8 @@
+p4ssw0rd
+(error :cannot-decrypt "the key, the bytes or what is associated with them is not the right one")
+(error :invalid-base64 "expected a digit of base64" (table :position 3))
+nwMN19P7UOjwhbt0DswaxbxeIGGI7EVnfARGD5noRfw
+false
+d2a753150e076f9b1b6400118d79d5f41c2617bba6df1064d4c41991fb92d7a9
+[true false false]
+(error :invalid-password-hash "the text is not the hash of a password")

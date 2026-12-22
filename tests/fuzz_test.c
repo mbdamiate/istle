@@ -40,6 +40,7 @@ istle_init istle_sequences_init;
 istle_init istle_text_init;
 istle_init istle_json_init;
 istle_init istle_binary_init;
+istle_init istle_cryptography_init;
 istle_init istle_networking_init;
 istle_init istle_http_init;
 istle_init istle_tls_init;
@@ -505,7 +506,7 @@ static istle_status simulated_clock_init(istle_context *context) {
 
 /*
  * For a program, which must do the same on both evaluators, or for calls, which also have
- * randomness and the real clock.
+ * randomness, cryptography and the real clock.
  */
 static istle_context *create_context(bool tree_walker, bool for_calls) {
     static const istle_stream_operations operations = {.write = write_nowhere};
@@ -525,7 +526,8 @@ static istle_context *create_context(bool tree_walker, bool for_calls) {
                 istle_plugin_load(context, istle_binary_init) == ISTLE_OK &&
                 istle_plugin_load(context, istle_dates_init) == ISTLE_OK &&
                 istle_plugin_load(context, istle_isolation_init) == ISTLE_OK &&
-                (!for_calls || istle_plugin_load(context, istle_randomness_init) == ISTLE_OK) &&
+                (!for_calls || (istle_plugin_load(context, istle_randomness_init) == ISTLE_OK &&
+                                istle_plugin_load(context, istle_cryptography_init) == ISTLE_OK)) &&
                 istle_global_define(context, "standard-output",
                                     istle_resource(context, &type, NULL)) == ISTLE_OK,
             "cannot prepare the context");
@@ -900,6 +902,20 @@ static const char *const functions[] = {
     "binary-of",
     "binary-size",
     "checksum",
+    "hexadecimal-of",
+    "parse-hexadecimal",
+    "base64-of",
+    "parse-base64",
+    "base64-url-of",
+    "parse-base64-url",
+    "digest",
+    "digest :sha-256",
+    "authentication-code :sha-512",
+    "derive-key (buffer 1 2)",
+    "encrypt (digest :sha-256 v1)",
+    "decrypt (digest :sha-256 v1)",
+    "password-matches?",
+    "same-bytes?",
     "upper-case",
     "lower-case",
     "trim",
@@ -1389,6 +1405,59 @@ static void run_binary(void) {
     istle_context_destroy(context);
 }
 
+/* --- Cryptography and bytes as text --- */
+
+/*
+ * Random bytes are written as text and encrypted, which gives them back, and read as each of the
+ * two and as the hash of a password, which gives a value or an error, never a fault. A text that
+ * can be read is the only one for its bytes. One case in many computes the hash of a password.
+ */
+static void run_cryptography(void) {
+    istle_context *context = create_context(false, true);
+    static const char digits[] = "0aF+/-_=Zz9";
+    char bytes[200];
+    size_t length = below(sizeof bytes + 1);
+    bool text = below(2) == 0; /* mostly what the encodings can have */
+    for (size_t i = 0; i < length; i++) {
+        bytes[i] = text ? digits[below(sizeof digits - 1)] : (char)next_random();
+    }
+    require(
+        istle_global_define(context, "bytes", istle_buffer(context, bytes, length)) == ISTLE_OK &&
+            istle_global_define(context, "slow", istle_boolean(context, below(64) == 0)) ==
+                ISTLE_OK &&
+            istle_global_define(context, "place",
+                                istle_integer(context, (int64_t)below(length + 28))) == ISTLE_OK,
+        "cannot define");
+    static const char source[] =
+        "(define key (random-buffer 32))"
+        "(define kind (function (value) (if (error? value) (get (error-data value) :kind) :read)))"
+        "(define reads-one? (function (parse write) (let (value (parse bytes))"
+        "  (or (error? value) (= (buffer (write value)) bytes)))))"
+        "(define message (encrypt key bytes bytes))"
+        "(define changed (buffer (slice message 0 place) (remainder (+ (get message place) 1) 256)"
+        "  (slice message (+ place 1))))"
+        "(and (= (parse-hexadecimal (hexadecimal-of bytes)) bytes)"
+        "  (= (parse-base64 (base64-of bytes)) bytes)"
+        "  (= (parse-base64-url (base64-url-of bytes)) bytes)"
+        "  (reads-one? parse-base64 base64-of) (reads-one? parse-base64-url base64-url-of)"
+        "  (or (error? (parse-hexadecimal bytes)) true)"
+        "  (= (decrypt key message bytes) bytes)"
+        "  (= (kind (decrypt key changed bytes)) :cannot-decrypt)"
+        "  (= (kind (decrypt key bytes)) :cannot-decrypt)"
+        "  (= (kind (password-matches? \"\" (string \"$scrypt$\" (base64-of bytes))))"
+        "    :invalid-password-hash)"
+        "  (or (not slow) (password-matches? bytes (hash-password bytes))))";
+    istle_value result;
+    bool good = false;
+    if (istle_evaluate(context, "cryptography", source, strlen(source), &result) != ISTLE_OK) {
+        fprintf(stderr, "%s\n", istle_fault_message(context));
+        require(false, "cryptography faulted");
+    }
+    require(istle_get_boolean(context, result, &good) == ISTLE_OK && good,
+            "bytes were not given back, or a changed message was");
+    istle_context_destroy(context);
+}
+
 /* --- HTTP --- */
 
 /* Pieces of requests, valid and not, that random requests are made of. */
@@ -1793,6 +1862,7 @@ static void run_seed(uint64_t seed, bool verbose) {
             run_binary();
             run_isolated();
         }
+        run_cryptography();
         run_http();
         run_tls();
         run_system(); /* last, since it leaves the root of the repository */

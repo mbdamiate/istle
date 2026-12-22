@@ -1,0 +1,4 @@
+; A password is not a key, which is a buffer of 32 bytes.
+(print (length (encrypt (random-buffer 32) "secret")))
+(print (encrypt "correct horse battery staple 1234" "secret"))
+(print "not reached")

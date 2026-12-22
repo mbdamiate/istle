@@ -1,8 +1,8 @@
 # Status
 
-**Current phase:** P45 Documentation in code, on the branch `p45-documentation-in-code` (ADR-050).
+**Current phase:** none in progress. P45 Documentation in code is done.
 
-**Next step:** documentation of names in `core/` and `include/istle.h`, then a text for each built-in name, then the language server and the projects.
+**Next step:** choose the next phase with the user, from *Istle Ideas*, and draft it in *Istle Roadmap*. No phase is drafted yet. *A documentation generator* and *A better REPL* can now use the texts of definitions (ADR-050).
 
 **Pending decisions:** none
 

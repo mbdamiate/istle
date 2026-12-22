@@ -1,8 +1,8 @@
 # Status
 
-**Current phase:** P46 A better REPL, on the branch `p46-better-repl` (ADR-051).
+**Current phase:** none in progress. P46 A better REPL is done.
 
-**Next step:** `istle_global_names` in the core, then `describe`, Tab and the history in the `repl` plugin and the executable, then the documents.
+**Next step:** choose the next phase with the user, from *Istle Ideas*, and draft it in *Istle Roadmap*. No phase is drafted yet.
 
 **Pending decisions:** none
 

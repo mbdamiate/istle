@@ -1229,6 +1229,7 @@ A command such as `?map` would be a notation of its own (ADR-002), and a list of
 - What is typed in the REPL stays on disk as plain text, passwords included.
 - An entry that one session adds while another one opens the file and cuts it can be lost.
 - `describe` finds parameters by the name alone, so the private names of a module are shown without them.
+- `describe` and `name-description` are global names, so a module that exports one of them can no longer be used with it.
 - `istle_name_kind` says less of a built-in name than of others.
 
 ## Open questions

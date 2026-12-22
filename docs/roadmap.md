@@ -56,7 +56,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P43 Language server | P42, ADR-048 | **Done (2026-12-21)** |
 | P44 Names in the editor | P43, ADR-049 | **Done (2026-12-21)** |
 | P45 Documentation in code | P44, ADR-050 | **Done (2026-12-21)** |
-| P46 A better REPL | P45, ADR-051 | In progress |
+| P46 A better REPL | P45, ADR-051 | **Done (2026-12-21)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -949,6 +949,8 @@ No program is slower: in runs that alternated the versions, every median is with
 - Tests in a pseudo-terminal cover Tab, also inside strings and comments, a pasted text with tabs, and the history: kept, turned off, not readable, private, cut to 1,000 entries and shared by two sessions. None of them touches the history of who runs them.
 - `make stress`, `make fuzz` and `make tidy` pass.
 - No program in `make bench` is slower.
+
+The machine is the same code, byte for byte. In eighteen rounds that alternated clean builds of both versions, every median is within 2% of the one before, and `loop.ist` took 0.125 s where it took 0.126 s. A build over an older one first made `loop.ist` 5% slower, only because `ar` kept the order of the files in the old library, so `make` now makes it from nothing. `describe` needs a function in C, `name-description`, which is one more global name than planned.
 
 ## Draft phases
 

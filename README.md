@@ -112,7 +112,7 @@ A program can be split into files. A module exports some of its names and keeps 
 ./build/istle check main.ist greetings.ist
 ```
 
-With no file, `istle` starts a REPL, where Ctrl-C discards the current input and Ctrl-D leaves:
+With no file, `istle` starts a REPL, where Tab completes names, Ctrl-C discards the current input and Ctrl-D leaves:
 
 ```text
 > (define double (function (x) (* 2 x)))

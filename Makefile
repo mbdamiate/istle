@@ -79,7 +79,9 @@ ifeq ($(strip $(TARGETS)),)
 	@echo "Nothing to build yet: no sources under core/ or cli/."
 endif
 
+# Made from nothing each time: ar would keep the order of an old one, and files that are gone.
 $(BUILD)/libistle.a: $(CORE_OBJS)
+	rm -f $@
 	$(AR) rcs $@ $^
 
 $(BUILD)/istle: $(CLI_OBJS) $(PLUGIN_OBJS) $(BUILD)/libistle.a

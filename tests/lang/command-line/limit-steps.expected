@@ -1,0 +1,3 @@
+steps 1
+command-line/limits.ist:6:20: the limit of steps was reached
+exit status 1

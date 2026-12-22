@@ -27,6 +27,7 @@ istle_init istle_prelude_init;
 istle_init istle_sequences_init;
 istle_init istle_http_init;
 istle_init istle_dates_init;
+istle_init istle_isolation_init;
 istle_init istle_repl_init;
 
 char *cli_read_file(const char *path, size_t *length) {
@@ -146,7 +147,7 @@ istle_context *cli_create_context(istle_init *last_plugin, istle_status *status)
         istle_binary_init,     istle_cryptography_init,
         istle_prelude_init,    istle_sequences_init,
         istle_http_init,       istle_dates_init,
-        istle_repl_init,
+        istle_isolation_init,  istle_repl_init,
     };
     unsigned char seed[ISTLE_SEED_SIZE];
     if (getentropy(seed, sizeof seed) != 0) {
@@ -165,9 +166,24 @@ istle_context *cli_create_context(istle_init *last_plugin, istle_status *status)
     return context;
 }
 
+/* The limits of a program (ADR-055), or 0 for those that it does not have. */
+struct limits {
+    int64_t memory; /* in bytes */
+    int64_t steps;
+    int64_t time; /* in milliseconds */
+};
+
+static istle_status set_limits(istle_context *context, const struct limits *limits) {
+    if (istle_limit_set(context, ISTLE_LIMIT_MEMORY, limits->memory) != ISTLE_OK ||
+        istle_limit_set(context, ISTLE_LIMIT_STEPS, limits->steps) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    return istle_limit_set(context, ISTLE_LIMIT_TIME, limits->time);
+}
+
 /* Evaluates the source of a program and waits for the fibers that it started. */
-static int run(const char *name, const char *source, size_t length, size_t argument_count,
-               char **arguments) {
+static int run(const char *name, const char *source, size_t length, const struct limits *limits,
+               size_t argument_count, char **arguments) {
     istle_status status;
     istle_context *context = cli_create_context(cli_command_line_init, &status);
     if (context == NULL) {
@@ -175,6 +191,7 @@ static int run(const char *name, const char *source, size_t length, size_t argum
     }
     int exit_status = EXIT_SUCCESS;
     if (status != ISTLE_OK || define_arguments(context, argument_count, arguments) != ISTLE_OK ||
+        set_limits(context, limits) != ISTLE_OK ||
         istle_evaluate(context, name, source, length, NULL) != ISTLE_OK ||
         istle_run(context) != ISTLE_OK) {
         fprintf(stderr, "%s\n", istle_fault_message(context));
@@ -184,14 +201,15 @@ static int run(const char *name, const char *source, size_t length, size_t argum
     return exit_status;
 }
 
-static int run_file(const char *path, size_t argument_count, char **arguments) {
+static int run_file(const char *path, const struct limits *limits, size_t argument_count,
+                    char **arguments) {
     size_t length;
     char *source = cli_read_file(path, &length);
     if (source == NULL) {
         fprintf(stderr, "istle: cannot read %s: %s\n", path, strerror(errno));
         return EXIT_FAILURE;
     }
-    int exit_status = run(path, source, length, argument_count, arguments);
+    int exit_status = run(path, source, length, limits, argument_count, arguments);
     free(source);
     return exit_status;
 }
@@ -257,37 +275,103 @@ static int run_repl(void) {
     return exit_status;
 }
 
+static int show_usage(void) {
+    fprintf(stderr, "usage: istle [file.ist [argument ...]]\n"
+                    "       istle [--memory bytes] [--steps count] [--time milliseconds] file.ist "
+                    "[argument ...]\n"
+                    "       istle test file.ist ...\n"
+                    "       istle check file.ist ...\n"
+                    "       istle lint file.ist ...\n"
+                    "       istle format [--check] file.ist ...\n");
+    return EXIT_USAGE;
+}
+
+/*
+ * Reads a limit, an integer greater than zero in digits alone, or also with K, M or G at its end
+ * for a number of bytes. Gives false if it is not one, or if it does not fit.
+ */
+static bool read_limit(const char *text, bool is_bytes, int64_t *limit) {
+    int64_t number = 0;
+    for (; *text >= '0' && *text <= '9'; text++) {
+        int digit = *text - '0';
+        if (number > (INT64_MAX - digit) / 10) {
+            return false;
+        }
+        number = number * 10 + digit;
+    }
+    if (is_bytes && *text != '\0') {
+        static const char units[] = "KMG";
+        const char *unit = strchr(units, *text);
+        if (unit == NULL) {
+            return false;
+        }
+        int shift = 10 * (int)(unit - units + 1);
+        if (number > INT64_MAX >> shift) {
+            return false;
+        }
+        number <<= shift;
+        text++;
+    }
+    *limit = number;
+    return *text == '\0' && number > 0;
+}
+
+/*
+ * Reads the options before the file of a program. Gives the position of the file, or 0 when the
+ * command line is not valid, after saying what is wrong with a limit.
+ */
+static int read_limits(int argc, char **argv, struct limits *limits) {
+    int i = 1;
+    for (; i < argc && argv[i][0] == '-'; i += 2) {
+        bool is_memory = strcmp(argv[i], "--memory") == 0;
+        int64_t *limit = is_memory                         ? &limits->memory
+                         : strcmp(argv[i], "--steps") == 0 ? &limits->steps
+                         : strcmp(argv[i], "--time") == 0  ? &limits->time
+                                                           : NULL;
+        if (limit == NULL || i + 1 == argc) {
+            return 0;
+        }
+        if (!read_limit(argv[i + 1], is_memory, limit)) {
+            fprintf(stderr, "istle: %s needs an integer greater than 0%s, not %s\n", argv[i],
+                    is_memory ? ", which can end in K, M or G" : "", argv[i + 1]);
+            return 0;
+        }
+    }
+    return i < argc ? i : 0;
+}
+
+static bool is_command(const char *name) {
+    return strcmp(name, "test") == 0 || strcmp(name, "check") == 0 || strcmp(name, "lint") == 0 ||
+           strcmp(name, "format") == 0;
+}
+
 int main(int argc, char **argv) {
     if (argc < 2) {
         return run_repl();
     }
-    bool is_test = strcmp(argv[1], "test") == 0;
-    bool is_check = strcmp(argv[1], "check") == 0;
-    bool is_lint = strcmp(argv[1], "lint") == 0;
+    if (!is_command(argv[1])) {
+        struct limits limits = {0, 0, 0};
+        int file = read_limits(argc, argv, &limits);
+        if (file == 0 || is_command(argv[file])) { /* the limits are only for programs */
+            return show_usage();
+        }
+        return run_file(argv[file], &limits, (size_t)(argc - file - 1), argv + file + 1);
+    }
     bool is_format = strcmp(argv[1], "format") == 0;
     bool only_check = is_format && argc > 2 && strcmp(argv[2], "--check") == 0;
     int first_file = only_check ? 3 : 2;
-    if (argv[1][0] == '-' ||
-        ((is_test || is_check || is_lint || is_format) &&
-         (argc <= first_file || argv[first_file][0] == '-'))) { /* kept for options */
-        fprintf(stderr, "usage: istle [file.ist [argument ...]]\n"
-                        "       istle test file.ist ...\n"
-                        "       istle check file.ist ...\n"
-                        "       istle lint file.ist ...\n"
-                        "       istle format [--check] file.ist ...\n");
-        return EXIT_USAGE;
+    if (argc <= first_file || argv[first_file][0] == '-') { /* kept for options */
+        return show_usage();
     }
+    size_t count = (size_t)(argc - first_file);
     if (is_format) {
-        return cli_run_format(only_check, (size_t)(argc - first_file), argv + first_file);
+        return cli_run_format(only_check, count, argv + first_file);
     }
-    if (is_test) {
-        return cli_run_tests((size_t)argc - 2, argv + 2);
+    if (strcmp(argv[1], "test") == 0) {
+        return cli_run_tests(count, argv + first_file);
     }
-    if (is_check) {
-        return cli_run_check((size_t)argc - 2, argv + 2);
+    if (strcmp(argv[1], "check") == 0) {
+        return cli_run_check(count, argv + first_file);
     }
-    if (is_lint) {
-        return cli_run_lint((size_t)argc - 2, argv + 2);
-    }
-    return run_file(argv[1], (size_t)argc - 2, argv + 2);
+    return cli_run_lint(count, argv + first_file);
 }

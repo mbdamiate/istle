@@ -1337,6 +1337,35 @@ Counting instructions would make the limit depend on the compiler. A callback be
 - A new function that walks through nested values, or that allocates by a size that a program gives, has to spend steps or ask for the memory. Two evaluators that spend different steps make the fuzzer fail.
 - Every memory of a context has to be given back with the size it was counted with. The builds of the tests abort when the count of a context that is destroyed is not zero.
 
+## ADR-056 — Isolated code from Istle
+
+**Status:** Accepted
+
+**Context.** An embedder in C can run code that it does not trust, in a context with few plugins and with limits (ADR-055). A program in Istle could not: rules or extensions written by others ran in its own context, with all that it reaches.
+
+**Decision.** `(evaluate-isolated source options)`, in the `isolation` plugin, evaluates a source in a context of its own and gives its value or an error.
+
+- **Reach.** The code has the plugins that reach nothing outside of their context: `text`, `prelude`, `sequences`, `json`, `binary` and `dates`. `:plugins` chooses fewer, never more. There is no `use`, no event loop, and no `evaluate-isolated` inside.
+- **Data.** `:values` gives global names to the code. Values go in and come out as copies, since each context has its own symbols and counts of references (ADR-005), and only data can: `nil`, booleans, numbers, strings, buffers, keywords, vectors and tables, up to 512 levels deep. Lists and symbols are left out, as `include/istle.h` cannot make them.
+- **Limits.** There are always two: `:steps`, 10 million unless given, and `:memory`, 64 MiB unless given, with what the plugins take. No value takes them away. Copying takes a step for each element, and cannot take more bytes than the limit of memory, because a small value that shares its parts can stand for an endless copy.
+- **The limits of the caller.** All the steps given to the code are spent by its caller before it starts, and the memory has to fit in what the caller has left. Otherwise code with limits would go beyond them in other contexts.
+- **Waiting.** The call returns when all the fibers of the code have ended. The other fibers of the caller wait meanwhile. The context is destroyed at the end.
+- **Errors.** `:isolated-fault` when the code faults or cannot be read, `:limit-reached` with the `:limit`, `:isolated-error` when its value is an error, whose data goes in the context, and `:invalid-result` when its value is not data. An error of the code goes inside another so that it cannot pass for one of the function. A wrong call is a fault, an option that does not exist included, as it could be a limit written wrong.
+- **Command.** `istle` takes `--memory`, `--steps` and `--time` before the file of a program, which set the limits of ADR-055 once the plugins are loaded.
+- **API.** Neither `core/` nor `include/istle.h` changes.
+
+Copying through text, writing a value and reading it back, would let lists through, but would read them as code. Spending only the steps that the code took would be fairer to the caller, but needs a new function in `include/istle.h`. A limit of time needs an event loop inside, and would not make an evaluation that blocks its caller any better than one of steps does.
+
+**Consequences.**
+
+- Code can keep its caller busy for as long as its steps last, and a step can be a long function in C, as in ADR-055. A server should give few steps.
+- A caller with limits has to give smaller ones than the usual, which may not fit in its own.
+- A caller with a limit of time sees it only when the call returns.
+- Making a context takes most of a millisecond, for each call.
+- An embedder that links the `isolation` plugin links the six others too.
+- Two contexts can be in the middle of macro expansions on the same C stack, so the deepest use of it is twice the one in *Istle Tech Stack*.
+- It is no stronger than ADR-055: a defect in the core or in a plugin is not contained.
+
 ## ADR-057 — Cryptography: a few safe functions over OpenSSL
 
 **Status:** Accepted

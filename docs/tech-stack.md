@@ -14,7 +14,7 @@
 | License | MIT, in `LICENSE` |
 | Event loop | kqueue on macOS, epoll on Linux, only in the `event-loop` plugin |
 | Names of hosts | `getaddrinfo` in POSIX threads, only in the `networking` plugin |
-| Random bytes | `getentropy`, only in the `randomness` and `cryptography` plugins and in `cli/` |
+| Random bytes | `getentropy`, only in the `randomness`, `cryptography` and `isolation` plugins and in `cli/` |
 | TLS and cryptography | OpenSSL 3.0 or later, only in the `tls` and `cryptography` plugins |
 | CI | `make ci-<system>-<architecture>`, Linux in a container of Podman; GitHub Actions runs it on GitHub |
 
@@ -99,6 +99,7 @@ A client of the protocol written by hand was left out, as it would repeat what `
 - the layout of a changed program reads as the program does, or fails to as it does, and does not change when laid out again (ADR-053)
 - checking, linting and naming a changed program never fault, and leave the context working (ADR-047, ADR-049, ADR-054)
 - a changed program takes the same steps on both, and with a small limit of steps it stops at the same place. With one of memory, which each evaluator takes in its own way, it only has to stop and leave the context working (ADR-055)
+- a changed program that runs isolated gives a value or an error, never a fault, and always ends (ADR-056)
 - a value never changes, whatever is made from it
 - a value read back is equal to the one written, with the same hash
 - a context goes on working after any fault
@@ -124,7 +125,7 @@ It was preferred over libFuzzer, which Apple clang does not ship.
 
 The machine keeps its stack on the heap (ADR-016, ADR-033), where up to 100,000 calls nest in each fiber unless the embedder sets another limit (ADR-055); the tree walker counts expressions toward the same limit. The C stack limits the rest: code nests up to 1,000 levels in the reader, and macro expansions, templates and evaluations started from C up to 5,000 together. All three limits are in `core/internal.h`.
 
-On macOS, macros that expand each other up to the limit take up to 1.8 MiB of C stack in the `make` build and 4.2 MiB in the sanitized one, out of the 8 MiB a main thread usually has. An embedder that evaluates on a smaller thread stack can overflow it.
+On macOS, macros that expand each other up to the limit take up to 1.8 MiB of C stack in the `make` build and 4.2 MiB in the sanitized one, out of the 8 MiB a main thread usually has. An embedder that evaluates on a smaller thread stack can overflow it. A macro that calls `evaluate-isolated` can add the expansions of another context to its own (ADR-056): both up to the limit fit in the `make` build, but not in the sanitized one.
 
 ## Formatting
 

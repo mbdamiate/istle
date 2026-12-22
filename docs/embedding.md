@@ -99,6 +99,7 @@ value: 3
 - The same code takes the same steps each time, so a limit of steps stops it at the same place on every machine. One of time does not.
 - A limit of time needs an event loop, and without one setting it is a fault.
 - Setting a limit starts its count again. `run` above gives a million steps to each piece of code, while the memory is what all of them share.
+- Isolated code (`evaluate-isolated`) counts too: the steps given to it are spent before it starts, and the memory has to fit in what is left.
 - A plugin whose functions can take long, or allocate much for what a program gives them, calls `istle_limit_spend` as it goes. Those of the project do.
 
 ## Choosing plugins
@@ -108,6 +109,7 @@ A context reaches only what the plugins loaded in it reach, and there is no othe
 | Plugin | Reaches |
 | --- | --- |
 | `text`, `sequences`, `prelude`, `json`, `binary`, `dates` | Nothing outside the context |
+| `isolation` | Nothing outside: it runs code in other contexts that have the six plugins above, which it needs to be linked with |
 | `randomness` | Random bytes of the operating system |
 | `cryptography` | Random bytes of the operating system, and a thread for each password while it is hashed |
 | `event-loop` | Nothing by itself: it lets fibers wait, and has the clock of the limits |

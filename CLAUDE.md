@@ -61,7 +61,7 @@ File names: convention files at the root in capitals (`README.md`, `CLAUDE.md`, 
 - `./build/istle check file.ist ...`: show what would fault in these files, without running them (ADR-047).
 - `./build/istle lint file.ist ...`: warn about names that are never used and forms that do nothing in these files (ADR-054).
 - `./build/istle format file.ist ...`: write these files in the layout of Istle code; `--check` before them only shows which would change (ADR-053).
-- `./build/istle file.ist [argument ...]`: run a program; `./build/istle` with no file starts the REPL.
+- `./build/istle [--memory bytes] [--steps count] [--time milliseconds] file.ist [argument ...]`: run a program, with limits if any are given (ADR-056); `./build/istle` with no file starts the REPL.
 
 The build tool and flags are recorded in *Istle Tech Stack*; change them there first.
 

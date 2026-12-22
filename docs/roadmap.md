@@ -62,7 +62,8 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P49 Linter | P48, ADR-054 | **Done (2026-12-21)** |
 | P50 Syntax highlighting | P49 | **Done (2026-12-22)** |
 | P51 Limits and sandbox | P50, ADR-055 | **Done (2026-12-22)** |
-| P53 Cryptography | P51, ADR-057 | **Done (2026-12-22)** |
+| P52 Isolated code | P51, ADR-056 | **Done (2026-12-22)** |
+| P53 Cryptography | P52, ADR-057 | **Done (2026-12-22)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -1081,6 +1082,31 @@ One list of expected colors, `editors/test/sample.expected`, fits the four gramm
 - No program of `make bench` is more than 2% slower.
 
 No program of `make bench` is more than 1.5% slower, and most are faster, by up to a fifth: a loop reuses the frame of its last turn when nothing else holds it, and everything small that the core allocates now comes from the pools of ADR-034.
+
+## P52 Isolated code
+
+**Goal:** a program in Istle can run code that it does not trust, and whoever runs a program can limit what it spends (ADR-056).
+
+**Scope:**
+
+- `evaluate-isolated`, in the new `isolation` plugin: a source evaluated in a context of its own, which has only the plugins that calculate, always with limits of steps and memory.
+- Data copied in, as global names, and out, as the value.
+- An error for each way in which the code can fail, which the code cannot imitate.
+- `istle [--memory bytes] [--steps count] [--time milliseconds] file.ist`.
+- *Istle Reference* and *Istle Embedding* describe them.
+- `core/` and `include/istle.h` do not change, and the ABI stays at 3.
+- Left out, in *Istle Ideas*: a limit of time for isolated code, and spending only the steps that it took.
+
+**Done when:**
+
+- Each type of data, limit, kind of error and wrong call has tests on both evaluators.
+- Isolated code reaches no files, networks, processes, clock, randomness or modules, nor the names of its caller.
+- Values that share their parts, and code that never ends, stop at a limit.
+- The fuzzer runs changed programs isolated, and that never faults or lasts beyond the limits.
+- `make stress`, `make fuzz`, `make tidy` and `make format-check` pass.
+- No program in `make bench` is slower.
+
+No program is slower: in fifteen rounds that alternated the versions, every median is within 0.6% of the one before or below it, and `hello.ist` starts in the same 6.2 ms. The fuzzer ran about 1,500 cases without a failure. The error for a limit of nesting, and the limit of 512 levels in what is copied, were not planned.
 
 ## P53 Cryptography
 

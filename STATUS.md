@@ -1,6 +1,6 @@
 # Status
 
-**Current phase:** P52, about isolated code, in its own session and on the branch `p52-isolated-code`, which has the number ADR-056. P53 Cryptography is done.
+**Current phase:** none in progress. P53 Cryptography is done.
 
 **Next step:** draft the next phase with the user, chosen from *Istle Ideas*.
 

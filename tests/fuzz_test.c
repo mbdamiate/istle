@@ -18,7 +18,8 @@
 /*
  * Runs code that nobody wrote, under the sanitizers: the programs of tests/lang/ with random
  * changes, laid out as istle format would (ADR-053), checked without running them (ADR-047), then
- * run on the machine and on the tree walker that is its oracle, which must do the same; random
+ * run on the machine and on the tree walker that is its oracle, which must do the same, and run
+ * once more in a context of their own (ADR-056), which must never reach who called it; random
  * calls that share their values, random values that are written and read back, random requests to
  * an HTTP server and random calls to the functions of files and processes. Runs from the root of
  * the repository.
@@ -47,6 +48,7 @@ istle_init istle_files_init;
 istle_init istle_system_init;
 istle_init istle_dates_init;
 istle_init istle_randomness_init;
+istle_init istle_isolation_init;
 
 /* --- Random numbers --- */
 
@@ -213,6 +215,9 @@ static const char *const interesting[] = {
     "(unique-symbol (quote x))",
     "(template (a (unquote 1) (unquote-splicing [2 3])))",
     "(expand (quote (when a b)))",
+    "(evaluate-isolated \"(+ 1 2)\")",
+    "(evaluate-isolated \"(loop () (again))\" (table :steps 100))",
+    "(evaluate-isolated \"[a (cell a)]\" (table :values (table :a 1)))",
     "(sleep 1)",
     "(split \"a,b\" \",\")",
     "(slice \"abc\" 1)",
@@ -520,6 +525,7 @@ static istle_context *create_context(bool tree_walker, bool for_calls) {
                 istle_plugin_load(context, istle_json_init) == ISTLE_OK &&
                 istle_plugin_load(context, istle_binary_init) == ISTLE_OK &&
                 istle_plugin_load(context, istle_dates_init) == ISTLE_OK &&
+                istle_plugin_load(context, istle_isolation_init) == ISTLE_OK &&
                 (!for_calls || (istle_plugin_load(context, istle_randomness_init) == ISTLE_OK &&
                                 istle_plugin_load(context, istle_cryptography_init) == ISTLE_OK)) &&
                 istle_global_define(context, "standard-output",
@@ -761,6 +767,31 @@ static void run_program(const struct string *source) {
     istle_free(machine);
     istle_free(transcript.bytes);
     transcript = (struct transcript){0};
+}
+
+/*
+ * A changed program in a context of its own (ADR-056) gives a value or an error, never a fault, and
+ * always ends, whatever it does.
+ */
+static void run_isolated(void) {
+    static const char call[] =
+        "(evaluate-isolated program (table :steps 5000 :memory memory :values (table :a [1 :b])))";
+    istle_context *context = create_context(below(2) == 0, false);
+    struct string *program = make_program();
+    istle_value result;
+    require(
+        istle_global_define(context, "program",
+                            istle_buffer(context, program->bytes, program->length)) == ISTLE_OK &&
+            istle_global_define(context, "memory",
+                                istle_integer(context, (int64_t)below(4000000) + 1)) == ISTLE_OK,
+        "cannot define the program");
+    if (istle_evaluate(context, "isolated", call, sizeof call - 1, &result) != ISTLE_OK) {
+        fprintf(stderr, "fuzz: %s\n%.*s\n", istle_fault_message(context), (int)program->length,
+                program->bytes);
+        require(false, "isolated code made its caller fault");
+    }
+    core_release_object(program_context, program);
+    istle_context_destroy(context);
 }
 
 /* --- Calls that share values --- */
@@ -1829,6 +1860,7 @@ static void run_seed(uint64_t seed, bool verbose) {
             core_release_object(program_context, run_value());
             run_json();
             run_binary();
+            run_isolated();
         }
         run_cryptography();
         run_http();

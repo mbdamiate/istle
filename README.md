@@ -76,6 +76,12 @@ What comes after the file goes to the program, in the vector `program-arguments`
 ./build/istle show.ist README.md
 ```
 
+Options before the file limit what a program spends: `--memory` in bytes, `--steps` in calls and turns of loops, and `--time` in milliseconds:
+
+```sh
+./build/istle --memory 64M --time 5000 show.ist README.md
+```
+
 A program can be split into files. A module exports some of its names and keeps the others to itself, and `use` brings in those listed, with a path relative to the file that uses it:
 
 ```lisp

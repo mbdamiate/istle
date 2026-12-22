@@ -1,0 +1,3 @@
+memory 1
+command-line/limits.ist:5:35: the limit of memory was reached
+exit status 1

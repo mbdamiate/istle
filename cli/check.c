@@ -400,12 +400,62 @@ static istle_value names_vector(istle_context *context, const struct kept_names 
     return result;
 }
 
+/* The texts that take the place of files, in a table by their paths, of the context that asks. */
+struct texts {
+    istle_context *context;
+    istle_value table;
+};
+
+/* The bytes of a string or a buffer. Gives false for any other value. */
+static bool get_text(istle_context *context, istle_value value, const char **bytes,
+                     size_t *length) {
+    istle_type type = istle_type_of(value);
+    return (type == ISTLE_STRING && istle_get_string(context, value, bytes, length) == ISTLE_OK) ||
+           (type == ISTLE_BUFFER && istle_get_buffer(context, value, bytes, length) == ISTLE_OK);
+}
+
+/* Reads a module from the texts, or else from its file. */
+static istle_status read_from_texts(istle_context *context, const char *path, void *data,
+                                    istle_value *source) {
+    const struct texts *texts = data;
+    istle_value key;
+    istle_value text;
+    const char *bytes;
+    size_t length;
+    if (istle_string(texts->context, path, strlen(path), &key) != ISTLE_OK ||
+        istle_table_get(texts->context, texts->table, key, &text) != ISTLE_OK ||
+        !get_text(texts->context, text, &bytes, &length)) {
+        return cli_read_module(context, path, NULL, source);
+    }
+    *source = istle_buffer(context, bytes, length);
+    return ISTLE_OK;
+}
+
+/* Whether a value is a table with strings as keys and texts as values. */
+static bool holds_texts(istle_context *context, istle_value value) {
+    size_t count;
+    istle_value *pairs;
+    if (istle_type_of(value) != ISTLE_TABLE ||
+        istle_get_pairs(context, value, &count, &pairs) != ISTLE_OK) {
+        return false;
+    }
+    bool valid = true;
+    for (size_t i = 0; i < count && valid; i++) {
+        istle_type type = istle_type_of(pairs[2 * i + 1]);
+        valid = istle_type_of(pairs[2 * i]) == ISTLE_STRING &&
+                (type == ISTLE_STRING || type == ISTLE_BUFFER);
+    }
+    istle_free(pairs);
+    return valid;
+}
+
 /*
  * Gives the names of a source as istle check would check a file with its name, in a context of its
- * own. Gives false, with the message, when the context cannot be made.
+ * own. The texts may be NULL. Gives false, with the message, when the context cannot be made.
  */
 static bool names_in_own_context(const char *name, const char *source, size_t length,
-                                 struct kept_names *names, char **fault_message) {
+                                 struct texts *texts, struct kept_names *names,
+                                 char **fault_message) {
     istle_status status;
     istle_context *context =
         cli_create_context(cli_has_test_names(name) ? cli_tests_init : program_init, &status);
@@ -418,14 +468,18 @@ static bool names_in_own_context(const char *name, const char *source, size_t le
         istle_context_destroy(context);
         return false;
     }
+    if (texts != NULL) {
+        istle_set_module_reader(context, read_from_texts, texts);
+    }
     istle_check_names(context, name, source, length, NULL, keep_name, names);
     istle_context_destroy(context);
     return true;
 }
 
 /*
- * (names-in-source name source): the definitions and the uses of names that the check of the source
- * finds, as a table, and whether the source can be read.
+ * (names-in-source name source texts): the definitions and the uses of names that the check of the
+ * source finds, as a table, and whether the source can be read. The texts, which may be left out,
+ * take the place of the files of the modules at their paths (ADR-067).
  */
 static istle_status names_in_source(istle_context *context, size_t count,
                                     const istle_value *arguments, istle_value *result) {
@@ -433,24 +487,26 @@ static istle_status names_in_source(istle_context *context, size_t count,
     size_t name_length;
     const char *source;
     size_t length;
-    if (count != 2 || istle_type_of(arguments[0]) != ISTLE_STRING ||
+    if (count < 2 || count > 3 || istle_type_of(arguments[0]) != ISTLE_STRING ||
         istle_get_string(context, arguments[0], &name_bytes, &name_length) != ISTLE_OK ||
         memchr(name_bytes, '\0', name_length) != NULL) {
         return istle_fault(context, "names-in-source: expected a name and a source");
     }
-    istle_type type = istle_type_of(arguments[1]);
-    if ((type != ISTLE_STRING ||
-         istle_get_string(context, arguments[1], &source, &length) != ISTLE_OK) &&
-        (type != ISTLE_BUFFER ||
-         istle_get_buffer(context, arguments[1], &source, &length) != ISTLE_OK)) {
+    if (!get_text(context, arguments[1], &source, &length)) {
         return istle_fault(context, "names-in-source: the source must be a string or a buffer");
     }
+    if (count == 3 && !holds_texts(context, arguments[2])) {
+        return istle_fault(context, "names-in-source: the texts must be a table with strings or "
+                                    "buffers by their paths");
+    }
+    struct texts texts = {context, count == 3 ? arguments[2] : istle_nil(context)};
     char *name = istle_allocate(name_length + 1);
     memcpy(name, name_bytes, name_length);
     name[name_length] = '\0';
     struct kept_names names = {NULL, 0, 0};
     char *fault_message;
-    bool checked = names_in_own_context(name, source, length, &names, &fault_message);
+    bool checked = names_in_own_context(name, source, length, count == 3 ? &texts : NULL, &names,
+                                        &fault_message);
     istle_free(name);
     if (!checked) {
         istle_status status = istle_fault(
@@ -469,6 +525,45 @@ static istle_status names_in_source(istle_context *context, size_t count,
     return ISTLE_OK;
 }
 
+/*
+ * (source-files directory): the paths of the files that end in .ist in a directory and in those
+ * inside it, as a vector, or an error when the directory cannot be read. Directories inside it that
+ * cannot be read are left out, and so are paths that are not UTF-8.
+ */
+static istle_status source_files(istle_context *context, size_t count, const istle_value *arguments,
+                                 istle_value *result) {
+    const char *bytes;
+    size_t length;
+    if (count != 1 || istle_type_of(arguments[0]) != ISTLE_STRING ||
+        istle_get_string(context, arguments[0], &bytes, &length) != ISTLE_OK ||
+        memchr(bytes, '\0', length) != NULL) {
+        return istle_fault(context, "source-files: expected the path of a directory");
+    }
+    struct cli_found_files files = cli_find_sources(bytes);
+    istle_status status = ISTLE_OK;
+    /* A directory that cannot be read has nothing in it, so its problem is the only item. */
+    if (files.count == 1 && files.items[0].problem != NULL &&
+        strcmp(files.items[0].path, bytes) == 0) {
+        istle_value pair[2] = {keyword_value(context, "path"), arguments[0]};
+        status = istle_error(context, "read-failed", files.items[0].problem,
+                             istle_table(context, 1, pair), result);
+    } else {
+        istle_value *values = istle_allocate((files.count + 1) * sizeof *values);
+        size_t kept = 0;
+        for (size_t i = 0; i < files.count; i++) {
+            const char *path = files.items[i].path;
+            if (files.items[i].problem == NULL &&
+                istle_string(context, path, strlen(path), &values[kept]) == ISTLE_OK) {
+                kept++;
+            }
+        }
+        *result = istle_vector(context, kept, values);
+        istle_free(values);
+    }
+    cli_free_files(&files);
+    return status;
+}
+
 istle_status cli_check_source_init(istle_context *context) {
     static const struct {
         const char *name;
@@ -476,8 +571,12 @@ istle_status cli_check_source_init(istle_context *context) {
         const char *documentation;
     } functions[] = {
         {"names-in-source", names_in_source,
-         "`(names-in-source name source)`: a table with the `:definitions` and the `:uses` of "
-         "names in a source, without running it, and whether it is `:readable`."},
+         "`(names-in-source name source texts)`: a table with the `:definitions` and the `:uses` "
+         "of names in a source, without running it, and whether it is `:readable`. The texts, a "
+         "table by path that may be left out, take the place of the files of modules."},
+        {"source-files", source_files,
+         "`(source-files directory)`: a vector with the paths of the files that end in `.ist` in a "
+         "directory and in those inside it."},
         {"check-source", check_source,
          "`(check-source name source)`: what `istle check` finds in a source, as a vector of "
          "tables, without running it."},

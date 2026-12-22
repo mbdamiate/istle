@@ -399,7 +399,7 @@ static void run_file(const char *path, const struct cli_test_options *options,
 
 int cli_run_tests(const struct cli_test_options *options, size_t count, char **paths) {
     struct totals totals = {0, 0, 0};
-    struct cli_test_files files = cli_find_tests(count, paths);
+    struct cli_found_files files = cli_find_tests(count, paths);
     for (size_t i = 0; i < files.count; i++) {
         if (files.items[i].problem != NULL) {
             show_failure(files.items[i].path, NULL, files.items[i].problem);
@@ -408,7 +408,7 @@ int cli_run_tests(const struct cli_test_options *options, size_t count, char **p
             run_file(files.items[i].path, options, &totals);
         }
     }
-    cli_free_tests(&files);
+    cli_free_files(&files);
     if (totals.tests == 0 && totals.not_chosen > 0) {
         show_failure("--name", NULL, "no test has a name with this text");
         totals.failures++;

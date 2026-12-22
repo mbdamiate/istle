@@ -10,6 +10,9 @@ enum { EXIT_USAGE = 2 };
 /* Returns the whole file, or NULL with errno set. The caller frees it with free. */
 char *cli_read_file(const char *path, size_t *length);
 
+/* Reads the file of a module that use asks for (ADR-027). */
+istle_module_reader cli_read_module;
+
 /*
  * Creates a context with the bundled plugins, then one more. If a plugin faults, *status says so
  * and the context holds the message. Returns NULL when the system gives no random bytes, after
@@ -29,21 +32,24 @@ istle_status cli_tests_init(istle_context *context);
 /* Whether a file has the names of tests when it is checked: *-test.ist and test-*.ist (ADR-063). */
 bool cli_has_test_names(const char *path);
 
-/* A file for istle test to run, or what is wrong with a directory where it looked for them. */
-struct cli_test_file {
+/* A file found, or what is wrong with a directory where files were looked for. */
+struct cli_found_file {
     char *path;
     char *problem; /* or NULL */
 };
 
-struct cli_test_files {
-    struct cli_test_file *items;
+struct cli_found_files {
+    struct cli_found_file *items;
     size_t count;
 };
 
 /* The files among these paths, and those that end in -test.ist in the directories among them. */
-struct cli_test_files cli_find_tests(size_t count, char **paths);
+struct cli_found_files cli_find_tests(size_t count, char **paths);
 
-void cli_free_tests(struct cli_test_files *files);
+/* The files that end in .ist in a directory and in those inside it, found in the same way. */
+struct cli_found_files cli_find_sources(const char *path);
+
+void cli_free_files(struct cli_found_files *files);
 
 /* The two texts together, in new memory of istle_allocate. */
 char *cli_join(const char *before, const char *after);
@@ -60,7 +66,7 @@ struct cli_test_options {
  */
 int cli_run_tests(const struct cli_test_options *options, size_t count, char **paths);
 
-/* Registers check-source, lint-source and names-in-source, which look at a source from Istle. */
+/* Registers check-source, lint-source, names-in-source and source-files, for tools in Istle. */
 istle_status cli_check_source_init(istle_context *context);
 
 /* istle check: checks these files without running them (ADR-047), and returns the exit status. */

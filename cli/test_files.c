@@ -9,7 +9,9 @@
 #include <string.h>
 #include <sys/stat.h>
 
-/* The files that istle test runs: those it was given, and those of tests in directories (ADR-063).
+/*
+ * The files that istle test runs: those it was given, and those of tests in directories (ADR-063).
+ * source-files finds all the files of Istle in the same way (ADR-067).
  */
 
 static bool ends_with(const char *text, const char *ending) {
@@ -19,6 +21,8 @@ static bool ends_with(const char *text, const char *ending) {
 }
 
 static bool is_test_file(const char *path) { return ends_with(path, "-test.ist"); }
+
+static bool is_source_file(const char *path) { return ends_with(path, ".ist"); }
 
 bool cli_has_test_names(const char *path) {
     const char *slash = strrchr(path, '/');
@@ -34,9 +38,9 @@ char *cli_join(const char *before, const char *after) {
 }
 
 /* Takes both strings. */
-static void add(struct cli_test_files *files, char *path, char *problem) {
+static void add(struct cli_found_files *files, char *path, char *problem) {
     files->items = istle_reallocate(files->items, (files->count + 1) * sizeof *files->items);
-    files->items[files->count++] = (struct cli_test_file){path, problem};
+    files->items[files->count++] = (struct cli_found_file){path, problem};
 }
 
 static int compare_names(const void *a, const void *b) {
@@ -64,8 +68,12 @@ static bool read_names(const char *path, char ***names, size_t *count) {
     return error == 0;
 }
 
-/* Adds the files of tests in a directory and in those inside it, in the order of their names. */
-static void add_directory(struct cli_test_files *files, const char *path) {
+/*
+ * Adds the files that the function chooses in a directory and in those inside it, in the order of
+ * their names.
+ */
+static void add_directory(struct cli_found_files *files, const char *path,
+                          bool is_chosen(const char *path)) {
     char **names;
     size_t count;
     if (!read_names(path, &names, &count)) {
@@ -81,10 +89,9 @@ static void add_directory(struct cli_test_files *files, const char *path) {
         struct stat status;
         /* A link to a directory is not followed, as it could lead back to this one. */
         if (lstat(inside, &status) == 0 && S_ISDIR(status.st_mode)) {
-            add_directory(files, inside);
-        } else if (is_test_file(inside) &&
-                   (stat(inside, &status) != 0 || S_ISREG(status.st_mode))) {
-            add(files, inside, NULL); /* one that cannot be read fails when it runs */
+            add_directory(files, inside, is_chosen);
+        } else if (is_chosen(inside) && (stat(inside, &status) != 0 || S_ISREG(status.st_mode))) {
+            add(files, inside, NULL); /* whoever reads one finds out whether it can */
             continue;
         }
         istle_free(inside);
@@ -93,8 +100,8 @@ static void add_directory(struct cli_test_files *files, const char *path) {
     istle_free(names);
 }
 
-struct cli_test_files cli_find_tests(size_t count, char **paths) {
-    struct cli_test_files files = {NULL, 0};
+struct cli_found_files cli_find_tests(size_t count, char **paths) {
+    struct cli_found_files files = {NULL, 0};
     for (size_t i = 0; i < count; i++) {
         struct stat status;
         if (stat(paths[i], &status) != 0 || !S_ISDIR(status.st_mode)) {
@@ -102,7 +109,7 @@ struct cli_test_files cli_find_tests(size_t count, char **paths) {
             continue;
         }
         size_t before = files.count;
-        add_directory(&files, paths[i]);
+        add_directory(&files, paths[i], is_test_file);
         if (files.count == before) {
             add(&files, cli_join(paths[i], ""),
                 cli_join("the directory has no files that end in -test.ist", ""));
@@ -111,7 +118,13 @@ struct cli_test_files cli_find_tests(size_t count, char **paths) {
     return files;
 }
 
-void cli_free_tests(struct cli_test_files *files) {
+struct cli_found_files cli_find_sources(const char *path) {
+    struct cli_found_files files = {NULL, 0};
+    add_directory(&files, path, is_source_file);
+    return files;
+}
+
+void cli_free_files(struct cli_found_files *files) {
     for (size_t i = 0; i < files->count; i++) {
         istle_free(files->items[i].path);
         istle_free(files->items[i].problem);

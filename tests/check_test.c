@@ -368,6 +368,7 @@ static void test_names_of_globals(void) {
                 "value n main.ist:3:9\n"
                 "use a main.ist:1:31 -> a:1:25\n"
                 "use b main.ist:1:33 -> b:1:27\n"
+                "use m main.ist:4:10 -> m:2:9\n"
                 "use pair main.ist:4:2 -> pair:1:9\n"
                 "use n main.ist:4:7 -> n:3:9"));
     /* The built-ins come first, in the order of their names, with their parameters. */
@@ -433,12 +434,96 @@ static void test_names_of_patterns_and_macros(void) {
                 "parameter name main.ist:1:28 to 1:61\n"
                 "value one main.ist:2:1\n"
                 "use name main.ist:1:61 -> name:1:28\n"
+                "use define-one main.ist:2:2 -> define-one:1:9\n"
                 "use print main.ist:3:2 -> none\n"
                 "use one main.ist:3:8 -> one:2:1"));
     /* What a macro is given in a list keeps its places. */
     CHECK(names("(let (x 1) (when true (print x)))", "local x main.ist:1:7 to 1:30\n"
+                                                     "use when main.ist:1:13 -> none\n"
                                                      "use print main.ist:1:24 -> none\n"
                                                      "use x main.ist:1:30 -> x:1:7"));
+}
+
+static void test_places_in_patterns(void) {
+    /* A name that is a whole pattern, one after rest, and those that a where uses twice. */
+    CHECK(names("(match 1 other other)", "local other main.ist:1:10 to 1:16\n"
+                                         "use other main.ist:1:16 -> other:1:10"));
+    CHECK(names("(let ([a (rest b)] [1 2]) b)", "local a main.ist:1:8 to 1:27\n"
+                                                "local b main.ist:1:16 to 1:27\n"
+                                                "use b main.ist:1:27 -> b:1:16"));
+    CHECK(names("(match 1 (where n (< n 3)) n)", "local n main.ist:1:17 to 1:24\n"
+                                                 "local n main.ist:1:17 to 1:28\n"
+                                                 "use < main.ist:1:20 -> none\n"
+                                                 "use n main.ist:1:22 -> n:1:17\n"
+                                                 "use n main.ist:1:28 -> n:1:17"));
+}
+
+static void test_names_through_macros(void) {
+    /* The name of the macro, and names alone among its operands, also one written twice. */
+    CHECK(names("(define both (macro (a b) (template (if (unquote a) (unquote b) nil))))\n"
+                "(let (x 1) (both x x))",
+                "macro both main.ist:1:9 (a b)\n"
+                "parameter a main.ist:1:22 to 1:62\n"
+                "parameter b main.ist:1:24 to 1:62\n"
+                "local x main.ist:2:7 to 2:20\n"
+                "use a main.ist:1:50 -> a:1:22\n"
+                "use b main.ist:1:62 -> b:1:24\n"
+                "use both main.ist:2:13 -> both:1:9\n"
+                "use x main.ist:2:18 -> x:2:7\n"
+                "use x main.ist:2:20 -> x:2:7"));
+    /* Names that a macro takes out of a list, or that it binds. */
+    CHECK(names("(define with (macro (binding body)\n"
+                "  (template (let ((unquote (first binding)) (unquote (get binding 1)))\n"
+                "    (unquote body)))))\n"
+                "(define y 1)\n(with (x y) x)",
+                "macro with main.ist:1:9 (binding body)\n"
+                "parameter binding main.ist:1:22 to 3:14\n"
+                "parameter body main.ist:1:30 to 3:14\n"
+                "value y main.ist:4:9\n"
+                "local x main.ist:5:13 to 5:13\n"
+                "use first main.ist:2:29 -> none\n"
+                "use binding main.ist:2:35 -> binding:1:22\n"
+                "use get main.ist:2:55 -> none\n"
+                "use binding main.ist:2:59 -> binding:1:22\n"
+                "use body main.ist:3:14 -> body:1:30\n"
+                "use with main.ist:5:2 -> with:1:9\n"
+                "use y main.ist:5:10 -> y:4:9"));
+    /* The parameters of a function, and a macro that uses another one. */
+    CHECK(names("(define taking (macro (name body) (template (function ((unquote name)) (unquote "
+                "body)))))\n"
+                "(define outer (macro (name body) (template (taking (unquote name) (unquote "
+                "body)))))\n(outer x x)",
+                "macro taking main.ist:1:9 (name body)\n"
+                "parameter name main.ist:1:24 to 1:81\n"
+                "parameter body main.ist:1:29 to 1:81\n"
+                "macro outer main.ist:2:9 (name body)\n"
+                "parameter name main.ist:2:23 to 2:76\n"
+                "parameter body main.ist:2:28 to 2:76\n"
+                "parameter x main.ist:3:10 to 3:10\n"
+                "use name main.ist:1:65 -> name:1:24\n"
+                "use body main.ist:1:81 -> body:1:29\n"
+                "use name main.ist:2:61 -> name:2:23\n"
+                "use body main.ist:2:76 -> body:2:28\n"
+                "use outer main.ist:3:2 -> outer:2:9\n"
+                "use x main.ist:3:8 -> x:3:10"));
+    /* A name of the macro itself has no place, even next to one that the source writes. */
+    CHECK(names("(define z 1)\n(define add-z (macro (a) (template (+ z (unquote a)))))\n"
+                "(define q 2)\n(add-z q)",
+                "value z main.ist:1:9\n"
+                "macro add-z main.ist:2:9 (a)\n"
+                "parameter a main.ist:2:23 to 2:50\n"
+                "value q main.ist:3:9\n"
+                "use a main.ist:2:50 -> a:2:23\n"
+                "use add-z main.ist:4:2 -> add-z:2:9\n"
+                "use q main.ist:4:8 -> q:3:9"));
+    /* One that the macro only quotes is not a use. */
+    CHECK(names("(define z 1)\n(define name-of (macro (a) (template (quote (unquote a)))))\n"
+                "(name-of z)",
+                "value z main.ist:1:9\n"
+                "macro name-of main.ist:2:9 (a)\n"
+                "parameter a main.ist:2:25 to 2:54\n"
+                "use a main.ist:2:54 -> a:2:25\n"
+                "use name-of main.ist:3:2 -> name-of:2:9"));
 }
 
 static void test_names_of_modules(void) {
@@ -594,6 +679,8 @@ int main(void) {
     RUN(test_names_of_globals);
     RUN(test_names_of_locals);
     RUN(test_names_of_patterns_and_macros);
+    RUN(test_places_in_patterns);
+    RUN(test_names_through_macros);
     RUN(test_names_of_modules);
     RUN(test_names_of_unreadable_source);
     RUN(test_global_names);

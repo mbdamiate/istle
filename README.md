@@ -17,7 +17,7 @@ You need a C11 compiler, GNU Make, OpenSSL 3.0 or later (`apt install libssl-dev
 | `make stress` | Runs large loads, with the same sanitizers. |
 | `make fuzz` | Runs random code for a minute, with the same sanitizers. |
 | `make coverage` | Shows how much of the code the tests reach. Needs clang. |
-| `make format-check` | Checks formatting with clang-format. |
+| `make format-check` | Checks formatting, with clang-format and `istle format`. |
 | `make format` | Applies the formatting. |
 
 If clang-format is not found, pass it explicitly: `make format-check CLANG_FORMAT=/path/to/clang-format`. `make` finds OpenSSL with `pkg-config` or Homebrew; elsewhere, give both `OPENSSL_CFLAGS` and `OPENSSL_LIBS`.

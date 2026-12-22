@@ -1,6 +1,6 @@
 # Status
 
-**Current phase:** none in progress. P47 Nested data and tables is done.
+**Current phase:** none in progress. P48 Formatter is done.
 
 **Next step:** choose the next phase with the user, from *Istle Ideas*, and draft it in *Istle Roadmap*. No phase is drafted yet.
 

@@ -1,6 +1,6 @@
 # Istle Language Server
 
-A server of the Language Server Protocol for `.ist` files, written in Istle. Editors that speak the protocol show, as code is written, what `istle check` would find: names that are not defined, malformed forms, calls with a wrong count of arguments and the rest that *Istle Reference* lists under Checking. They also go to where a name is defined, show what a name is when the pointer rests on it, and complete names. ADR-048, ADR-049 and ADR-050 in *Istle ADRs* explain its choices.
+A server of the Language Server Protocol for `.ist` files, written in Istle. Editors that speak the protocol show, as code is written, what `istle check` would find: names that are not defined, malformed forms, calls with a wrong count of arguments and the rest that *Istle Reference* lists under Checking. They also go to where a name is defined, show what a name is when the pointer rests on it, complete names, and format code. ADR-048, ADR-049, ADR-050 and ADR-053 in *Istle ADRs* explain its choices.
 
 ## Running it
 
@@ -56,7 +56,8 @@ Any editor with a client of the protocol can start the same command for files th
 - The document is checked with the path of its `file:` URI as its name, so `use` finds modules next to the file on the disk, as they are saved there. A document whose name ends in `-test.ist` has `test` and `test-fault`.
 - Positions count UTF-16 units, or code points when the editor offers them.
 - The macros of the document run at each check, as under `istle check`.
-- It does not format code, find the references of a name or rename it; *More from the language server* in *Istle Ideas* holds those.
+- It formats a whole document as `istle format` does (*Istle Reference*), when the editor asks. The settings of the editor for indentation are not used, and a document that cannot be read stays as it is.
+- It does not find the references of a name or rename it; *More from the language server* in *Istle Ideas* holds those.
 
 ## Names
 

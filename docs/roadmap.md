@@ -58,6 +58,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P45 Documentation in code | P44, ADR-050 | **Done (2026-12-21)** |
 | P46 A better REPL | P45, ADR-051 | **Done (2026-12-21)** |
 | P47 Nested data and tables | P46, ADR-052 | **Done (2026-12-21)** |
+| P48 Formatter | P47, ADR-053 | **Done (2026-12-21)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -980,6 +981,29 @@ The machine is the same code, byte for byte. In eighteen rounds that alternated 
 - No program in `make bench` is slower.
 
 No program is slower: in nine rounds that alternated the versions, and fifteen for `event-store.ist`, every median is within 4% of the one before, and none above it. With `get-in` where it reads each event, `event-store.ist` first took 0.66 s where it took 0.64 s, so it keeps plain `get` there. From 20,000 to 200,000 elements, the time of each function grows about ten times, and `sort-by` takes 1.17 s where `sort` takes 1.03 s. The language server keeps its `value-at`, which accepts anything on the way, since clients can send it.
+
+## P48 Formatter
+
+**Goal:** one layout for all code in Istle, which a command writes and checks (ADR-053).
+
+**Scope:**
+
+- `istle format`, which rewrites files, and `istle format --check`, which only shows those that would change.
+- `format-source`, which gives the layout of a source to a program, and formatting of a whole document in the language server.
+- All the code in Istle of the project in the layout, which `make format-check` checks.
+- *Istle Reference* and *Istle Language Server* describe it.
+- `core/` and `include/istle.h` do not change, and the ABI stays at 3.
+- Left out: breaking long lines, formatting only a part of a document, options, and the examples in documents (*More from the formatter* in *Istle Ideas*).
+
+**Done when:**
+
+- The layout of a layout is the same, and a program says the same before and after it, for all the code of the project and the random programs of the fuzzer.
+- The fuzzer finds no program that the reader accepts and the layout refuses, nor one that the layout makes readable.
+- Comments, strings of many lines, text beyond ASCII and each problem have tests, and a file with a problem does not change.
+- The language server gives one edit for a document, none when nothing changes, and `nil` when it cannot be read.
+- `make stress`, `make fuzz`, `make tidy` and `make format-check` pass.
+
+Eighteen of the 125 files changed, in about 130 of their 5,900 lines of code. Their tokens are the same as before.
 
 ## Draft phases
 

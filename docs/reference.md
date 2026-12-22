@@ -1337,11 +1337,54 @@ greet.ist:4:8: undefined name: later
 - A call at the top level is checked against the function that the name holds then. A call inside a function is checked only when the name has one definition: a single `define`, or a function of a plugin that the program never defines again. Functions in C check their own arguments when they run.
 - Nothing runs but the `define` of a macro, of a `function` and of a fixed value, alone or in a `do`, so that macros can expand. The macros of the program run as they would. A macro that needs a value that only running gives, such as that of `(define factor (+ 1 2))`, leaves its form *not checked*, which shows and is not a problem.
 - The problems show in the order of their places, and those of a module once, with its own place. A file with an `export` is checked as a module.
-- A file whose name ends in `-test.ist` has `test` and `test-fault`, as under `istle test`, and every file has `exit`, `check-source`, `names-in-source` and `program-arguments`.
+- A file whose name ends in `-test.ist` has `test` and `test-fault`, as under `istle test`, and every file has `exit`, `check-source`, `names-in-source`, `format-source` and `program-arguments`.
 - A value of a wrong type, and everything else that depends on what running computes, still faults only when it runs. A name used in a branch that never runs is a problem all the same.
 - The exit status is 0 without problems, 1 when there are any, including a file that cannot be read, and 2 for a wrong command line. A program in a file named `check` runs as `./check`.
 - `check-source` does the same from a program, `names-in-source` gives the definitions and the uses of names that the check finds, and *Istle Language Server* shows both in editors.
 - ADR-047 in *Istle ADRs* explains the rest.
+
+## Formatting
+
+`istle format file.ist ...` writes files in the one layout of Istle code. It changes the space between forms, and nothing else: which forms start a line, the text of comments and that of strings stay as they were written. Given `greet.ist`:
+
+```text
+(define greet
+    (function (name)   ; who to greet
+  (print "hello,"
+   name)
+  ))
+```
+
+```text
+(define greet
+  (function (name) ; who to greet
+    (print "hello,"
+           name)))
+```
+
+- After `define`, `function`, `macro`, `let`, `loop`, `if`, `match`, `when`, `unless`, `use`, `export`, `test`, `test-fault` and names that start with `with-`, a form that starts a line goes two columns inside the list.
+- In other calls it goes under the first argument, or two columns inside the list when that one starts a line too.
+- In vectors, parameters, the names of `let` and `loop`, and lists that start with a number, a string, a keyword or a vector, it goes under the first element.
+- There is one space between forms on a line, no space after an opening parenthesis or before a closing one, and at most one empty line in a row. A closing parenthesis starts a line only after a comment.
+- Long lines stay long. There are no options.
+- It shows the path of each file that it changed. `istle format --check file.ist ...` changes none, and shows those that are not in the layout.
+- A file whose lists, vectors or strings are not closed, or that cannot be read for another reason of the kind, stays as it is, and its problem shows with its place. The next files are still formatted.
+- The exit status is 0 when all went well, 1 for a file with a problem or, with `--check`, one that would change, and 2 for a wrong command line. A program in a file named `format` runs as `./format`.
+- ADR-053 in *Istle ADRs* explains the rest.
+
+`(format-source source)` gives the layout of a source, a string or a buffer, as a string. It gives an error of the kind `:invalid-source`, with the `:line` and the `:column` in its context, when the source cannot be laid out:
+
+```lisp
+(print (format-source "(define area (function (width height)\n(* width height)))"))
+(print (get (error-data (format-source "(print 1")) :message))
+```
+
+```output
+(define area (function (width height)
+               (* width height)))
+
+list is never closed
+```
 
 ## Plugin functions and values
 

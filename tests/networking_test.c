@@ -392,19 +392,27 @@ static void test_close_writing(void) {
     istle_context_destroy(context);
 }
 
-/* What a cancelled fiber held is released, even a lookup that goes on in its thread (ADR-035). */
+/*
+ * What a cancelled fiber held is released, even a lookup that goes on in its thread (ADR-035). A
+ * lookup can end before connect first waits for it, and Linux then connects at once, which leaves
+ * nothing to cancel. So several start: each is cancelled or connected, and not all can be so fast.
+ */
 static void test_cancel(void) {
     CHECK(settle());
     istle_context *context = start();
     int used = next_descriptor();
     CHECK(gives(context,
                 "(define reader (start (function () (read (connect \"127.0.0.1\" port)))))"
-                "(define looker (start (function () (connect \"localhost\" port))))"
+                "(define lookers (map (function (n)"
+                "  (start (function () (connect \"localhost\" port)))) [1 2 3 4 5 6 7 8]))"
                 "(define acceptor (start (function () (accept (listen \"127.0.0.1\" 0)))))"
-                "(pause) (pause)"
-                "[(cancel looker) (cancel acceptor) (kind-of (wait reader 20)) (cancel reader)"
-                " (kind-of (wait reader)) (kind-of (wait looker)) (kind-of (wait acceptor))]",
-                "[nil nil :timed-out nil :cancelled :cancelled :cancelled]"));
+                "(pause)"
+                "(each cancel lookers)"
+                "(define cancelled (filter (function (looker) (let (outcome (wait looker))"
+                "  (or (= (kind-of outcome) :cancelled) (do (close outcome) false)))) lookers))"
+                "[(cancel acceptor) (kind-of (wait reader 20)) (cancel reader)"
+                " (kind-of (wait reader)) (> (length cancelled) 0) (kind-of (wait acceptor))]",
+                "[nil :timed-out nil :cancelled true :cancelled]"));
     CHECK(next_descriptor() == used);
     istle_context_destroy(context);
     CHECK(settle());

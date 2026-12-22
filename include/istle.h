@@ -160,6 +160,7 @@ typedef struct {
     const char *parameters; /* of a function or a macro written in Istle, as text; or NULL */
     size_t definition; /* of a use: the definition, counted from 1 in the order reported; or 0 */
     bool exported;     /* of a global of a module: whether the module exports it */
+    const char *documentation; /* of a global or a special form (ADR-050); or NULL */
 } istle_name;
 
 /* Receives each name that istle_check_names reports. */
@@ -239,6 +240,13 @@ istle_status istle_global_define(istle_context *context, const char *name, istle
 
 /* Faults if the name has no value. */
 istle_status istle_global_get(istle_context *context, const char *name, istle_value *result);
+
+/*
+ * Says what a global name is for, as the text of a define does (ADR-050), until the name gets
+ * another value. The text is Markdown, and is copied. Faults if the name has no value, or if the
+ * text is not valid UTF-8.
+ */
+istle_status istle_documentation_set(istle_context *context, const char *name, const char *text);
 
 /* --- Values --- */
 

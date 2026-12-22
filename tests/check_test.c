@@ -76,6 +76,30 @@ static void test_clean(void) {
                  ""));
 }
 
+/* ADR-050 */
+static void test_documentation(void) {
+    CHECK(checks("(define f \"Adds.\" (function (x) (+ x 1))) (f 2) (documentation f)", ""));
+    /* The value is known, and so are the arguments of the function. */
+    CHECK(checks("(define f \"Adds.\" (function (x) (+ x 1)))\n(f 1 2)",
+                 "P main.ist:2:1: f: expected 1 argument, got 2"));
+    CHECK(checks("(define m \"Code.\" (macro (x) x)) (m 1) (documentation m)", ""));
+    CHECK(checks("(define x 1 2)",
+                 "P main.ist:1:1: define: the documentation must be a string, not an integer"));
+    CHECK(checks("(documentation if) (documentation map) (documentation print)", ""));
+    CHECK(
+        checks("(documentation later)\n(define later 1)", "P main.ist:1:1: undefined name: later"));
+    CHECK(checks("(define f (function () (documentation later)))\n(define later (f))", ""));
+    CHECK(checks("(define f (function () (documentation missing)))",
+                 "P main.ist:1:24: undefined name: missing"));
+    CHECK(checks("(let (x 1) (documentation x))",
+                 "P main.ist:1:12: documentation: x is a local name, which has none"));
+    /* A name whose value only running gives is defined all the same. */
+    CHECK(checks("(define x \"Text.\" (+ 1 2)) (documentation x)", ""));
+    CHECK(checks("(define x \"Text.\" (+ 1 2))\n(define m (macro () (documentation x)))\n(m)",
+                 "N main.ist:3:1: not checked: a macro needs the value of x, which only running "
+                 "gives"));
+}
+
 static void test_reading(void) {
     CHECK(checks("(define f (function (x) x)", "P main.ist:1:1: list is never closed"));
     CHECK(checks("(print 1) )", "P main.ist:1:11: unexpected )"));
@@ -258,9 +282,9 @@ static void collect_name(istle_context *context, const istle_name *name, void *d
         built_ins_first = built_ins_first && kept_count == 0;
         built_in_count++;
         if (strcmp(name->name, "map") == 0) {
-            print_built_in_found = name->parameters != NULL &&
-                                   strcmp(name->parameters, "(fn sequence)") == 0 &&
-                                   name->source == NULL && name->line == 0;
+            print_built_in_found =
+                name->parameters != NULL && strcmp(name->parameters, "(fn sequence)") == 0 &&
+                name->documentation != NULL && name->source == NULL && name->line == 0;
         }
         return;
     }
@@ -276,6 +300,9 @@ static void collect_name(istle_context *context, const istle_name *name, void *d
     }
     if (name->parameters != NULL) {
         written += snprintf(line + written, room - (size_t)written, " %s", name->parameters);
+    }
+    if (name->documentation != NULL) {
+        written += snprintf(line + written, room - (size_t)written, " \"%s\"", name->documentation);
     }
     if (name->exported) {
         written += snprintf(line + written, room - (size_t)written, " exported");
@@ -457,6 +484,11 @@ static void test_names_of_unreadable_source(void) {
                       "P main.ist:1:1: list is never closed"));
     CHECK(number_count == 0);
     /* An empty source still has the built-ins. */
+    CHECK(names("(define f \"Adds.\n  One.\" (function (x) x))\n(documentation f)",
+                "function f main.ist:1:9 (x) \"Adds.\nOne.\"\n"
+                "parameter x main.ist:2:20 to 2:23\n"
+                "use x main.ist:2:23 -> x:2:20\n"
+                "use f main.ist:3:16 -> f:1:9"));
     CHECK(names("", ""));
     CHECK(number_count > 50);
     istle_context *context = istle_context_create(NULL);
@@ -473,6 +505,7 @@ static void test_names_of_unreadable_source(void) {
 
 int main(void) {
     RUN(test_clean);
+    RUN(test_documentation);
     RUN(test_reading);
     RUN(test_forms);
     RUN(test_names);

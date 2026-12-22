@@ -804,22 +804,59 @@ static istle_status file_details(istle_context *context, size_t count, const ist
 istle_init istle_files_init;
 
 istle_status istle_files_init(istle_context *context) {
-    if (istle_plugin_declare(context, "files", ISTLE_ABI_VERSION) != ISTLE_OK ||
-        istle_function_register(context, "open-file", open_file) != ISTLE_OK ||
-        istle_function_register(context, "delete-file", delete_file) != ISTLE_OK ||
-        istle_function_register(context, "file-exists?", file_exists) != ISTLE_OK ||
-        istle_function_register(context, "list-directory", list_directory) != ISTLE_OK ||
-        istle_function_register(context, "create-directory", create_directory) != ISTLE_OK ||
-        istle_function_register(context, "delete-directory", delete_directory) != ISTLE_OK ||
-        istle_function_register(context, "rename-file", rename_file) != ISTLE_OK ||
-        istle_function_register(context, "file-details", file_details) != ISTLE_OK ||
-        istle_function_register(context, "read-at", read_at) != ISTLE_OK ||
-        istle_function_register(context, "write-at", write_at) != ISTLE_OK ||
-        istle_function_register(context, "resize-file", resize_file) != ISTLE_OK ||
-        istle_function_register(context, "lock-file", lock_file) != ISTLE_OK ||
-        istle_function_register(context, "persist-file", persist_file) != ISTLE_OK ||
-        istle_function_register(context, "persist-directory", persist_directory) != ISTLE_OK) {
+    static const struct {
+        const char *name;
+        istle_function *function;
+        const char *documentation;
+    } functions[] = {
+        {"open-file", open_file,
+         "`(open-file path mode)`: opens a file as a stream. The mode is `:read`, the default, "
+         "`:write`, `:append`, `:create` or `:update`."},
+        {"delete-file", delete_file, "`(delete-file path)`: deletes a file, and gives `nil`."},
+        {"file-exists?", file_exists,
+         "`(file-exists? path)`: whether there is a file at the path."},
+        {"list-directory", list_directory,
+         "`(list-directory path)`: a vector with the names in a directory, sorted by their bytes."},
+        {"create-directory", create_directory,
+         "`(create-directory path)`: creates a directory, whose parent must exist, and gives "
+         "`nil`."},
+        {"delete-directory", delete_directory,
+         "`(delete-directory path)`: deletes an empty directory, and gives `nil`."},
+        {"rename-file", rename_file,
+         "`(rename-file from to)`: gives a file or a directory another path, replacing a file that "
+         "is there, and gives `nil`."},
+        {"file-details", file_details,
+         "`(file-details path)`: a table with the `:kind`, the `:size` in bytes and the time when "
+         "a file was last `:modified`."},
+        {"read-at", read_at,
+         "`(read-at file position count)`: a buffer with up to as many bytes as the count, from a "
+         "position on. Gives `nil` when there are none."},
+        {"write-at", write_at,
+         "`(write-at file position buffer)`: writes the whole buffer at a position, and gives "
+         "`nil`."},
+        {"resize-file", resize_file,
+         "`(resize-file file size)`: cuts a file to a size in bytes, or fills it with zeros up to "
+         "it, and gives `nil`."},
+        {"lock-file", lock_file,
+         "`(lock-file file)`: takes the lock of a file, which only one open file can have at a "
+         "time, and gives `nil`."},
+        {"persist-file", persist_file,
+         "`(persist-file file)`: pauses until everything written to the file is on the disk, and "
+         "gives `nil`."},
+        {"persist-directory", persist_directory,
+         "`(persist-directory path)`: pauses until the names in a directory are on the disk, and "
+         "gives `nil`."},
+    };
+    if (istle_plugin_declare(context, "files", ISTLE_ABI_VERSION) != ISTLE_OK) {
         return ISTLE_FAULT;
+    }
+    for (size_t i = 0; i < sizeof functions / sizeof functions[0]; i++) {
+        if (istle_function_register(context, functions[i].name, functions[i].function) !=
+                ISTLE_OK ||
+            istle_documentation_set(context, functions[i].name, functions[i].documentation) !=
+                ISTLE_OK) {
+            return ISTLE_FAULT;
+        }
     }
     return ISTLE_OK;
 }

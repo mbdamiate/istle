@@ -98,10 +98,23 @@ static istle_status exit_program(istle_context *context, size_t count, const ist
 istle_status cli_command_line_init(istle_context *context) {
     if (istle_plugin_declare(context, "command-line", ISTLE_ABI_VERSION) != ISTLE_OK ||
         istle_function_register(context, "exit", exit_program) != ISTLE_OK ||
+        istle_documentation_set(context, "exit",
+                                "`(exit status)`: ends the program at once with the status, an "
+                                "integer from 0 to 255.") != ISTLE_OK ||
         cli_check_source_init(context) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     return ISTLE_OK;
+}
+
+istle_status cli_arguments_define(istle_context *context, size_t count, const istle_value *values) {
+    if (istle_global_define(context, "program-arguments", istle_vector(context, count, values)) !=
+        ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    return istle_documentation_set(
+        context, "program-arguments",
+        "A vector of strings with what comes after the file on the command line.");
 }
 
 /* Defines program-arguments, a vector of strings. */
@@ -116,8 +129,7 @@ static istle_status define_arguments(istle_context *context, size_t count, char 
         }
     }
     if (status == ISTLE_OK) {
-        status =
-            istle_global_define(context, "program-arguments", istle_vector(context, count, values));
+        status = cli_arguments_define(context, count, values);
     }
     istle_free(values);
     return status;

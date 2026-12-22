@@ -31,7 +31,7 @@ static istle_status program_init(istle_context *context) {
     if (cli_command_line_init(context) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    return istle_global_define(context, "program-arguments", istle_vector(context, 0, NULL));
+    return cli_arguments_define(context, 0, NULL);
 }
 
 static bool is_test_file(const char *path) {
@@ -275,6 +275,7 @@ static void keep_name(istle_context *context, const istle_name *name, void *data
     copy.name = copy_or_null(name->name);
     copy.source = copy_or_null(name->source);
     copy.parameters = copy_or_null(name->parameters);
+    copy.documentation = copy_or_null(name->documentation);
     names->items[names->count++] = (struct kept_name){copy};
 }
 
@@ -283,6 +284,7 @@ static void free_names(struct kept_names *names) {
         istle_free((char *)names->items[i].name.name);
         istle_free((char *)names->items[i].name.source);
         istle_free((char *)names->items[i].name.parameters);
+        istle_free((char *)names->items[i].name.documentation);
     }
     istle_free(names->items);
 }
@@ -316,18 +318,19 @@ static const char *kind_name(istle_name_kind kind) {
 }
 
 static istle_value definition_value(istle_context *context, const istle_name *name) {
-    istle_value pairs[18] = {
-        keyword_value(context, "name"),       text_or_nil(context, name->name),
-        keyword_value(context, "kind"),       keyword_value(context, kind_name(name->kind)),
-        keyword_value(context, "source"),     text_or_nil(context, name->source),
-        keyword_value(context, "line"),       place_or_nil(context, name->line),
-        keyword_value(context, "column"),     place_or_nil(context, name->column),
-        keyword_value(context, "end-line"),   place_or_nil(context, name->end_line),
-        keyword_value(context, "end-column"), place_or_nil(context, name->end_column),
-        keyword_value(context, "parameters"), text_or_nil(context, name->parameters),
-        keyword_value(context, "exported"),   istle_boolean(context, name->exported),
+    istle_value pairs[20] = {
+        keyword_value(context, "name"),          text_or_nil(context, name->name),
+        keyword_value(context, "kind"),          keyword_value(context, kind_name(name->kind)),
+        keyword_value(context, "source"),        text_or_nil(context, name->source),
+        keyword_value(context, "line"),          place_or_nil(context, name->line),
+        keyword_value(context, "column"),        place_or_nil(context, name->column),
+        keyword_value(context, "end-line"),      place_or_nil(context, name->end_line),
+        keyword_value(context, "end-column"),    place_or_nil(context, name->end_column),
+        keyword_value(context, "parameters"),    text_or_nil(context, name->parameters),
+        keyword_value(context, "exported"),      istle_boolean(context, name->exported),
+        keyword_value(context, "documentation"), text_or_nil(context, name->documentation),
     };
-    return istle_table(context, 9, pairs);
+    return istle_table(context, 10, pairs);
 }
 
 static istle_value use_value(istle_context *context, const istle_name *name) {
@@ -432,10 +435,27 @@ static istle_status names_in_source(istle_context *context, size_t count,
 }
 
 istle_status cli_check_source_init(istle_context *context) {
-    if (istle_function_register(context, "names-in-source", names_in_source) != ISTLE_OK) {
-        return ISTLE_FAULT;
+    static const struct {
+        const char *name;
+        istle_function *function;
+        const char *documentation;
+    } functions[] = {
+        {"names-in-source", names_in_source,
+         "`(names-in-source name source)`: a table with the `:definitions` and the `:uses` of "
+         "names in a source, without running it, and whether it is `:readable`."},
+        {"check-source", check_source,
+         "`(check-source name source)`: what `istle check` finds in a source, as a vector of "
+         "tables, without running it."},
+    };
+    for (size_t i = 0; i < sizeof functions / sizeof functions[0]; i++) {
+        if (istle_function_register(context, functions[i].name, functions[i].function) !=
+                ISTLE_OK ||
+            istle_documentation_set(context, functions[i].name, functions[i].documentation) !=
+                ISTLE_OK) {
+            return ISTLE_FAULT;
+        }
     }
-    return istle_function_register(context, "check-source", check_source);
+    return ISTLE_OK;
 }
 
 int cli_run_check(size_t count, char **paths) {

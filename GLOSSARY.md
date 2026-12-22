@@ -96,6 +96,10 @@ _Avoid_: Destructuring form, binding form
 A form with its own evaluation rule, recognised by its name, such as `if`. It is not a **value**.
 _Avoid_: Keyword, statement
 
+**Documentation**:
+A text that says what a global name is for, written in its `define`. It belongs to the name, not to its **value**.
+_Avoid_: Docstring, comment
+
 **REPL**:
 An interactive session that reads an expression, evaluates it, prints its **value** and starts again.
 _Avoid_: Shell, console, prompt

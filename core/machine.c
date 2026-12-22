@@ -186,6 +186,40 @@ static struct function *make_function(istle_context *context, const struct code 
     return function;
 }
 
+/*
+ * Runs the instruction in progress, of a define or of a documentation (ADR-050). It stays out of
+ * the loop of the machine, where more code leaves fewer registers for the instructions that run
+ * often.
+ */
+__attribute__((noinline)) static istle_status run_rare(istle_context *context,
+                                                       struct fiber *fiber) {
+    const struct activation *frame = innermost(fiber);
+    const struct code *code = frame->code;
+    const struct instruction *instruction = &code->instructions[frame->place_in_code];
+    struct symbol *symbol = code->constants[instruction->a].as.symbol;
+    struct value text;
+    switch ((enum instruction_operation)instruction->operation) {
+    case OPERATION_DEFINE_START:
+        if (context->module != NULL && symbol->module != context->module) {
+            return core_fault(context, "define: a module can only define its own names, not %.*s",
+                              core_shown_length(symbol), symbol->name);
+        }
+        if (context->declared != NULL) { /* in the init function of a plugin */
+            symbol->shared = true;
+        }
+        return ISTLE_OK;
+    case OPERATION_DOCUMENT:
+        core_document(symbol, core_retain(code->constants[instruction->c]));
+        return ISTLE_OK;
+    default: /* gives the documentation */
+        if (core_documentation(context, symbol, &text) != ISTLE_OK) {
+            return ISTLE_FAULT;
+        }
+        keep(fiber, text);
+        return ISTLE_OK;
+    }
+}
+
 /* Faults with the fault of the context, at the instruction in progress of each call. */
 static void fault(istle_context *context, struct fiber *fiber) {
     core_trace_callers(context, fiber);
@@ -534,21 +568,6 @@ static void run(istle_context *context, struct fiber *fiber) {
             keep(fiber, core_nil());
             place++;
             break;
-        case OPERATION_DEFINE_START: {
-            struct symbol *symbol = constants[instruction->a].as.symbol;
-            if (context->module != NULL && symbol->module != context->module) {
-                core_fault(context, "define: a module can only define its own names, not %.*s",
-                           core_shown_length(symbol), symbol->name);
-                frame->place_in_code = place;
-                fault(context, fiber);
-                return;
-            }
-            if (context->declared != NULL) { /* in the init function of a plugin */
-                symbol->shared = true;
-            }
-            place++;
-            break;
-        }
         case OPERATION_DEFINE: {
             struct symbol *symbol = constants[instruction->a].as.symbol;
             struct value value = fiber->values[fiber->value_count - 1];
@@ -559,6 +578,16 @@ static void run(istle_context *context, struct fiber *fiber) {
             place++;
             break;
         }
+        case OPERATION_DEFINE_START:
+        case OPERATION_DOCUMENT:
+        case OPERATION_DOCUMENTATION:
+            frame->place_in_code = place;
+            if (run_rare(context, fiber) != ISTLE_OK) {
+                fault(context, fiber);
+                return;
+            }
+            place++;
+            break;
         case OPERATION_FAULT:
             core_fault(context, "%s", constants[instruction->a].as.string->bytes);
             context->fault_located = instruction->b != 0;

@@ -5,12 +5,15 @@
 ; first, even when they give a list.
 
 (define concatenate
+  "The elements of one or more sequences, one sequence after the other, in a sequence of the type
+  of the first."
   (function (sequence (rest others))
     (let (start (if (= (type-of sequence) :vector) sequence (reduce append [] sequence))
           result (reduce (function (result other) (reduce append result other)) start others))
       (if (= (type-of sequence) :list) (template ((unquote-splicing result))) result))))
 
 (define reverse
+  "The elements from the last to the first."
   (function (sequence)
     (let (result (reduce (function (result element) (prepend element result)) () sequence))
       (if (= (type-of sequence) :vector) (reduce append [] result) result))))
@@ -19,6 +22,7 @@
 ; when there is nothing to do.
 
 (define range
+  "A vector with the integers from the start up to the end, without the end."
   (function (start end)
     (let (add (function (add next result)
                 (if (< next end) (add add (+ next 1) (append result next)) result)))
@@ -27,6 +31,7 @@
       (add add start []))))
 
 (define take
+  "The first elements, as many as the count."
   (function (count sequence)
     (get [] count)
     (rest sequence)
@@ -38,6 +43,7 @@
       (if (= (type-of sequence) :list) (template ((unquote-splicing result))) result))))
 
 (define drop
+  "The elements left without the first ones, as many as the count."
   (function (count sequence)
     (get [] count)
     (let (others (rest sequence))
@@ -46,6 +52,8 @@
 ; A merge sort that starts with vectors of one element and merges neighbours until one is left. On a
 ; tie, the element on the left goes first, which keeps the original order.
 (define sort
+  "The elements in order, where the function says whether the first of two comes before the
+  second."
   (function (fn sequence)
     (let (merge
           (function (merge left right result)
@@ -73,16 +81,20 @@
           result (if (empty? parts) [] (try (merge-all merge-all parts))))
       (if (= (type-of sequence) :list) (template ((unquote-splicing result))) result))))
 
-(define sum (function (sequence) (reduce + 0 sequence)))
+(define sum
+  "The sum of the numbers, 0 when there are none."
+  (function (sequence) (reduce + 0 sequence)))
 
 ; They compare the first element with itself, so that one that cannot be compared is refused even
 ; when it is alone.
 (define minimum
+  "The smallest element, comparing as `<` does, or `nil` when there are none."
   (function (sequence)
     (reduce (function (least element) (if (< element least) element least))
             (first sequence) sequence)))
 
 (define maximum
+  "The largest element, comparing as `<` does, or `nil` when there are none."
   (function (sequence)
     (reduce (function (most element) (if (< most element) element most))
             (first sequence) sequence)))
@@ -90,6 +102,8 @@
 ; Goes on from the results given at the end, if any. An element is looked for with has?, since its
 ; result so far can be nil.
 (define reduce-by
+  "A table with what `reduce` gives for the elements with each key, which the first function
+  gives. A table of earlier results, to go on from, is optional."
   (function (key fn initial sequence (rest before))
     (let (results (match before
                     [] (table)
@@ -105,6 +119,8 @@
         sequence))))
 
 (define group-by
+  "A table with a vector of the elements that have each key, in their order. A table of earlier
+  results, to go on from, is optional."
   (function (key sequence (rest before))
     (match before
       [] (reduce-by key append [] sequence)
@@ -112,6 +128,8 @@
       others (fault "group-by: expected at most one table of results"))))
 
 (define count-by
+  "A table with how many elements have each key. A table of earlier results, to go on from, is
+  optional."
   (function (key sequence (rest before))
     (let (add (function (count element) (+ count 1)))
       (match before

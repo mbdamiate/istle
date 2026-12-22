@@ -28,18 +28,20 @@ enum ir_kind {
     IR_FAULT,    /* faults with the message in value, located already if flag */
     IR_SEQUENCE, /* the items in order, each but the last a discard; nil if there are none */
     IR_DISCARD, /* the child, whose value is dropped, and faults if an error unless flag (define) */
-    IR_DEFINE,  /* names the symbol in value as the child; with flag, the child is a macro */
+    IR_DEFINE,  /* names the symbol in value as the child, with the documentation in items, if any;
+                   with flag, the child is a macro */
     IR_MACRO,   /* the function at index, as the macro of the define around it */
-    IR_FUNCTION, /* makes a function of the one at index */
-    IR_LET,      /* the items are values, a frame each, then the child is the body */
-    IR_LOOP,     /* the same, then the values share one frame in the body */
-    IR_AGAIN,    /* the items are the next values of the loop, frames out */
-    IR_IF,       /* the child is the condition */
-    IR_TRY,      /* the child; with an error, leaves the function if flag, or else faults */
-    IR_TEMPLATE, /* fills the gaps of the form in value with the items */
-    IR_VECTOR,   /* a vector of the items */
-    IR_CALL      /* of the child, or of the global name in value; the items are the arguments; with
-                    flag, directly of a function of the core */
+    IR_FUNCTION,      /* makes a function of the one at index */
+    IR_LET,           /* the items are values, a frame each, then the child is the body */
+    IR_LOOP,          /* the same, then the values share one frame in the body */
+    IR_AGAIN,         /* the items are the next values of the loop, frames out */
+    IR_IF,            /* the child is the condition */
+    IR_TRY,           /* the child; with an error, leaves the function if flag, or else faults */
+    IR_TEMPLATE,      /* fills the gaps of the form in value with the items */
+    IR_VECTOR,        /* a vector of the items */
+    IR_DOCUMENTATION, /* the documentation of the global name, the symbol in value */
+    IR_CALL /* of the child, or of the global name in value; the items are the arguments; with
+               flag, directly of a function of the core */
 };
 
 struct ir_list {
@@ -206,7 +208,7 @@ static void record_binding(struct builder *builder, uint32_t slot, istle_name_ki
     const struct ir_frame *frame = &builder->frames[builder->frame_count - 1];
     if (builder->recording && slot < frame->count && frame->bindings != NULL) {
         frame->bindings[slot]->name =
-            core_record_definition(builder->context, kind, name, place, core_nil());
+            core_record_definition(builder->context, kind, name, place, core_nil(), core_nil());
     }
 }
 
@@ -347,7 +349,7 @@ static struct ir *check_function(struct builder *builder, const char *form,
 /* Records the definition of a global name, by its value as written. */
 static void record_global(struct builder *builder, const struct node *operands,
                           struct where where) {
-    struct value value = operands->rest->first;
+    struct value value = core_defined_value(operands)->first;
     enum special_form special = core_special(value);
     istle_name_kind kind = special == SPECIAL_FUNCTION ? ISTLE_NAME_FUNCTION
                            : special == SPECIAL_MACRO  ? ISTLE_NAME_MACRO
@@ -358,20 +360,30 @@ static void record_global(struct builder *builder, const struct node *operands,
         parameters = value.as.list->rest->first;
     }
     struct position place = operands->position.source != NULL ? operands->position : where.around;
-    core_record_definition(builder->context, kind, operands->first, place, parameters);
+    struct value documentation = core_defined_documentation(builder->context, operands);
+    core_record_definition(builder->context, kind, operands->first, place, parameters,
+                           documentation);
+    core_release(builder->context, documentation);
 }
 
 static struct ir *look_define(struct builder *builder, const struct node *operands,
                               struct where where) {
     istle_context *context = builder->context;
-    if (core_list_length(operands) != 2) {
+    size_t count = core_list_length(operands);
+    if (count != 2 && count != 3) {
         core_fault(context, "define: expected a name and a value");
     } else if (where.place != TOP_LEVEL) {
         core_fault(context, "define: only allowed outside function and let");
-    } else if (core_check_name(context, operands->first) == ISTLE_OK) {
+    } else if (core_check_define(context, operands) == ISTLE_OK) {
         struct ir *define = make(builder, IR_DEFINE, where.around);
         define->value = operands->first;
-        struct value value = operands->rest->first;
+        const struct node *given = core_defined_value(operands);
+        struct value value = given->first;
+        struct value documentation = core_defined_documentation(context, operands);
+        if (documentation.type == ISTLE_STRING) {
+            add(&define->items, constant(builder, documentation, where.around));
+            core_release(context, documentation);
+        }
         if (builder->recording) {
             record_global(builder, operands, where);
         }
@@ -384,7 +396,7 @@ static struct ir *look_define(struct builder *builder, const struct node *operan
             }
             return define;
         }
-        define->child = look(builder, operands->rest, inner(where));
+        define->child = look(builder, given, inner(where));
         return define;
     }
     return fault(builder, where.around);
@@ -602,6 +614,16 @@ static struct ir *look_list(struct builder *builder, const struct node *list, st
     case SPECIAL_EXPORT:
         core_fault(context, "%s: only allowed at the top level", list->first.as.symbol->name);
         break;
+    case SPECIAL_DOCUMENTATION:
+        if (core_check_documentation(context, operands) == ISTLE_OK) {
+            struct ir *documentation = make(builder, IR_DOCUMENTATION, where.around);
+            documentation->value = operands->first;
+            if (builder->recording && is_written(operands->position)) {
+                core_record_use(context, operands->first, operands->position, 0);
+            }
+            return documentation;
+        }
+        break;
     case NOT_SPECIAL:
         return look_call(builder, list, where);
     }
@@ -779,6 +801,7 @@ static void mark(struct live_set *live, struct ir *node) {
         return;
     case IR_CONSTANT:
     case IR_GLOBAL:
+    case IR_DOCUMENTATION:
     case IR_FAULT:
     case IR_MACRO:
     case IR_FUNCTION:
@@ -816,6 +839,7 @@ static int64_t effect(enum instruction_operation operation, uint32_t a, uint16_t
     case OPERATION_CORE_CALLEE:
     case OPERATION_FUNCTION:
     case OPERATION_MACRO:
+    case OPERATION_DOCUMENTATION:
     case OPERATION_FAULT: /* in place of the value of the form */
         return 1;
     case OPERATION_CALL:
@@ -840,6 +864,7 @@ static int64_t effect(enum instruction_operation operation, uint32_t a, uint16_t
     case OPERATION_JOIN:
     case OPERATION_DEFINE_START:
     case OPERATION_DEFINE:
+    case OPERATION_DOCUMENT:
     case OPERATION_TRY:
         break;
     }
@@ -965,11 +990,16 @@ static void write_define(struct writer *writer, struct ir *node) {
     emit(writer, OPERATION_DEFINE_START, name, 0, 0, node->position);
     if (node->child->kind == IR_MACRO) {
         emit(writer, OPERATION_MACRO, name, 0, node->child->index, node->position);
-        return;
-    }
-    write(writer, node->child);
-    if (!node->flag) {
+    } else {
+        write(writer, node->child);
+        if (node->flag) { /* the child faults */
+            return;
+        }
         emit(writer, OPERATION_DEFINE, name, 0, 0, node->position);
+    }
+    if (node->items.count > 0) {
+        uint32_t documentation = take_constant(writer, node->items.items[0]);
+        emit(writer, OPERATION_DOCUMENT, name, 0, documentation, node->position);
     }
 }
 
@@ -984,6 +1014,10 @@ static void write(struct writer *writer, struct ir *node) {
         return;
     case IR_GLOBAL:
         emit(writer, OPERATION_GLOBAL, add_symbol(writer, node->value), 0, 0, node->position);
+        return;
+    case IR_DOCUMENTATION:
+        emit(writer, OPERATION_DOCUMENTATION, add_symbol(writer, node->value), 0, 0,
+             node->position);
         return;
     case IR_FAULT:
         emit(writer, OPERATION_FAULT, take_constant(writer, node), node->flag, 0, node->position);

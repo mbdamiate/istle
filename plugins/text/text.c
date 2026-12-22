@@ -477,18 +477,47 @@ static istle_status text_of(istle_context *context, size_t count, const istle_va
 istle_init istle_text_init;
 
 istle_status istle_text_init(istle_context *context) {
-    if (istle_plugin_declare(context, "text", ISTLE_ABI_VERSION) != ISTLE_OK ||
-        istle_function_register(context, "number", number) != ISTLE_OK ||
-        istle_function_register(context, "slice", slice) != ISTLE_OK ||
-        istle_function_register(context, "position-of", position_of) != ISTLE_OK ||
-        istle_function_register(context, "split", split) != ISTLE_OK ||
-        istle_function_register(context, "join", join) != ISTLE_OK ||
-        istle_function_register(context, "text-of", text_of) != ISTLE_OK ||
-        istle_function_register(context, "upper-case", upper_case) != ISTLE_OK ||
-        istle_function_register(context, "lower-case", lower_case) != ISTLE_OK ||
-        istle_function_register(context, "trim", trim) != ISTLE_OK ||
-        istle_function_register(context, "replace", replace) != ISTLE_OK) {
+    static const struct {
+        const char *name;
+        istle_function *function;
+        const char *documentation;
+    } functions[] = {
+        {"number", number,
+         "`(number text)`: the integer or the float that a string writes, or an error."},
+        {"slice", slice,
+         "`(slice text start end)`: the part of a string or a buffer from the start up to the end, "
+         "without the end. The end is optional."},
+        {"position-of", position_of,
+         "`(position-of text piece start)`: the position in bytes of the first piece, from the "
+         "start on, or `nil` if there is none. The start is optional."},
+        {"split", split,
+         "`(split text separator)`: a vector with the parts of a string or a buffer between the "
+         "separators."},
+        {"join", join,
+         "`(join pieces separator)`: the strings or the buffers of a sequence, one after the "
+         "other, with the separator between them."},
+        {"text-of", text_of,
+         "`(text-of value)`: a string with the value written as `print` writes it."},
+        {"upper-case", upper_case,
+         "`(upper-case text)`: a string or a buffer with its ASCII letters in upper case."},
+        {"lower-case", lower_case,
+         "`(lower-case text)`: a string or a buffer with its ASCII letters in lower case."},
+        {"trim", trim,
+         "`(trim text)`: a string or a buffer without the ASCII white space at its start and at "
+         "its end."},
+        {"replace", replace,
+         "`(replace text piece replacement)`: a string or a buffer with every piece replaced."},
+    };
+    if (istle_plugin_declare(context, "text", ISTLE_ABI_VERSION) != ISTLE_OK) {
         return ISTLE_FAULT;
+    }
+    for (size_t i = 0; i < sizeof functions / sizeof functions[0]; i++) {
+        if (istle_function_register(context, functions[i].name, functions[i].function) !=
+                ISTLE_OK ||
+            istle_documentation_set(context, functions[i].name, functions[i].documentation) !=
+                ISTLE_OK) {
+            return ISTLE_FAULT;
+        }
     }
     return ISTLE_OK;
 }

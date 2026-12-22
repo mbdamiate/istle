@@ -73,6 +73,9 @@ void core_define(struct symbol *symbol, struct value value) {
     symbol->global = value;
     symbol->defined = true;
     symbol->macro = false;
+    if (symbol->documentation != NULL) { /* it was about the previous value */
+        core_document(symbol, core_nil());
+    }
     core_release(NULL, previous);
 }
 
@@ -255,14 +258,23 @@ istle_context *istle_context_create(const unsigned char seed[ISTLE_SEED_SIZE]) {
         const char *name;
         enum special_form form;
     } specials[] = {
-        {"define", SPECIAL_DEFINE},   {"function", SPECIAL_FUNCTION},
-        {"let", SPECIAL_LET},         {"loop", SPECIAL_LOOP},
-        {"match", SPECIAL_MATCH},     {"again", SPECIAL_AGAIN},
-        {"if", SPECIAL_IF},           {"do", SPECIAL_DO},
-        {"quote", SPECIAL_QUOTE},     {"try", SPECIAL_TRY},
-        {"macro", SPECIAL_MACRO},     {"template", SPECIAL_TEMPLATE},
-        {"unquote", SPECIAL_UNQUOTE}, {"unquote-splicing", SPECIAL_UNQUOTE_SPLICING},
-        {"use", SPECIAL_USE},         {"export", SPECIAL_EXPORT},
+        {"define", SPECIAL_DEFINE},
+        {"function", SPECIAL_FUNCTION},
+        {"let", SPECIAL_LET},
+        {"loop", SPECIAL_LOOP},
+        {"match", SPECIAL_MATCH},
+        {"again", SPECIAL_AGAIN},
+        {"if", SPECIAL_IF},
+        {"do", SPECIAL_DO},
+        {"quote", SPECIAL_QUOTE},
+        {"try", SPECIAL_TRY},
+        {"macro", SPECIAL_MACRO},
+        {"template", SPECIAL_TEMPLATE},
+        {"unquote", SPECIAL_UNQUOTE},
+        {"unquote-splicing", SPECIAL_UNQUOTE_SPLICING},
+        {"use", SPECIAL_USE},
+        {"export", SPECIAL_EXPORT},
+        {"documentation", SPECIAL_DOCUMENTATION},
     };
     istle_context *context = istle_allocate(sizeof *context);
     *context = (istle_context){.seed = core_hash_seed(seed == NULL ? fixed_seed : seed),
@@ -278,6 +290,7 @@ istle_context *istle_context_create(const unsigned char seed[ISTLE_SEED_SIZE]) {
     }
     context->rest = core_intern(context, "rest", strlen("rest"));
     core_register_builtins(context);
+    core_document_built_ins(context);
     return context;
 }
 
@@ -306,6 +319,7 @@ void istle_context_destroy(istle_context *context) {
             if (symbol->defined) {
                 core_release(context, symbol->global);
             }
+            core_release_object(context, symbol->documentation);
             istle_free(symbol);
             symbol = next;
         }

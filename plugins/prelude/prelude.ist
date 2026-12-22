@@ -3,6 +3,8 @@
 ; The macros give code made only of special forms, so that no name of the caller gets in the way.
 
 (define or
+  "The first value that counts as true, or else the last one. Evaluates no more than it needs,
+  and gives `nil` without expressions."
   (macro ((rest forms))
     (if (empty? (rest forms))
       (first forms)
@@ -11,6 +13,8 @@
           (if value value (or (unquote-splicing (rest forms)))))))))
 
 (define and
+  "The first value that counts as false, or else the last one. Evaluates no more than it needs,
+  and gives `true` without expressions."
   (macro ((rest forms))
     (if (empty? forms)
       true
@@ -21,10 +25,12 @@
             (if value (and (unquote-splicing (rest forms))) value)))))))
 
 (define when
+  "Evaluates the body if the condition is true, and otherwise gives `nil`."
   (macro (condition (rest body))
     (template (if (unquote condition) (do (unquote-splicing body))))))
 
 (define unless
+  "Evaluates the body if the condition is false, and otherwise gives `nil`."
   (macro (condition (rest body))
     (template (if (unquote condition) nil (do (unquote-splicing body))))))
 
@@ -33,6 +39,8 @@
 ; shows the two values that it compared, each evaluated once. Only this macro needs the plugin of
 ; text, so the prelude loads without it.
 (define assert
+  "A fault if the condition gives `false`, `nil` or an error, and otherwise gives `nil`. The
+  message, a string, is optional."
   (macro (condition (rest message))
     (if (empty? (rest message))
       (let (text (if (empty? message)
@@ -67,13 +75,29 @@
                   :here))))))
       (error :invalid-form "assert: expected a condition and at most one message"))))
 
-(define not (function (value) (if value false true)))
-(define > (function (a b) (< b a)))
-(define <= (function (a b) (if (< b a) false true)))
-(define >= (function (a b) (if (< a b) false true)))
+(define not
+  "Whether a value counts as false."
+  (function (value) (if value false true)))
+
+(define >
+  "Whether the first of two numbers is larger, or the first of two strings comes after the
+  other."
+  (function (a b) (< b a)))
+
+(define <=
+  "Whether the first of two numbers is not larger, or the first of two strings does not come
+  after the other."
+  (function (a b) (if (< b a) false true)))
+
+(define >=
+  "Whether the first of two numbers is not smaller, or the first of two strings does not come
+  before the other."
+  (function (a b) (if (< a b) false true)))
 
 ; Takes the rest before anything else, which refuses what is not a sequence even when it is empty.
 (define reduce
+  "Calls the function with the result so far and each element, and gives the last result. Stops
+  at the first error, and gives it."
   (function (fn result sequence)
     (let (others (rest sequence))
       (if (empty? sequence)
@@ -81,17 +105,23 @@
         (reduce fn (try (fn result (first sequence))) others)))))
 
 (define each
+  "Calls the function with each element, and gives `nil`. Stops at the first error, and gives
+  it."
   (function (fn sequence)
     (reduce (function (result element) (try (fn element)) nil) nil sequence)))
 
 ; Vectors are cheap to add to, so these make one first, even when they give a list.
 (define map
+  "A new sequence with what the function gives for each element. Stops at the first error, and
+  gives it."
   (function (fn sequence)
     (let (add (function (result element) (append result (try (fn element))))
           result (try (reduce add [] sequence)))
       (if (= (type-of sequence) :list) (template ((unquote-splicing result))) result))))
 
 (define filter
+  "A new sequence with the elements for which the function gives true. Stops at the first error,
+  and gives it."
   (function (fn sequence)
     (let (add (function (result element)
                 (if (try (fn element)) (append result element) result))
@@ -101,6 +131,7 @@
 ; Joining each piece to all the bytes so far would copy them every time. The pieces wait in a list
 ; instead, the latest first, and are joined when they are at least as long as the one before.
 (define read-all
+  "A buffer with all the bytes until the end of the stream."
   (function (stream)
     (let (join (function (join pieces)
                  (let (last (first pieces)
@@ -116,6 +147,7 @@
       (add add ()))))
 
 (define write-all
+  "Writes the whole buffer to the stream, and gives `nil`."
   (function (stream bytes)
     (let (left (try (write stream bytes)))
       (if (empty? left) nil (write-all stream left)))))

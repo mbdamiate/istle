@@ -43,7 +43,7 @@ ADR-002 in *Istle ADRs* explains these rules.
 
 | Name | Form | Meaning |
 | --- | --- | --- |
-| `define` | `(define name value)` | Names a value globally and returns it |
+| `define` | `(define name documentation value)` | Names a value globally and returns it. The documentation, a string, is optional |
 | `function` | `(function (x y) body...)` | Creates a function |
 | `let` | `(let (x 1 y 2) body...)` | Names values locally |
 | `loop` | `(loop (x 1 y 2) body...)` | Names values locally, as `let` does, and evaluates the body, which `again` can start again |
@@ -59,6 +59,7 @@ ADR-002 in *Istle ADRs* explains these rules.
 | `unquote-splicing` | `(unquote-splicing expression)` | A gap of a template, for each element of a list or a vector |
 | `use` | `(use "path" name...)` | Loads a module and brings in the names listed; only at the top level |
 | `export` | `(export name...)` | Offers names of a module to those that use it; only at the top level of a module |
+| `documentation` | `(documentation name)` | Gives the documentation of a global name or a special form, or `nil` if it has none |
 
 Parameters and bindings are lists, because code is represented as lists (ADR-003).
 
@@ -84,6 +85,38 @@ Parameters and bindings are lists, because code is represented as lists (ADR-003
 - A function takes exactly as many arguments as it has parameters, unless the last one is `(rest name)`. That name receives a list with the remaining arguments, which may be empty: `(function (a (rest others)) others)`.
 - A body with no expressions gives `nil`.
 - The names of special forms cannot be given to anything else. The names of core functions can.
+
+### Documentation
+
+A `define` can say what the name is for, in a string between the name and the value. `documentation` gives it back, and editors show it (*Istle Language Server*):
+
+```lisp
+(define area
+  "The area of a rectangle.
+
+  Both sides are in the same unit."
+  (function (width height) (* width height)))
+
+(print (documentation area))
+(print (documentation reverse))
+```
+
+```output
+The area of a rectangle.
+
+Both sides are in the same unit.
+The elements from the last to the first.
+```
+
+- The text belongs to the name, so macros and other values can have one too. `(define name "text")` gives the name a string, without documentation.
+- It is Markdown, and its first sentence should be enough as a summary. The spaces that every line after the first starts with, blank lines apart, are left out.
+- It must be a string as written, or as a macro writes it: `(define name (string "a" "b") 1)` is a fault.
+- Defining the name again without a text leaves it without one.
+- `use` brings the text along with the name.
+- Every special form and every name of the core, the plugins and the `istle` executable has a text.
+- `(documentation name)` of a name that is not defined is a fault, and so is that of a parameter or a local name, which cannot have a text.
+- The REPL writes the text as in source code. `(print (documentation name))` shows its lines.
+- ADR-050 in *Istle ADRs* explains the rest.
 
 ### Patterns
 
@@ -1266,7 +1299,7 @@ The `istle` executable itself defines `program-arguments`, a vector of strings w
 
 `(names-in-source name source)` gives the definitions and the uses of names in a source, checked as `check-source` checks it, in a context of its own (ADR-049). It gives a table:
 
-- `:definitions`, a vector with a table for each definition: the built-ins first, in the order of their names, then the others in the order the check finds them. Each has its `:name`, its `:kind` (`:built-in`, `:function`, `:macro`, `:value`, `:parameter` or `:local`), the `:source`, `:line` and `:column` of the name, `nil` for a built-in; `:end-line` and `:end-column`, the last place where a parameter or a local name is seen, the start of the last element of the form that binds it, and `nil` for the others; `:parameters`, the parameters of a function or a macro written in Istle as text, or `nil`; and `:exported`, whether the module of a global exports it.
+- `:definitions`, a vector with a table for each definition: the built-ins first, in the order of their names, then the others in the order the check finds them. Each has its `:name`, its `:kind` (`:built-in`, `:function`, `:macro`, `:value`, `:parameter` or `:local`), the `:source`, `:line` and `:column` of the name, `nil` for a built-in; `:end-line` and `:end-column`, the last place where a parameter or a local name is seen, the start of the last element of the form that binds it, and `nil` for the others; `:parameters`, the parameters of a function or a macro written in Istle as text, or `nil`; `:exported`, whether the module of a global exports it; and `:documentation`, the text of a global or a special form, or `nil`.
 - `:uses`, a vector with a table for each name that the source writes and code reads or calls, the names of `use` and `export` included: its `:name`, `:source`, `:line` and `:column`, and `:definition`, the position in `:definitions` of what it refers to, or `nil` for a built-in or a name not defined.
 - `:readable`, whether the source could be read. One that cannot gives no definitions and no uses.
 

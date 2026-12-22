@@ -17,9 +17,9 @@
       nil
       (split header "\r\n"))))
 
-; The body of the first whole message in the bytes received and the bytes after it, nil while the
-; message is not whole, or an error when its header is not valid.
 (define take-message
+  "The body of the first whole message in the bytes received and the bytes after it, `nil` while
+  the message is not whole, or an error when its header is not valid."
   (function (received)
     (let (end (position-of received (buffer "\r\n\r\n")))
       (if (= end nil)
@@ -35,8 +35,8 @@
                 [(slice received start (+ start size)) (slice received (+ start size))]))
             (error :invalid-message "a message has no Content-Length")))))))
 
-; A value written as JSON, after its header.
 (define frame-message
+  "A value written as JSON, after its header."
   (function (value)
     (let (body (buffer (json-of value)))
       (buffer "Content-Length: " (text-of (length body)) "\r\n\r\n" body))))
@@ -98,12 +98,12 @@
                        (buffer encoded "%" (get hex-digits (quotient byte 16))
                                (get hex-digits (remainder byte 16))))))))))))
 
-; The file: URI of a path.
 (define uri-of
+  "The `file:` URI of a path."
   (function (path) (string "file://" (encode-percent path))))
 
-; The path of a file: URI, or the URI itself when it is not one.
 (define path-of
+  "The path of a `file:` URI, or the URI itself when it is not one."
   (function (uri)
     (let (path (if (= (position-of uri "file://") 0) (decode-percent (slice uri 7)) uri))
       (if (error? path) uri path))))
@@ -191,8 +191,8 @@
              :source "istle"
              :message message))))
 
-; The diagnostics of a text, checked with the path as its name, with positions in the encoding.
 (define diagnostics-of
+  "The diagnostics of a text, checked with the path as its name, with positions in the encoding."
   (function (path text encoding)
     (let (lines (split (buffer text) (buffer "\n")))
       (map (function (finding) (diagnostic finding path lines encoding))
@@ -311,18 +311,19 @@
   (table :function "function" :macro "macro" :value "value" :parameter "parameter"
          :local "local name" :built-in "built-in"))
 
-; What hover shows of a definition: how it is called, its kind and where it is.
+; What hover shows of a definition: how it is called, its documentation, its kind and where it is.
 (define description-of
   (function (definition path)
     (let (source (get definition :source)
           kind (get kind-words (get definition :kind))
+          text (get definition :documentation)
           place (if (= source nil)
                   ""
                   (string ", defined "
                           (if (= source path) "" (string "in " source " "))
                           "at line " (text-of (get definition :line))
                           ", column " (text-of (get definition :column)))))
-      (string "```istle\n" (signature-of definition) "\n```\n\n" kind place))))
+      (string "```istle\n" (signature-of definition) "\n```\n\n" (if text (string text "\n\n") "") kind place))))
 
 ; The names visible at a column of a line of the document, each once: its local names, its
 ; globals, those that modules export, and the built-ins.
@@ -362,13 +363,17 @@
 
 (define completion-item
   (function (definition)
-    (table :label (get definition :name)
-           :kind (or (get completion-kinds (get definition :kind))
-                     (if (get definition :parameters) 3 6))
-           :detail (string (get kind-words (get definition :kind))
-                           (if (get definition :parameters)
-                             (string " " (signature-of definition))
-                             "")))))
+    (let (text (get definition :documentation)
+          item (table :label (get definition :name)
+                      :kind (or (get completion-kinds (get definition :kind))
+                                (if (get definition :parameters) 3 6))
+                      :detail (string (get kind-words (get definition :kind))
+                                      (if (get definition :parameters)
+                                        (string " " (signature-of definition))
+                                        ""))))
+      (if text
+        (put item :documentation (table :kind "markdown" :value text))
+        item))))
 
 ; The line, as a buffer, and the column, from 1 in code points, of the position of a request.
 (define place-of
@@ -416,6 +421,7 @@
 ; --- Handling ---
 
 (define start-state
+  "The state of a server that has received nothing yet, for `handle-body`."
   (table :documents (table) :names (table) :shut-down false :encoding "utf-16" :exit nil))
 
 ; The state with the text of a document, and its names unless the text cannot be read, when those
@@ -482,8 +488,9 @@
                             [state [(error-response id -32601 (string "method not found: " (text-of method)))]]
                             [state []]))))))))))))))
 
-; The body of a message, as bytes, gives the new state and the messages to write.
 (define handle-body
+  "Takes the body of a message, as bytes, and gives a vector with the new state and the messages to
+  write."
   (function (state body)
     (let (message (parse-json body))
       (if (error? message)
@@ -495,9 +502,9 @@
 
 ; --- Running ---
 
-; Answers the messages of the input on the output until exit, and gives the status to end with: 0
-; after a shutdown, 1 otherwise.
 (define serve
+  "Answers the messages of the input on the output until `exit`, and gives the status to end with:
+  0 after a `shutdown`, 1 otherwise."
   (function (input output)
     (loop (state start-state received (buffer))
       (let (taken (take-message received))

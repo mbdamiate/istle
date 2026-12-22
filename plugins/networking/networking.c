@@ -711,14 +711,39 @@ static istle_status listen_on(istle_context *context, size_t count, const istle_
 istle_init istle_networking_init;
 
 istle_status istle_networking_init(istle_context *context) {
-    if (istle_plugin_declare(context, "networking", ISTLE_ABI_VERSION) != ISTLE_OK ||
-        istle_function_register(context, "connect", connect_to) != ISTLE_OK ||
-        istle_function_register(context, "listen", listen_on) != ISTLE_OK ||
-        istle_function_register(context, "accept", accept_connection) != ISTLE_OK ||
-        istle_function_register(context, "listening-port", listening_port) != ISTLE_OK ||
-        istle_function_register(context, "remote-address", remote_address) != ISTLE_OK ||
-        istle_function_register(context, "close-writing", close_writing) != ISTLE_OK) {
+    static const struct {
+        const char *name;
+        istle_function *function;
+        const char *documentation;
+    } functions[] = {
+        {"connect", connect_to,
+         "`(connect host port limit)`: connects to a server, and gives the connection, a stream. "
+         "The limit, in milliseconds, is optional."},
+        {"listen", listen_on,
+         "`(listen host port limit)`: starts to receive connections at an address of this machine, "
+         "and gives a listener. The limit is optional."},
+        {"accept", accept_connection,
+         "`(accept listener)`: pauses until the next connection, and gives it, or `nil` once the "
+         "listener is closed."},
+        {"listening-port", listening_port,
+         "`(listening-port listener)`: the port where a listener receives connections."},
+        {"remote-address", remote_address,
+         "`(remote-address connection)`: a table with the `:address` and the `:port` of the other "
+         "side."},
+        {"close-writing", close_writing,
+         "`(close-writing connection)`: ends the writing side of a connection, and gives `nil`. "
+         "Reading goes on."},
+    };
+    if (istle_plugin_declare(context, "networking", ISTLE_ABI_VERSION) != ISTLE_OK) {
         return ISTLE_FAULT;
+    }
+    for (size_t i = 0; i < sizeof functions / sizeof functions[0]; i++) {
+        if (istle_function_register(context, functions[i].name, functions[i].function) !=
+                ISTLE_OK ||
+            istle_documentation_set(context, functions[i].name, functions[i].documentation) !=
+                ISTLE_OK) {
+            return ISTLE_FAULT;
+        }
     }
     return ISTLE_OK;
 }

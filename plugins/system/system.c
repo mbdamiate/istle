@@ -649,13 +649,34 @@ static istle_status environment_variable(istle_context *context, size_t count,
 istle_init istle_system_init;
 
 istle_status istle_system_init(istle_context *context) {
-    if (istle_plugin_declare(context, "system", ISTLE_ABI_VERSION) != ISTLE_OK ||
-        istle_function_register(context, "start-process", start_process) != ISTLE_OK ||
-        istle_function_register(context, "wait-process", wait_process) != ISTLE_OK ||
-        istle_function_register(context, "stop-process", stop_process) != ISTLE_OK ||
-        istle_function_register(context, "environment-variable", environment_variable) !=
-            ISTLE_OK) {
+    static const struct {
+        const char *name;
+        istle_function *function;
+        const char *documentation;
+    } functions[] = {
+        {"start-process", start_process,
+         "`(start-process program arguments options)`: starts a program, and gives a table with "
+         "its `:process` and the streams `:input`, `:output` and `:error`. The arguments and the "
+         "options are optional."},
+        {"wait-process", wait_process,
+         "`(wait-process process)`: pauses until the process ends, and gives its exit status."},
+        {"stop-process", stop_process,
+         "`(stop-process process)`: asks the process to end, and gives `nil` without waiting. With "
+         "`:force` after it, ends the process."},
+        {"environment-variable", environment_variable,
+         "`(environment-variable name)`: the value of a variable of the environment, or `nil` if "
+         "it is not set."},
+    };
+    if (istle_plugin_declare(context, "system", ISTLE_ABI_VERSION) != ISTLE_OK) {
         return ISTLE_FAULT;
+    }
+    for (size_t i = 0; i < sizeof functions / sizeof functions[0]; i++) {
+        if (istle_function_register(context, functions[i].name, functions[i].function) !=
+                ISTLE_OK ||
+            istle_documentation_set(context, functions[i].name, functions[i].documentation) !=
+                ISTLE_OK) {
+            return ISTLE_FAULT;
+        }
     }
     return ISTLE_OK;
 }

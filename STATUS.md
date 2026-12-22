@@ -1,8 +1,8 @@
 # Status
 
-**Current phase:** none in progress. P44 Names in the editor is done.
+**Current phase:** none in progress. P45 Documentation in code is done.
 
-**Next step:** choose the next phase with the user, from *Istle Ideas*, and draft it in *Istle Roadmap*. No phase is drafted yet. *Documentation in code* would let hover show what a name does (ADR-049).
+**Next step:** choose the next phase with the user, from *Istle Ideas*, and draft it in *Istle Roadmap*. No phase is drafted yet. *A documentation generator* and *A better REPL* can now use the texts of definitions (ADR-050).
 
 **Pending decisions:** none
 

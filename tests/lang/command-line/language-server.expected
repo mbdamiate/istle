@@ -8,9 +8,11 @@ Content-Length: 230
 
 {"id":5,"jsonrpc":"2.0","result":{"range":{"end":{"character":13,"line":2},"start":{"character":8,"line":2}},"uri":"file:///nowhere/my%20session.ist"}}Content-Length: 139
 
-{"id":6,"jsonrpc":"2.0","result":{"contents":{"kind":"markdown","value":"```istle\nname\n```\n\nparameter, defined at line 1, column 26"}}}Content-Length: 110
+{"id":6,"jsonrpc":"2.0","result":{"contents":{"kind":"markdown","value":"```istle\nname\n```\n\nparameter, defined at line 1, column 26"}}}Content-Length: 184
 
-{"id":7,"jsonrpc":"2.0","result":{"isIncomplete":false,"items":[{"detail":"value","kind":6,"label":"later"}]}}Content-Length: 279
+{"id":7,"jsonrpc":"2.0","result":{"isIncomplete":false,"items":[{"detail":"value","documentation":{"kind":"markdown","value":"The time *after*.\nNot now."},"kind":6,"label":"later"}]}}Content-Length: 166
+
+{"id":9,"jsonrpc":"2.0","result":{"contents":{"kind":"markdown","value":"```istle\nlater\n```\n\nThe time *after*.\nNot now.\n\nvalue, defined at line 3, column 9"}}}Content-Length: 279
 
 {"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"diagnostics":[{"message":"😀: expected 1 argument, got 2","range":{"end":{"character":8,"line":1},"start":{"character":0,"line":1}},"severity":1,"source":"istle"}],"uri":"file:///nowhere/my%20session.ist"}}Content-Length: 267
 

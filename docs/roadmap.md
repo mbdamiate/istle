@@ -55,6 +55,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P42 Checking programs | P41, ADR-047 | **Done (2026-12-21)** |
 | P43 Language server | P42, ADR-048 | **Done (2026-12-21)** |
 | P44 Names in the editor | P43, ADR-049 | **Done (2026-12-21)** |
+| P45 Documentation in code | P44, ADR-050 | **Done (2026-12-21)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -898,6 +899,33 @@ Only the `istle` executable changed in C, and the machine is the same code. `loo
 - No program in `make bench` is slower.
 
 The machine is the same code, byte for byte; only the check, the compiler while it checks, `use` while it checks, and the executable changed. In six rounds that alternated the versions, `loop.ist` took 0.127 s where it took 0.123 s, `calls.ist` 0.152 s where it took 0.149 s and `fibers.ist` 0.214 s where it took 0.210 s; the others were within 1.3%. An unused function added to `main`, which only moves the code of the machine, gives the same times, 0.126 s and 0.152 s, so they come from where the code lands in the executable, as in P38 and P42. Completion offers the names that a module exports, so `istle_name` says whether a global of a module is exported, and `names-in-source` whether the source could be read, beyond what was planned.
+
+## P45 Documentation in code
+
+**Goal:** texts that say what a name is for, written where it is defined, which programs, the REPL and editors show (ADR-050).
+
+**Scope:**
+
+- `(define name "text" value)` documents functions, macros and values, and `(documentation name)` gives the text, or `nil`.
+- `use` brings the text along with the name, and `istle check` finds a text that is not a string and a `documentation` of a name not defined.
+- `istle_documentation_set` in `include/istle.h`, for plugins and embedders, and the text of each definition in `istle_check_names` and `names-in-source`.
+- A short text for each special form and each name of the core, the plugins and the `istle` executable.
+- The language server shows the texts in hover and completion.
+- The names that the event store and the language server export have texts, in place of the comments that said the same.
+- *Istle Reference*, *Istle Tutorial* and *Istle Language Server* describe it.
+- The ABI stays at 3.
+- Left out: a generator of pages, texts for parameters and local names, a warning about definitions without a text, and searching the texts.
+
+**Done when:**
+
+- Each rule has tests on both evaluators, with macros, modules and the check.
+- A test fails if a built-in name has no text.
+- A whole session sent to the language server shows texts in hover and completion.
+- The fuzzer makes programs with documented definitions.
+- `make stress`, `make fuzz` and `make tidy` pass.
+- No program in `make bench` is slower.
+
+No program is slower: in runs that alternated the versions, every median is within 2% of the one before, and `hello.ist` starts in the same 5.9 ms with the texts of the built-in names. The new instructions first made `loop.ist` 5% slower, as they left fewer registers for the others in the loop of the machine, so they run in a function of their own.
 
 ## Draft phases
 

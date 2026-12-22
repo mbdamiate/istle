@@ -107,7 +107,8 @@ enum special_form {
     SPECIAL_UNQUOTE,
     SPECIAL_UNQUOTE_SPLICING,
     SPECIAL_USE,
-    SPECIAL_EXPORT
+    SPECIAL_EXPORT,
+    SPECIAL_DOCUMENTATION
 };
 
 /* Unique per name within a context, so symbols are compared by address. */
@@ -122,6 +123,7 @@ struct symbol {
     uint8_t definitions;         /* the define forms that istle_check saw for it, up to two */
     struct value global;         /* meaningful when defined */
     const struct module *module; /* the one whose private name it is, if any */
+    struct string *documentation; /* of the global or the special form (ADR-050); or NULL */
     size_t length;
     char name[]; /* followed by a null byte */
 };
@@ -308,10 +310,12 @@ enum instruction_operation {
     OPERATION_FILL,     /* takes c values into the gaps of the template in constant a */
     OPERATION_FUNCTION, /* gives a function of functions[a] */
     OPERATION_MACRO,    /* defines the symbol in constant a as the macro of functions[c] */
-    OPERATION_DEFINE_START, /* checks that the symbol in constant a can be defined here */
-    OPERATION_DEFINE,       /* defines the symbol in constant a as the value, which it keeps */
-    OPERATION_TRY,          /* with an error, leaves the function if b, or else faults */
-    OPERATION_FAULT         /* faults with the message in constant a, located already if b */
+    OPERATION_DEFINE_START,  /* checks that the symbol in constant a can be defined here */
+    OPERATION_DEFINE,        /* defines the symbol in constant a as the value, which it keeps */
+    OPERATION_DOCUMENT,      /* gives the symbol in constant a the documentation in constant c */
+    OPERATION_DOCUMENTATION, /* gives the documentation of the symbol in constant a, or nil */
+    OPERATION_TRY,           /* with an error, leaves the function if b, or else faults */
+    OPERATION_FAULT          /* faults with the message in constant a, located already if b */
 };
 
 #define CORE_NO_NAME UINT32_MAX
@@ -866,6 +870,28 @@ void core_define_macro(struct symbol *symbol, struct value function); /* takes i
 void core_define_native(istle_context *context, const char *name, istle_function *function);
 void core_define_core(istle_context *context, const char *name, core_native *function);
 
+/* documentation.c (ADR-050) */
+
+/* Checks the name, the documentation and the value of a define, whose place is right. */
+istle_status core_check_define(istle_context *context, const struct node *operands);
+
+/* The value of a define, or NULL when the operands are not those of one. */
+const struct node *core_defined_value(const struct node *operands);
+
+/* The documentation that a right define gives, without its indentation, or nil. */
+struct value core_defined_documentation(istle_context *context, const struct node *operands);
+
+/* Gives a name its documentation, a string or nil, which it takes over. */
+void core_document(struct symbol *symbol, struct value documentation);
+
+/* Checks the operands of documentation, then finds the text of a name, or nil. */
+istle_status core_check_documentation(istle_context *context, const struct node *operands);
+istle_status core_documentation(istle_context *context, const struct symbol *symbol,
+                                struct value *result);
+
+/* Documents the special forms and the functions of the core. */
+void core_document_built_ins(istle_context *context);
+
 /* A new symbol, named after another, that no source text can write. */
 struct symbol *core_unique_symbol(istle_context *context, const struct symbol *name);
 
@@ -1149,6 +1175,7 @@ struct name_record {
     struct position place;       /* NULL source for a built-in */
     struct position end;         /* of a local name: the last place where it is seen */
     char *parameters;            /* of a function or a macro, as text; or NULL */
+    char *documentation;         /* of a global or a special form; or NULL */
     size_t definition;           /* of a use: of a local name, the definition, from 1; or 0 */
     bool global;                 /* of a use: whether of a global name, found once the check ends */
 };
@@ -1201,11 +1228,12 @@ struct names *core_recorded_names(const istle_context *context);
 
 /*
  * Records a definition of a name at a place, with its parameters, a list of them when it is a
- * function or a macro and nil otherwise. Gives its number, from 1, or 0 when the name is not
- * recorded.
+ * function or a macro and nil otherwise, and its documentation, a string or nil. Gives its number,
+ * from 1, or 0 when the name is not recorded.
  */
 size_t core_record_definition(istle_context *context, istle_name_kind kind, struct value name,
-                              struct position place, struct value parameters);
+                              struct position place, struct value parameters,
+                              struct value documentation);
 
 /* Sets the last place where a local name that was recorded is seen. */
 void core_record_end(istle_context *context, size_t definition, struct position end);

@@ -80,20 +80,26 @@ istle_status istle_standard_streams_init(istle_context *context) {
     static struct {
         istle_resource_type type;
         struct standard_stream stream;
+        const char *documentation;
     } streams[] = {
         {{.name = "standard-input", .stream = &input_operations},
-         {STDIN_FILENO, "cannot read from standard input"}},
+         {STDIN_FILENO, "cannot read from standard input"},
+         "The stream that the process reads its input from."},
         {{.name = "standard-output", .stream = &output_operations},
-         {STDOUT_FILENO, "cannot write to standard output"}},
+         {STDOUT_FILENO, "cannot write to standard output"},
+         "The stream that the process writes its output to."},
         {{.name = "standard-error", .stream = &output_operations},
-         {STDERR_FILENO, "cannot write to standard error"}},
+         {STDERR_FILENO, "cannot write to standard error"},
+         "The stream that the process writes its messages to, apart from its output."},
     };
     if (istle_plugin_declare(context, "standard-streams", ISTLE_ABI_VERSION) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     for (size_t i = 0; i < sizeof streams / sizeof streams[0]; i++) {
         istle_value stream = istle_resource(context, &streams[i].type, &streams[i].stream);
-        if (istle_global_define(context, streams[i].type.name, stream) != ISTLE_OK) {
+        if (istle_global_define(context, streams[i].type.name, stream) != ISTLE_OK ||
+            istle_documentation_set(context, streams[i].type.name, streams[i].documentation) !=
+                ISTLE_OK) {
             return ISTLE_FAULT;
         }
     }

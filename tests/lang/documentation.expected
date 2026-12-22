@@ -1,0 +1,14 @@
+The area of a rectangle.
+
+Both sides are *numbers*.
+Evaluates the form unless the number is zero.
+How many sides a rectangle has.
+6 :form 4
+A new sequence with what the function gives for each element. Stops at the first error, and
+gives it.
+nil
+[]
+[["pi" "A ratio.\nOf a circle."]]
+["define: the documentation must be a string, not an integer" "undefined name: b" "undefined name: c"]
+documentation.ist:35:1: undefined name: missing
+exit status 1

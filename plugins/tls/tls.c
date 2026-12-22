@@ -654,10 +654,28 @@ istle_init istle_tls_init;
 
 istle_status istle_tls_init(istle_context *context) {
     pthread_once(&allocator_once, use_core_allocator);
-    if (istle_plugin_declare(context, "tls", ISTLE_ABI_VERSION) != ISTLE_OK ||
-        istle_function_register(context, "tls-client", tls_client) != ISTLE_OK ||
-        istle_function_register(context, "tls-server", tls_server) != ISTLE_OK) {
+    static const struct {
+        const char *name;
+        istle_function *function;
+        const char *documentation;
+    } functions[] = {
+        {"tls-client", tls_client,
+         "`(tls-client stream host options)`: speaks TLS as a client over a stream, and gives a "
+         "new stream once the certificate of the host is checked. The options are optional."},
+        {"tls-server", tls_server,
+         "`(tls-server stream options)`: speaks TLS as a server over a stream, with the "
+         "certificate and the key that the options name, and gives a new stream."},
+    };
+    if (istle_plugin_declare(context, "tls", ISTLE_ABI_VERSION) != ISTLE_OK) {
         return ISTLE_FAULT;
+    }
+    for (size_t i = 0; i < sizeof functions / sizeof functions[0]; i++) {
+        if (istle_function_register(context, functions[i].name, functions[i].function) !=
+                ISTLE_OK ||
+            istle_documentation_set(context, functions[i].name, functions[i].documentation) !=
+                ISTLE_OK) {
+            return ISTLE_FAULT;
+        }
     }
     return ISTLE_OK;
 }

@@ -62,6 +62,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P49 Linter | P48, ADR-054 | **Done (2026-12-21)** |
 | P50 Syntax highlighting | P49 | **Done (2026-12-22)** |
 | P51 Limits and sandbox | P50, ADR-055 | **Done (2026-12-22)** |
+| P53 Cryptography | P51, ADR-057 | **Done (2026-12-22)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -1080,3 +1081,28 @@ One list of expected colors, `editors/test/sample.expected`, fits the four gramm
 - No program of `make bench` is more than 2% slower.
 
 No program of `make bench` is more than 1.5% slower, and most are faster, by up to a fifth: a loop reuses the frame of its last turn when nothing else holds it, and everything small that the core allocates now comes from the pools of ADR-034.
+
+## P53 Cryptography
+
+**Goal:** programs can keep secrets, check passwords and sign what they give, without choices that are easy to get wrong (ADR-057).
+
+**Scope:**
+
+- The `cryptography` plugin, over OpenSSL: `digest`, `authentication-code`, `derive-key`, `encrypt`, `decrypt`, `hash-password`, `password-matches?` and `same-bytes?`.
+- Hexadecimal, base64 and the base64 of URLs in the `binary` plugin.
+- Hashes of passwords run in threads, while the other fibers go on.
+- The functions respect the limits of ADR-055.
+- *Istle Reference*, *Istle Embedding* and *Istle Tech Stack* describe them.
+- `core/` and `include/istle.h` do not change, and the ABI stays at 3.
+- Left out: *More from cryptography* in *Istle Ideas*.
+
+**Done when:**
+
+- Each algorithm and each way to write bytes as text gives the results that its standard publishes.
+- No message with a byte changed, in it or in what is associated with it, can be decrypted.
+- A fiber goes on while another hashes a password, and one cancelled in the middle leaves nothing behind.
+- The fuzzer encrypts random bytes, writes them as text and reads them as each of these.
+- `make stress`, `make fuzz`, `make tidy` and `make format-check` pass.
+- No program in `make bench` is slower.
+
+A hash of a password takes about 0.2 s on the machine of *Istle Benchmarks*. No program is slower: in thirteen rounds that alternated the versions, every median is within 1.2% of the one before, but for `json.ist`, whose code did not change: it took 3.0% longer there, and 4.8% less in forty rounds of its own.

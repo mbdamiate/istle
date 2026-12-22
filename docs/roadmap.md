@@ -73,6 +73,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P60 Compression | P52, ADR-064 | **Done (2026-12-22)** |
 | P61 WebSockets | P54, ADR-065 | **Done (2026-12-22)** |
 | P62 Instructions that do more | P28, ADR-066 | **Done (2026-12-22)** |
+| P65 Static site generator | P57, ADR-069 | **Done (2026-12-22)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -1356,3 +1357,27 @@ The Autobahn Testsuite, run by hand, ran its 301 cases that are not about compre
 - `make stress`, `make fuzz`, `make tidy` and `make format-check` pass.
 
 `calls.ist` executes 34% fewer instructions, `loop.ist` 45%, `collections.ist` 19% and `fibers.ist` 16%, and no program executes more. *Istle Benchmarks* has the numbers.
+
+## P65 Static site generator
+
+**Goal:** a program written in Istle turns the documents of Istle, or any directory of Markdown, into a site of HTML pages (ADR-069).
+
+**Scope,** all in `projects/static-site-generator/`:
+
+- A module that reads Markdown as data and writes it as HTML, and another that colors code in Istle.
+- A generator of pages with a list of the others, an index, links between the documents, titles in italics as links, and a check of the links.
+- A program with its command line, and a style for light and dark.
+- *Istle Static Site Generator* describes them.
+- `core/`, the plugins and `include/istle.h` do not change, and the ABI stays at 3. What the language lacks goes to *Istle Ideas*.
+- Left out: publishing the site, and *More from the static site generator* in *Istle Ideas*.
+
+**Done when:**
+
+- `make test` makes the site of `docs/`, and a program that sees only its HTML finds no broken link.
+- Each form of Markdown has tests, malformed text and escaping included.
+- Repetitions and random mixes of marks never make the reader fault.
+- The time to read a document grows linearly with its size, shown by instructions executed.
+- The generator never deletes a file, and refuses to replace one that it did not write.
+- `make test` and `make format-check` pass, with `istle check` and `istle lint` clean on the project.
+
+Reading `docs/adrs.md`, of 189 KB, and writing its HTML takes 1.80 billion instructions, about 0.1 s, of which 0.05 are the start of `istle`. Twice the text takes 3.56 and four times 7.11. Thirty-four hostile texts, such as thousands of brackets, of marks never closed or of rows without cells, also take at most twice as much for twice the size. The whole site of `docs/` takes 5.9 billion, about 0.4 s, and 14 MB of memory.

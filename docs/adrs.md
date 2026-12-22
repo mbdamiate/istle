@@ -1656,6 +1656,36 @@ Choosing the instructions while the tree is written would leave out the original
 - The code of a program takes the same memory, as no instruction is added or taken out.
 - A new instruction between a callee and its call has to keep the order that the pass looks for.
 
+## ADR-069 — Static site generator: Markdown as data, and pages with no markup of others
+
+**Status:** Accepted
+
+**Context.** The documents of Istle are in Markdown and can only be read as pages on GitHub. A program that makes a site of them also shows how the language serves for work on text and files. It needs a reader of Markdown, whose specification, CommonMark, is long because of cases that these documents never have, and which lets HTML through as it is.
+
+**Decision.** The generator is a program written in Istle, in `projects/static-site-generator/`, whose reader is a module that other programs can use.
+
+- **Which Markdown.** What the documents of Istle use and what is common elsewhere: headings with `#`, lists, tasks, tables, quotes, rules, blocks of code, strong text, emphasis, code, links, images and line breaks. *Istle Static Site Generator* lists it. It follows CommonMark and the tables of GitHub in what it reads, without aiming to conform.
+- **The rest is text.** What the reader does not know shows as it was written. No text is an error or a fault, so quotes and lists go down to 32 levels, as do strong text and emphasis.
+- **HTML is text.** There is no option to let it through. Every text is escaped, and only relative addresses and those of `http`, `https` and `mailto` become links. The writer of HTML checks the addresses again, for data that a program made.
+- **Documents are data.** `read-markdown` gives vectors that start with their kind, such as `[:heading 1 "start" ["Start"]]`, which `match` takes apart, and `html-of` writes them. A program can change a document in between, as the generator does with links.
+- **Time.** It grows linearly with the text, for any text. The pieces of a text come from a single search with a pattern (ADR-059), which takes about a fifth of what a loop over the bytes does.
+- **The page** is a function in Istle, which another program can replace, and not a file with gaps, which would need a notation of its own.
+- **Ids** of headings are those that GitHub gives, so that links to them work in both places.
+- **Files.** The generator never deletes, and replaces only what is in the list that it keeps in the directory of the site. Anything else in the way stops it before it writes.
+- **Links** inside the site are checked at each run. A broken one does not stop the site, but the exit status is 1.
+- **Titles in italics**, as these documents cite each other, become links only with an option.
+- **API.** Neither `core/` nor `include/istle.h` changes.
+
+Conforming to CommonMark would bring headings underlined, code by indentation, links by reference and lines that go on without a mark, which make the reader several times larger. Letting HTML through would let a document from outside put a script in a page. A library in C, such as cmark, would be a dependency, and would show nothing about the language.
+
+**Consequences.**
+
+- A document written for CommonMark can come out different, with its marks showing as text.
+- What is not in the Markdown that the reader knows, such as a video, needs a layout or a program of its own.
+- The shape of the data is an interface: a new kind of block or of inline breaks the programs that go through all of them.
+- Pages of documents that are gone stay until somebody deletes them, though each run names them.
+- The style is a string in a module, since a program cannot tell the directory of its source (*More from modules* in *Istle Ideas*).
+
 ## Open questions
 
 - [ ] The language's name. Decided: Istle, after a plant fibre (a nod to cooperative fibers); source files use the .ist extension and C symbols the istle_ prefix.

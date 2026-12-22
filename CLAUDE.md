@@ -10,12 +10,13 @@ Scope rule: keep it as small as possible and ship something runnable early. The 
 |----------|-------|
 | `STATUS.md` | Work in progress: current phase, next step, blockers. **Read it first in every session.** |
 | `docs/roadmap.md` (*Istle Roadmap*) | Phases, dependencies, done criteria, milestones, and phase status (**Done (date)**). |
-| `docs/adrs.md` (*Istle ADRs*) | Architecture decisions (ADR-001 to ADR-066) and open questions. |
+| `docs/adrs.md` (*Istle ADRs*) | Architecture decisions (ADR-001 to ADR-069) and open questions. |
 | `docs/tech-stack.md` (*Istle Tech Stack*) | Compilers, build tool, sanitizers, test and fuzz tools, with versions. |
 | `docs/reference.md` (*Istle Reference*) | The rules of names (ADR-002), then every special form and built-in function. Its examples run in `make test`. |
 | `docs/tutorial.md` (*Istle Tutorial*) | Teaches the core of the language and how to think in functions, chapter by chapter. Its examples run in `make test`. |
 | `docs/event-store.md` (*Istle Event Store*) | How to use the event store of `projects/event-store/`. Its examples run in `make test`. |
 | `docs/language-server.md` (*Istle Language Server*) | How to set up editors for Istle: the colors of `editors/` and the language server of `projects/language-server/`. |
+| `docs/static-site-generator.md` (*Istle Static Site Generator*) | How to turn a directory of Markdown into a site with `projects/static-site-generator/`, and how to use its reader of Markdown. Its examples run in `make test`. |
 | `docs/embedding.md` (*Istle Embedding*) | How to run Istle inside a program in C, limits for code that is not trusted, and what each plugin reaches. Its example in C runs in `make test`. |
 | `docs/benchmarks.md` (*Istle Benchmarks*) | Results of `make bench`, where the time goes, and what they mean for ADR-016. |
 | `docs/ideas.md` (*Istle Ideas*) | Ideas for later that no phase holds yet: what each solves, and what it depends on. |

@@ -3,7 +3,8 @@
 #
 # Each projects/<name>/ has its tests in files that end in -test.ist, which istle test finds. They
 # run in an empty directory, where they can leave files. istle check and istle lint look at all the
-# files of each project, and at those of the plugins written in Istle.
+# files of each project, and at those of the plugins written in Istle. The static site generator also
+# makes the site of docs/, whose links are checked.
 
 set -u
 
@@ -27,6 +28,22 @@ done
 for store in event-store-*.store; do
     if [ -e "$store" ]; then
         echo "a test left its store behind: $store"
+        failures=$((failures + 1))
+    fi
+done
+# The site of the documents has no broken link, by what the generator says and by its HTML (ADR-069).
+printf 'site of docs/: '
+"$istle" "$root/projects/static-site-generator/main.ist" --link-titles --title Istle "$root/docs" site ||
+    failures=$((failures + 1))
+printf 'site of docs/, links: '
+"$istle" "$root/tests/site-links.ist" site || failures=$((failures + 1))
+grep -q '<a href="reference.html"><em>Istle Reference</em></a>' site/tutorial.html || {
+    echo "a title in italics is not a link"
+    failures=$((failures + 1))
+}
+for left in static-site-generator-*; do
+    if [ -e "$left" ]; then
+        echo "a test left its site behind: $left"
         failures=$((failures + 1))
     fi
 done

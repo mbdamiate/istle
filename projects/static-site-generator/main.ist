@@ -1,0 +1,45 @@
+; Generates a site from a directory (ADR-069):
+; istle projects/static-site-generator/main.ist <input> <output>
+(use "static-site-generator" generate-site)
+
+(define command
+  (table :name "main.ist"
+         :description "Turns a directory of Markdown files into a site of HTML pages."
+         :options [(table :name :title
+                          :description "The title of the site, instead of that of index.md")
+                   (table :name :style
+                          :description "A CSS file to use instead of the style of the generator")
+                   (table :name :link-titles :type :boolean
+                          :description "Links each text in italics that is the title of another page")]
+         :arguments [(table :name :input :description "The directory with the files")
+                     (table :name :output :description "The directory of the site, outside the input")]))
+
+(define explain
+  (function (failure)
+    (let ((table :message message :context context) (error-data failure)
+          path (if (= (type-of context) :table) (get context :path) nil))
+      (print-to standard-error (if path (string path ": " message) message)))))
+
+(define count-of
+  (function (count name) (string (text-of count) " " name (if (= count 1) "" "s"))))
+
+(define run
+  (function ((table :input input :output output :title title :style style :link-titles link-titles))
+    (let (style (if style (read-all (try (open-file style))) nil)
+          result (try (generate-site input output
+                                     (table :title title :style (try style) :link-titles link-titles)))
+          (table :written written :broken broken :left left) result)
+      (each (function (link)
+              (print-to standard-error (string (get link :page) ": broken link: " (get link :address))))
+            broken)
+      (each (function (path) (print-to standard-error (string path ": no longer part of the site")))
+            left)
+      (print (string (count-of (length written) "file") ", " (count-of (length broken) "broken link")))
+      (if (empty? broken) 0 1))))
+
+(match (parse-arguments command program-arguments)
+  (error unused-kind message) (do (print-to standard-error message) (exit 2))
+  (table :help true) (print (command-help command))
+  values (match (run values)
+           (where failure (error? failure)) (do (explain failure) (exit 1))
+           status (exit status)))

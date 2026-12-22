@@ -6,8 +6,9 @@
 #include <string.h>
 
 /*
- * Covers editors/: each grammar colors every special form and every macro of the prelude. The
- * colors themselves are tested by make editors-test, which needs the editors.
+ * Covers editors/ and the colors of the static site generator: each colors every special form and
+ * every macro of the prelude. The colors of the editors themselves are tested by make editors-test,
+ * which needs them.
  */
 
 istle_init istle_prelude_init;
@@ -59,6 +60,7 @@ static void test_every_grammar_has_the_special_forms(void) {
         "editors/vim/syntax/istle.vim",
         "editors/tree-sitter/queries/highlights.scm",
         "editors/emacs/istle-mode.el",
+        "projects/static-site-generator/istle-colors.ist",
     };
     istle_context *context = istle_context_create(NULL);
     CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);

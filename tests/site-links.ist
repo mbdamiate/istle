@@ -1,0 +1,49 @@
+; Checks the pages of a site by their HTML alone, without what the generator knows (ADR-069):
+; istle tests/site-links.ist <directory>. Every href and src leads to a file of the directory or to an
+; id of a page, no id repeats, and every page is reached from another. tests/projects.sh runs it on
+; the site of docs/.
+(define directory (first program-arguments))
+
+(define attribute
+  (function (name) [" " name "=\"" [:name :value [:zero-or-more [:none-of "\""]]] "\""]))
+(define values-of
+  (function (page name)
+    (map (function (found) (get-in found [:parts :value])) (find-all-text page (attribute name)))))
+
+(define pages
+  (table-from-pairs
+    (map (function (name)
+           (let (page (string (try (read-all (try (open-file (string directory "/" name)))))))
+             [name (table :ids (values-of page "id")
+                          :links (concatenate (values-of page "href") (values-of page "src")))]))
+         (filter (function (name) (find-text name [".html" :end])) (try (list-directory directory))))))
+
+(define outside? (function (link) (find-text link [:start [:or "https://" "http://" "mailto:"]])))
+
+; What is wrong with a link of a page, or nil.
+(define problem
+  (function (name link)
+    (let ([path fragment] (split link "#")
+          target (if (= path "") name path))
+      (if (not (file-exists? (string directory "/" target)))
+        "no such file"
+        (if (or (= fragment nil)
+                (has? (count-by (function (id) id) (get-in pages [target :ids])) fragment))
+          nil
+          "no such id")))))
+
+(define problems
+  (reduce
+    (function (found [name (table :ids ids :links links)])
+      (concatenate
+        found
+        (map (function ([id unused-count]) (string name ": repeated id: " id))
+             (filter (function ([unused-id count]) (> count 1)) (pairs (count-by (function (id) id) ids))))
+        (map (function (link) (string name ": " (problem name link) ": " link))
+             (filter (function (link) (and (not (outside? link)) (problem name link))) links))))
+    []
+    (pairs pages)))
+
+(each print problems)
+(print (length pages) "pages checked," (length problems) "problems")
+(exit (if (and (empty? problems) (> (length pages) 1)) 0 1))

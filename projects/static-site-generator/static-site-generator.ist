@@ -1,0 +1,358 @@
+; A site of HTML pages from a directory of files in Markdown (ADR-069).
+(export generate-site page-html)
+(use "markdown"
+  read-markdown html-of escape-html plain-text change-inlines all-inlines)
+(use "istle-colors" color-istle)
+(use "style" style)
+
+; --- Paths ---
+
+; Every path inside the site is a string with / between its parts, from the directory of the input or
+; of the output.
+
+(define parts-of (function (path) (split path "/")))
+(define path-of (function (parts) (join parts "/")))
+(define without-last (function (parts) (take (- (length parts) 1) parts)))
+(define last-of (function (parts) (get parts (- (length parts) 1))))
+(define inside (function (directory path) (if (= path "") directory (string directory "/" path))))
+
+; The parts without . and empty ones, and with .. resolved; nil when they go above the start.
+(define resolved
+  (function (parts)
+    (reduce (function (done part)
+              (if (or (= done nil) (= part ".") (= part ""))
+                done
+                (if (= part "..")
+                  (if (empty? done) nil (without-last done))
+                  (append done part))))
+            []
+            parts)))
+
+; The parts of a path of the system, from its root when the current directory is known.
+(define system-parts
+  (function (path)
+    (let (current (environment-variable "PWD"))
+      (resolved
+        (parts-of (if (or (= (position-of path "/") 0) (not (= (type-of current) :string)))
+                    path
+                    (string current "/" path)))))))
+
+(define markdown-name [[:name :name [:one-or-more :any]] ".md" :end])
+
+; The path without the .md at its end, or nil when it has none.
+(define without-extension
+  (function (path)
+    (match (find-text path [:start markdown-name])
+      nil nil
+      (table :parts (table :name name)) name)))
+
+; The paths of the files in a directory and in those inside it, in the order of their names. Names
+; that start with a dot are left out, and so is what is neither a file nor a directory.
+(define files-in
+  (function (root path)
+    (reduce
+      (function (found name)
+        (let (path (if (= path "") name (string path "/" name)))
+          (if (= (position-of name ".") 0)
+            found
+            (match (get (try (file-details (inside root path))) :kind)
+              :directory (concatenate found (try (files-in root path)))
+              :file (append found path)
+              other found))))
+      []
+      (try (list-directory (inside root path))))))
+
+(define read-file (function (path) (read-all (try (open-file path)))))
+
+; --- Pages ---
+
+; The title of a document: its first heading of level 1, or the name of the file.
+(define title-of
+  (function (blocks path)
+    (let (found (first (filter (function (block) (= (take 2 block) [:heading 1])) blocks))
+          title (if found (trim (plain-text (get found 3))) ""))
+      (if (= title "") (without-extension (last-of (parts-of path))) title))))
+
+(define read-page
+  (function (root path)
+    (let (text (string (try (read-file (inside root path)))))
+      (if (error? text)
+        (error :invalid-text "a page is not valid UTF-8" (table :path (inside root path)))
+        (let (blocks (read-markdown text)
+              headings (filter (function (block) (= (first block) :heading)) blocks))
+          (table :source path
+                 :output (string (without-extension path) ".html")
+                 :title (title-of blocks path)
+                 :blocks blocks
+                 :ids (table-from-pairs (map (function ([unused-kind unused-level id]) [id true]) headings))
+                 :sections (map (function ([unused-kind unused-level id inlines])
+                                  (table :title (plain-text inlines) :address (string "#" id)))
+                                (filter (function (heading) (= (get heading 1) 2)) headings))))))))
+
+; --- Links ---
+
+; The address that leads from one file of the site to another.
+(define address-between
+  (function (from to)
+    (loop (from (without-last (parts-of from)) to (parts-of to))
+      (if (and (not (empty? from)) (> (length to) 1) (= (first from) (first to)))
+        (again (rest from) (rest to))
+        (let (address (slice (url-path-of (concatenate (map (function (unused-part) "..") from) to)) 1))
+          ; What comes before a colon would be a scheme.
+          (if (position-of address ":") (string "./" address) address))))))
+
+(define outside? (function (address) (find-text address [:start [:or "//" [[:zero-or-more [:none-of ":/?#"]] ":"]]])))
+
+(define decoded
+  (function (text)
+    (match (parse-url-path (string "/" text))
+      (error unused-kind) text
+      parts (join parts "/"))))
+
+; The file that an address in a page stands for, or nil. The files are a table from the paths of the
+; input and of the output to what each one is.
+(define file-at
+  (function (files page path)
+    (let (written (parse-url-path (if (= (position-of path "/") 0) path (string "/" path)))
+          start (if (= (position-of path "/") 0) [] (without-last (parts-of (get page :source))))
+          parts (if (error? written) nil (resolved (concatenate start written)))
+          found (and parts (path-of parts)))
+      (and found
+           (or (get files found)
+               (get files (if (= found "") "index.md" (string found "/index.md"))))))))
+
+; The address as the page of the site needs it, or nil when it leads to nothing in the site.
+(define site-address
+  (function (files page address)
+    (if (outside? address)
+      address
+      (let (suffix-start (or (get (or (find-text address [:one-of "?#"]) (table)) :start) (length address))
+            path (slice address 0 suffix-start)
+            suffix (slice address suffix-start)
+            fragment-start (position-of suffix "#")
+            fragment (if fragment-start (decoded (slice suffix (+ fragment-start 1))) "")
+            file (if (= path "") page (file-at files page path)))
+        (if (and file
+                 (or (= fragment "") (not (has? file :ids)) (has? (get file :ids) fragment)))
+          (if (= path "")
+            address
+            (string (address-between (get page :output) (get file :output)) suffix))
+          nil)))))
+
+; The addresses in a page that lead to nothing in the site.
+(define broken-in
+  (function (files page)
+    (reduce
+      (function (found inline)
+        (match inline
+          (where [(or :link :image) address unused-inside] (not (site-address files page address)))
+          (append found (table :page (get page :source) :address address))
+          other found))
+      []
+      (all-inlines (get page :blocks)))))
+
+; The blocks of a page with the addresses of the site. The titles are a table from the title of a
+; page to it, for the texts in italics to link.
+(define linked-blocks
+  (function (files titles page)
+    (let (change-address (function (address) (or (site-address files page address) address))
+          change-image (function (inline)
+                         (match inline
+                           [:image address text] [:image (change-address address) text]
+                           other other)))
+      (change-inlines
+        (function (inline)
+          (match inline
+            [:link address inlines] [:link (change-address address) (map change-image inlines)]
+            [:emphasis inlines]
+            (let (found (get titles (plain-text inlines)))
+              (if (and found (not (= (get found :output) (get page :output))))
+                [:link (address-between (get page :output) (get found :output)) [inline]]
+                inline))
+            other (change-image other)))
+        (get page :blocks)))))
+
+; A table from each title that a single page has to that page.
+(define pages-by-title
+  (function (pages)
+    (let (counts (count-by (function (page) (get page :title)) pages))
+      (table-from-pairs
+        (map (function (page) [(get page :title) page])
+             (filter (function (page) (= (get counts (get page :title)) 1)) pages))))))
+
+; --- Layout ---
+
+(define link-html
+  (function (address title attributes)
+    (string "<a href=\"" (escape-html address) "\"" attributes ">" (escape-html title) "</a>")))
+
+(define page-html
+  "The HTML of a whole page, from a table with the `:title` of the page, that of the `:site`, the
+  `:content`, which is HTML, the address of the `:style`, the `:sections`, each with a `:title` and an
+  `:address`, and the `:pages` of the site, which also say which one is `:current`."
+  (function ((table :title title :site site :content content :style style :sections sections :pages pages))
+    (let (section-item (function (section)
+                         (string "<li>" (link-html (get section :address) (get section :title) "") "</li>\n"))
+          page-item (function (page)
+                      (string "<li>"
+                              (link-html (get page :address) (get page :title)
+                                         (if (get page :current) " aria-current=\"page\"" ""))
+                              (if (and (get page :current) (not (empty? sections)))
+                                (string "\n<ul>\n" (join (map section-item sections) "") "</ul>")
+                                "")
+                              "</li>\n")))
+      (string "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n"
+              "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
+              "<title>" (escape-html (if (= title site) title (string title " - " site))) "</title>\n"
+              "<link rel=\"stylesheet\" href=\"" (escape-html style) "\">\n</head>\n<body>\n"
+              "<nav>\n<p class=\"site\">" (escape-html site) "</p>\n<ul>\n"
+              (join (map page-item pages) "") "</ul>\n</nav>\n<main>\n" content "</main>\n</body>\n</html>\n"))))
+
+(define color-code
+  (function (language text)
+    (if (and language (has? (table "lisp" true "istle" true) (first (split language " "))))
+      (color-istle text)
+      nil)))
+
+(define write-page
+  (function (site files titles pages layout page)
+    (layout
+      (table :title (get page :title)
+             :site site
+             :style (address-between (get page :output) "style.css")
+             :sections (get page :sections)
+             :pages (map (function (other)
+                           (table :title (get other :title)
+                                  :address (address-between (get page :output) (get other :output))
+                                  :current (= (get other :output) (get page :output))))
+                         pages)
+             :content (html-of (linked-blocks files titles page) (table :code color-code))))))
+
+; A page that lists the others, for a site without one.
+(define index-page
+  (function (title pages)
+    (table :source "index.md" :output "index.html" :title title :sections [] :ids (table)
+           :blocks [[:heading 1 nil [title]]
+                    [:list nil :tight
+                     (map (function (page)
+                            [nil [[:paragraph [[:link (address-between "index.html" (get page :output))
+                                                [(get page :title)]]]]]])
+                          pages)]])))
+
+; --- Writing ---
+
+; The files that the generator wrote in a directory, as JSON. Nothing else there is ever changed.
+(define list-name ".static-site-generator.json")
+
+(define written-before
+  (function (output)
+    (match (read-file (inside output list-name))
+      (error :not-found) []
+      (where failure (error? failure)) failure
+      text (match (parse-json text)
+             (where [(rest paths)] (empty? (filter (function (path) (not (= (type-of path) :string))) paths))) paths
+             other (error :invalid-list "the list of the files written before cannot be read"
+                          (table :path (inside output list-name)))))))
+
+; Whether something is at a path, or an error when that cannot be known.
+(define taken?
+  (function (path)
+    (match (file-details path)
+      (error :not-found) false
+      (where failure (error? failure)) failure
+      other true)))
+
+(define write-file
+  (function (path bytes)
+    (let (file (try (open-file path :write)))
+      (try (write-all file bytes))
+      (close file))))
+
+; Creates the directories of a path that are not there.
+(define create-directories
+  (function (output path)
+    (each (function (count)
+            (let (directory (inside output (path-of (take count (parts-of path)))))
+              (if (try (taken? directory)) nil (create-directory directory))))
+          (range 0 (length (parts-of path))))))
+
+; Gives an error when two files would have the same path in the site.
+(define check-paths
+  (function (outputs)
+    (let (repeated (filter (function ([unused-path count]) (> count 1))
+                           (pairs (count-by (function (path) path) outputs))))
+      (if (empty? repeated)
+        nil
+        (error :same-path "two files would have the same path in the site"
+               (table :path (minimum (map first repeated))))))))
+
+; Gives an error when a file that the generator did not write is where one would go.
+(define check-taken
+  (function (output outputs before)
+    (let (known (table-from-pairs (map (function (path) [path true]) before)))
+      (each (function (path)
+              (if (and (not (has? known path)) (try (taken? (inside output path))))
+                (error :not-written-here "a file that the generator did not write is in the way"
+                       (table :path (inside output path)))
+                nil))
+            outputs))))
+
+(define check-directories
+  (function (input output)
+    (let (input-parts (system-parts input) output-parts (system-parts output))
+      (if (and input-parts output-parts (= (take (length input-parts) output-parts) input-parts))
+        (error :output-inside-input "the output cannot be inside the input" (table :path output))
+        nil))))
+
+(define generate-site
+  "Writes a site in the directory `output` from the files in the directory `input`: a page for each
+  one that ends in `.md`, and a copy of the others. The options are a table, all optional: the
+  `:title` of the site, the `:style`, the text of a CSS file, `:link-titles`, to make a link of each
+  text in italics that is the title of another page, and the `:layout`, a function such as
+  `page-html`. It gives a table with the paths `:written`, the links that are `:broken`, each with its
+  `:page` and `:address`, and the paths `:left` by an earlier run, which are no longer part of the
+  site. It deletes nothing, and gives an error before writing if it would replace a file that it did
+  not write."
+  (function (input output options)
+    (let (unused-directories (try (check-directories input output))
+          paths (try (files-in input ""))
+          copies (filter (function (path) (not (without-extension path))) paths)
+          found (try (map (function (path) (read-page input path)) (filter without-extension paths)))
+          index? (function (page) (= (get page :source) "index.md"))
+          index (first (filter index? found))
+          site (or (get options :title)
+                   (and index (get index :title))
+                   (last-of (or (system-parts input) []))
+                   "Site")
+          others (filter (function (page) (not (index? page))) found)
+          index (or index
+                    (if (empty? (filter (function (path) (= path "index.html")) copies))
+                      (index-page site others)
+                      nil))
+          pages (if index (prepend index others) others)
+          files (reduce (function (files file) (put (put files (get file :source) file) (get file :output) file))
+                        (table)
+                        (concatenate (map (function (path) (table :source path :output path)) copies) pages))
+          titles (if (get options :link-titles) (pages-by-title pages) (table))
+          outputs (concatenate ["style.css"] (map (function (page) (get page :output)) pages) copies)
+          unused-paths (try (check-paths outputs))
+          before (try (written-before output))
+          unused-taken (try (check-taken output outputs before))
+          now (table-from-pairs (map (function (path) [path true]) outputs))
+          left (try (filter (function (path) (and (not (has? now path)) (try (taken? (inside output path)))))
+                            before))
+          layout (or (get options :layout) page-html))
+      ; The list goes first, so that a run cut short does not leave files that the next one refuses.
+      (try (create-directories output "."))
+      (try (write-file (inside output list-name) (buffer (json-of (sort < (concatenate outputs left))) "\n")))
+      (try (each (function (path) (create-directories output path)) outputs))
+      (try (write-file (inside output "style.css") (buffer (or (get options :style) style))))
+      (try (each (function (page)
+                   (write-file (inside output (get page :output))
+                               (buffer (write-page site files titles pages layout page))))
+                 pages))
+      (try (each (function (path) (write-file (inside output path) (try (read-file (inside input path)))))
+                 copies))
+      (table :written (sort < outputs)
+             :broken (reduce (function (broken page) (concatenate broken (broken-in files page))) [] pages)
+             :left left))))

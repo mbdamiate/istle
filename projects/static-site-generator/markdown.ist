@@ -1,0 +1,743 @@
+; A reader of Markdown (ADR-069): read-markdown gives a document as data, and html-of writes that data
+; as HTML. The data is a vector of blocks, each a vector that starts with its kind:
+;
+;   [:heading level id inlines]       the id is nil inside a quote or a list
+;   [:paragraph inlines]
+;   [:code language text]             the language is nil when there is none
+;   [:quote blocks]
+;   [:list start spacing items]       the start is nil for bullets, the spacing :tight or :loose, and
+;                                     an item is [state blocks], with :open or :done for a task
+;   [:table alignments header rows]   an alignment is :left, :center, :right or nil, and a cell is a
+;                                     vector of inlines
+;   [:rule]
+;
+; Inlines are a vector of strings, which are plain text, and of these:
+;
+;   [:strong inlines]  [:emphasis inlines]  [:code text]  [:link address inlines]
+;   [:image address text]  [:break]
+(export read-markdown html-of escape-html plain-text change-inlines all-inlines safe-address?)
+
+; How deep quotes and lists go in a document, and strong text and emphasis in a text. What is deeper
+; is plain text, so that no document reaches the limit of the evaluator.
+(define depth-limit 32)
+
+(define blanks [:zero-or-more [:one-of " \t"]])
+(define some-blanks [:one-or-more [:one-of " \t"]])
+
+; --- Addresses ---
+
+(define allowed-schemes (table "http" true "https" true "mailto" true))
+(define control [:or [:one-of [:range (string (buffer 0)) " "]] (string (buffer 127))])
+(define scheme [:start [:name :scheme [:zero-or-more [:none-of ":/?#"]]] ":"])
+
+(define safe-address?
+  "Whether a page can have the address: a relative one, or one of `http`, `https` or `mailto`,
+  without spaces or control characters."
+  (function (address)
+    (and (not (find-text address control))
+         (match (find-text address scheme)
+           nil true
+           (table :parts (table :scheme name)) (has? allowed-schemes (lower-case name))))))
+
+; --- The pieces of a text ---
+
+(define punctuation "!\"#$%&'()*+,-./:;<=>?@[\\]^_{|}~")
+(define address
+  [:zero-or-more
+   [:or [:none-of "()<>" :space] ["(" [:zero-or-more [:none-of "()<>" :space]] ")"]]])
+(define automatic-address
+  [[:or "https://" "http://" "mailto:"] [:one-or-more [:none-of "<>" :space]]])
+
+; What is not plain text. A backslash before backquotes is part of their piece, since it means
+; nothing inside code.
+(define piece
+  [:or [:name :break [[:or "\\" ["  " [:zero-or-more " "]]] "\n"]]
+   [:name :escape ["\\" [:one-of punctuation]]]
+   [:name :quotes [[:optional "\\"] [:one-or-more "`"]]]
+   [:name :marks [:or [:one-or-more "*"] [:one-or-more "_"]]]
+   [:name :open [[:optional "!"] "["]]
+   ["](" [:name :address address] ")"]
+   [:name :close "]"]
+   ["<" [:name :automatic automatic-address] ">"]])
+
+(define without-escapes
+  (function (text)
+    (if (position-of text "\\")
+      (replace-text text ["\\" [:one-of punctuation "`"]] (function (found) (slice (get found :text) 1)))
+      text)))
+
+; How many backquotes a piece has, and how many are left to open code after one with a backslash.
+(define quotes-in
+  (function (text) (if (= (position-of text "\\") 0) (- (length text) 1) (length text))))
+(define quotes-to-open
+  (function (text) (if (= (position-of text "\\") 0) (- (length text) 2) (length text))))
+
+; For each piece with backquotes that opens code, the index of the piece that closes it; nil for the
+; others. It goes from the end, with the next piece of each size at hand.
+(define pair-code
+  (function (pieces)
+    (loop (index (- (length pieces) 1)
+           next (table)
+           partners (map (function (unused-piece) nil) pieces))
+      (if (< index 0)
+        partners
+        (match (get-in pieces [index :parts])
+          (table :quotes quotes)
+          (let (partner (get next (quotes-to-open quotes)))
+            (again (- index 1) (put next (quotes-in quotes) index) (put partners index partner)))
+          other (again (- index 1) next partners))))))
+
+; The same, with the index of the piece that closes each link and each image. A link has no link
+; inside: once one closes, the brackets open before it cannot be links anymore.
+(define pair-links
+  (function (pieces partners)
+    (loop (index 0 open () closed-link -1 partners partners)
+      (if (= index (length pieces))
+        partners
+        (match (get-in pieces [index :parts])
+          (table :quotes unused-quotes)
+          (again (+ (or (get partners index) index) 1) open closed-link partners)
+          (table :open mark) (again (+ index 1) (prepend [index mark] open) closed-link partners)
+          (table :close unused-close) (again (+ index 1) (rest open) closed-link partners)
+          (table :address address)
+          (let ([opener mark] (or (first open) [])
+                image (= mark "![")
+                valid (and opener
+                           (or image (> opener closed-link))
+                           (safe-address? (without-escapes address))))
+            (again (+ index 1)
+                   (rest open)
+                   (if (and valid (not image)) opener closed-link)
+                   (if valid (put partners opener index) partners)))
+          other (again (+ index 1) open closed-link partners))))))
+
+; Whether a byte of a text is part of a word, a space or punctuation. Of the punctuation beyond
+; ASCII, it knows the dashes, the quotation marks and the rest between U+2000 and U+207F.
+(define kind-of-byte
+  (function (bytes position)
+    (let (byte (if (< position 0) nil (get bytes position)))
+      (if (or (= byte nil) (<= byte 32))
+        :space
+        (if (or (< byte 48)
+                (and (> byte 57) (< byte 65))
+                (and (> byte 90) (< byte 97))
+                (and (> byte 122) (< byte 128)))
+          :punctuation
+          :word)))))
+(define general-punctuation?
+  (function (bytes position)
+    (and (>= position 0)
+         (= (get bytes position) 226)
+         (or (= (get bytes (+ position 1)) 128) (= (get bytes (+ position 1)) 129)))))
+
+; Whether marks of emphasis from a position to another can open and can close, as in CommonMark.
+(define sides-of
+  (function (bytes mark start end)
+    (let (before (if (general-punctuation? bytes (- start 3)) :punctuation (kind-of-byte bytes (- start 1)))
+          after (if (general-punctuation? bytes end) :punctuation (kind-of-byte bytes end))
+          left (and (not (= after :space)) (or (= after :word) (not (= before :word))))
+          right (and (not (= before :space)) (or (= before :word) (not (= after :word)))))
+      (if (= mark "*")
+        [left right]
+        [(and left (or (not right) (= before :punctuation)))
+         (and right (or (not left) (= after :punctuation)))]))))
+
+; --- Strong text and emphasis ---
+
+; While a text is read, a level is [mark count both nodes]: the marks that opened it and are still
+; without a pair, whether they could also close, and what came after them, the last first. The levels
+; are a list from the innermost to the text itself, whose mark is nil.
+(define add-node
+  (function ([[mark count both nodes] (rest outer)] node)
+    (prepend [mark count both (prepend node nodes)] outer)))
+
+(define repeated
+  (function (mark count) (join (map (function (unused-index) mark) (range 0 count)) "")))
+
+; The nodes in order, with the strings that touch made one.
+(define finish-nodes
+  (function (nodes)
+    (let (add-text (function (finished texts)
+                     (if (empty? texts) finished (append finished (join texts ""))))
+          [finished texts]
+          (reduce
+            (function ([finished texts] node)
+              (if (= (type-of node) :string)
+                [finished (if (empty? node) texts (append texts node))]
+                [(append (add-text finished texts) node) []]))
+            [[] []]
+            (reverse nodes)))
+      (add-text finished texts))))
+
+; The levels without the innermost, whose marks have no pair and become text.
+(define drop-level
+  (function ([[mark count unused-both nodes] (rest outer)])
+    (reduce add-node (add-node outer (repeated mark count)) (reverse nodes))))
+
+; Whether marks can close a level, by the rule of CommonMark that keeps **a*b** whole: where either
+; could both open and close, sizes that add up to a multiple of three do not pair, unless both are.
+(define pairs?
+  (function ([open-mark open-count open-both] mark count both)
+    (and (= open-mark mark)
+         (not (and (or both open-both)
+                   (= (remainder (+ open-count count) 3) 0)
+                   (not (= (remainder count 3) 0)))))))
+
+; How many levels are inside the innermost one that the marks can close, or nil without one.
+(define level-to-close
+  (function (levels mark count both)
+    (loop (levels levels inside 0)
+      (if (pairs? (first levels) mark count both)
+        inside
+        (if (first (first levels)) (again (rest levels) (+ inside 1)) nil)))))
+
+; Closes what as many marks can close, and gives the levels and how many marks are left.
+(define close-marks
+  (function (levels mark count both)
+    (loop (levels levels left count)
+      (let (inside (and (> left 0) (level-to-close levels mark left both)))
+        (if inside
+          (let ([[unused-mark open-count open-both nodes] (rest outer)]
+                (reduce (function (levels unused-index) (drop-level levels)) levels (range 0 inside))
+                used (if (and (> open-count 1) (> left 1)) 2 1)
+                node [(if (= used 2) :strong :emphasis) (finish-nodes nodes)])
+            (again (if (= used open-count)
+                     (add-node outer node)
+                     (prepend [mark (- open-count used) open-both (list node)] outer))
+                   (- left used)))
+          [levels left])))))
+
+(define read-marks
+  (function (levels bytes start text)
+    (let (mark (slice text 0 1)
+          count (length text)
+          [opens closes] (sides-of bytes mark start (+ start count))
+          [levels left] (if closes (close-marks levels mark count (and opens closes)) [levels count]))
+      (if (and opens (> left 0) (<= (length levels) depth-limit))
+        (prepend [mark left (and opens closes) ()] levels)
+        (add-node levels (repeated mark left))))))
+
+; --- Texts ---
+
+(define code-text
+  (function (text)
+    (let (text (replace text "\n" " ")
+          size (length text))
+      (if (and (> size 2)
+               (= (position-of text " ") 0)
+               (= (slice (buffer text) (- size 1)) (buffer " "))
+               (not (empty? (trim text))))
+        (slice text 1 (- size 1))
+        text))))
+
+; The inlines between two positions of a text, whose pieces go from an index up to another.
+(define inlines-between
+  (function (text bytes pieces partners index last start end)
+    (loop (index index at start levels (list [nil 0 false ()]))
+      (if (= index last)
+        (finish-nodes
+          (get (first (reduce (function (levels unused-index) (drop-level levels))
+                              (add-node levels (slice text at end))
+                              (range 1 (length levels))))
+               3))
+        (let ((table :start piece-start :end piece-end :text found :parts parts) (get pieces index)
+              partner (get partners index)
+              levels (add-node levels (slice text at piece-start)))
+          (if partner
+            (let ((table :start close-start :end close-end :parts (table :address address))
+                  (get pieces partner))
+              (again (+ partner 1)
+                     close-end
+                     (if address
+                       (add-node levels
+                                 (if (= found "[")
+                                   [:link (without-escapes address)
+                                    (inlines-between text bytes pieces partners
+                                                     (+ index 1) partner piece-end close-start)]
+                                   [:image (without-escapes address)
+                                    (without-escapes (slice text piece-end close-start))]))
+                       (add-node
+                         (if (= (quotes-in found) (length found)) levels (add-node levels "`"))
+                         [:code (code-text
+                                  (slice text piece-end
+                                         (if (= (quotes-in (get-in pieces [partner :text]))
+                                                (length (get-in pieces [partner :text])))
+                                           close-start
+                                           (+ close-start 1))))]))))
+            (again (+ index 1)
+                   piece-end
+                   (match parts
+                     (table :marks marks) (read-marks levels bytes piece-start marks)
+                     (table :escape escape) (add-node levels (slice escape 1))
+                     (table :quotes quotes) (add-node levels (without-escapes quotes))
+                     (table :address unused-address) (add-node levels (without-escapes found))
+                     (table :break unused-break) (add-node levels [:break])
+                     (table :automatic address) (add-node levels [:link address [address]])
+                     other (add-node levels found)))))))))
+
+(define read-inlines
+  (function (text)
+    (let (pieces (find-all-text text piece))
+      (if (empty? pieces)
+        (if (empty? text) [] [text])
+        (inlines-between text (buffer text) pieces (pair-links pieces (pair-code pieces))
+                         0 (length pieces) 0 (length text))))))
+
+; --- Lines ---
+
+; How many columns of white space a line starts with, and the position after them. A tab goes to the
+; next multiple of four.
+(define indentation
+  (function (line)
+    (let (bytes (buffer line))
+      (loop (position 0 columns 0)
+        (let (byte (get bytes position))
+          (if (= byte 32)
+            (again (+ position 1) (+ columns 1))
+            (if (= byte 9)
+              (again (+ position 1) (* 4 (+ (quotient columns 4) 1)))
+              [columns position])))))))
+
+; The line without up to this many columns of white space at its start.
+(define without-columns
+  (function (line count)
+    (let ([columns position] (if (= count 0) [0 0] (indentation line)))
+      (if (<= columns count)
+        (slice line position)
+        (if (= columns position)
+          (slice line count)
+          (string (repeated " " (- columns count)) (slice line position)))))))
+
+(define heading
+  [:start [:name :marks [:repeat 1 6 "#"]] [:or :end [some-blanks [:name :text [:zero-or-more :any]]]]])
+(define heading-end [[:or :start some-blanks] [:one-or-more "#"] :end])
+(define fence
+  [:start [:name :marks [:or ["```" [:zero-or-more "`"]] ["~~~" [:zero-or-more "~"]]]]
+   [:name :language [:zero-or-more [:none-of "`"]]] :end])
+(define rule
+  (let (rule-of (function (mark) [mark blanks mark blanks mark [:zero-or-more [:one-of mark " \t"]]]))
+    [:start [:or (rule-of "*") (rule-of "-") (rule-of "_")] :end]))
+(define item
+  [:start [:or [:name :mark [:one-of "-*+"]]
+           [[:name :number [:repeat 1 9 :digit]] [:name :mark [:one-of ".)"]]]]
+   [:or :end [:name :space some-blanks]]])
+
+; What a line starts: [:blank], [:text text], [:heading level text], [:fence marks language columns],
+; [:rule], [:quote text] or [:item mark number width text], where the width is the columns that a
+; line needs to go on inside the item.
+(define shape-of
+  (function (line)
+    (let ([columns position] (indentation line)
+          text (slice line position)
+          byte (get (buffer line) position))
+      (or
+        (match byte
+          (or nil 13) [:blank]
+          35 (match (find-text text heading)
+               (table :parts (table :marks marks :text title))
+               (let (title (trim title)
+                     end (find-text title heading-end))
+                 [:heading (length marks) (if end (slice title 0 (get end :start)) title)])
+               (table :parts (table :marks marks)) [:heading (length marks) ""]
+               nil nil)
+          (or 96 126)
+          (match (find-text text fence)
+            (table :parts (table :marks marks :language language))
+            (let (language (trim language))
+              [:fence marks (if (empty? language) nil language) columns])
+            nil nil)
+          62 [:quote (without-columns (slice text 1) 1)]
+          (or 42 45 95 43 48 49 50 51 52 53 54 55 56 57)
+          (if (find-text text rule)
+            [:rule]
+            (match (find-text text item)
+              (table :end end :parts parts)
+              (let (space (or (get parts :space) "")
+                    rest-of-line (slice text end)
+                    after (+ columns (- end (length space)))
+                    ; A tab depends on the column where it is.
+                    padded (string (repeated " " after) space)
+                    spaces (- (first (indentation padded)) after)
+                    width (+ after (if (or (> spaces 4) (= rest-of-line "")) 1 spaces)))
+                [:item (get parts :mark) (get parts :number) width
+                 (string (without-columns padded width) rest-of-line)])
+              nil nil))
+          other nil)
+        [:text text]))))
+
+; The same, where quotes and lists may be too deep to be anything but text.
+(define shape-at
+  (function (line depth)
+    (let (shape (shape-of line))
+      (if (and (>= depth depth-limit) (or (= (first shape) :quote) (= (first shape) :item)))
+        [:text (slice line (get (indentation line) 1))]
+        shape))))
+
+; --- Tables ---
+
+(define cell-rule [blanks [:optional ":"] [:one-or-more "-"] [:optional ":"] blanks])
+(define table-rule
+  [:start [:optional "|"] cell-rule [:zero-or-more ["|" cell-rule]] [:optional "|"] blanks :end])
+(define cell ["|" [:name :text [:zero-or-more [:or "\\|" [:none-of "|"]]]]])
+
+; The texts of the cells of a row.
+(define cells-of
+  (function (line)
+    (let (line (trim line)
+          size (length line)
+          line (if (find-text line [[:or :start [:none-of "\\"]] "|" :end]) (slice line 0 (- size 1)) line)
+          line (if (= (position-of line "|") 0) line (string "|" line)))
+      (map (function ((table :parts (table :text text))) (trim (replace text "\\|" "|")))
+           (find-all-text line cell)))))
+
+; Whether a table starts at a line: it has a |, and the next line has as many cells of dashes.
+(define table-at?
+  (function (lines index)
+    (let (next (get lines (+ index 1)))
+      (and next
+           (position-of (get lines index) "|")
+           (position-of next "-")
+           (find-text (trim next) table-rule)
+           (= (length (cells-of next)) (length (cells-of (get lines index))))))))
+
+(define alignment-of
+  (function (cell)
+    (let (left (= (position-of cell ":") 0)
+          right (find-text cell ["-:" :end]))
+      (if left (if right :center :left) (if right :right nil)))))
+
+; The table at a line, and the index after it. Cells beyond those of the header are left out.
+(define read-table
+  (function (lines start)
+    (let (header (map read-inlines (cells-of (get lines start)))
+          alignments (map alignment-of (cells-of (get lines (+ start 1)))))
+      (loop (index (+ start 2) rows [])
+        (let (line (get lines index))
+          (if (and line (position-of line "|"))
+            (again (+ index 1)
+                   (append rows (map read-inlines (take (length header) (cells-of line)))))
+            [[:table alignments header rows] index]))))))
+
+; --- Blocks ---
+
+; The code that starts at a line, and the index after it. Without a closing line, it goes to the end.
+(define read-code
+  (function (lines start marks language columns)
+    (let (closing [:start [:one-or-more (slice marks 0 1)] :end])
+      (loop (index (+ start 1) code [])
+        (let (line (get lines index))
+          (if (or (= line nil)
+                  (let (text (trim line))
+                    (and (= (position-of text marks) 0) (find-text text closing))))
+            [[:code language (if (empty? code) "" (string (join code "\n") "\n"))]
+             (if line (+ index 1) index)]
+            (again (+ index 1) (append code (without-columns line columns)))))))))
+
+; The paragraph that starts at a line, and the index after it. A list can only end a paragraph when
+; it starts at 1 and its first item is not empty, so that a number at the start of a line does not.
+(define read-paragraph
+  (function (lines start depth)
+    (loop (index (+ start 1) texts [(get (shape-at (get lines start) depth) 1)])
+      (let (line (get lines index)
+            text (if (or (= line nil) (table-at? lines index))
+                   nil
+                   (match (shape-at line depth)
+                     [:text text] text
+                     (where [:item unused-mark number unused-width text]
+                            (or (empty? text) (and number (not (= number "1")))))
+                     (slice line (get (indentation line) 1))
+                     other nil)))
+        (if text
+          (again (+ index 1) (append texts text))
+          [[:paragraph (read-inlines (trim (join texts "\n")))] index])))))
+
+(define blank? (function (line) (= (shape-of line) [:blank])))
+
+; The lines of the item that starts at a line, the index after them and after the empty lines that
+; follow, and whether there are any of those.
+(define item-lines
+  (function (lines start width text)
+    (loop (index (+ start 1) inside [text] waiting 0)
+      (let (line (get lines index)
+            empty (and line (blank? line)))
+        (if empty
+          (again (+ index 1) inside (+ waiting 1))
+          (if (and line (>= (first (indentation line)) width))
+            (again (+ index 1)
+                   (append (reduce (function (inside unused-index) (append inside "")) inside (range 0 waiting))
+                           (without-columns line width))
+                   0)
+            [inside index (> waiting 0)]))))))
+
+(define task [:start "[" [:name :mark [:one-of " xX"]] "]" [:one-of " \t"]])
+
+(define paragraph? (function (block) (= (first block) :paragraph)))
+
+; The list that starts at a line, and the index after it.
+(define read-list
+  (function (lines start depth)
+    (let ([unused-kind list-mark first-number] (shape-of (get lines start)))
+      (loop (index start items [] spacing :tight)
+        (match (shape-of (get lines index))
+          (where [:item mark unused-number width text] (= mark list-mark))
+          (let (found (find-text text task)
+                state (if found (if (= (get-in found [:parts :mark]) " ") :open :done) nil)
+                text (if found (slice text (get found :end)) text)
+                [inside next separated] (item-lines lines index width text)
+                blocks (read-blocks inside (+ depth 1))
+                items (append items [state blocks])
+                more (match (shape-of (or (get lines next) ""))
+                       [:item mark (rest unused-others)] (= mark list-mark)
+                       other false)
+                spacing (if (or (and separated more) (> (length (filter paragraph? blocks)) 1))
+                          :loose
+                          spacing))
+            (if more
+              (again next items spacing)
+              [[:list (if first-number (number first-number) nil) spacing items] next])))))))
+
+; The lines of the quote that starts at a line, without their marks, and the index after them.
+(define quote-lines
+  (function (lines start)
+    (loop (index start inside [])
+      (match (shape-of (or (get lines index) ""))
+        [:quote text] (again (+ index 1) (append inside text))
+        other [inside index]))))
+
+(define read-blocks
+  (function (lines depth)
+    (loop (index 0 blocks [])
+      (if (= index (length lines))
+        blocks
+        (match (shape-at (get lines index) depth)
+          [:blank] (again (+ index 1) blocks)
+          [:rule] (again (+ index 1) (append blocks [:rule]))
+          [:heading level text]
+          (again (+ index 1) (append blocks [:heading level nil (read-inlines text)]))
+          [:fence marks language columns]
+          (let ([block next] (read-code lines index marks language columns))
+            (again next (append blocks block)))
+          [:quote unused-text]
+          (let ([inside next] (quote-lines lines index))
+            (again next (append blocks [:quote (read-blocks inside (+ depth 1))])))
+          [:item (rest unused-others)]
+          (let ([block next] (read-list lines index depth))
+            (again next (append blocks block)))
+          [:text unused-text]
+          (let ([block next]
+                (if (table-at? lines index)
+                  (read-table lines index)
+                  (read-paragraph lines index depth)))
+            (again next (append blocks block))))))))
+
+; --- Going through a document ---
+
+(define plain-text
+  "The text of inlines, without their marks."
+  (function (inlines)
+    (join
+      (map (function (inline)
+             (match inline
+               [(or :strong :emphasis) inlines] (plain-text inlines)
+               [:link unused-address inlines] (plain-text inlines)
+               [:code text] text
+               [:image unused-address text] text
+               [:break] " "
+               text text))
+           inlines)
+      "")))
+
+(define change-inlines
+  "The blocks with each inline replaced by what a function gives for it, from the outside in. It does
+  not go inside links, since a link cannot have another."
+  (function (change blocks)
+    (let (change-all (function (inlines) (change-each change inlines)))
+      (map (function (block)
+             (match block
+               [:heading level id inlines] [:heading level id (change-all inlines)]
+               [:paragraph inlines] [:paragraph (change-all inlines)]
+               [:quote blocks] [:quote (change-inlines change blocks)]
+               [:list start spacing items]
+               [:list start spacing
+                (map (function ([state blocks]) [state (change-inlines change blocks)]) items)]
+               [:table alignments header rows]
+               [:table alignments (map change-all header)
+                (map (function (row) (map change-all row)) rows)]
+               other other))
+           blocks))))
+
+(define change-each
+  (function (change inlines)
+    (map (function (inline)
+           (match (change inline)
+             (where [kind inlines] (or (= kind :strong) (= kind :emphasis)))
+             [kind (change-each change inlines)]
+             other other))
+         inlines)))
+
+(define all-inlines
+  "A vector with all the inlines of some blocks, in order, each before those inside it."
+  (function (blocks)
+    (reduce add-inlines [] blocks)))
+
+(define add-each (function (found inlines) (reduce add-inline found inlines)))
+(define add-inline
+  (function (found inline)
+    (let (found (append found inline))
+      (match inline
+        [(or :strong :emphasis) inlines] (add-each found inlines)
+        [:link unused-address inlines] (add-each found inlines)
+        other found))))
+(define add-inlines
+  (function (found block)
+    (match block
+      [:heading unused-level unused-id inlines] (add-each found inlines)
+      [:paragraph inlines] (add-each found inlines)
+      [:quote blocks] (reduce add-inlines found blocks)
+      [:list unused-start unused-spacing items]
+      (reduce (function (found [unused-state blocks]) (reduce add-inlines found blocks)) found items)
+      [:table unused-alignments header rows]
+      (reduce (function (found row) (reduce add-each found row)) (reduce add-each found header) rows)
+      other found)))
+
+; --- Headings ---
+
+; What the id of a heading leaves out, as GitHub does: all but letters, digits, spaces, - and _.
+; Beyond ASCII, only the punctuation that is known.
+(define left-out
+  [:one-or-more
+   [:one-of "!\"#$%&'()*+,./:;<=>?@[\\]^`{|}~" [:range "¡" "©"] [:range "«" "±"] [:range "»" "¿"]
+    [:range "‐" "⁞"] [:range "、" "】"]]])
+
+; A heading of punctuation alone still needs an id.
+(define id-of
+  (function (text)
+    (let (id (replace (replace-text (lower-case (trim text)) left-out "") " " "-"))
+      (if (empty? id) "section" id))))
+
+; The blocks with an id for each heading that is not inside another block. A repeated one gets a
+; number: the counts say which to try next.
+(define with-ids
+  (function (blocks)
+    (first
+      (reduce
+        (function ([blocks counts] block)
+          (match block
+            [:heading level nil inlines]
+            (let (name (id-of (plain-text inlines))
+                  [id count]
+                  (loop (id name count (get counts name))
+                    (if (has? counts id)
+                      (again (string name "-" (text-of count)) (+ count 1))
+                      [id count])))
+              [(append blocks [:heading level id inlines])
+               (put (put counts name (or count 1)) id (if (= id name) 1 (or (get counts id) 1)))])
+            other [(append blocks block) counts]))
+        [[] (table)]
+        blocks))))
+
+(define byte-order-mark (string (buffer 239 187 191)))
+
+(define read-markdown
+  "The blocks of a document in Markdown, a string. No text is an error: what is not Markdown that it
+  knows is plain text."
+  (function (text)
+    (let (text (replace (replace text "\r\n" "\n") (string (buffer 0)) "�")
+          text (if (= (position-of text byte-order-mark) 0) (slice text 3) text))
+      (with-ids (read-blocks (split text "\n") 0)))))
+
+; --- HTML ---
+
+(define escape-html
+  "The text with `&`, `<`, `>` and `\"` written so that HTML shows them, in an attribute too."
+  (function (text)
+    (replace (replace (replace (replace text "&" "&amp;") "<" "&lt;") ">" "&gt;") "\"" "&quot;")))
+
+(define element (function (name inside) (string "<" name ">" inside "</" name ">")))
+
+(define html-of-inlines
+  (function (inlines)
+    (join
+      (map (function (inline)
+             (match inline
+               [:strong inlines] (element "strong" (html-of-inlines inlines))
+               [:emphasis inlines] (element "em" (html-of-inlines inlines))
+               [:code text] (element "code" (escape-html text))
+               [:link address inlines]
+               (if (safe-address? address)
+                 (string "<a href=\"" (escape-html address) "\">" (html-of-inlines inlines) "</a>")
+                 (html-of-inlines inlines))
+               [:image address text]
+               (if (safe-address? address)
+                 (string "<img src=\"" (escape-html address) "\" alt=\"" (escape-html text) "\">")
+                 (escape-html text))
+               [:break] "<br>\n"
+               text (escape-html text)))
+           inlines)
+      "")))
+
+(define html-of-row
+  (function (name alignments cells)
+    (loop (index 0 written [])
+      (if (= index (length cells))
+        (string "<tr>" (join written "") "</tr>\n")
+        (let (alignment (get alignments index))
+          (again (+ index 1)
+                 (append written
+                         (string "<" name
+                                 (if alignment (string " class=\"" (slice (text-of alignment) 1) "\"") "")
+                                 ">" (html-of-inlines (get cells index)) "</" name ">"))))))))
+
+(define html-of-item
+  (function ([state blocks] spacing options)
+    (string "<li>"
+            (match state
+              nil ""
+              :open "<input type=\"checkbox\" disabled> "
+              :done "<input type=\"checkbox\" checked disabled> ")
+            (join
+              (map (function (block)
+                     (match block
+                       (where [:paragraph inlines] (= spacing :tight)) (html-of-inlines inlines)
+                       other (trim (html-of [block] options))))
+                   blocks)
+              "\n")
+            "</li>\n")))
+
+(define html-of
+  "The HTML of the blocks of a document, where every text is escaped. The options are a table, whose
+  `:code` is a function that receives the language and the text of a block of code and gives its HTML,
+  or `nil` to only escape it."
+  (function (blocks options)
+    (join
+      (map (function (block)
+             (match block
+               [:heading level id inlines]
+               (let (name (string "h" (text-of level)))
+                 (string "<" name (if id (string " id=\"" (escape-html id) "\"") "") ">"
+                         (html-of-inlines inlines) "</" name ">\n"))
+               [:paragraph inlines] (string (element "p" (html-of-inlines inlines)) "\n")
+               [:code language text]
+               (string "<pre><code"
+                       (if language
+                         (string " class=\"language-" (escape-html (first (split language " "))) "\"")
+                         "")
+                       ">"
+                       (or (and (get options :code) ((get options :code) language text))
+                           (escape-html text))
+                       "</code></pre>\n")
+               [:quote blocks] (string "<blockquote>\n" (html-of blocks options) "</blockquote>\n")
+               [:list start spacing items]
+               (let (name (if start "ol" "ul"))
+                 (string "<" name
+                         (if (and start (not (= start 1))) (string " start=\"" (text-of start) "\"") "")
+                         ">\n"
+                         (join (map (function (item) (html-of-item item spacing options)) items) "")
+                         "</" name ">\n"))
+               [:table alignments header rows]
+               (string "<table>\n<thead>\n" (html-of-row "th" alignments header) "</thead>\n<tbody>\n"
+                       (join (map (function (row) (html-of-row "td" alignments row)) rows) "")
+                       "</tbody>\n</table>\n")
+               [:rule] "<hr>\n"))
+           blocks)
+      "")))

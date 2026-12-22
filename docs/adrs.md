@@ -1366,6 +1366,33 @@ Copying through text, writing a value and reading it back, would let lists throu
 - Two contexts can be in the middle of macro expansions on the same C stack, so the deepest use of it is twice the one in *Istle Tech Stack*.
 - It is no stronger than ADR-055: a defect in the core or in a plugin is not contained.
 
+## ADR-057 — Cryptography: a few safe functions over OpenSSL
+
+**Status:** Accepted
+
+**Context.** Programs that keep secrets, check passwords or give tokens need cryptography, and nobody should write their own in Istle. Most mistakes with it are of use, not of algorithm: a nonce used twice, a password used as a key, encryption that does not notice changes, a comparison that tells where it stopped. OpenSSL already serves TLS (ADR-029).
+
+**Decision.** The `cryptography` plugin, written in C, offers `digest`, `authentication-code`, `derive-key`, `encrypt`, `decrypt`, `hash-password`, `password-matches?` and `same-bytes?`. The `istle` executable always loads it.
+
+- **OpenSSL, 3.0 or later.** libsodium has a simpler interface, but would be a second dependency for the same work.
+- **Few algorithms.** SHA-256 and SHA-512, HMAC with them, HKDF with SHA-256, AES-256-GCM and scrypt. Only digests and codes let the program choose, since they often have to agree with other programs.
+- **Encryption.** Always authenticated. The plugin takes the nonce from the operating system and puts it before the message, and no program can choose it. It cannot read messages of other programs that keep the nonce elsewhere, unless the program puts it there.
+- **Keys** of encryption are buffers of 32 bytes, and those that make others are buffers too, so that a password never becomes a key by mistake. The key of a code can be a string, as those that other services give are.
+- **Passwords.** scrypt with N of 2^15, r of 8 and p of 3, which takes 32 MiB. An N of 2^17 with p of 1 is about as strong, but takes 128 MiB for each login at once. Argon2 is only in OpenSSL since 3.2, and Ubuntu 24.04 has 3.0. The result is a text with the algorithm, the cost and the salt, in the format that other libraries use, so that another algorithm can come later without losing old passwords. The cost has a ceiling when a text is read, so that a forged one cannot take all the memory.
+- **Threads.** Each hash of a password runs in a thread of its own that wakes the fiber through a pipe, as name lookups do (ADR-022). A process that ends waits for those still at work, since OpenSSL frees what they use. The other functions take as long as their data and run in place.
+- **Errors.** What comes from outside gives errors: `:cannot-decrypt`, which does not say what was wrong, and `:invalid-password-hash`. A wrong password is `false`. A key of the wrong size or an unknown algorithm is a fault, and so is an operating system without random bytes, as in ADR-021.
+- **Limits.** Each function spends steps for its bytes, and those of passwords also spend steps for their cost and ask for their memory before they start (ADR-055).
+- **Bytes as text.** Hexadecimal and base64 go into the `binary` plugin, as they serve more than cryptography, with the names of `binary-of` and `parse-binary` (ADR-038). They are strict: a text gives an error, `:invalid-hexadecimal` or `:invalid-base64`, unless it is the one that Istle would write, but for uppercase hexadecimal. Two texts for the same bytes would let someone change a token that is still accepted.
+- **Left out.** Signatures and any other use of public keys, encrypting streams, Argon2, MD5 and SHA-1.
+
+**Consequences.**
+
+- Programs that embed Istle need OpenSSL if they load this plugin.
+- Random nonces repeat by chance after billions of messages, so a key serves about four billion.
+- Secrets stay in the memory of values until something else takes their place: values are immutable and shared, and nothing wipes them. Only the copies that the plugin makes are wiped.
+- A program that is not trusted, without a limit of memory, can start many hashes of passwords at once.
+- A hash in progress goes on until it ends, even if its fiber is cancelled.
+
 ## ADR-058 — More from HTTP: bodies as streams, redirects and URLs
 
 **Status:** Accepted

@@ -7,7 +7,7 @@
 
 /*
  * Covers plugins/binary/: the bytes of every type, what is written reading back as itself, the
- * errors of bytes from outside, the faults of formats and tables, and checksums.
+ * errors of bytes from outside, the faults of formats and tables, checksums, and bytes as text.
  */
 
 istle_init istle_binary_init;
@@ -364,6 +364,84 @@ static void test_checksums(void) {
     istle_context_destroy(context);
 }
 
+/* The examples of RFC 4648, and bytes that need the two characters that differ. */
+static void test_text(void) {
+    static const struct {
+        const char *bytes;
+        const char *hexadecimal;
+        const char *base64;
+        const char *url;
+    } examples[] = {
+        {"\"\"", "", "", ""},
+        {"\"f\"", "66", "Zg==", "Zg"},
+        {"\"fo\"", "666f", "Zm8=", "Zm8"},
+        {"\"foo\"", "666f6f", "Zm9v", "Zm9v"},
+        {"\"foob\"", "666f6f62", "Zm9vYg==", "Zm9vYg"},
+        {"\"fooba\"", "666f6f6261", "Zm9vYmE=", "Zm9vYmE"},
+        {"\"foobar\"", "666f6f626172", "Zm9vYmFy", "Zm9vYmFy"},
+        {"251 255 191 0", "fbffbf00", "+/+/AA==", "-_-_AA"},
+    };
+    istle_context *context = create_context();
+    for (size_t i = 0; i < sizeof examples / sizeof examples[0]; i++) {
+        char source[600];
+        snprintf(source, sizeof source,
+                 "(let (b (buffer %s) h \"%s\" s \"%s\" u \"%s\")"
+                 "  (list (= (hexadecimal-of b) h) (= (base64-of b) s) (= (base64-url-of b) u)"
+                 "    (= (parse-hexadecimal h) b) (= (parse-base64 s) b)"
+                 "    (= (parse-base64-url (buffer u)) b)))",
+                 examples[i].bytes, examples[i].hexadecimal, examples[i].base64, examples[i].url);
+        CHECK(gives(context, source, "(true true true true true true)"));
+    }
+    CHECK(gives(context, "(hexadecimal-of \"\xC3\xA9\")", "\"c3a9\""));
+    CHECK(gives(context, "(parse-hexadecimal \"FfAa\")", "(buffer 255 170)"));
+    istle_context_destroy(context);
+}
+
+/* Whether the text gives an error of the kind, with the message and the position. */
+static bool refuses(istle_context *context, const char *function, const char *text,
+                    const char *kind, const char *problem, int position) {
+    char source[200];
+    char expected[300];
+    snprintf(source, sizeof source, "(%s \"%s\")", function, text);
+    snprintf(expected, sizeof expected, "(error :%s \"%s\" (table :position %d))", kind, problem,
+             position);
+    return gives(context, source, expected);
+}
+
+static void test_invalid_text(void) {
+    static const char hexadecimal[] = "invalid-hexadecimal";
+    static const char base64[] = "invalid-base64";
+    static const char middle[] = "the text ends in the middle of a byte";
+    static const char digit[] = "expected a digit of base64";
+    static const char bits[] = "the last digit has bits that belong to no byte";
+    static const char equals[] = "the text does not end with the = that complete it";
+    istle_context *context = create_context();
+    CHECK(refuses(context, "parse-hexadecimal", "abc", hexadecimal, middle, 3));
+    CHECK(refuses(context, "parse-hexadecimal", "ab cd", hexadecimal,
+                  "expected a hexadecimal digit", 2));
+    CHECK(refuses(context, "parse-hexadecimal", "0x", hexadecimal, "expected a hexadecimal digit",
+                  1));
+    CHECK(refuses(context, "parse-base64", "A", base64, middle, 1));
+    CHECK(refuses(context, "parse-base64", "Zg", base64, equals, 2));
+    CHECK(refuses(context, "parse-base64", "Zg=", base64, digit, 2));
+    CHECK(refuses(context, "parse-base64", "Zm9v=", base64, digit, 4));
+    CHECK(refuses(context, "parse-base64", "Z===", base64, digit, 1));
+    CHECK(refuses(context, "parse-base64", "====", base64, digit, 0));
+    CHECK(refuses(context, "parse-base64", "Zg==Zg==", base64, digit, 2));
+    CHECK(refuses(context, "parse-base64", "Zh==", base64, bits, 1));
+    CHECK(refuses(context, "parse-base64", "Zm9=", base64, bits, 2));
+    CHECK(refuses(context, "parse-base64", "-_-_", base64, digit, 0));
+    CHECK(refuses(context, "parse-base64", "Zm9v\\n", base64, digit, 4));
+    CHECK(refuses(context, "parse-base64-url", "Zg==", base64, digit, 2));
+    CHECK(refuses(context, "parse-base64-url", "+/+/", base64, digit, 0));
+    CHECK(refuses(context, "parse-base64-url", "Zm9vY", base64, middle, 5));
+    CHECK(refuses(context, "parse-base64-url", "Zh", base64, bits, 1));
+    CHECK(gives(context, "(base64-of 1)", "t:1:1: base64-of: expected a string or a buffer"));
+    CHECK(gives(context, "(parse-base64-url)",
+                "t:1:1: parse-base64-url: expected a string or a buffer"));
+    istle_context_destroy(context);
+}
+
 int main(void) {
     RUN(test_integers);
     RUN(test_floats);
@@ -373,5 +451,7 @@ int main(void) {
     RUN(test_format_faults);
     RUN(test_value_faults);
     RUN(test_checksums);
+    RUN(test_text);
+    RUN(test_invalid_text);
     return test_report("binary");
 }

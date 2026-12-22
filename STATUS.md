@@ -1,6 +1,6 @@
 # Status
 
-**Current phase:** P53 Cryptography, in its own session and on the branch `p53-cryptography`, which has the number ADR-057. P54 More from HTTP is done.
+**Current phase:** none in progress. P53 Cryptography and P54 More from HTTP are done.
 
 **Next step:** draft the next phase with the user, chosen from *Istle Ideas*.
 

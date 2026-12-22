@@ -30,6 +30,7 @@ istle_init istle_sequences_init;
 istle_init istle_text_init;
 istle_init istle_json_init;
 istle_init istle_binary_init;
+istle_init istle_cryptography_init;
 istle_init istle_http_init;
 istle_init istle_tls_init;
 istle_init istle_system_init;
@@ -48,6 +49,7 @@ static istle_context *start(void) {
           istle_plugin_load(context, istle_text_init) == ISTLE_OK &&
           istle_plugin_load(context, istle_json_init) == ISTLE_OK &&
           istle_plugin_load(context, istle_binary_init) == ISTLE_OK &&
+          istle_plugin_load(context, istle_cryptography_init) == ISTLE_OK &&
           istle_plugin_load(context, istle_http_init) == ISTLE_OK &&
           istle_plugin_load(context, istle_tls_init) == ISTLE_OK &&
           istle_plugin_load(context, istle_system_init) == ISTLE_OK);

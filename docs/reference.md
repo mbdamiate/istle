@@ -1074,6 +1074,12 @@ The `binary` plugin adds these functions, written in C. ADR-038 in *Istle ADRs* 
 | `binary-of` | `(binary-of format table)`: a buffer with the table written as bytes |
 | `binary-size` | `(binary-size format table)`: how many bytes the table takes. The table is optional when the format has a fixed size |
 | `checksum` | `(checksum buffer previous)`: the CRC-32C of the bytes, an integer from 0 to 4294967295. The previous one, optional, is that of the bytes that come before them |
+| `hexadecimal-of` | `(hexadecimal-of data)`: the bytes of a buffer or a string as text, two lowercase hexadecimal digits for each |
+| `parse-hexadecimal` | `(parse-hexadecimal text)`: a buffer with the bytes that hexadecimal digits stand for |
+| `base64-of` | `(base64-of data)`: the bytes of a buffer or a string as text in base64, completed with `=` |
+| `parse-base64` | `(parse-base64 text)`: a buffer with the bytes that a text in base64 stands for |
+| `base64-url-of` | `(base64-url-of data)`: the same in the base64 of URLs, with `-` and `_` in place of `+` and `/`, and without `=` |
+| `parse-base64-url` | `(parse-base64-url text)`: a buffer with the bytes that a text in the base64 of URLs stands for |
 
 A format is a vector with the name of each field, a keyword, followed by its type:
 
@@ -1148,7 +1154,102 @@ false
 - A format that is not valid, a position outside the buffer, a field that the table does not have and a value that its type cannot hold are faults. A float field takes only floats, and an integer one only integers. What a table has besides the fields of the format is left out.
 - `:float-32` rounds to the nearest float of 32 bits, so `0.1` reads back as `0.10000000149011612`.
 - `:repeat` does not take a type that can take no bytes, such as a buffer whose size is in another field. Put it in a `:record` together with its size. Types nest up to 512 levels.
-- A checksum finds damage by accident. It protects nothing from someone who changes the bytes on purpose, who can compute it again.
+- A checksum finds damage by accident. It protects nothing from someone who changes the bytes on purpose, who can compute it again. `authentication-code` does protect.
+
+Hexadecimal and base64 write any bytes as text (ADR-057):
+
+```lisp
+(define bytes (buffer "istle" 255 254))
+
+(print (hexadecimal-of bytes))
+(print (base64-of bytes) (base64-url-of bytes))
+(print (= (parse-base64 (base64-of bytes)) bytes))
+(print (parse-hexadecimal "ff0"))
+```
+
+```output
+6973746c65fffe
+aXN0bGX//g== aXN0bGX__g
+true
+(error :invalid-hexadecimal "the text ends in the middle of a byte" (table :position 3))
+```
+
+- A text that stands for no bytes gives an error of the kind `:invalid-hexadecimal` or `:invalid-base64`, for both kinds of base64, with the `:position` in its context. Spaces and ends of lines are not accepted: take them out first.
+- `parse-hexadecimal` accepts uppercase letters too.
+- Only one text in base64 stands for each buffer. `parse-base64` requires the `=` at the end, `parse-base64-url` refuses them, and both refuse a last digit with bits that belong to no byte.
+
+## Cryptography
+
+The `cryptography` plugin adds these functions, written in C over OpenSSL. ADR-057 in *Istle ADRs* explains their choices. Data, passwords and what is associated with a message are strings or buffers.
+
+| Name | Meaning |
+| --- | --- |
+| `digest` | `(digest algorithm data)`: a buffer with the digest of the data. The algorithm is `:sha-256` or `:sha-512` |
+| `authentication-code` | `(authentication-code algorithm key data)`: a buffer with the HMAC of the data, which only who has the key can make. The algorithms are the same |
+| `derive-key` | `(derive-key key count purpose salt)`: a new key, a buffer of as many bytes as the count, made from another one with HKDF and SHA-256. The salt is optional |
+| `encrypt` | `(encrypt key data associated)`: a buffer with the data encrypted with AES-256-GCM. What is associated with it is optional |
+| `decrypt` | `(decrypt key bytes associated)`: a buffer with the data that `encrypt` received |
+| `hash-password` | `(hash-password password)`: a string to keep in place of the password, made with scrypt |
+| `password-matches?` | `(password-matches? password hash)`: whether the password is the one that `hash-password` received |
+| `same-bytes?` | `(same-bytes? a b)`: whether two strings or buffers have the same bytes, in a time that does not tell where they differ |
+
+A secret encrypted for one name cannot be read as that of another, nor after any change:
+
+```lisp
+(define master (random-buffer 32))
+(define key (derive-key master 32 "secrets"))
+
+(define sealed (encrypt key "p4ssw0rd" "database"))
+
+(print (string (decrypt key sealed "database")))
+(print (get (error-data (decrypt key sealed "mail")) :kind))
+```
+
+```output
+p4ssw0rd
+:cannot-decrypt
+```
+
+A server keeps the hash of each password, and signs what it gives to its clients:
+
+```lisp
+(define kept (hash-password "correct horse"))
+
+(print (password-matches? "correct horse" kept))
+(print (password-matches? "battery staple" kept))
+
+(define sign
+  (function (key text)
+    (base64-url-of (authentication-code :sha-256 key text))))
+
+(define genuine?
+  (function (key text signature)
+    (same-bytes? (sign key text) signature)))
+
+(define key (random-buffer 32))
+(define signature (sign key "client 7"))
+
+(print (genuine? key "client 7" signature))
+(print (genuine? key "client 8" signature))
+```
+
+```output
+true
+false
+true
+false
+```
+
+- The key of `encrypt` and `decrypt` is a buffer of 32 bytes, from `(random-buffer 32)` or `derive-key`. Anything else, such as a password, is a fault. That of `derive-key` is a buffer too, and has to be as hard to guess as a random one.
+- `encrypt` gives 28 bytes more than it receives: a random nonce of 12 bytes first, and a tag of 16 bytes last. Nobody chooses the nonce, since using one twice with the same key gives the messages away. One key is good for four billion messages; make another with `derive-key` before that.
+- `decrypt` gives an error of the kind `:cannot-decrypt` when the key, the bytes or what is associated with them is not the same, without saying which.
+- What is associated with a message is not encrypted nor included in it. It says what the message is for, and `decrypt` needs the same.
+- `derive-key` gives the same key for the same arguments, and keys that say nothing about each other for different purposes. It gives from 1 to 8160 bytes, and the purpose has up to 1024.
+- `hash-password` and `password-matches?` take a fraction of a second and 32 MiB on purpose, so that guessing costs as much. They pause the fiber while a thread works, and the others go on. Many at once take as much memory each: a server can hold them back with a channel.
+- A hash is written `$scrypt$ln=15,r=8,p=3$salt$hash`, as other libraries write it, and says how it was made, so old ones go on working if the cost changes. `password-matches?` reads any with up to 128 MiB and about five times the work, and gives an error of the kind `:invalid-password-hash` for the others and for text that is not a hash. A wrong password is only `false`.
+- `digest` is not for passwords, since it is fast, nor for signing, since anyone can compute it.
+- Compare signatures and codes with `same-bytes?` and not with `=`, which takes longer the more bytes are right. It gives `false` at once for different lengths.
+- An algorithm that is not one of the two, or an empty key, is a fault.
 
 ## HTTP
 

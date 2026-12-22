@@ -689,6 +689,8 @@
         default-segment-size))))
 
 (define open-store
+  "Opens the store at a path, creating it when there is none, and gives it, or an error. The
+  options, a table, can have a `:segment-size`, in bytes."
   (function (path (rest options))
     (unless (= (type-of path) :string) (fault "expected the path of the store, a string"))
     (let (segment-size (segment-size-of options))
@@ -852,6 +854,9 @@
       other (fault "expected the events in a list or a vector"))))
 
 (define append-events
+  "Adds the events of a list or a vector at the end of a history, all of them or none, waits until
+  they are on the disk, and gives the new version. Gives an error unless the history has the
+  expected version, or it is `:any`."
   (function (store history expected events)
     (try (check-store store))
     (check-text history "the name of a history must be a string of up to 65535 bytes")
@@ -972,6 +977,7 @@
     (if (>= after count) after (if (< limit (- count after)) (+ after limit) count))))
 
 (define read-events
+  "A vector with the events of the whole store after a position, up to as many as the limit."
   (function (store after limit)
     (try (check-store store))
     (check-range after limit)
@@ -1000,6 +1006,7 @@
       (if (or (= version 0) (persisted? store history version)) version (again (- version 1))))))
 
 (define read-history
+  "A vector with the events of a history after a version, up to as many as the limit."
   (function (store history after limit)
     (try (check-store store))
     (check-text history "the name of a history must be a string of up to 65535 bytes")
@@ -1022,6 +1029,8 @@
 (define follow-size 100)
 
 (define follow-events
+  "Calls the action with each event after a position, then with each new one as it comes, until it
+  gives an error, and gives that error."
   (function (store after action)
     (try (check-store store))
     (check-natural after "expected an integer from 0 on, the last event already read")
@@ -1039,11 +1048,13 @@
 
 ; --- Verifying ---
 
-; Reads every event that was on the disk when it began, letting other fibers run. They can delete
-; segments meanwhile, which changes the numbers of the others, so it goes on by position.
 (define verify-store
+  "Reads every event that was on the disk when it began, letting other fibers run, and gives an
+  error if one is damaged."
   (function (store)
     (try (check-store store))
+    ; Other fibers can delete segments meanwhile, which changes the numbers of those left, so it
+    ; goes on by position.
     (let (last-start (get (active-of store) :start)
           last-end (state store :persisted-end)
           start-of (function (segment) (get segment :start))
@@ -1162,12 +1173,13 @@
       (start index-closed store)
       [outcome])))
 
-; Deletes the closed segments with only events up to a position, and gives the position of the last
-; event deleted so far. The indexes that are being written come first.
 (define delete-events
+  "Deletes the closed segments with only events up to a position, and gives the position of the
+  last event deleted so far."
   (function (store position)
     (try (check-store store))
     (check-natural position "expected an integer from 0 on, the last position to delete")
+    ; The indexes that are being written come first.
     (loop ()
       (when (state store :indexing)
         (wait-for-change store)
@@ -1179,9 +1191,9 @@
 
 ; --- Closing ---
 
-; Takes no more events, waits for those on their way to the disk and for the indexes, and closes
-; the files, which gives up the lock.
 (define close-store
+  "Takes no more events, waits for those on their way to the disk and for the indexes, and closes
+  the files, which gives up the lock."
   (function (store)
     (if (error? (check-store store))
       nil

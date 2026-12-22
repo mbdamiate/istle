@@ -308,8 +308,24 @@
     (assert (= (hover-text state 1 13) "```istle\n(pair a (rest b))\n```\n\nfunction, defined at line 1, column 9"))
     (assert (= (hover-text state 1 18) "```istle\nn\n```\n\nlocal name, defined at line 2, column 7"))
     (assert (= (hover-text state 0 38) "```istle\na\n```\n\nparameter, defined at line 1, column 25"))
-    (assert (= (hover-text state 1 2) "```istle\nlet\n```\n\nbuilt-in"))
+    (assert (= (hover-text state 1 2)
+               (string "```istle\nlet\n```\n\n" (documentation let) "\n\nbuilt-in")))
     (assert (= (ask state "textDocument/hover" 1 9) nil))))
+
+(test "shows the documentation of a name in hover and completion"
+  (write-file "names-documented.ist" "(export halve)\n(define halve \"Half of it.\" (function (n) (/ n 2)))\n")
+  (let (state (opened "(use \"names-documented\" halve)\n(define pi \"The é ratio.\n  Of a circle.\" 3.14)\n(halve pi)\n(documentation pi)")
+        items (get (ask state "textDocument/completion" 3 2) :items))
+    (assert (= (hover-text state 3 8)
+               "```istle\npi\n```\n\nThe é ratio.\nOf a circle.\n\nvalue, defined at line 2, column 9"))
+    (assert (= (hover-text state 4 16) (hover-text state 3 8)))
+    (assert (= (hover-text state 3 2)
+               "```istle\n(halve n)\n```\n\nHalf of it.\n\nfunction, defined in names-documented.ist at line 2, column 9"))
+    (assert (= (map (function (item) [(get item :label) (get item :documentation)]) (take 1 items))
+               [["halve" (table :kind "markdown" :value "Half of it.")]]))
+    ; An item without documentation has no field for it.
+    (assert (not (has? (get (get (ask (opened "(define zed 1)\n(zed)") "textDocument/completion" 1 4) :items) 0)
+                       :documentation)))))
 
 (test "completes the names in scope, globals, exported names and built-ins"
   (write-file "names-other.ist" "(export shared-name)\n(define shared-name 1)\n(define secret-name 2)\n")

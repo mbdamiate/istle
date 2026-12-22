@@ -1,0 +1,35 @@
+; Texts in define (ADR-050), and those of the built-in names.
+(define area
+  "The area of a rectangle.
+
+  Both sides are *numbers*."
+  (function (width height) (* width height)))
+
+(define unless-zero
+  "Evaluates the form unless the number is zero."
+  (macro (number form) (template (if (= (unquote number) 0) nil (unquote form)))))
+
+(define sides "How many sides a rectangle has." 4)
+
+(print (documentation area))
+(print (documentation unless-zero))
+(print (documentation sides))
+(print (area 2 3) (unless-zero 1 :form) sides)
+(print (documentation map))
+
+(define sides 5)
+(print (documentation sides))
+
+; Every name that a file of tests has, which are those of a program and a few more.
+(let (definitions (get (names-in-source "any-test.ist" "") :definitions)
+      undocumented (filter (function (definition) (not (get definition :documentation))) definitions))
+  (print (map (function (definition) (get definition :name)) undocumented)))
+
+(let (definitions (get (names-in-source "any.ist" "(define pi \"A ratio.\n  Of a circle.\" 3.14)") :definitions))
+  (print (map (function (definition) [(get definition :name) (get definition :documentation)])
+              (filter (function (definition) (get definition :source)) definitions))))
+
+(print (map (function (finding) (get finding :message))
+            (check-source "any.ist" "(define a 1 2)\n(documentation b)\n(documentation c)\n(define c 1)\n(documentation if)")))
+
+(documentation missing)

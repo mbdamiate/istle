@@ -173,6 +173,22 @@ fruits: ("apple" "pear")
 none: ()
 ```
 
+A definition can also say what it is for, in a string between the name and the value. `documentation` gives the text back, and works with the names that come with Istle too, which makes the REPL a good place to ask:
+
+```lisp
+(define half
+  "The number divided by two."
+  (function (number) (/ number 2)))
+
+(print (documentation half))
+(print (documentation sum))
+```
+
+```output
+The number divided by two.
+The sum of the numbers, 0 when there are none.
+```
+
 Names are words joined with hyphens, such as `hypotenuse-squared`, and a function that answers true or false ends in `?`, such as `empty?`. Istle prefers words to punctuation, and to the historical abbreviations of other Lisps: `first` and `rest`, never `car` and `cdr`.
 
 ### 4. Conditions

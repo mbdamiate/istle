@@ -503,6 +503,83 @@ static void test_names_of_unreadable_source(void) {
     istle_context_destroy(context);
 }
 
+/* --- istle_global_names (ADR-051) --- */
+
+struct globals {
+    char previous[64];
+    char written[1024]; /* those that are not built in, a line each */
+    size_t built_in_count;
+    bool ordered;
+    bool redefined; /* whether a built-in name lost its documentation */
+};
+
+static void collect_global(istle_context *context, const istle_name *name, void *data) {
+    (void)context;
+    struct globals *globals = data;
+    globals->ordered = globals->ordered && strcmp(globals->previous, name->name) < 0;
+    snprintf(globals->previous, sizeof globals->previous, "%s", name->name);
+    CHECK(name->source == NULL && name->line == 0 && name->end_line == 0 && !name->exported &&
+          name->definition == 0);
+    if (name->kind == ISTLE_NAME_BUILT_IN) {
+        globals->built_in_count++;
+        CHECK(name->documentation != NULL || globals->redefined);
+        return;
+    }
+    size_t used = strlen(globals->written);
+    snprintf(globals->written + used, sizeof globals->written - used, "%s %s %s \"%s\"\n",
+             kind_names[name->kind], name->name, name->parameters == NULL ? "-" : name->parameters,
+             name->documentation == NULL ? "-" : name->documentation);
+}
+
+static bool globals_are(istle_context *context, const char *source, size_t built_in_count,
+                        const char *expected) {
+    struct globals globals = {.ordered = true, .redefined = strstr(source, "first") != NULL};
+    CHECK(istle_evaluate(context, "t", source, strlen(source), NULL) == ISTLE_OK);
+    CHECK(istle_global_names(context, collect_global, &globals) == ISTLE_OK);
+    CHECK(globals.ordered);
+    CHECK(globals.built_in_count == built_in_count);
+    CHECK(globals.built_in_count > 60);
+    if (strcmp(globals.written, expected) != 0) {
+        fprintf(stderr, "got:\n%s", globals.written);
+        return false;
+    }
+    return true;
+}
+
+static void test_global_names(void) {
+    static const char *const files[] = {
+        "geometry.ist",
+        "(export area)\n(define side 2)\n"
+        "(define area \"The area.\" (function (a) (* a side)))",
+        NULL,
+    };
+    struct library library = {.files = files};
+    istle_context *context = istle_context_create(NULL);
+    istle_set_module_reader(context, read_module, &library);
+    struct globals before = {.ordered = true};
+    CHECK(istle_global_names(context, collect_global, &before) == ISTLE_OK);
+    CHECK(before.written[0] == '\0');
+    size_t count = before.built_in_count;
+    static const char *const definitions = "(define twice \"Doubles.\" (function (n) (* 2 n)))\n"
+                                           "(define later (macro (form (rest more)) form))\n"
+                                           "(define size 3)\n(define pair (function ([a b]) a))";
+    CHECK(globals_are(context, definitions, count,
+                      "macro later (form (rest more)) \"-\"\nfunction pair - \"-\"\n"
+                      "value size - \"-\"\nfunction twice (n) \"Doubles.\"\n"));
+    istle_context_destroy(context);
+    /* A name that use brings in, without the private ones of its module or a missing one. */
+    context = istle_context_create(NULL);
+    istle_set_module_reader(context, read_module, &library);
+    CHECK(globals_are(context, "(use \"geometry\" area) (function () missing)", count,
+                      "function area (a) \"The area.\"\n"));
+    /* A built-in name that is defined again is still one. */
+    CHECK(globals_are(context, "(define first 1)", count, "function area (a) \"The area.\"\n"));
+    CHECK(istle_global_names(context, NULL, NULL) == ISTLE_FAULT);
+    CHECK(strcmp(istle_fault_message(context),
+                 "istle_global_names: expected a function to report names to") == 0);
+    istle_context_destroy(context);
+}
+
 int main(void) {
     RUN(test_clean);
     RUN(test_documentation);
@@ -519,5 +596,6 @@ int main(void) {
     RUN(test_names_of_patterns_and_macros);
     RUN(test_names_of_modules);
     RUN(test_names_of_unreadable_source);
+    RUN(test_global_names);
     return test_report("check");
 }

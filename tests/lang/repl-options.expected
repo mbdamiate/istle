@@ -1,0 +1,8 @@
+nil
+nil
+repl:1:1: repl: expected at most a table of options
+repl:1:1: repl: expected the options in a table
+repl:1:1: repl: expected the path of :history as a string
+repl:1:1: name-description: expected a symbol and its documentation or nil
+repl:1:1: name-description: expected a symbol and its documentation or nil
+repl:1:1: name-description: expected a symbol and its documentation or nil

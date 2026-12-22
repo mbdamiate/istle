@@ -61,7 +61,7 @@ hi
 nil
 ```
 
-The REPL writes `nil` after `hi` because `print` writes its arguments and then gives `nil`, the value that stands for nothing. Use the REPL to try what the following chapters show.
+The REPL writes `nil` after `hi` because `print` writes its arguments and then gives `nil`, the value that stands for nothing. Use the REPL to try what the following chapters show. Tab completes the name being typed, and the arrow up brings back earlier lines, those of earlier sessions too, which `istle` keeps in `~/.istle-history`.
 
 A semicolon starts a comment, which runs to the end of the line.
 
@@ -186,6 +186,17 @@ A definition can also say what it is for, in a string between the name and the v
 
 ```output
 The number divided by two.
+The sum of the numbers, 0 when there are none.
+```
+
+In the REPL, `describe` is shorter, and also shows how the name is called:
+
+```lisp
+(describe sum)
+```
+
+```output
+(sum sequence)
 The sum of the numbers, 0 when there are none.
 ```
 

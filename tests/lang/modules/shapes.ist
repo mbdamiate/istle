@@ -1,11 +1,11 @@
 ; Used by modules.ist. Its paths are relative to this file.
 
-(export area describe unless-zero)
+(export area sentence unless-zero)
 (use "numbers" double)
 
 (define area (function (side) (square side)))
 (define square (function (x) (* x x)))
-(define describe
+(define sentence
   (function (side)
     (string "a square of " (text-of side) " has a perimeter of " (text-of (double (double side))))))
 

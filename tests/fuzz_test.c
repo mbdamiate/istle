@@ -528,6 +528,15 @@ static void note_fault(istle_context *context) {
     note(message, strlen(message));
 }
 
+/* The names that a program left, without places (ADR-051). */
+static void global_name_report(istle_context *context, const istle_name *name, void *data) {
+    (void)context;
+    require(name->name != NULL && name->name[0] != '\0' && name->kind <= ISTLE_NAME_VALUE &&
+                name->source == NULL,
+            "a global name is not well formed");
+    (*(size_t *)data)++;
+}
+
 /* Runs the program on one evaluator, and leaves in the transcript what it did. */
 static void run_on(const struct string *source, bool tree_walker) {
     transcript.length = 0;
@@ -561,6 +570,9 @@ static void run_on(const struct string *source, bool tree_walker) {
     require(status == ISTLE_OK && istle_get_integer(context, result, &number) == ISTLE_OK &&
                 number == 42,
             "the context no longer works");
+    size_t names = 0;
+    require(istle_global_names(context, global_name_report, &names) == ISTLE_OK && names > 100,
+            "the global names are missing");
     istle_context_destroy(context);
 }
 

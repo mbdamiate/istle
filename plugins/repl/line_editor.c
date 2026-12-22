@@ -56,6 +56,16 @@ bool line_editor_start(struct linenoiseState *state, const char *prompt) {
     return true;
 }
 
+bool line_editor_make_room(struct linenoiseState *state, size_t length) {
+    return linenoiseEditGrow(state, length + 1) == 0;
+}
+
+void line_editor_forget_history(void) {
+    freeHistory();
+    history = NULL;
+    history_len = 0;
+}
+
 void line_editor_stop(struct linenoiseState *state) {
     linenoiseEditStop(state);
     istle_free(state->buf);

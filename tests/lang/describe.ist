@@ -1,0 +1,40 @@
+; describe (ADR-051): how a name is called and its documentation.
+(use "modules/described" describe-own)
+
+(define area
+  "The area of a rectangle.
+
+  Both sides are *numbers*."
+  (function (width height) (* width height)))
+(define greet (function () "hi"))
+(define first-of (function ([one two]) one))
+(define together (function (separator (rest pieces)) pieces))
+(define sides "How many sides a rectangle has." 4)
+(define later "Gives the form." (macro (form) form))
+
+(print (describe area))
+(describe greet)
+(describe first-of)
+(describe together)
+(describe sides)
+(describe later)
+
+; Special forms, functions in C, and what the plugins define in Istle.
+(describe if)
+(describe first)
+(describe map)
+(describe when)
+(describe describe)
+(describe standard-output)
+
+(describe-own)
+
+; The same, as text.
+(print (= (name-description (quote sides) (documentation sides))
+          "sides\nHow many sides a rectangle has."))
+(print (name-description (quote anything) nil))
+
+(print (map (function (finding) (get finding :message))
+            (check-source "any.ist" "(describe missing)\n(describe if)\n(let (x 1) (describe x))")))
+
+(describe missing)

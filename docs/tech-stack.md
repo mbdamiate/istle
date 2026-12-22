@@ -23,19 +23,19 @@
 - Always, when linking too: `-pthread`, for the `networking` and `files` plugins
 - Always when linking: `-lm`, for the rounding functions of the core, which Linux keeps in a library of its own
 - For the `tls` plugin and when linking: the flags of OpenSSL, from `pkg-config openssl`, or else `-I` and `-L` of Homebrew's `openssl`, then `-lssl -lcrypto`
-- `make`: `-O2 -g`, and `-falign-functions=64` for `core/machine.c`: without it, any change elsewhere moves the machine in the executable, and *Istle Benchmarks* saw that make a program up to 9% slower
+- `make`: `-O2 -g`, and `-falign-functions=64` for `core/machine.c`: without it, any change elsewhere moves the machine in the executable, and *Istle Benchmarks* saw that make a program up to 9% slower. The library is also made from nothing each time, so that the order of its files, which moves the machine too, does not depend on earlier builds
 - `make test`: `-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -g -O1 -DCORE_ORACLE`, which also builds the tree walker that checks the machine (ADR-033). `make tidy` defines `CORE_ORACLE` too, so that it reads the tree walker as well.
 
 `make test` also builds linenoise with the sanitizers. Both builds silence its warnings with `-w`.
 
 ## linenoise
 
-The `repl` plugin uses [linenoise](https://github.com/antirez/linenoise) for line editing and history. It is the only dependency beyond the C standard library and the operating system.
+The `repl` plugin uses [linenoise](https://github.com/antirez/linenoise) for line editing, history and completing names. It is the only dependency beyond the C standard library and the operating system.
 
 - **Version:** commit `a473823d74b93eab2ba83480df16ed37617493f2`. Its latest release, 2.0, limits a line to 4 KiB and breaks up pasted lines.
 - **License:** BSD 2-Clause, in `plugins/repl/linenoise/LICENSE`.
 - **Copy:** the files in `plugins/repl/linenoise/` are unchanged. To update it, replace them and the commit above.
-- **Memory:** `plugins/repl/line_editor.c` compiles it with the allocator of the core in place of `malloc`.
+- **Memory:** `plugins/repl/line_editor.c` compiles it with the allocator of the core in place of `malloc`, and makes room in the line for a completion, which linenoise copies without doing so.
 
 It was preferred over isocline, which is over four times larger and documents no way to read without blocking, and over GNU readline, whose license is the GPL.
 
@@ -74,7 +74,7 @@ The Makefile turns the source of `prelude`, `sequences` and `http`, such as `plu
 - **Files:** `tests/files_test.c` works in a temporary directory of its own, which it removes. No test cuts the power: they check that the system is asked to reach the disk, and what happens when it refuses, as it does for a device.
 - **TLS:** `tests/tls_test.c` and the language tests talk TLS only inside the machine, with the certificates of `tests/tls/`.
 - **Networking:** `tests/networking_test.c` only connects inside the machine, partly to sockets that the test itself handles. It looks up `localhost` and a name under `.invalid`, which never exists, though some systems need a network to say so. Connecting past the limit of time is only tested on Linux, because macOS refuses the connections that a full queue leaves waiting on Linux. No test provokes `:unreachable` or `:permission-denied`, which depend on the machine.
-- **REPL in a terminal:** `tests/repl_test.c` types into a pseudo-terminal.
+- **REPL in a terminal:** `tests/repl_test.c` types into a pseudo-terminal, with the `repl` plugin alone and, for the path of the history, with the `istle` executable next to it. Its histories are in a temporary directory, which it removes.
 
 ## Fuzzing
 

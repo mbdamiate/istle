@@ -115,7 +115,7 @@ The elements from the last to the first.
 - `use` brings the text along with the name.
 - Every special form and every name of the core, the plugins and the `istle` executable has a text.
 - `(documentation name)` of a name that is not defined is a fault, and so is that of a parameter or a local name, which cannot have a text.
-- The REPL writes the text as in source code. `(print (documentation name))` shows its lines.
+- The REPL writes the text as in source code. `(describe name)` shows its lines, after how the name is called.
 - ADR-050 in *Istle ADRs* explains the rest.
 
 ### Patterns
@@ -1282,7 +1282,9 @@ greet.ist:4:8: undefined name: later
 | Name | Plugin | Meaning |
 | --- | --- | --- |
 | `standard-input` `standard-output` `standard-error` | `standard-streams` | The standard streams of the process |
-| `repl` | `repl` | Reads expressions from standard input and prints their values until the input ends |
+| `repl` | `repl` | `(repl options)`: reads expressions from standard input and prints their values until the input ends. The options are optional |
+| `describe` | `repl` | `(describe name)`: writes how a name is called and its documentation, and gives `nil` |
+| `name-description` | `repl` | `(name-description symbol documentation)`: what `describe` writes, as a string |
 
 The `istle` executable itself defines `program-arguments`, a vector of strings with what comes after the file on the command line. It is empty in the REPL. It also defines `exit`: `(exit status)` ends the program at once with the status, an integer from 0 to 255, from any fiber, without waiting for the others or closing streams. In the REPL it ends the session.
 
@@ -1325,3 +1327,28 @@ pair 2 2 -> :function 1 9
 The errors of the standard streams have the kinds `:read-failed` and `:write-failed`. Closing one of these streams leaves the descriptor of the process open. The `event-loop` plugin adds no names: it lets fibers wait for streams and for time without keeping the processor busy.
 
 `repl` writes the value of the last expression of each input to `standard-output`, as in source code. The message of a fault goes to `standard-error` and does not end the session. An error is written like any other value. The session ends when the REPL cannot write. Other fibers run while it waits for input, and the messages of their faults go to `standard-error` too.
+
+In a terminal that can edit lines, the REPL also helps to write them (ADR-051):
+
+- Tab completes the name at the end of the line, with the global names and the special forms that start like it, one for each Tab, in the order of their names. After the last one comes what was typed. Inside a string or a comment there is nothing to complete.
+- The arrows up and down go through the lines typed before, the latest 1,000 of them. A line that repeats the one before it is kept once.
+- `(repl (table :history path))` keeps those lines in a file, also for later sessions. Each one is added as it is typed, only the owner of the file can read it, and a file with more than 1,000 is cut when it is opened. If the file cannot be used, the REPL says so once and goes on without it. A path with a null byte gives the error `:invalid-path`.
+
+The `istle` executable keeps them in `~/.istle-history`. The environment variable `ISTLE_HISTORY` gives another path, and an empty one turns the file off. Everything typed in the REPL stays there as plain text, passwords included.
+
+`describe` takes any name that `documentation` takes, in any program: a function, a macro, a value or a special form. It shows the parameters of what is written in Istle; the documentation of a function in C starts with how it is called. A private name of a module shows without its parameters. A name that is not defined is a fault, which `istle check` finds.
+
+```lisp
+(define area
+  "The area of a rectangle."
+  (function (width height) (* width height)))
+
+(describe area)
+(describe first)
+```
+
+```output
+(area width height)
+The area of a rectangle.
+`(first sequence)`: the first element of a list or a vector, or `nil` if it is empty.
+```

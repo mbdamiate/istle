@@ -1,10 +1,10 @@
 ; A program in three files: this one, modules/shapes and modules/numbers, which shapes uses too.
 
-(use "modules/shapes" area describe unless-zero)
+(use "modules/shapes" area sentence unless-zero)
 (use "modules/numbers" evaluations)
 
 (print (area 3))
-(print (describe 2))
+(print (sentence 2))
 (unless-zero 0 (print "never printed"))
 (unless-zero 1 (print "a macro of a module calls its private functions"))
 

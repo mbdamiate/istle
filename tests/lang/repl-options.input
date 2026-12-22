@@ -1,0 +1,8 @@
+(repl (table) 2)
+(repl [1])
+(repl (table :history 1))
+(repl (table :history nil))
+(repl (table :history (string "missing/" "history")))
+(name-description 1 nil)
+(name-description (quote a) 1)
+(name-description (quote a))

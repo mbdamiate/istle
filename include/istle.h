@@ -177,6 +177,14 @@ istle_status istle_check_names(istle_context *context, const char *name, const c
                                size_t length, istle_check_report *report, istle_names_report *names,
                                void *data);
 
+/*
+ * Reports each special form and each global name that has a value, in the order of their names
+ * (ADR-051): as ISTLE_NAME_BUILT_IN when the core, a plugin or the embedder defined it, and
+ * otherwise as a function, a macro or a value. None has a place. The private names of modules are
+ * left out. Faults if the report is NULL.
+ */
+istle_status istle_global_names(istle_context *context, istle_names_report *report, void *data);
+
 /* The message of the latest fault, valid until the next call that takes the context. */
 const char *istle_fault_message(const istle_context *context);
 

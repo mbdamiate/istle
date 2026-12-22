@@ -404,9 +404,9 @@ Pages made from the documentation in code (ADR-050).
 
 Fetching modules and plugins by name and version, and keeping the versions that a project uses. It depends on the open question of versions of interfaces between plugins and modules (*Istle ADRs*), and on modules (ADR-027).
 
-### A better REPL
+### More from the REPL
 
-History, editing of lines, completing names and showing the documentation of a name. linenoise, small enough to copy into the project, would give the first two.
+Colors, editing an expression of many lines at once, completing local names and the paths of `use`, showing the parameters of a function while its call is typed, and searching the history with Ctrl-R, which P46 left out (ADR-051).
 
 ### A remote REPL
 

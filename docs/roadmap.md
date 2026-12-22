@@ -56,6 +56,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P43 Language server | P42, ADR-048 | **Done (2026-12-21)** |
 | P44 Names in the editor | P43, ADR-049 | **Done (2026-12-21)** |
 | P45 Documentation in code | P44, ADR-050 | **Done (2026-12-21)** |
+| P46 A better REPL | P45, ADR-051 | In progress |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -926,6 +927,28 @@ The machine is the same code, byte for byte; only the check, the compiler while 
 - No program in `make bench` is slower.
 
 No program is slower: in runs that alternated the versions, every median is within 2% of the one before, and `hello.ist` starts in the same 5.9 ms with the texts of the built-in names. The new instructions first made `loop.ist` 5% slower, as they left fewer registers for the others in the loop of the machine, so they run in a function of their own.
+
+## P46 A better REPL
+
+**Goal:** a REPL that completes names, keeps its history between sessions and shows what a name is for (ADR-051).
+
+**Scope:**
+
+- `istle_global_names` in `include/istle.h`: the special forms and the global names of a context, those that the session defined included.
+- `(describe name)`, in the `repl` plugin, writes how a name is called and its documentation.
+- Tab completes the name at the end of the line, one candidate at a time.
+- `(repl (table :history path))` keeps the history in a file, and the `istle` executable uses `~/.istle-history`, or what `ISTLE_HISTORY` says.
+- *Istle Reference* and *Istle Tutorial* describe it.
+- linenoise stays as it is, and the ABI stays at 3.
+- Left out: *More from the REPL* in *Istle Ideas*.
+
+**Done when:**
+
+- `istle_global_names` has tests for special forms, built-ins, definitions of the session, names that `use` brings in and private names.
+- `describe` has tests on both evaluators, for functions, macros, values, special forms, names without a text and names not defined, which `istle check` finds too.
+- Tests in a pseudo-terminal cover Tab, also inside strings and comments, a pasted text with tabs, and the history: kept, turned off, not readable, private, cut to 1,000 entries and shared by two sessions. None of them touches the history of who runs them.
+- `make stress`, `make fuzz` and `make tidy` pass.
+- No program in `make bench` is slower.
 
 ## Draft phases
 

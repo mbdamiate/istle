@@ -1207,6 +1207,30 @@ A text as the first expression of a function, as in Python, would not document o
 - The short texts can come to disagree with *Istle Reference*, which nothing checks.
 - The texts of the built-in names take memory in every context, and time as it starts.
 
+## ADR-051 — The REPL: names, descriptions and a history on disk
+
+**Status:** Accepted
+
+**Context.** The REPL edits lines and remembers those of the session, but forgets them as it ends, and completes nothing. `(documentation name)` gives a string (ADR-050), which the REPL writes as source code, with its line breaks as `\n`. No function of the API lists the names of a context: `istle_check_names` gives the built-ins and those of a source (ADR-049), and not what a session defined.
+
+**Decision.**
+
+- **Names of a context.** `istle_global_names(context, report, data)` reports each special form and each global name that has a value, in the order of their names, as `istle_name`. Those of the core, of plugins and of the embedder are `ISTLE_NAME_BUILT_IN`, also after a program defines them again; the others are `ISTLE_NAME_FUNCTION`, `ISTLE_NAME_MACRO` or `ISTLE_NAME_VALUE`, by their value. None has a place, which the core does not keep. The private names of modules, and names that a template made unique, are left out. It is an addition to ABI 3, which stays.
+- **Describing.** `(describe name)` writes to `standard-output` how the name is called, when that is known, and its documentation, and gives `nil`. It is a macro of the `repl` plugin over `documentation`, so it takes macros and special forms, works in any program, and a name that is not defined is a fault that `istle check` finds. `name-description` gives the same text as a string.
+- **Completing.** Tab completes the name at the end of the line with the global names and the special forms that start like it, one for each Tab, in order, as linenoise does. Inside a string or a comment, and without the start of a name, there is nothing to complete. A pasted text keeps its tabs.
+- **History.** `repl` takes an optional table, whose `:history` is the path of a file. Without it nothing is written, so a program that embeds Istle never makes a file by surprise. The file is used only when lines are edited in a terminal.
+- **The file.** Each entry is added as it is typed, so that a crash loses nothing and two sessions keep the lines of both. An entry is a line, whose own line breaks are kept as carriage returns, as linenoise does. Only its owner can read it. Opening it cuts it to the latest 1,000 entries, if it has more. When the file cannot be used, the REPL says so once and goes on without it.
+- **The executable.** `istle` uses `~/.istle-history`. The environment variable `ISTLE_HISTORY` gives another path, and turns the history off when it is empty.
+
+A command such as `?map` would be a notation of its own (ADR-002), and a list of all candidates on the screen would need a change in linenoise.
+
+**Consequences.**
+
+- What is typed in the REPL stays on disk as plain text, passwords included.
+- An entry that one session adds while another one opens the file and cuts it can be lost.
+- `describe` finds parameters by the name alone, so the private names of a module are shown without them.
+- `istle_name_kind` says less of a built-in name than of others.
+
 ## Open questions
 
 - [ ] The language's name. Decided: Istle, after a plant fibre (a nod to cooperative fibers); source files use the .ist extension and C symbols the istle_ prefix.

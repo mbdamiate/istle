@@ -1,8 +1,8 @@
 # Status
 
-**Current phase:** none in progress. P45 Documentation in code is done.
+**Current phase:** P46 A better REPL, on the branch `p46-better-repl` (ADR-051).
 
-**Next step:** choose the next phase with the user, from *Istle Ideas*, and draft it in *Istle Roadmap*. No phase is drafted yet. *A documentation generator* and *A better REPL* can now use the texts of definitions (ADR-050).
+**Next step:** `istle_global_names` in the core, then `describe`, Tab and the history in the `repl` plugin and the executable, then the documents.
 
 **Pending decisions:** none
 

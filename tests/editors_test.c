@@ -56,10 +56,8 @@ static void test_names_are_found_only_whole(void) {
 
 static void test_every_grammar_has_the_special_forms(void) {
     static const char *const paths[] = {
-        "editors/vscode/syntaxes/istle.tmLanguage.json",
-        "editors/vim/syntax/istle.vim",
-        "editors/tree-sitter/queries/highlights.scm",
-        "editors/emacs/istle-mode.el",
+        "editors/vscode/syntaxes/istle.tmLanguage.json",   "editors/vim/syntax/istle.vim",
+        "editors/tree-sitter/queries/highlights.scm",      "editors/emacs/istle-mode.el",
         "projects/static-site-generator/istle-colors.ist",
     };
     istle_context *context = istle_context_create(NULL);

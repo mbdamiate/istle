@@ -50,10 +50,15 @@ static void test_needs_networking(void) {
     istle_context_destroy(context);
 }
 
-/* Only the two functions become global names. */
+/* Only the functions of the plugin become global names, and none of them is one of its C part. */
 static void test_names(void) {
     istle_context *context = create_context();
     CHECK(gives(context, "[(type-of serve-http) (type-of request-http)]", "[:function :function]"));
+    CHECK(gives(context,
+                "[(type-of parse-url-path) (type-of url-path-of) (type-of parse-query)"
+                " (type-of query-pairs) (type-of query-of)]",
+                "[:function :function :function :function :function]"));
+    CHECK(gives(context, "open-body", "t:1:1: undefined name: open-body"));
     CHECK(gives(context, "read-until", "t:1:1: undefined name: read-until"));
     CHECK(gives(context, "parse-headers", "t:1:1: undefined name: parse-headers"));
     istle_context_destroy(context);
@@ -66,6 +71,16 @@ static void test_faults(void) {
                 "t:1:1: string: expected a string or a buffer, got nil"));
     CHECK(gives(context, "(serve-http 1 (function (request) nil))",
                 "t:1:1: accept: expected a resource of the type listener, got an integer"));
+    CHECK(gives(context, "(parse-url-path nil)",
+                "t:1:1: parse-url-path: expected a string or a buffer, got :nil"));
+    CHECK(gives(context, "(parse-query 1)",
+                "t:1:1: query-pairs: expected a string or a buffer, got :integer"));
+    CHECK(gives(context, "(url-path-of [\"a\" 1])",
+                "t:1:1: url-path-of: expected strings, got :integer"));
+    CHECK(gives(context, "(query-of (table :page \"1\"))",
+                "t:1:1: query-of: expected strings, got :keyword"));
+    CHECK(gives(context, "(query-of [[\"page\" 1]])",
+                "t:1:1: query-of: expected strings, got :integer"));
     istle_context_destroy(context);
 }
 

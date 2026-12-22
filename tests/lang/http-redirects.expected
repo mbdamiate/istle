@@ -1,0 +1,62 @@
+-- only when the request asks
+302 BASE/to?status=302&location=%2Fa 
+302 BASE/to?status=302&location=%2Fa 
+200 BASE/a GET /a -  a c k t
+-- the method and the body
+200 BASE/a GET /a - b a c k t
+200 BASE/a GET /a -  a c k none
+200 BASE/a PUT /a - b a c k t
+200 BASE/a GET /a - b a c k t
+200 BASE/a GET /a -  a c k none
+200 BASE/a PUT /a - b a c k t
+200 BASE/a GET /a -  a c k none
+200 BASE/a GET /a -  a c k none
+200 BASE/a GET /a -  a c k none
+200 BASE/a GET /a - b a c k t
+200 BASE/a POST /a - b a c k t
+200 BASE/a PUT /a - b a c k t
+200 BASE/a GET /a - b a c k t
+200 BASE/a POST /a - b a c k t
+200 BASE/a PUT /a - b a c k t
+200 BASE/a 
+304 BASE/to?status=304&location=%2Fa 
+-- where it goes
+200 BASE/x?y=1 GET /x y=1  a c k t
+200 BASE/x/z GET /x/z -  a c k t
+200 BASE/x GET /x -  a c k t
+200 BASE/y GET /y -  a c k t
+200 BASE/x GET /x -  a c k t
+200 BASE/x/ GET /x/ -  a c k t
+200 BASE/ GET / -  a c k t
+200 BASE/to?z /to z
+:too-many-redirects request-http: still a redirect after following 3
+200 BASE/two GET /two -  a c k t
+200 BASE//double GET //double -  a c k t
+200 BASE/twice GET /twice -  a c k t
+200 BASE/d/e/g GET /d/e/g -  a c k t
+200 BASE/d/e/g/ GET /d/e/g/ -  a c k t
+200 BASE/d/g GET /d/g -  a c k t
+200 BASE/g GET /g -  a c k t
+200 BASE/d/e/h GET /d/e/h -  a c k t
+200 BASE/d/ GET /d/ -  a c k t
+200 BASE/d/e/ GET /d/e/ -  a c k t
+-- another origin does not receive what was for this one
+200 OTHER/a POST /a - b none none k t
+200 BASE/back GET /back -  none none k t
+-- too many
+:too-many-redirects request-http: still a redirect after following 3
+200 BASE/a GET /a -  a c k t
+:too-many-redirects request-http: still a redirect after following 1
+-- what cannot be followed is a response like any other
+302 BASE/to?status=302&location=ftp%3A%2F%2Fhost%2F 
+302 BASE/to?status=302&location=mailto%3Ax 
+302 BASE/to?status=302&location=http%3A%2F%2F 
+302 BASE/to?status=302&location=%2Fa%20b 
+302 BASE/nowhere 
+-- a stream can be sent only once
+307 BASE/to?status=307&location=%2Fa 
+200 BASE/a GET /a -  a c k none
+-- options that are not valid
+:invalid-request request-http: :body-limit and :redirects must be integers from zero on
+:invalid-request request-http: :body-limit and :redirects must be integers from zero on
+nil nil

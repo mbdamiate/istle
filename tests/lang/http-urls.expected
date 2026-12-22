@@ -1,0 +1,50 @@
+-- paths
+["a b" "c"]
+[]
+[]
+["a" ""]
+["a" "b"]
+["" ""]
+["a/b" ".." "c"]
+["é"]
+["a+b?c"]
+["x" "~"]
+/a%20b/c
+/
+/a/
+/a%2Fb/%25/%C3%A9
+/a-b_c.d~e/%2B%26%3D
+-- queries
+[["q" "a b"] ["page" "2"] ["flag" ""] ["empty" ""] ["" "x"] ["a" "b=c"] ["q" "+&"]]
+[["name" "Ana María"]]
+[]
+[]
+3 2
+(table)
+q=a%20b&q=%26%3D%2B&%C3%A9=
+a%20b=c%2Fd
+ 
+-- what is not valid
+:invalid-url-encoding
+:invalid-url-encoding
+:invalid-url-encoding
+:invalid-url-encoding
+:invalid-url-encoding
+:invalid-url-encoding
+:invalid-url-encoding
+:invalid-url-encoding
+:invalid-url-encoding
+:invalid-url-encoding
+:invalid-url-encoding
+:invalid-url-encoding
+:invalid-url-encoding
+:invalid-url-encoding
+:invalid-url-encoding
+:invalid-url-encoding
+:invalid-url-encoding
+:invalid-url-encoding
+expected two hexadecimal digits after %
+the decoded bytes are not UTF-8
+-- a path and a query come back as they were
+true
+true

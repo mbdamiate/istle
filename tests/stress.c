@@ -840,6 +840,57 @@ static void test_http(void) {
     istle_context_destroy(context);
 }
 
+/*
+ * Bodies of 300 MB as streams, sent to a server and received from it, by a context that cannot use
+ * more than 32 MiB. Then many transfers that are cancelled in the middle, which leave nothing open.
+ */
+static void test_http_streams(void) {
+    istle_context *context = start();
+    FILE *file = fopen("body", "wb");
+    CHECK(file != NULL && ftruncate(fileno(file), 300000000) == 0 && fclose(file) == 0);
+    CHECK(istle_limit_set(context, ISTLE_LIMIT_MEMORY, 32 * 1024 * 1024) == ISTLE_OK);
+    CHECK(gives(
+        context,
+        "(define count-bytes"
+        "  (function (stream)"
+        "    (loop (total 0)"
+        "      (let (bytes (try (read stream)))"
+        "        (if bytes (again (+ total (length bytes))) total)))))"
+        "(define listener (listen \"127.0.0.1\" 0 30000))"
+        "(define server"
+        "  (start serve-http listener"
+        "         (function (request)"
+        "           (table :status 200"
+        "                  :body (if (= (get request :method) \"PUT\")"
+        "                          (text-of (try (count-bytes (get request :body))))"
+        "                          (open-file \"body\" :read))))"
+        "         (table :stream true)))"
+        "(define url (string \"http://127.0.0.1:\" (text-of (listening-port listener)) \"/\"))"
+        "(define sent"
+        "  (request-http (table :url url :method \"PUT\" :body (open-file \"body\" :read))))"
+        "(define received (request-http (table :url url :stream true)))"
+        "(define total (count-bytes (get received :body)))"
+        "(close (get received :body))"
+        "[(string (get sent :body)) total]",
+        "[\"300000000\" 300000000]"));
+    int before = count_descriptors();
+    CHECK(
+        gives(context,
+              "(define transfers"
+              "  (map (function (i)"
+              "         (start request-http"
+              "                (table :url url :method \"PUT\" :body (open-file \"body\" :read))))"
+              "       (range 0 50)))"
+              "(sleep 100)"
+              "(each cancel transfers)"
+              "(sleep 100)",
+              "nil"));
+    CHECK(count_descriptors() == before);
+    CHECK(gives(context, "(close listener) (wait server)", "nil"));
+    istle_context_destroy(context);
+    CHECK(unlink("body") == 0);
+}
+
 /* The root of the repository, where the certificates of tests/tls are. */
 static char root[1024];
 
@@ -1047,6 +1098,7 @@ int main(void) {
     RUN_SHOWING_TIME(test_vector);
     RUN_SHOWING_TIME(test_modules);
     RUN_SHOWING_TIME(test_http);
+    RUN_SHOWING_TIME(test_http_streams);
     RUN_SHOWING_TIME(test_tls);
     RUN_SHOWING_TIME(test_processes);
     RUN_SHOWING_TIME(test_durable_log);

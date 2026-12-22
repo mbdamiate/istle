@@ -324,7 +324,7 @@ Changing the environment of the process, creating parent directories, deleting w
 
 ### More from HTTP
 
-Bodies as streams and chunked bodies, following redirects, a pool of client connections, `Upgrade`, multipart bodies, ranges, proxies, and decoding paths and queries, which P20 left out (ADR-028).
+Saying the size of a body that is a stream, a client that reads the response while it still sends, a pool of client connections, `Upgrade`, multipart bodies, ranges, proxies and compression, which P20 and P54 left out (ADR-028, ADR-058).
 
 ### More from TLS
 

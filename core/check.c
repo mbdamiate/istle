@@ -668,13 +668,27 @@ static int compare_by_name(const void *a, const void *b) {
     return strcmp(first->symbol->name, second->symbol->name);
 }
 
-/* Each global that is there before the check, and each special form, in the order of names. */
-static void record_built_ins(istle_context *context, struct names *names) {
+static istle_name_kind kind_of(const struct symbol *symbol) {
+    if (symbol->special != NOT_SPECIAL || symbol->shared) {
+        return ISTLE_NAME_BUILT_IN;
+    }
+    return symbol->macro                           ? ISTLE_NAME_MACRO
+           : symbol->global.type == ISTLE_FUNCTION ? ISTLE_NAME_FUNCTION
+                                                   : ISTLE_NAME_VALUE;
+}
+
+/*
+ * Each special form and each global that has a value, in the order of names: only the built-in
+ * ones, or also those that programs defined.
+ */
+static void record_globals(istle_context *context, struct name_records *records,
+                           bool only_built_ins) {
     for (size_t i = 0; i < context->bucket_count; i++) {
         for (const struct symbol *symbol = context->buckets[i]; symbol != NULL;
              symbol = symbol->next) {
             if (is_hidden(symbol) || symbol->module != NULL ||
-                (symbol->special == NOT_SPECIAL && !(symbol->defined && symbol->shared))) {
+                (symbol->special == NOT_SPECIAL && !symbol->defined) ||
+                (only_built_ins && kind_of(symbol) != ISTLE_NAME_BUILT_IN)) {
                 continue;
             }
             char *parameters = NULL;
@@ -684,15 +698,14 @@ static void record_built_ins(istle_context *context, struct names *names) {
             }
             char *documentation =
                 symbol->documentation == NULL ? NULL : copy_text(symbol->documentation->bytes);
-            add_record(&names->definitions, (struct name_record){.kind = ISTLE_NAME_BUILT_IN,
-                                                                 .symbol = symbol,
-                                                                 .parameters = parameters,
-                                                                 .documentation = documentation});
+            add_record(records, (struct name_record){.kind = kind_of(symbol),
+                                                     .symbol = symbol,
+                                                     .parameters = parameters,
+                                                     .documentation = documentation});
         }
     }
-    if (names->definitions.count > 1) {
-        qsort(names->definitions.items, names->definitions.count,
-              sizeof names->definitions.items[0], compare_by_name);
+    if (records->count > 1) {
+        qsort(records->items, records->count, sizeof records->items[0], compare_by_name);
     }
 }
 
@@ -868,7 +881,7 @@ istle_status istle_check_names(istle_context *context, const char *name, const c
         return core_fault(context, "istle_check_names: expected a function to report names to");
     }
     struct names names = {0};
-    record_built_ins(context, &names);
+    record_globals(context, &names.definitions, true);
     struct checker checker = {.report = report, .names = &names, .data = data};
     check(context, &checker, name, source, length);
     if (!checker.unreadable) {
@@ -881,5 +894,16 @@ istle_status istle_check_names(istle_context *context, const char *name, const c
     forget_written_parameters(&names);
     istle_free(names.written);
     istle_free(names.aliases);
+    return ISTLE_OK;
+}
+
+istle_status istle_global_names(istle_context *context, istle_names_report *report, void *data) {
+    if (report == NULL) {
+        return core_fault(context, "istle_global_names: expected a function to report names to");
+    }
+    struct name_records records = {0};
+    record_globals(context, &records, false);
+    report_records(context, &records, report, data);
+    free_records(&records);
     return ISTLE_OK;
 }

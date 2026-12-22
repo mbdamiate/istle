@@ -69,6 +69,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P56 SQLite | P52, ADR-060 | **Done (2026-12-22)** |
 | P57 Command line | P52, ADR-061 | **Done (2026-12-22)** |
 | P59 More from tests | P52, ADR-063 | **Done (2026-12-22)** |
+| P61 WebSockets | P54, ADR-065 | **Done (2026-12-22)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -1257,3 +1258,27 @@ Every program starts about a tenth slower and with 0.4 MB more, since the source
 - What `after-test` receives runs after each way in which a test can end.
 - The files of tests that existed run unchanged.
 - `make stress`, `make fuzz`, `make tidy` and `make format-check` pass.
+
+## P61 WebSockets
+
+**Goal:** programs keep a conversation open with a browser or with another program, with messages in both directions (ADR-065).
+
+**Scope:**
+
+- `open-websocket`, `accept-websocket`, `send-message`, `receive-message`, `close-websocket` and `websocket-protocol`, in the new `websockets` plugin, over `ws://` and `wss://`.
+- `Upgrade` in `serve-http` and `request-http`, for any protocol.
+- Pings, the closing handshake, limits of size and of time, protocols and the check of the origin.
+- *Istle Reference*, *Istle Embedding* and *Istle Tech Stack* describe them.
+- `core/` and `include/istle.h` do not change, and the ABI stays at 3.
+- Left out: *More from WebSockets* in *Istle Ideas*.
+
+**Done when:**
+
+- Client and server have tests on both evaluators, with and without TLS, for messages in fragments, each kind of frame that is not valid, closing, limits and cancelling.
+- An implementation that is not Istle's agrees with it, as a client and as a server.
+- The fuzzer sends random frames to a server and to a client, which receive the messages that were sent.
+- A hundred conversations at once go on in `make stress`, and those cancelled in the middle leave nothing open.
+- `make stress`, `make fuzz`, `make tidy` and `make format-check` pass.
+- What the plugin adds to every start is measured.
+
+The Autobahn Testsuite, run by hand, ran its 301 cases that are not about compression against the client and against the server, and none failed. In four, about text that is not UTF-8, it calls the answer right but late, since the text is only checked when the message ends. The client of Node 26 also talks to the server. Starting `istle` executes 5% more, about four million instructions, since the plugin and the `Upgrade` of `http` have more code to read; instructions are compared instead of times because the machine was busy.

@@ -974,10 +974,13 @@ static void test_websockets(void) {
               "(sleep 100)"
               "(each cancel broken)"
               "(define broken nil)"
-              "(sleep 500)"
               "(close listener)"
               "(wait server)",
               "nil"));
+    /* The server finds out that they are gone once it has read what they sent. */
+    for (int i = 0; i < 300 && count_descriptors() != before; i++) {
+        CHECK(gives(context, "(sleep 100)", "nil"));
+    }
     CHECK(count_descriptors() == before);
     istle_context_destroy(context);
 }

@@ -2235,7 +2235,8 @@ static void run_websocket(void) {
         "                        (do (pause) (if (error? outcome) nil (again end))))"
         "                      nil)))"
         /* Changed bytes can announce a frame that never comes, so the end is not waited for. */
-        "      (do (if changed (wait reading 20) (wait reading)) (close stream) nil))))"
+        "      (let (ended (if changed (wait reading 20) (wait reading)))"
+        "        (do (cancel reading) (close stream))))))"
         "(define receive-all"
         "  (function (websocket)"
         "    (loop (received [])"

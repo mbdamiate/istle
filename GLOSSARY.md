@@ -171,6 +171,14 @@ _Avoid_: Server, server socket, acceptor
 A function that an HTTP server calls with each request, as a **table**, and that gives the response, as another one.
 _Avoid_: Route, callback, controller
 
+**WebSocket**:
+A conversation of **messages** in both directions over a **connection** that started as a request of HTTP. As a **value**, `websocket`, it is a **resource**.
+_Avoid_: Socket, channel, session
+
+**Message**:
+A string or a **buffer** that one side of a **WebSocket** sends whole and the other receives whole.
+_Avoid_: Frame, packet, event
+
 **Child process**:
 Another program that this one starts, with a **stream** for its input, one for its output and one for its errors, and an exit status once it ends.
 _Avoid_: Subprocess, command, spawn

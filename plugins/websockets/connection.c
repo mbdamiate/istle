@@ -60,17 +60,10 @@ struct bytes {
 struct websocket {
     istle_value connection; /* pinned */
     istle_value protocol;   /* pinned: a string or nil */
-    bool server;
-    bool open; /* whether the connection is */
     int64_t limit;
 
     /* How the conversation ended. */
-    bool ended;
-    bool close_received;
-    bool out_of_step;    /* where the next frame starts is not known anymore */
     istle_value failure; /* pinned: what receiving gives, or NULL for nil */
-    int code;            /* what sending says about it */
-    char reason[REASON_LIMIT + 1];
     size_t reason_length;
     int64_t deadline; /* of the closing handshake */
 
@@ -79,35 +72,42 @@ struct websocket {
     size_t input_start;
 
     /* The frame that is arriving. */
-    unsigned char header[HEADER_LIMIT];
     size_t header_length; /* bytes of the header so far */
-    bool in_payload;
     uint64_t remaining;
     size_t mask_position;
-    char control[CONTROL_LIMIT]; /* the bytes of a control frame */
     size_t control_length;
 
-    /* The message that is arriving. */
-    bool in_message; /* some frame of it arrived, and it goes on */
-    bool text;
-    bool complete;
-    struct bytes message;
+    struct bytes message; /* the one that is arriving */
 
     /* Whole frames on their way out, from output_start on. */
     struct bytes output;
     size_t output_start;
     uint64_t queued; /* bytes that ever went into the output, and out of it */
     uint64_t written;
-    bool write_failed; /* the connection takes nothing more, though it may still give something */
-    bool pong_waiting; /* of many pings that wait, only the last one needs an answer */
-    char pong[CONTROL_LIMIT];
     size_t pong_length;
 
-    bool pinged; /* the last limit of time ended in a ping, and nothing arrived since */
-
+    int code; /* what sending says about the end */
     /* What fibers last waited for, to wake them when the connection closes. */
     int reading;
     int writing;
+
+    bool server;
+    bool open; /* whether the connection is */
+    bool ended;
+    bool close_received;
+    bool out_of_step;  /* where the next frame starts is not known anymore */
+    bool in_payload;   /* of a frame */
+    bool in_message;   /* some frame of a message arrived, and it goes on */
+    bool text;         /* whether the message is */
+    bool complete;     /* the message arrived whole */
+    bool write_failed; /* the connection takes nothing more, though it may still give something */
+    bool pong_waiting; /* of many pings that wait, only the last one needs an answer */
+    bool pinged;       /* the last limit of time ended in a ping, and nothing arrived since */
+
+    unsigned char header[HEADER_LIMIT];
+    char control[CONTROL_LIMIT]; /* the bytes of a control frame */
+    char pong[CONTROL_LIMIT];
+    char reason[REASON_LIMIT + 1];
 };
 
 static void release_websocket(void *data) {
@@ -233,7 +233,7 @@ static istle_status flush(istle_context *context, struct websocket *websocket,
         if (websocket->write_failed) {
             return ISTLE_OK;
         }
-        if (websocket->output_start == output->length) {
+        if (output->start == NULL || websocket->output_start == output->length) {
             websocket->output_start = 0;
             empty(output);
             if (!websocket->pong_waiting || websocket->ended) {
@@ -244,6 +244,7 @@ static istle_status flush(istle_context *context, struct websocket *websocket,
                             websocket->pong_length) != ISTLE_OK) {
                 return ISTLE_FAULT;
             }
+            continue;
         }
         if (istle_stream_write(context, websocket->connection,
                                output->start + websocket->output_start,
@@ -693,14 +694,15 @@ static istle_status fault_in(istle_context *context, const char *function) {
     return istle_fault(context, message);
 }
 
-static istle_status get_websocket(istle_context *context, const char *function, istle_value value,
-                                  struct websocket **websocket) {
+/* Gives the websocket, or NULL after a fault. */
+static struct websocket *get_websocket(istle_context *context, const char *function,
+                                       istle_value value) {
     void *data;
     if (istle_get_resource(context, value, &websocket_type, &data) != ISTLE_OK) {
-        return fault_in(context, function);
+        fault_in(context, function);
+        return NULL;
     }
-    *websocket = data;
-    return ISTLE_OK;
+    return data;
 }
 
 istle_status websockets_create(istle_context *context, size_t count, const istle_value *arguments,
@@ -728,11 +730,11 @@ istle_status websockets_create(istle_context *context, size_t count, const istle
 
 istle_status websockets_protocol(istle_context *context, size_t count, const istle_value *arguments,
                                  istle_value *result) {
-    struct websocket *websocket;
     if (count != 1) {
         return istle_fault(context, "websocket-protocol: expected a websocket");
     }
-    if (get_websocket(context, "websocket-protocol", arguments[0], &websocket) != ISTLE_OK) {
+    struct websocket *websocket = get_websocket(context, "websocket-protocol", arguments[0]);
+    if (websocket == NULL) {
         return ISTLE_FAULT;
     }
     *result = websocket->protocol;
@@ -774,11 +776,10 @@ static istle_status fail_to_send(istle_context *context, struct websocket *webso
 /* Waits until the bytes of a message left. Its arguments are the websocket and their end. */
 static istle_status finish_sending(istle_context *context, size_t count,
                                    const istle_value *arguments, istle_value *result) {
-    struct websocket *websocket;
     int64_t target;
     istle_stream_answer answer = {.state = ISTLE_STREAM_READY};
-    if (get_websocket(context, "send-message", arguments[0], &websocket) != ISTLE_OK ||
-        istle_get_integer(context, arguments[1], &target) != ISTLE_OK) {
+    struct websocket *websocket = get_websocket(context, "send-message", arguments[0]);
+    if (websocket == NULL || istle_get_integer(context, arguments[1], &target) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     if (websocket->open && !websocket->write_failed && websocket->written < (uint64_t)target &&
@@ -800,14 +801,14 @@ static istle_status finish_sending(istle_context *context, size_t count,
 /* Waits for the frames before it to leave, and queues the message. */
 istle_status websockets_send(istle_context *context, size_t count, const istle_value *arguments,
                              istle_value *result) {
-    struct websocket *websocket;
     istle_stream_answer answer = {.state = ISTLE_STREAM_READY};
     const char *bytes;
     size_t length;
     if (count != 2) {
         return istle_fault(context, "send-message: expected a websocket and a message");
     }
-    if (get_websocket(context, "send-message", arguments[0], &websocket) != ISTLE_OK) {
+    struct websocket *websocket = get_websocket(context, "send-message", arguments[0]);
+    if (websocket == NULL) {
         return ISTLE_FAULT;
     }
     bool text = istle_type_of(arguments[1]) == ISTLE_STRING;
@@ -878,12 +879,12 @@ static istle_status check_presence(istle_context *context, struct websocket *web
 
 istle_status websockets_receive(istle_context *context, size_t count, const istle_value *arguments,
                                 istle_value *result) {
-    struct websocket *websocket;
     istle_stream_answer answer;
     if (count != 1) {
         return istle_fault(context, "receive-message: expected a websocket");
     }
-    if (get_websocket(context, "receive-message", arguments[0], &websocket) != ISTLE_OK) {
+    struct websocket *websocket = get_websocket(context, "receive-message", arguments[0]);
+    if (websocket == NULL) {
         return ISTLE_FAULT;
     }
     for (int reads = 0; !websocket->ended; reads++) {
@@ -928,7 +929,7 @@ istle_status websockets_receive(istle_context *context, size_t count, const istl
             return ISTLE_FAULT;
         }
     }
-    istle_wait wait;
+    istle_wait wait = {.descriptor = -1};
     if (finish(context, websocket, &wait) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
@@ -945,10 +946,9 @@ istle_status websockets_receive(istle_context *context, size_t count, const istl
 static istle_status finish_closing(istle_context *context, size_t count,
                                    const istle_value *arguments, istle_value *result) {
     (void)result;
-    struct websocket *websocket;
-    istle_wait wait;
-    if (get_websocket(context, "close-websocket", arguments[0], &websocket) != ISTLE_OK ||
-        finish(context, websocket, &wait) != ISTLE_OK) {
+    istle_wait wait = {.descriptor = -1};
+    struct websocket *websocket = get_websocket(context, "close-websocket", arguments[0]);
+    if (websocket == NULL || finish(context, websocket, &wait) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     return websocket->open ? istle_pause(context, &wait, finish_closing, count, arguments)
@@ -957,7 +957,6 @@ static istle_status finish_closing(istle_context *context, size_t count,
 
 istle_status websockets_close(istle_context *context, size_t count, const istle_value *arguments,
                               istle_value *result) {
-    struct websocket *websocket;
     int64_t code = CODE_NORMAL;
     const char *reason = "";
     size_t length = 0;
@@ -965,7 +964,8 @@ istle_status websockets_close(istle_context *context, size_t count, const istle_
         return istle_fault(context, "close-websocket: expected a websocket and, optionally, a code "
                                     "and a reason");
     }
-    if (get_websocket(context, "close-websocket", arguments[0], &websocket) != ISTLE_OK) {
+    struct websocket *websocket = get_websocket(context, "close-websocket", arguments[0]);
+    if (websocket == NULL) {
         return ISTLE_FAULT;
     }
     if (count > 1 && (istle_type_of(arguments[1]) != ISTLE_INTEGER ||

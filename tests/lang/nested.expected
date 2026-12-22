@@ -1,0 +1,31 @@
+[[:apples 4] [:pears 10]]
+[] [[nil false]] [[:a (error :old "an old error")]]
+true
+(table) (table :a 2) (table :a (error :old "an old error"))
+true 4
+(table) (table nil true)
+(error :old "an old error")
+(table :a :error)
+(table (error :old "an old error") false) true
+1
+2000 true
+10
+(table :count 2) [1 3]
+(table :count :nil) (table :count :nil)
+(error :old "an old error")
+(table :old :error) (table :a nil)
+Ada 2 6
+nil nil nil
+nil nil 1 false
+5 nil 98
+[7 2] [1 2]
+Ada true
+(table :a (table :b (table 0 1))) (table :a 1) [(table :a 1)]
+5 nil (table :a (error :old "an old error"))
+[1 3]
+(table :a (table :b :nil)) (table :a :nil) 2
+(error :old "an old error")
+(error :old "an old error") Ada
+true true
+(table :a [2])
+(table :a 2)

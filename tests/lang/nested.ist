@@ -1,0 +1,60 @@
+; Pairs of tables, and values inside nested collections.
+
+(define failed (error :old "an old error"))
+(define increment (function (n) (+ n 1)))
+(define stock (table :apples 4 :pears 10))
+
+(print (sort-by first (function (a b) (< (text-of a) (text-of b))) (pairs stock)))
+(print (pairs (table)) (pairs (table nil false)) (pairs (table :a failed)))
+(print (= (table-from-pairs (pairs stock)) stock))
+(print (table-from-pairs []) (table-from-pairs (list (list :a 1) [:a 2])) (table-from-pairs [[:a failed]]))
+
+(print (= (map-values increment stock) (table :apples 5 :pears 11)) (get stock :apples))
+(print (map-values increment (table)) (map-values not (table nil nil)))
+(print (map-values (function (n) (if (= n 1) failed n)) (table :a 1)))
+(print (map-values type-of (table :a failed)))
+(print (map-values not (table failed 1)) (= (table-from-pairs [[failed 1]]) (table failed 1)))
+(print (get-in (put-in nil [failed :a] 1) [failed :a]))
+
+; The pairs are a sequence like any other.
+(define many (table-from-pairs (map (function (n) [n (* n n)]) (range 0 2000))))
+(print (length many) (= (table-from-pairs (pairs many)) many))
+(print (length (table-from-pairs (filter (function ([key value]) (< value 100)) (pairs many)))))
+
+; One level.
+(print (update (table :count 1) :count increment) (update [1 2] 1 increment))
+(print (update (table) :count type-of) (update nil :count type-of))
+(print (update (table :count 1) :count (function (n) failed)))
+(print (update (table :old failed) :old type-of) (update (table :a 1) :a (function (n) nil)))
+
+; A path.
+(define order (table :customer (table :name "Ada" :visits [1 2]) :lines (list 5 6)))
+(print (get-in order [:customer :name]) (get-in order (list :customer :visits 1)) (get-in order [:lines 1]))
+(print (get-in order [:customer :city]) (get-in order [:shop :city :name]) (get-in order [:customer :visits 9]))
+(print (get-in nil [:a]) (get-in order [:shop]) (get-in (table nil 1) [nil]) (get-in [false] [0]))
+(print (get-in 5 []) (get-in nil ()) (get-in (buffer "abc") [1]))
+
+(define moved (put-in order [:customer :visits 0] 7))
+(print (get-in moved [:customer :visits]) (get-in order [:customer :visits]))
+(print (get-in moved [:customer :name]) (= (get moved :lines) (get order :lines)))
+(print (put-in (table) [:a :b 0] 1) (put-in nil (list :a) 1) (put-in [nil] [0 :a] 1))
+(print (put-in (table) [] 5) (put-in nil [] nil) (put-in (table :a 1) [:a] failed))
+
+(print (get-in (update-in order [:customer :visits 1] increment) [:customer :visits]))
+(print (update-in (table) [:a :b] type-of) (update-in nil [:a] type-of) (update-in 1 [] increment))
+(print (update-in order [:customer :name] (function (name) failed)))
+(print (update-in order [] (function (order) failed)) (get-in order [:customer :name]))
+
+; Reading, putting and updating agree, at any depth.
+(define check
+  (function (depth)
+    (let (path (range 0 depth)
+          made (put-in nil path 1))
+      (and (= (get-in made path) 1)
+           (= (update-in nil path (function (value) 1)) made)
+           (= (get-in (update-in made path increment) path) 2)))))
+(print (reduce (function (same depth) (and same (check depth))) true (range 0 50)) (check 1000))
+
+; The function can pause.
+(print (update-in (table :a [1]) [:a 0] (function (n) (pause) (+ n 1))))
+(print (map-values (function (n) (pause) (+ n 1)) (table :a 1)))

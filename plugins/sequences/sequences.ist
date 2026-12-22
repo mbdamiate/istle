@@ -1,4 +1,5 @@
-; The sequence library, described in Istle Reference. It uses the prelude.
+; The library of sequences, tables and nested collections, described in Istle Reference. It uses
+; the prelude.
 ;
 ; A local function cannot call itself, so those that repeat receive themselves as an argument.
 ; That keeps them out of the global names. Vectors are cheap to add to, so most functions make one
@@ -81,6 +82,17 @@
           result (if (empty? parts) [] (try (merge-all merge-all parts))))
       (if (= (type-of sequence) :list) (template ((unquote-splicing result))) result))))
 
+; The key goes with each element while they are sorted, so that it is computed only once.
+(define sort-by
+  "The elements in the order of their keys, which the first function gives. The second says whether
+  the first of two keys comes before the second."
+  (function (key fn sequence)
+    (let (with-key (function (result element) (append result [(try (key element)) element]))
+          keyed (try (reduce with-key [] sequence))
+          sorted (try (sort (function (a b) (fn (get a 0) (get b 0))) keyed))
+          result (reduce (function (result pair) (append result (get pair 1))) [] sorted))
+      (if (= (type-of sequence) :list) (template ((unquote-splicing result))) result))))
+
 (define sum
   "The sum of the numbers, 0 when there are none."
   (function (sequence) (reduce + 0 sequence)))
@@ -136,3 +148,66 @@
         [] (reduce-by key add 0 sequence)
         [results] (reduce-by key add 0 sequence results)
         others (fault "count-by: expected at most one table of results")))))
+
+(define pairs
+  "A vector with a `[key value]` for each key of a table, in no guaranteed order."
+  (function (table)
+    (reduce (function (result key) (append result [key (get table key)])) [] (keys table))))
+
+(define table-from-pairs
+  "A table from a sequence of `[key value]`. When a key repeats, the last value stays."
+  (function (pairs)
+    (reduce
+      (function (result pair)
+        (match pair
+          [key value] (put result key value)
+          other (fault "table-from-pairs: expected each pair to be a key and a value")))
+      (table)
+      pairs)))
+
+(define map-values
+  "A table with the same keys, and what the function gives for each value. Stops at the first
+  error, and gives it."
+  (function (fn table)
+    (reduce (function (result key) (put result key (try (fn (get table key)))))
+            table (keys table))))
+
+; In the functions below, nil stands for an empty table wherever a collection is expected. The rest
+; of the path is taken before anything else, which refuses what is not a sequence even when it is
+; empty.
+
+(define update
+  "The collection with the value of a key replaced by what the function gives for it, or for `nil`
+  if there is none. An error of the function is given instead."
+  (function (collection key fn)
+    (let (collection (if (= collection nil) (table) collection))
+      (put collection key (try (fn (get collection key)))))))
+
+(define get-in
+  "The value at the end of a path of keys and indexes inside nested collections, or `nil` where
+  one is missing."
+  (function (collection path)
+    (let (others (rest path))
+      (if (or (empty? path) (= collection nil))
+        collection
+        (get-in (get collection (first path)) others)))))
+
+(define put-in
+  "The collection with the value at the end of a path of keys and indexes replaced. Makes a table
+  where one is missing."
+  (function (collection path value)
+    (let (others (rest path)
+          collection (if (= collection nil) (table) collection))
+      (if (empty? path)
+        value
+        (put collection (first path) (put-in (get collection (first path)) others value))))))
+
+(define update-in
+  "The collection with the value at the end of a path of keys and indexes replaced by what the
+  function gives for it. Makes a table where one is missing. An error of the function is given
+  instead."
+  (function (collection path fn)
+    (let (others (rest path))
+      (if (empty? path)
+        (fn collection)
+        (update collection (first path) (function (value) (update-in value others fn)))))))

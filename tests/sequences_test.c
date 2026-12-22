@@ -87,6 +87,59 @@ static void test_faults_by_key(void) {
     istle_context_destroy(context);
 }
 
+static void test_faults_of_tables(void) {
+    static const char *const cases[][2] = {
+        {"(sort-by first < 5)", "rest: expected a list or a vector, got an integer"},
+        {"(sort-by first < [[1] [\"a\"]])", "<: expected a string, got an integer"},
+        {"(pairs [1])", "keys: expected a table, got a vector"},
+        {"(pairs nil)", "keys: expected a table, got nil"},
+        {"(map-values not [])", "keys: expected a table, got a vector"},
+        {"(table-from-pairs 5)", "rest: expected a list or a vector, got an integer"},
+        {"(table-from-pairs [[1]])",
+         "table-from-pairs: expected each pair to be a key and a value"},
+        {"(table-from-pairs [[1 2 3]])",
+         "table-from-pairs: expected each pair to be a key and a value"},
+        {"(table-from-pairs [nil])",
+         "table-from-pairs: expected each pair to be a key and a value"},
+    };
+    istle_context *context = create_context();
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        char expected[100];
+        snprintf(expected, sizeof expected, "t:1:1: %s", cases[i][1]);
+        CHECK(gives(context, cases[i][0], expected));
+    }
+    istle_context_destroy(context);
+}
+
+/* A path that is not a sequence is refused even when it would not be followed. */
+static void test_faults_of_paths(void) {
+    static const char *const cases[][2] = {
+        {"(update 1 :a not)",
+         "get: expected a list, a vector, a table or a buffer, got an integer"},
+        {"(update [1] 1 type-of)", "put: no index 1 in a vector of length 1"},
+        {"(get-in nil 5)", "rest: expected a list or a vector, got an integer"},
+        {"(get-in (table) (table))", "rest: expected a list or a vector, got a table"},
+        {"(get-in (table :a 1) [:a :b])",
+         "get: expected a list, a vector, a table or a buffer, got an integer"},
+        {"(get-in (error :a \"b\") [:a])",
+         "get: expected a list, a vector, a table or a buffer, got an error"},
+        {"(put-in (table) (table) 1)", "rest: expected a list or a vector, got a table"},
+        {"(put-in [1] [3] 1)", "put: no index 3 in a vector of length 1"},
+        {"(put-in (list 1) [0] 1)", "put: expected a table or a vector, got a list"},
+        {"(put-in (table :a false) [:a :b] 1)",
+         "get: expected a list, a vector, a table or a buffer, got a boolean"},
+        {"(update-in 1 5 not)", "rest: expected a list or a vector, got an integer"},
+        {"(update-in [1] [\"a\"] not)", "get: expected an integer, got a string"},
+    };
+    istle_context *context = create_context();
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        char expected[120];
+        snprintf(expected, sizeof expected, "t:1:1: %s", cases[i][1]);
+        CHECK(gives(context, cases[i][0], expected));
+    }
+    istle_context_destroy(context);
+}
+
 /* What the library uses inside is not a global name. */
 static void test_names(void) {
     istle_context *context = create_context();
@@ -122,6 +175,8 @@ int main(void) {
     RUN(test_needs_the_prelude);
     RUN(test_faults);
     RUN(test_faults_by_key);
+    RUN(test_faults_of_tables);
+    RUN(test_faults_of_paths);
     RUN(test_names);
     RUN(test_every_order);
     return test_report("sequences");

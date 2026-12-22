@@ -120,6 +120,10 @@ _Avoid_: Instruction, tick, gas
 How much memory, how many **steps**, how much time or how many nested calls an embedder lets a context spend. Going past one is a **fault**.
 _Avoid_: Quota, budget
 
+**Isolated code**:
+Code that a program evaluates apart from itself, with **limits**, which reaches nothing outside and exchanges only copies of data.
+_Avoid_: Sandboxed code, guest
+
 ## Errors
 
 **Error**:

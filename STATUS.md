@@ -1,6 +1,6 @@
 # Status
 
-**Current phase:** none in progress. P51 Limits and sandbox is done.
+**Current phase:** none in progress. P52 Isolated code is done.
 
 **Next step:** draft the next phase with the user, chosen from *Istle Ideas*.
 

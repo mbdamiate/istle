@@ -1,0 +1,15 @@
+<database>
+0
+2
+["Ana" "Bob"]
+[(table "age" 30)]
+[]
+(error :constraint-failed "cannot run the statement: UNIQUE constraint failed: people.name" (table :code 2067))
+(error :database-failed "cannot run the statement: no such table: nobody" (table :code 1))
+[]
+(error :regret "keep them")
+["Ana" "Bob"]
+["Ana" "Bob" "Eva"]
+:timed-out
+["Ana" "Bob" "Eva"]
+nil

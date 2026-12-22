@@ -8,7 +8,7 @@
 /*
  * istle check (ADR-047) and istle lint (ADR-054). Each file is checked in a context of its own,
  * with the names that it would have when it runs: those of a program, or those of istle test for a
- * file that ends in -test.ist.
+ * file that ends in -test.ist or starts with test- (ADR-063).
  */
 
 /* istle_check or istle_lint. */
@@ -42,12 +42,6 @@ static istle_status program_init(istle_context *context) {
     return cli_arguments_define(context, 0, NULL);
 }
 
-static bool is_test_file(const char *path) {
-    static const char ending[] = "-test.ist";
-    size_t length = strlen(path);
-    return length >= sizeof ending - 1 && strcmp(path + length - (sizeof ending - 1), ending) == 0;
-}
-
 static void check_file(const char *path, check_function *check, struct counts *counts) {
     size_t length;
     char *source = cli_read_file(path, &length);
@@ -58,7 +52,7 @@ static void check_file(const char *path, check_function *check, struct counts *c
     }
     istle_status status;
     istle_context *context =
-        cli_create_context(is_test_file(path) ? cli_tests_init : program_init, &status);
+        cli_create_context(cli_has_test_names(path) ? cli_tests_init : program_init, &status);
     if (context == NULL) {
         counts->problems++;
     } else if (status != ISTLE_OK) {
@@ -200,7 +194,7 @@ static bool check_in_own_context(check_function *check, const char *name, const 
                                  char **fault_message) {
     istle_status status;
     istle_context *context =
-        cli_create_context(is_test_file(name) ? cli_tests_init : program_init, &status);
+        cli_create_context(cli_has_test_names(name) ? cli_tests_init : program_init, &status);
     if (context == NULL) {
         *fault_message = NULL;
         return false;
@@ -414,7 +408,7 @@ static bool names_in_own_context(const char *name, const char *source, size_t le
                                  struct kept_names *names, char **fault_message) {
     istle_status status;
     istle_context *context =
-        cli_create_context(is_test_file(name) ? cli_tests_init : program_init, &status);
+        cli_create_context(cli_has_test_names(name) ? cli_tests_init : program_init, &status);
     if (context == NULL) {
         *fault_message = NULL;
         return false;

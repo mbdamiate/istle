@@ -1,0 +1,4 @@
+failed: tests/nothing
+  cannot read the directory: Permission denied
+0 tests, 1 failure
+exit status 1

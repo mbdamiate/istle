@@ -1436,6 +1436,24 @@ A wrong argument is often a fault, not an error, and a fault ends the program. `
 1 test, 0 failures
 ```
 
+Nothing after a fault runs, so a test that makes a file gives `after-test` a function that deletes it, which runs however the test ends:
+
+```lisp test
+(test "keeps what was written"
+  (let (file (try (open-file "notes.txt" :write)))
+    (do
+      (after-test (function () (delete-file "notes.txt")))
+      (try (write-all file (buffer "one line")))
+      (try (close file))
+      (assert (= (get (try (file-details "notes.txt")) :size) 8)))))
+```
+
+```output
+1 test, 0 failures
+```
+
+When there are many files, `./build/istle test .` finds those that end in `-test.ist` here and in the directories inside, and `--name deposit` before the path runs only the tests with that in their name. A test that takes more than a minute fails, unless it asks for more with `limit-test-time`.
+
 Test the middle of the program, where the decisions are. If a function is hard to test, it probably touches the world, and chapter 17 says what to do with it.
 
 ### 21. Fibers and channels

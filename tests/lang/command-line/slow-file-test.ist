@@ -1,0 +1,3 @@
+; A file that never ends has a limit too.
+(test "never runs" nil)
+(loop () (again))

@@ -370,7 +370,7 @@ Recording calls and switches between fibers, to see what a concurrent program di
 
 ### More from tests
 
-Finding the files of tests in a directory, choosing tests by name, a limit of time for each test, running them in parallel, and code that runs after a test even when it faults, which P36 left out (ADR-042).
+Running tests in parallel, which P59 left out (ADR-063): the tests of a project share files and ports, and what they print would mix.
 
 ### Property tests
 

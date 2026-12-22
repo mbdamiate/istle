@@ -1,0 +1,15 @@
+failed: command-line/time-test.ist: repeats forever
+  command-line/time-test.ist:2:34: the limit of time was reached
+failed: command-line/time-test.ist: waits for too long
+  command-line/time-test.ist:3:28: the limit of time was reached
+failed: command-line/time-test.ist: leaves a fiber that never ends
+  the limit of time was reached
+failed: command-line/time-test.ist: cannot expect the end of the time
+  expected a fault with: the limit of time was reached
+  command-line/time-test.ist:7:81: the limit of time was reached
+failed: command-line/time-test.ist: asks for less time
+  command-line/time-test.ist:8:49: the limit of time was reached
+failed: command-line/slow-file-test.ist
+  command-line/slow-file-test.ist:3:10: the limit of time was reached
+23 tests, 6 failures
+exit status 1

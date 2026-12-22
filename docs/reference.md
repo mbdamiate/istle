@@ -1757,16 +1757,18 @@ The options are a table:
 - Each limit is an integer greater than 0. That of memory can end in `K`, `M` or `G`, as in `--memory 64M`, for units of 1,024. Any other value ends with the exit status 2, and runs nothing.
 - Steps and time count from when the program starts. Memory includes what the plugins take, less than a megabyte. Those written in Istle take theirs when the program first uses one of their names.
 - A function in C is not interrupted, and what plugins take for themselves is not counted, as *Istle Embedding* says.
-- The options come before the file; those after it go to the program. The other commands, such as `istle test`, and the REPL take none.
+- The options come before the file; those after it go to the program. `istle test` has a `--time` of its own, for each test; the other commands and the REPL take no limits.
 
 ## Tests
 
-`istle test file.ist ...` runs the tests of one or more files. These two macros exist only there:
+`istle test [--name text] [--time milliseconds] path ...` runs the tests of files and directories. These names exist only there:
 
 | Name | Meaning |
 | --- | --- |
 | `test` | `(test name body...)`: a test, which fails if the body faults or gives an error |
 | `test-fault` | `(test-fault name text body...)`: a test that passes only if the body ends in a fault whose message contains the text |
+| `after-test` | `(after-test function)`: calls the function, without arguments, when the test has ended, even by a fault |
+| `limit-test-time` | `(limit-test-time milliseconds)`: gives the test this much time from now on, in place of its limit |
 
 ```lisp test
 (define share
@@ -1799,10 +1801,55 @@ failed: share-test.ist: shares in equal parts
 - `exit` is a fault in a test, and `program-arguments` is empty.
 - The names are strings, and two tests of a file with the same name are a fault. A test cannot be inside another, but a function can define tests: `(each (function (n) (test (string "case " (text-of n)) ...)) [1 2 3])`.
 - The text of `test-fault` can be any part of the message as a program shows it, with the place and the calls.
-- A test that faults does not go on to clean up, so its files stay behind.
 - The exit status is 0 when every test passed, 1 when something failed and 2 for a wrong command line. A file that cannot be read or evaluated, or that has no tests, counts as a failure, and the next files still run.
-- A test that never ends stops the command. Ctrl-C ends it.
-- ADR-042 in *Istle ADRs* explains the rest.
+- ADR-042 and ADR-063 in *Istle ADRs* explain the rest.
+
+### Choosing what runs
+
+- A directory stands for the files in it, and in the directories inside it, that end in `-test.ist`, in the order of their names. Names that start with `.` and links to directories are left out. A directory without such files is a failure.
+- A file given by its own path runs whatever its name.
+- `--name text` runs only the tests whose name contains the text. Given more than once, any of the texts is enough. The last line then says how many were left out, as in `2 tests, 0 failures, 12 not chosen`, and choosing none is a failure.
+- The options come before the paths.
+
+### Time and cleaning up
+
+Each test has 60 seconds, or what `--time` says, which include evaluating its file. Going past that is a failure, for `test-fault` too, and the next tests still run. A test that needs longer asks for it with `limit-test-time`.
+
+A fault ends the body of a test, so what cleans up goes to `after-test`, as soon as there is something to clean:
+
+```lisp test
+(define with-file
+  (function (path action)
+    (let (file (try (open-file path :write)))
+      (do
+        (after-test (function () (delete-file path)))
+        (try (write-all file (buffer "one line")))
+        (try (close file))
+        (action path)))))
+
+(test "reads what was written"
+  (limit-test-time 5000)
+  (with-file "notes.txt"
+    (function (path)
+      (assert (= (string (read-all (try (open-file path)))) "one line")))))
+
+(test-fault "deletes the file after a fault" "a defect"
+  (with-file "notes.txt" (function (path) (fault "a defect"))))
+
+(test "finds no file from another test"
+  (assert (not (file-exists? "notes.txt"))))
+```
+
+```output
+3 tests, 0 failures
+```
+
+- The functions run from the last one to the first, once the fibers of the test have ended or it has failed. Each has the whole limit of time of the test. One that faults or gives an error makes the test fail, and the others still run.
+- At the top level of a file, `limit-test-time` is for all its tests, and `after-test` for each time that the file is evaluated: once for each test and once more to find their names.
+- Fibers that a failed test left behind run while one of these functions waits, and a fault in one of them ends that function.
+- `after-test` is a fault inside one of these functions. Ctrl-C ends the command without calling any.
+- A function in C that blocks is not interrupted before it returns.
+- A module that uses these names works only under `istle test`. `istle check` and `istle lint` know them in files whose names start with `test-`, such as `test-helpers.ist`, which `istle test` does not run by itself.
 
 ## Checking
 
@@ -1828,7 +1875,7 @@ greet.ist:4:8: undefined name: later
 - A call at the top level is checked against the function that the name holds then. A call inside a function is checked only when the name has one definition: a single `define`, or a function of a plugin that the program never defines again. Functions in C check their own arguments when they run.
 - Nothing runs but the `define` of a macro, of a `function` and of a fixed value, alone or in a `do`, so that macros can expand. The macros of the program run as they would. A macro that needs a value that only running gives, such as that of `(define factor (+ 1 2))`, leaves its form *not checked*, which shows and is not a problem.
 - The problems show in the order of their places, and those of a module once, with its own place. A file with an `export` is checked as a module.
-- A file whose name ends in `-test.ist` has `test` and `test-fault`, as under `istle test`, and every file has `exit`, `check-source`, `lint-source`, `names-in-source`, `format-source` and `program-arguments`.
+- A file whose name ends in `-test.ist`, or starts with `test-`, has `test`, `test-fault`, `after-test` and `limit-test-time`, as under `istle test`, and every file has `exit`, `check-source`, `lint-source`, `names-in-source`, `format-source` and `program-arguments`.
 - A value of a wrong type, and everything else that depends on what running computes, still faults only when it runs. A name used in a branch that never runs is a problem all the same.
 - The exit status is 0 without problems, 1 when there are any, including a file that cannot be read, and 2 for a wrong command line. A program in a file named `check` runs as `./check`.
 - `check-source` does the same from a program, `names-in-source` gives the definitions and the uses of names that the check finds, and *Istle Language Server* shows both in editors.

@@ -1,0 +1,9 @@
+failed: command-line/failing-test.ist: faults in a fiber
+  command-line/failing-test.ist:10:61: too late
+    in function, called at command-line/failing-test.ist:10:27
+failed: command-line/failing-test.ist: leaves an error in a fiber
+  command-line/failing-test.ist:11:36: uncaught error: (error :broken "it does not work")
+failed: command-line/failing-test.ist: exits
+  command-line/failing-test.ist:12:15: exit: a test cannot end the program
+4 tests, 3 failures, 21 not chosen
+exit status 1

@@ -126,7 +126,7 @@ Any editor with a client of the protocol can start the same command for files th
 - It checks a document when it opens and at each change, with all of its text, and shows each problem as an error, each warning of `istle lint` as a warning, and each form not checked as information.
 - A diagnostic goes from the place of the problem to the end of its line.
 - A problem in a module that the document uses shows at the start of the document, with the place in the module.
-- The document is checked with the path of its `file:` URI as its name, so `use` finds modules next to the file on the disk, as they are saved there. A document whose name ends in `-test.ist` has `test` and `test-fault`.
+- The document is checked with the path of its `file:` URI as its name, so `use` finds modules next to the file on the disk, as they are saved there. A document whose name ends in `-test.ist`, or starts with `test-`, has the names of tests, such as `test` and `after-test`.
 - Positions count UTF-16 units, or code points when the editor offers them.
 - The macros of the document run at each check, as under `istle check`, and once more for the warnings.
 - It formats a whole document as `istle format` does (*Istle Reference*), when the editor asks. The settings of the editor for indentation are not used, and a document that cannot be read stays as it is.

@@ -7,8 +7,11 @@
 
 /*
  * istle test (ADR-042). A file is evaluated once to learn the names of its tests, and once more for
- * each test, in a context of its own, which then runs only that one.
+ * each test, in a context of its own, which then runs only that one. Each evaluation has a limit of
+ * time, and ends with the functions given to after-test (ADR-063).
  */
+
+enum { USUAL_TIME = 60000 }; /* in milliseconds */
 
 struct name {
     char *bytes; /* followed by a null byte */
@@ -26,6 +29,10 @@ static struct {
     istle_value body;          /* of the wanted test, pinned, or NULL if it was not seen yet */
     char *fault_text;          /* what its fault must contain, or NULL when it must not fault */
     bool is_running;           /* whether the file has been evaluated */
+    int64_t time;              /* the limit of the evaluation, in milliseconds */
+    istle_value *cleanups;     /* the functions given to after-test, pinned */
+    size_t cleanup_count;
+    bool is_cleaning; /* whether they are running */
 } registry;
 
 /* These macros only exist under istle test. The code holds the function, not its name. */
@@ -100,6 +107,36 @@ static istle_status register_test(istle_context *context, size_t count,
     return ISTLE_OK;
 }
 
+/* (after-test function): the function runs when the test has ended, even by a fault. */
+static istle_status after_test(istle_context *context, size_t count, const istle_value *arguments,
+                               istle_value *result) {
+    (void)result;
+    if (count != 1 || istle_type_of(arguments[0]) != ISTLE_FUNCTION) {
+        return istle_fault(context, "after-test: expected a function");
+    }
+    if (registry.is_cleaning) {
+        return istle_fault(context, "after-test: the test has already ended");
+    }
+    registry.cleanups = istle_reallocate(registry.cleanups,
+                                         (registry.cleanup_count + 1) * sizeof *registry.cleanups);
+    registry.cleanups[registry.cleanup_count++] = istle_pin(context, arguments[0]);
+    return ISTLE_OK;
+}
+
+/* (limit-test-time milliseconds): replaces the limit of time, which counts from now on. */
+static istle_status limit_test_time(istle_context *context, size_t count,
+                                    const istle_value *arguments, istle_value *result) {
+    (void)result;
+    int64_t time;
+    if (count != 1 || istle_type_of(arguments[0]) != ISTLE_INTEGER ||
+        istle_get_integer(context, arguments[0], &time) != ISTLE_OK || time <= 0) {
+        return istle_fault(context,
+                           "limit-test-time: expected milliseconds, an integer greater than 0");
+    }
+    registry.time = time;
+    return istle_limit_set(context, ISTLE_LIMIT_TIME, time);
+}
+
 /* (exit status): would end the command, and the tests after this one with it. */
 static istle_status refuse_exit(istle_context *context, size_t count, const istle_value *arguments,
                                 istle_value *result) {
@@ -118,6 +155,14 @@ istle_status cli_tests_init(istle_context *context) {
         istle_documentation_set(
             context, "register-test",
             "What `test` and `test-fault` call. Programs have no use for it.") != ISTLE_OK ||
+        istle_function_register(context, "after-test", after_test) != ISTLE_OK ||
+        istle_documentation_set(context, "after-test",
+                                "`(after-test function)`: calls the function, without arguments, "
+                                "when the test has ended, even by a fault.") != ISTLE_OK ||
+        istle_function_register(context, "limit-test-time", limit_test_time) != ISTLE_OK ||
+        istle_documentation_set(context, "limit-test-time",
+                                "`(limit-test-time milliseconds)`: gives the test this much time "
+                                "from now on, in place of its limit.") != ISTLE_OK ||
         cli_check_source_init(context) != ISTLE_OK || cli_format_source_init(context) != ISTLE_OK ||
         cli_arguments_define(context, 0, NULL) != ISTLE_OK) {
         return ISTLE_FAULT;
@@ -139,76 +184,126 @@ static void show_failure(const char *path, const char *name, const char *reason)
     fflush(stdout); /* the next test writes to the descriptor itself */
 }
 
-/* The text before, the value or the message, in new memory. */
-static char *join(const char *before, const char *after) {
-    size_t size = strlen(before) + strlen(after) + 1;
-    char *text = istle_allocate(size);
-    snprintf(text, size, "%s%s", before, after);
-    return text;
+/* Calls a function. If it gives an error, *problem is what to say, after the text before. */
+static istle_status call_function(istle_context *context, istle_value function, const char *before,
+                                  char **problem) {
+    static const char call[] = "(register-test)";
+    istle_value result = NULL;
+    *problem = NULL;
+    if (istle_global_define(context, "register-test", function) != ISTLE_OK ||
+        istle_evaluate(context, NULL, call, sizeof call - 1, &result) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    if (istle_type_of(result) == ISTLE_ERROR) {
+        const char *text;
+        size_t length;
+        if (istle_get_string(context, istle_to_text(context, result), &text, &length) != ISTLE_OK) {
+            return ISTLE_FAULT;
+        }
+        *problem = cli_join(before, text);
+    }
+    return ISTLE_OK;
+}
+
+/* Whether the latest fault is that the time was over, which no test can expect. */
+static bool is_out_of_time(const istle_context *context) {
+    istle_limit limit;
+    return istle_limit_reached(context, &limit) && limit == ISTLE_LIMIT_TIME;
 }
 
 /* Runs the wanted test, whose file was evaluated. Returns why it failed, or NULL if it did not. */
 static char *run_body(istle_context *context) {
-    static const char call[] = "(register-test)";
-    istle_value result = NULL;
+    char *problem;
     registry.is_running = true;
-    istle_status status = istle_global_define(context, "register-test", registry.body);
-    if (status == ISTLE_OK) {
-        status = istle_evaluate(context, NULL, call, sizeof call - 1, &result);
-    }
-    char *problem = NULL;
-    if (status == ISTLE_OK && istle_type_of(result) == ISTLE_ERROR) {
-        const char *text;
-        size_t length;
-        if (istle_get_string(context, istle_to_text(context, result), &text, &length) == ISTLE_OK) {
-            problem = join("the test gave ", text);
-        }
-    }
+    istle_status status = call_function(context, registry.body, "the test gave ", &problem);
     if (status == ISTLE_OK && problem == NULL) {
         status = istle_run(context);
     }
     if (status != ISTLE_OK) {
         const char *message = istle_fault_message(context);
-        if (registry.fault_text != NULL && strstr(message, registry.fault_text) != NULL) {
+        if (registry.fault_text != NULL && strstr(message, registry.fault_text) != NULL &&
+            !is_out_of_time(context)) {
             return NULL;
         }
-        problem = join("", message);
+        problem = cli_join("", message);
     }
     if (registry.fault_text == NULL) {
         return problem;
     }
-    char *expected = join("expected a fault with: ", registry.fault_text);
+    char *expected = cli_join("expected a fault with: ", registry.fault_text);
     if (problem == NULL) {
-        problem = join("", "the test ended without one");
+        problem = cli_join("", "the test ended without one");
     }
-    char *line = join(expected, "\n");
-    char *reason = join(line, problem);
+    char *line = cli_join(expected, "\n");
+    char *reason = cli_join(line, problem);
     istle_free(line);
     istle_free(expected);
     istle_free(problem);
     return reason;
 }
 
+/* Adds a line to the reason, which can be NULL, and takes both. */
+static char *add_line(char *reason, char *line) {
+    if (reason == NULL) {
+        return line;
+    }
+    char *start = cli_join(reason, "\n");
+    char *both = cli_join(start, line);
+    istle_free(start);
+    istle_free(reason);
+    istle_free(line);
+    return both;
+}
+
 /*
- * Evaluates the file in a new context, then runs the wanted test, if any. Returns why that failed,
- * or NULL if it did not. Leaves the names of the tests in the registry.
+ * Calls the functions given to after-test, from the last one to the first, each with the whole time
+ * of the test. Adds what goes wrong to the reason of the test, which it takes, and returns it.
+ */
+static char *clean_up(istle_context *context, char *reason) {
+    registry.is_running = true;
+    registry.is_cleaning = true;
+    while (registry.cleanup_count > 0) {
+        istle_value function = registry.cleanups[--registry.cleanup_count];
+        char *problem = NULL;
+        if (istle_limit_set(context, ISTLE_LIMIT_TIME, registry.time) != ISTLE_OK ||
+            call_function(context, function, "after the test: the function gave ", &problem) !=
+                ISTLE_OK) {
+            problem = cli_join("after the test: ", istle_fault_message(context));
+        }
+        istle_unpin(function);
+        if (problem != NULL) {
+            reason = add_line(reason, problem);
+        }
+    }
+    istle_free(registry.cleanups);
+    registry.cleanups = NULL;
+    registry.is_cleaning = false;
+    return reason;
+}
+
+/*
+ * Evaluates the file in a new context, then runs the wanted test, if any, and what comes after it.
+ * Returns why that failed, or NULL if it did not. Leaves the names of the tests in the registry.
  */
 static char *evaluate_file(const char *path, const char *source, size_t length,
-                           const struct name *wanted) {
+                           const struct name *wanted, int64_t time) {
     registry.wanted = wanted;
+    registry.time = time;
     istle_status status;
     istle_context *context = cli_create_context(cli_tests_init, &status);
     if (context == NULL) {
-        return join("", "cannot create a context");
+        return cli_join("", "cannot create a context");
     }
     char *reason = NULL;
-    if (status != ISTLE_OK || istle_evaluate(context, path, source, length, NULL) != ISTLE_OK) {
-        reason = join("", istle_fault_message(context));
+    if (status != ISTLE_OK || istle_limit_set(context, ISTLE_LIMIT_TIME, time) != ISTLE_OK ||
+        istle_evaluate(context, path, source, length, NULL) != ISTLE_OK) {
+        reason = cli_join("", istle_fault_message(context));
     } else if (wanted != NULL) {
         reason = registry.body != NULL
                      ? run_body(context)
-                     : join("", "the file did not define this test when evaluated again");
+                     : cli_join("", "the file did not define this test when evaluated again");
     }
+    reason = clean_up(context, reason);
     istle_unpin(registry.body);
     istle_context_destroy(context);
     istle_free(registry.fault_text);
@@ -244,45 +339,85 @@ static size_t count_failure(const char *path, const char *name, char *reason) {
     return 1;
 }
 
-/* Runs the tests of a file. Returns how many failures there were, and adds to the count of tests.
- */
-static size_t run_file(const char *path, size_t *test_count) {
+struct totals {
+    size_t tests; /* that ran */
+    size_t failures;
+    size_t not_chosen;
+};
+
+static bool is_chosen(const struct cli_test_options *options, const struct name *name) {
+    for (size_t i = 0; i < options->name_count; i++) {
+        if (strstr(name->bytes, options->names[i]) != NULL) {
+            return true;
+        }
+    }
+    return options->name_count == 0;
+}
+
+/* Runs one test. */
+static void run_test(const char *path, const char *source, size_t length, const struct name *name,
+                     int64_t time, struct totals *totals) {
+    totals->tests++;
+    totals->failures +=
+        count_failure(path, name->bytes, evaluate_file(path, source, length, name, time));
+    size_t seen;
+    struct name *again = take_names(&seen);
+    free_names(again, seen);
+}
+
+/* Runs the tests of a file that the options choose. */
+static void run_file(const char *path, const struct cli_test_options *options,
+                     struct totals *totals) {
     size_t length;
     char *source = cli_read_file(path, &length);
     if (source == NULL) {
-        return count_failure(path, NULL, join("cannot read the file: ", strerror(errno)));
+        totals->failures +=
+            count_failure(path, NULL, cli_join("cannot read the file: ", strerror(errno)));
+        return;
     }
-    char *reason = evaluate_file(path, source, length, NULL);
+    int64_t time = options->time > 0 ? options->time : USUAL_TIME;
+    char *reason = evaluate_file(path, source, length, NULL, time);
     size_t count;
     struct name *names = take_names(&count);
     if (reason == NULL && count == 0) {
-        reason = join("", "the file has no tests");
+        reason = cli_join("", "the file has no tests");
     }
-    size_t failures = 0;
     if (reason != NULL) {
-        failures = count_failure(path, NULL, reason);
+        totals->failures += count_failure(path, NULL, reason);
     } else {
-        *test_count += count;
         for (size_t i = 0; i < count; i++) {
-            failures +=
-                count_failure(path, names[i].bytes, evaluate_file(path, source, length, &names[i]));
-            size_t seen;
-            struct name *again = take_names(&seen);
-            free_names(again, seen);
+            if (is_chosen(options, &names[i])) {
+                run_test(path, source, length, &names[i], time, totals);
+            } else {
+                totals->not_chosen++;
+            }
         }
     }
     free_names(names, count);
     free(source);
-    return failures;
 }
 
-int cli_run_tests(size_t count, char **paths) {
-    size_t tests = 0;
-    size_t failures = 0;
-    for (size_t i = 0; i < count; i++) {
-        failures += run_file(paths[i], &tests);
+int cli_run_tests(const struct cli_test_options *options, size_t count, char **paths) {
+    struct totals totals = {0, 0, 0};
+    struct cli_test_files files = cli_find_tests(count, paths);
+    for (size_t i = 0; i < files.count; i++) {
+        if (files.items[i].problem != NULL) {
+            show_failure(files.items[i].path, NULL, files.items[i].problem);
+            totals.failures++;
+        } else {
+            run_file(files.items[i].path, options, &totals);
+        }
     }
-    printf("%zu test%s, %zu failure%s\n", tests, tests == 1 ? "" : "s", failures,
-           failures == 1 ? "" : "s");
-    return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+    cli_free_tests(&files);
+    if (totals.tests == 0 && totals.not_chosen > 0) {
+        show_failure("--name", NULL, "no test has a name with this text");
+        totals.failures++;
+    }
+    printf("%zu test%s, %zu failure%s", totals.tests, totals.tests == 1 ? "" : "s", totals.failures,
+           totals.failures == 1 ? "" : "s");
+    if (options->name_count > 0) {
+        printf(", %zu not chosen", totals.not_chosen);
+    }
+    printf("\n");
+    return totals.failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

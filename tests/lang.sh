@@ -116,6 +116,50 @@ check test-as-program command-line/test-as-program.expected command-line/passing
 (cd "$output" && echo '(print "a file named test" program-arguments)' >test)
 check test-file-name command-line/test-file-name.expected "$output/test" test
 
+# The options of istle test (ADR-063).
+check test-name command-line/test-name.expected test --name passes command-line/failing-test.ist
+check test-names command-line/test-names.expected test --name exits --name "in a fiber" \
+    command-line/failing-test.ist command-line/passing-test.ist
+check test-no-name command-line/test-no-name.expected test --name "no such name" \
+    command-line/failing-test.ist command-line/passing-test.ist
+check test-time command-line/test-time.expected test --time 500 command-line/time-test.ist \
+    command-line/slow-file-test.ist command-line/passing-test.ist
+check test-usual-time command-line/test-usual-time.expected test --name "within the usual time" \
+    command-line/time-test.ist
+check test-cleaning command-line/test-cleaning.expected test --time 500 command-line/cleaning-test.ist \
+    command-line/cleaning-file-test.ist
+check test-name-without-value command-line/usage.expected test --name
+check test-without-path command-line/usage.expected test --name one --time 5
+check test-time-invalid command-line/test-time-invalid.expected test --time 0 \
+    command-line/passing-test.ist
+
+# The files of tests in a directory, which has others too.
+rm -rf "$output/tests" && mkdir -p "$output/tests/first/inner" "$output/tests/.hidden" \
+    "$output/tests/nothing" "$output/tests/directory-test.ist"
+for name in b-test a-test first/inner/c-test directory-test.ist/d-test .hidden/hidden-test \
+    .hidden-test test-helpers contest; do
+    echo "(test \"$name\" (print \"$name\"))" >"$output/tests/$name.ist"
+done
+echo '(test "linked" (print "linked"))' >"$output/linked.ist"
+ln -s ../linked.ist "$output/tests/linked-test.ist"
+ln -s missing.ist "$output/tests/missing-test.ist"
+ln -s .. "$output/tests/first/loop"
+root=$PWD
+cd "$output" || exit 1
+check test-directory "$root/command-line/test-directory.expected" test tests
+check test-directory-slash "$root/command-line/test-directory-slash.expected" test tests/first/ \
+    tests/contest.ist
+check test-directory-empty "$root/command-line/test-directory-empty.expected" test tests/nothing \
+    tests/a-test.ist
+# Nothing keeps root, which runs CI in a container, from reading a directory.
+if [ "$(id -u)" -ne 0 ]; then
+    chmod 000 tests/nothing
+    check test-directory-unreadable "$root/command-line/test-directory-unreadable.expected" test \
+        tests/nothing
+    chmod 755 tests/nothing
+fi
+cd "$root" || exit 1
+
 # istle check, which runs nothing, and goes on after a file that it cannot read.
 check check-usage command-line/usage.expected check
 check check-option command-line/usage.expected check --option

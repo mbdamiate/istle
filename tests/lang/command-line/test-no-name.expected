@@ -1,0 +1,4 @@
+failed: --name
+  no test has a name with this text
+0 tests, 1 failure, 25 not chosen
+exit status 1

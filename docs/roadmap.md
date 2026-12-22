@@ -69,6 +69,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P56 SQLite | P52, ADR-060 | **Done (2026-12-22)** |
 | P57 Command line | P52, ADR-061 | **Done (2026-12-22)** |
 | P58 Faster start | P57, ADR-062 | **Done (2026-12-22)** |
+| P59 More from tests | P52, ADR-063 | **Done (2026-12-22)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -1258,3 +1259,25 @@ Every program starts about a tenth slower and with 0.4 MB more, since the source
 - No program of `make bench` executes more instructions.
 
 `hello.ist` executes 46 million instructions instead of 74, takes 5.3 ms of processor instead of 8.2 ms, and 1.3 MB instead of 3.2 MB. Evaluating a small isolated source takes a twelfth of the instructions, and a file with 200 small tests half of them. *Istle Benchmarks* has the numbers.
+
+## P59 More from tests
+
+**Goal:** `istle test` serves larger projects: it finds the files, runs only some tests, goes on after one that never ends, and lets tests clean up (ADR-063).
+
+**Scope:**
+
+- Directories as paths, for the files in them that end in `-test.ist`.
+- `--name text`, for the tests whose name contains it.
+- A limit of 60 seconds for each test, `--time milliseconds` and `limit-test-time` for another.
+- `after-test`, for what runs when a test has ended, even by a fault. The tests of the event store delete their stores with it.
+- `istle check`, `istle lint` and the language server know the names of tests in `test-*.ist` too.
+- `core/` and `include/istle.h` do not change, and the ABI stays at 3.
+- Left out: running tests in parallel, in *Istle Ideas*.
+
+**Done when:**
+
+- Each option, each way to fail and each wrong command line has a test, on both evaluators.
+- A test that never ends, by repeating, waiting or leaving a fiber, fails, and the next ones run.
+- What `after-test` receives runs after each way in which a test can end.
+- The files of tests that existed run unchanged.
+- `make stress`, `make fuzz`, `make tidy` and `make format-check` pass.

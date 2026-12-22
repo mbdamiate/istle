@@ -93,3 +93,15 @@
 
 ; The function can pause.
 (print (= (count-by (function (n) (do (pause) (parity n))) [1 2 3]) (table 0 1 1 2)))
+
+; Sorting by a key keeps the order of equal keys, and the type of the sequence.
+(define people [["Eva" 40] ["Ana" 30] ["Bia" 40] ["Cid" 20]])
+(define age (function ([name age]) age))
+(print (sort-by age < people))
+(print (sort-by age > (list ["Eva" 40] ["Ana" 30])) (sort-by age < []) (sort-by age < ()))
+(define calls (cell 0))
+(define counted (function (n) (do (set-cell calls (+ (cell-value calls) 1)) (- 0 n))))
+(print (= (sort-by counted < (range 0 100)) (reverse (range 0 100))) (cell-value calls))
+(print (sort-by type-of (function (a b) false) [failed 1]))
+(print (sort-by failing < [1 2 3]) (cell-value seen))
+(print (sort-by parity (function (a b) failed) [1 2]) (sort-by parity (function (a b) failed) [1]))

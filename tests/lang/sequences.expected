@@ -34,3 +34,9 @@ true true
 (error :two "it is two") 2
 2
 true
+[["Cid" 20] ["Ana" 30] ["Eva" 40] ["Bia" 40]]
+(["Eva" 40] ["Ana" 30]) [] ()
+true 100
+[(error :old "an old error") 1]
+(error :two "it is two") 2
+(error :old "an old error") [1]

@@ -51,7 +51,8 @@
 (define notification
   (function (method parameters) (table :jsonrpc "2.0" :method method :params parameters)))
 
-; The value at a path of keys inside tables, or nil where one is missing.
+; The value at a path of keys inside tables, or nil where one is missing. Unlike get-in, it accepts
+; anything where a table should be, since a client can send it.
 (define value-at
   (function (value path)
     (reduce
@@ -200,7 +201,7 @@
 
 (define publish
   (function (state uri)
-    (let (text (get (get state :documents) uri))
+    (let (text (get-in state [:documents uri]))
       (notification "textDocument/publishDiagnostics"
         (table :uri uri
                :diagnostics (if (= text nil)
@@ -292,7 +293,7 @@
       (if (= source nil)
         nil
         (let (here (= source path)
-              lines (if here (lines-of (get (get state :documents) uri)) (file-lines source)))
+              lines (if here (lines-of (get-in state [:documents uri])) (file-lines source)))
           (table :uri (if here uri (uri-of source))
                  :range (name-range definition lines (get state :encoding))))))))
 
@@ -378,7 +379,7 @@
 ; The line, as a buffer, and the column, from 1 in code points, of the position of a request.
 (define place-of
   (function (state uri parameters)
-    (let (lines (lines-of (or (get (get state :documents) uri) ""))
+    (let (lines (lines-of (or (get-in state [:documents uri]) ""))
           line-number (or (value-at parameters ["position" "line"]) 0)
           line (or (get lines line-number) (buffer)))
       [line (+ line-number 1)
@@ -386,7 +387,7 @@
 
 (define definition-request
   (function (state uri parameters)
-    (let (names (get (get state :names) uri)
+    (let (names (get-in state [:names uri])
           path (path-of uri)
           [line line-number column] (place-of state uri parameters)
           definition (and names (definition-at names path line-number column (word-at line column))))
@@ -394,7 +395,7 @@
 
 (define hover-request
   (function (state uri parameters)
-    (let (names (get (get state :names) uri)
+    (let (names (get-in state [:names uri])
           path (path-of uri)
           [line line-number column] (place-of state uri parameters)
           word (word-at line column)
@@ -405,7 +406,7 @@
 
 (define completion-request
   (function (state uri parameters)
-    (let (names (get (get state :names) uri)
+    (let (names (get-in state [:names uri])
           path (path-of uri)
           [line line-number column] (place-of state uri parameters)
           word (word-at line column)
@@ -429,9 +430,9 @@
 (define with-document
   (function (state uri text)
     (let (names (names-in-source (path-of uri) text)
-          state (put state :documents (put (get state :documents) uri text)))
+          state (put-in state [:documents uri] text))
       (if (get names :readable)
-        (put state :names (put (get state :names) uri names))
+        (put-in state [:names uri] names)
         state))))
 
 (define initialize

@@ -16,7 +16,7 @@
     (try (append-events store "ada" 0 [(event "a1") (event "a2") (event "a3")]))
     (let (refused (append-events store "ada" 2 [(event "never")]))
       (assert (= (kind refused) :wrong-version))
-      (assert (= (get (get (error-data refused) :context) :version) 3)))
+      (assert (= (get-in (error-data refused) [:context :version]) 3)))
     (assert (= (kind (append-events store "new" 1 [(event "never")])) :wrong-version))
     (assert (= (texts (read-events store 0 10)) ["a1" "a2" "a3"]))))
 

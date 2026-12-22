@@ -437,6 +437,7 @@ The `sequences` plugin adds these functions, which are written in Istle and use 
 | Name | Meaning |
 | --- | --- |
 | `sort` | `(sort function sequence)`: the elements in order, where the function says whether the first of two comes before the second |
+| `sort-by` | `(sort-by key function sequence)`: the elements in the order of their keys, where the first function gives the key of an element, and the second says whether the first of two keys comes before the second |
 | `reverse` | `(reverse sequence)`: the elements from the last to the first |
 | `concatenate` | `(concatenate sequence ...)`: the elements of one or more sequences, one sequence after the other |
 | `take` | `(take count sequence)`: the first elements, as many as the count |
@@ -486,11 +487,76 @@ The functions by key take the elements in one pass. Given the results so far, a 
 - `sort`, `reverse`, `concatenate`, `take` and `drop` give a sequence of the same type they receive, and `range` always gives a vector. `concatenate` follows the type of the first.
 - `sort` keeps the order of elements when neither comes before the other, as long as the function says false for equal ones: use `<` and `>`, not `<=` and `>=`.
 - `sort` stops at the first error that the function gives, and gives that error.
+- `sort-by` does both as `sort` does, and calls the function of the key once for each element: `(sort-by age < people)`. It stops at the first error of either function.
 - When there are fewer elements than the count, `take` gives all of them and `drop` an empty sequence. A count of zero or less stands for no elements.
 - To add up by key, `reduce-by` keeps only the results in memory, while `group-by` keeps every element.
 - The functions by key stop at the first error that a function they call gives, and give that error. The initial result is for keys without a result yet, and the table of results that they receive does not change.
 - `range` is empty when the end is not after the start. `(range 0 (length names))` gives the indexes of a sequence.
 - Giving another value to a name of the core or of the prelude that these functions use, such as `reduce`, changes them too.
+
+### Tables
+
+The `sequences` plugin also has functions for the pairs of a table:
+
+| Name | Meaning |
+| --- | --- |
+| `pairs` | `(pairs table)`: a vector with a `[key value]` for each key |
+| `table-from-pairs` | `(table-from-pairs pairs)`: a table from a sequence of `[key value]` |
+| `map-values` | `(map-values function table)`: a table with the same keys and what the function gives for each value |
+
+`map`, `filter`, `reduce` and `sort` take sequences and not tables, so `pairs` comes before them, and `table-from-pairs` after them when the result is a table:
+
+```lisp
+(define stock (table "pears" 4 "apples" 10 "plums" 0))
+(define in-stock? (function ([product count]) (> count 0)))
+(define left (table-from-pairs (filter in-stock? (pairs stock))))
+
+(print (length left) (has? left "plums"))
+(print (sort-by first < (pairs (map-values (function (count) (* count 2)) left))))
+```
+
+```output
+2 false
+[["apples" 20] ["pears" 8]]
+```
+
+- `pairs` gives the pairs in no guaranteed order, as `keys` does.
+- `table-from-pairs` accepts lists and vectors of exactly two elements, and anything else is a fault. When a key repeats, the last value stays, as in `table`.
+- `map-values` stops at the first error that the function gives, and gives that error.
+
+### Nested collections
+
+And functions for a value inside collections that are inside others. A path is a list or a vector with the key or the index to take at each level:
+
+| Name | Meaning |
+| --- | --- |
+| `get-in` | `(get-in collection path)`: the value at the end of the path, or `nil` where one is missing |
+| `put-in` | `(put-in collection path value)`: the collection with the value at the end of the path replaced |
+| `update-in` | `(update-in collection path function)`: the same, with what the function gives for the value that is there |
+| `update` | `(update collection key function)`: the same, for a single key |
+
+```lisp
+(define order (table :customer (table :name "Ada" :visits [1 2])))
+(define increment (function (number) (+ number 1)))
+
+(print (get-in order [:customer :visits 0]) (get-in order [:shop :city]))
+(print (get-in (update-in order [:customer :visits 1] increment) [:customer :visits]))
+(print (put-in (table) [:shop :city] "Lima"))
+(print (update (table :count 1) :count increment))
+```
+
+```output
+1 nil
+[1 3]
+(table :shop (table :city "Lima"))
+(table :count 2)
+```
+
+- Where a key is missing, or its value is `nil`, `get-in` gives `nil`, and `put-in`, `update-in` and `update` make a table. The collection itself can be `nil` too.
+- The function of `update` and `update-in` receives `nil` for a value that is missing. An error that it gives is the result, and is not kept in the collection. `put-in` keeps any value, even an error.
+- An empty path stands for the collection itself: `get-in` gives it, `put-in` gives the value, and `update-in` what the function gives for it.
+- Each level follows `get` and `put`: another value on the way, such as a number or an error, is a fault, and so is putting in a list or on an index that a vector does not have.
+- `get-in` makes a path at each call and goes through it, so it takes about three times as long as a `get` inside another. It matters only in code that runs for every element of something large.
 
 ## Buffers and streams
 

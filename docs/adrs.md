@@ -1282,6 +1282,33 @@ Choosing the lines too, as `gofmt` does not and other formatters do, would give 
 - A new special form with a body, or a new character in names, has to be added to `cli/layout.c` as well. The fuzzer compares the layout with the reader, so it finds a difference in what each accepts.
 - `make format-check` checks all the code in Istle of the project, and needs `istle` built.
 
+## ADR-054 — Warnings about code: `istle lint`, over the check
+
+**Status:** Accepted
+
+**Context.** `istle check` shows only what would fault (ADR-047), and leaves warnings of style out. Code that runs can still be wrong: a name that nothing reads is often a name written wrong or code left behind. The names that the check reports for editors (ADR-049) leave out the uses that macros write, so a name that only reaches code through a macro would look unused.
+
+**Decision.** `istle lint file.ist ...` runs the check of ADR-047 and shows only warnings.
+
+- **Names.** It warns about a name of a `let` or a `loop`, a global and a name brought in by `use` that nothing reads. What code reads is noted as the compiler looks at the expanded forms, whoever wrote them, together with the macros that expansion calls and every name in templates and quoted data. A function that only calls itself is not read.
+- **Left out of the names.** Parameters and names in patterns, which are often there for the shape; globals that a module exports; and globals that the core or a plugin defines too, as modules may read them (ADR-027), which also covers the plugins written in Istle.
+- **Forms.** It warns about a `try` around a fixed value, a fixed value or a name that is dropped in a body, an `if` with a fixed condition, and a fixed key written twice in a `table`. Fixed values are those of ADR-047.
+- **Whose code.** Only what the source given writes: not what a macro makes, nor the modules that it uses. A warning in code that a macro copies shows once.
+- **On purpose.** A name that starts with `unused-` gives no warning. There are no options and no comments that turn a warning off.
+- **Problems.** Those of `istle check` do not show, but for that of a source that cannot be read. A malformed form hides the names in it, so a source with one gives no warnings about names.
+- **Command.** The output has the form of that of `istle check`. The status is 0 without warnings, 1 with any or with a file that cannot be read, 2 for a wrong command line. The word `lint` as the first argument is taken; a program in a file with that name runs as `./lint`.
+- **API.** `istle_lint(context, name, source, length, report, data)` in `include/istle.h` calls the report with `ISTLE_WARNING`, a new kind of `istle_finding` that `istle_check` never gives. It is an addition to ABI 3, which stays.
+- **From Istle.** The `istle` executable defines `(lint-source name source)`, as `check-source` (ADR-048). The language server shows its warnings after what the check finds.
+
+Showing the warnings in `istle check` would mix what faults with what is only suspicious. A name that starts with `_`, as in other languages, would be a notation where words serve.
+
+**Consequences.**
+
+- `istle check` and `istle lint` are both needed to see everything, and the language server checks a document twice.
+- Names in data count as read, so an unused global can go without a warning when a quoted form or a template has its name.
+- Two functions that only call each other are unused, and give no warning.
+- A `let` that runs something only for its effect names what it leaves out, as `unused-closed`.
+
 ## Open questions
 
 - [ ] The language's name. Decided: Istle, after a plant fibre (a nod to cooperative fibers); source files use the .ist extension and C symbols the istle_ prefix.

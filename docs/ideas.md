@@ -380,9 +380,9 @@ Showing which lines of a `.ist` program its tests reach, as `make coverage` does
 
 Breaking long lines, laying out the macros of a program that take a body as such, and formatting the examples in documents, which P48 left out (ADR-053).
 
-### A linter
+### More from the linter
 
-Warnings for names that are never used, a `try` that does nothing and other suspicious forms, which `istle check` leaves out, as it shows only what would fault (ADR-047).
+Warnings about parameters and names in patterns that are never used, names that hide one of the core or of a plugin, and functions that only call each other, which P49 left out (ADR-054).
 
 ### A documentation generator
 

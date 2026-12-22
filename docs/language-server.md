@@ -1,6 +1,6 @@
 # Istle Language Server
 
-A server of the Language Server Protocol for `.ist` files, written in Istle. Editors that speak the protocol show, as code is written, what `istle check` would find: names that are not defined, malformed forms, calls with a wrong count of arguments and the rest that *Istle Reference* lists under Checking. They also go to where a name is defined, show what a name is when the pointer rests on it, complete names, and format code. ADR-048, ADR-049, ADR-050 and ADR-053 in *Istle ADRs* explain its choices.
+A server of the Language Server Protocol for `.ist` files, written in Istle. Editors that speak the protocol show, as code is written, what `istle check` would find: names that are not defined, malformed forms, calls with a wrong count of arguments and the rest that *Istle Reference* lists under Checking. They also show the warnings of `istle lint`, go to where a name is defined, show what a name is when the pointer rests on it, complete names, and format code. ADR-048, ADR-049, ADR-050, ADR-053 and ADR-054 in *Istle ADRs* explain its choices.
 
 ## Running it
 
@@ -50,12 +50,12 @@ Any editor with a client of the protocol can start the same command for files th
 
 ## What it does
 
-- It checks a document when it opens and at each change, with all of its text, and shows each problem as an error and each form not checked as information.
+- It checks a document when it opens and at each change, with all of its text, and shows each problem as an error, each warning of `istle lint` as a warning, and each form not checked as information.
 - A diagnostic goes from the place of the problem to the end of its line.
 - A problem in a module that the document uses shows at the start of the document, with the place in the module.
 - The document is checked with the path of its `file:` URI as its name, so `use` finds modules next to the file on the disk, as they are saved there. A document whose name ends in `-test.ist` has `test` and `test-fault`.
 - Positions count UTF-16 units, or code points when the editor offers them.
-- The macros of the document run at each check, as under `istle check`.
+- The macros of the document run at each check, as under `istle check`, and once more for the warnings.
 - It formats a whole document as `istle format` does (*Istle Reference*), when the editor asks. The settings of the editor for indentation are not used, and a document that cannot be read stays as it is.
 - It does not find the references of a name or rename it; *More from the language server* in *Istle Ideas* holds those.
 
@@ -70,7 +70,7 @@ Any editor with a client of the protocol can start the same command for files th
 
 ## From Istle
 
-The server shows what `check-source` and `names-in-source` give, which any program run by `istle` can call. `check-source` gives a table for each finding:
+The server shows what `check-source`, `lint-source` and `names-in-source` give, which any program run by `istle` can call. `check-source` gives a table for each finding:
 
 ```lisp
 (each
@@ -83,6 +83,8 @@ The server shows what `check-source` and `names-in-source` give, which any progr
 ```output
 :problem greet.ist 1 8 undefined name: later
 ```
+
+`lint-source` gives the warnings in the same way, with the `:kind` `:warning`.
 
 `names-in-source` gives the definitions and the uses of names, which *Istle Reference* describes:
 

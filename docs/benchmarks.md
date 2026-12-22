@@ -79,6 +79,25 @@ P41 added functions that give a result for each key, written in Istle. On Decemb
 
 Reading an event from an event store takes 5 to 6 µs, more than ten times as long as adding it to a total. Writing these functions in C would need a way for plugins to call functions of Istle, which the API does not have (ADR-010).
 
+## Starting
+
+P58 made the plugins written in Istle wait until a program uses them (ADR-062). On December 22, 2026, on the same machine, busy with other work, the smallest of three counts of instructions, which vary by about 1%:
+
+| Program | P57 | P58 |
+| --- | --- | --- |
+| `hello.ist`, which uses none of them | 74.2 million | 46.4 million |
+| One that uses the prelude | 74.0 million | 48.4 million |
+| One that uses the prelude and `sequences` | 74.2 million | 51.2 million |
+| One that uses `dates` | 74.4 million | 52.6 million |
+| One that uses `http` | 74.0 million | 60.2 million |
+| 200 calls of `evaluate-isolated` with `(+ 1 2)` | 1,854 million | 150 million |
+| `istle test` with 200 tests of one `assert` | 10,059 million | 5,005 million |
+
+- `hello.ist` takes 5.3 ms of processor instead of 8.2 ms, the median of 200 runs that alternated the versions, and 1.3 MB of memory instead of 3.2 MB. Isolated code takes 0.07 ms for each call instead of 1 ms, and each test 2.6 ms instead of 5.7 ms, start included.
+- Before, the 28 million instructions of the plugins went to `http` (11 million), `command-line` (6.6), `dates` (3.9), `sequences` (3), `prelude` (2) and the rest. A third went to compiling, a quarter to reading, a quarter to expanding, and the rest almost all to freeing what was read.
+- Of the 46 million that are left, about 9 are those of a process that does nothing, and 27 load the libraries of OpenSSL.
+- In `make bench`, each program executes 25 to 103 million instructions fewer, up to 4%.
+
 ## What P38 changed
 
 P38 took patterns out during macro expansion (ADR-044), without touching the machine. Measured against the runtime of P37 on December 21, 2026, `loop.ist` was still 9% slower and `calls.ist` 5%. The instructions of `core/machine.c` were the same: the new code had only moved them in the executable, and unused functions added to the runtime of P37 changed its times too, by up to 3%.

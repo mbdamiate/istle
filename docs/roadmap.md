@@ -68,6 +68,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P55 Text patterns | P52, ADR-059 | **Done (2026-12-22)** |
 | P56 SQLite | P52, ADR-060 | **Done (2026-12-22)** |
 | P57 Command line | P52, ADR-061 | **Done (2026-12-22)** |
+| P58 Faster start | P57, ADR-062 | **Done (2026-12-22)** |
 | P59 More from tests | P52, ADR-063 | **Done (2026-12-22)** |
 | P60 Compression | P52, ADR-064 | **Done (2026-12-22)** |
 
@@ -1237,6 +1238,29 @@ The SQLite of macOS turned out not to empty the cache of the disk after a commit
 
 Every program starts about a tenth slower and with 0.4 MB more, since the source of the plugin is evaluated each time: in 300 runs that alternated the versions, `hello.ist` took a median of 11.9 ms of processor where it took 10.8 ms. The machine was busy with other work, which makes both numbers high and hides differences of a few percent in `make bench`. In three rounds, the longer programs showed no difference beyond that noise.
 
+## P58 Faster start
+
+**Goal:** a program that does not use the plugins written in Istle does not pay for them when it starts (ADR-062).
+
+**Scope:**
+
+- `istle_names_define_later` in `include/istle.h`, an addition to ABI 3: names that a plugin defines when something first uses one of them.
+- `prelude`, `sequences`, `http`, `dates` and `command-line` use it.
+- *Istle Embedding*, *Istle Reference* and *Istle Benchmarks* describe what changes.
+- The representation of values does not change, and bytecode still has no format in files.
+- Left out: *Snapshots* and *Loading OpenSSL only when it is needed*, in *Istle Ideas*.
+
+**Done when:**
+
+- `hello.ist` executes at least a third fewer instructions.
+- `evaluate-isolated` and `istle test` are faster too.
+- The expected output of every test stays the same, and nothing that programs see changes but how much memory counts toward its limit.
+- The fuzzer compares each program with one whose plugins defined everything from the start.
+- `make stress`, `make fuzz`, `make tidy` and `make format-check` pass.
+- No program of `make bench` executes more instructions.
+
+`hello.ist` executes 46 million instructions instead of 74, takes 5.3 ms of processor instead of 8.2 ms, and 1.3 MB instead of 3.2 MB. Evaluating a small isolated source takes a twelfth of the instructions, and a file with 200 small tests half of them. *Istle Benchmarks* has the numbers.
+
 ## P59 More from tests
 
 **Goal:** `istle test` serves larger projects: it finds the files, runs only some tests, goes on after one that never ends, and lets tests clean up (ADR-063).
@@ -1283,4 +1307,4 @@ Every program starts about a tenth slower and with 0.4 MB more, since the source
 - `make stress`, `make fuzz`, `make tidy` and `make format-check` pass.
 - The start of `istle` is measured by the instructions that it takes.
 
-An empty program takes 74.2 million instructions to start where it took 73.7, about 0.8% more, and the same memory. 602 MB go into a compressed file and back with a peak of 7 MB for gzip and 12 MB for zstd, the same as for 12 MB of data.
+An empty program takes 46.5 million instructions to start where it took 46.0 with P58, about 1% more, and the same memory. 602 MB go into a compressed file and back with a peak of 7 MB for gzip and 12 MB for zstd, the same as for 12 MB of data.

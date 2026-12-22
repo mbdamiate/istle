@@ -123,6 +123,9 @@ istle_status core_documentation(istle_context *context, const struct symbol *sym
 
 istle_status istle_documentation_set(istle_context *context, const char *name, const char *text) {
     struct symbol *symbol = core_intern(context, name, strlen(name));
+    if (core_define_pending(context, symbol) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
     if (!symbol->defined) {
         return core_fault(context, "cannot document %s, which has no value", name);
     }

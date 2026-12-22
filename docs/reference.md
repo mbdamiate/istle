@@ -1791,7 +1791,7 @@ The options are a table:
 | --- | --- | --- |
 | `:values` | A table whose keys, keywords, become global names in the code | No names |
 | `:steps` | How many calls and turns of loops it can take, as in *Istle Embedding* | 10,000,000 |
-| `:memory` | How many bytes it can use, of which its plugins take up to half a megabyte | 67,108,864, which is 64 MiB |
+| `:memory` | How many bytes it can use, of which its plugins take up to half a megabyte once the code uses them | 67,108,864, which is 64 MiB |
 | `:plugins` | A vector with some of `:text`, `:prelude`, `:sequences`, `:json`, `:binary`, `:text-patterns` and `:dates` | All of them |
 | `:name` | What the messages of faults call the source, a string | `"isolated"` |
 
@@ -1807,7 +1807,7 @@ The options are a table:
 `istle [--memory bytes] [--steps count] [--time milliseconds] file.ist [argument ...]` runs a program with limits, each one optional. Going past one is a fault, which ends the program with the exit status 1.
 
 - Each limit is an integer greater than 0. That of memory can end in `K`, `M` or `G`, as in `--memory 64M`, for units of 1,024. Any other value ends with the exit status 2, and runs nothing.
-- Steps and time count from when the program starts. Memory includes what the plugins take, less than a megabyte.
+- Steps and time count from when the program starts. Memory includes what the plugins take, less than a megabyte. Those written in Istle take theirs when the program first uses one of their names.
 - A function in C is not interrupted, and what plugins take for themselves is not counted, as *Istle Embedding* says.
 - The options come before the file; those after it go to the program. `istle test` has a `--time` of its own, for each test; the other commands and the REPL take no limits.
 

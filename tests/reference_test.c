@@ -88,6 +88,7 @@ static void test_every_global_is_in_the_reference(void) {
     for (size_t i = 0; i < sizeof plugins / sizeof plugins[0]; i++) {
         CHECK(istle_plugin_load(context, plugins[i]) == ISTLE_OK);
     }
+    CHECK(core_define_all_pending(context) == ISTLE_OK);
     size_t count = 0;
     for (size_t i = 0; i < context->bucket_count; i++) {
         for (const struct symbol *symbol = context->buckets[i]; symbol != NULL;

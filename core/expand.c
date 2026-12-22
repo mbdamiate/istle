@@ -58,38 +58,50 @@ static istle_status add_local(struct expander *expander, struct value name) {
     return ISTLE_OK;
 }
 
-/* The place of a local name, or the name itself, which is global. */
-static struct value resolve_name(const struct expander *expander, struct value name) {
-    if (!expander->resolve || name.as.symbol->special != NOT_SPECIAL) {
-        return name;
-    }
+/* Where the innermost local name is among those around the current code, plus one, or 0. */
+static size_t find_local(const struct expander *expander, const struct symbol *name) {
     size_t i = expander->count;
-    while (i > 0 && expander->locals[i - 1] != name.as.symbol) {
+    while (i > 0 && expander->locals[i - 1] != name) {
         i--;
     }
+    return i;
+}
+
+/*
+ * The place of a local name, or the name itself, which is global. One that a plugin defines at its
+ * first use gets its value here, before the code runs (ADR-062).
+ */
+static istle_status resolve_name(const struct expander *expander, struct value name,
+                                 struct value *result) {
+    *result = name;
+    if (!expander->resolve || name.as.symbol->special != NOT_SPECIAL) {
+        return ISTLE_OK;
+    }
+    size_t i = find_local(expander, name.as.symbol);
     if (i == 0) {
-        return name;
+        return core_define_pending(expander->context, name.as.symbol);
     }
     size_t frame = expander->frame_count;
     while (expander->frames[frame - 1] > i - 1) {
         frame--;
     }
-    return (struct value){.type = ISTLE_SYMBOL,
-                          .depth = (uint16_t)(expander->frame_count - frame + 1),
-                          .slot = (uint16_t)(i - 1 - expander->frames[frame - 1]),
-                          .as.symbol = name.as.symbol};
+    *result = (struct value){.type = ISTLE_SYMBOL,
+                             .depth = (uint16_t)(expander->frame_count - frame + 1),
+                             .slot = (uint16_t)(i - 1 - expander->frames[frame - 1]),
+                             .as.symbol = name.as.symbol};
+    return ISTLE_OK;
 }
 
-static bool is_macro(const struct expander *expander, struct value name) {
-    if (name.type != ISTLE_SYMBOL || !name.as.symbol->macro) {
-        return false;
+/* Whether the first element of a list names a macro, which a plugin may define only now. */
+static istle_status find_macro(const struct expander *expander, struct value name, bool *found) {
+    *found = false;
+    if (name.type != ISTLE_SYMBOL || (!name.as.symbol->macro && !core_is_pending(name.as.symbol)) ||
+        find_local(expander, name.as.symbol) != 0) {
+        return ISTLE_OK;
     }
-    for (size_t i = 0; i < expander->count; i++) {
-        if (expander->locals[i] == name.as.symbol) {
-            return false;
-        }
-    }
-    return true;
+    istle_status status = core_define_pending(expander->context, name.as.symbol);
+    *found = name.as.symbol->macro;
+    return status;
 }
 
 /* A list or a vector without a position of its own takes that of its first element. */
@@ -307,6 +319,11 @@ static istle_status expand_code(struct expander *expander, const struct node *ca
     case SPECIAL_DEFINE: /* the name is global, as no function or let can hold a define */
         if (call->rest != NULL) {
             struct node *value;
+            struct value name = call->rest->first;
+            if (name.type == ISTLE_SYMBOL &&
+                core_prepare_definition(expander->context, name.as.symbol) != ISTLE_OK) {
+                return ISTLE_FAULT;
+            }
             if (expand_elements(expander, CODE, call->rest->rest, &value) != ISTLE_OK) {
                 return ISTLE_FAULT;
             }
@@ -353,8 +370,11 @@ static istle_status expand(struct expander *expander, enum text text, struct val
     *position = text == DATA ? (struct position){0} : find_position(expander, form, *position);
     bool is_list = form.type == ISTLE_LIST && form.as.list != NULL;
     if (text == CODE && form.type == ISTLE_SYMBOL) {
-        *result = resolve_name(expander, form);
-        return ISTLE_OK;
+        istle_status status = resolve_name(expander, form, result);
+        if (status != ISTLE_OK) {
+            core_locate_fault(context, *position);
+        }
+        return status;
     }
     if (!is_list && form.type != ISTLE_VECTOR) {
         *result = core_retain(form);
@@ -362,13 +382,17 @@ static istle_status expand(struct expander *expander, enum text text, struct val
     }
     istle_status status = core_enter(context, "macro expansion");
     if (status == ISTLE_OK) {
+        bool macro = false;
         /* A macro can give code whose parts are shared, far longer than the memory it takes. */
         status = core_spend(context, expander->origin.macro != NULL ? 1 : 0, 0);
+        if (status == ISTLE_OK && text == CODE && is_list) {
+            status = find_macro(expander, form.as.list->first, &macro);
+        }
         if (status != ISTLE_OK) {
             /* A limit was reached. */
         } else if (!is_list) {
             status = expand_vector(expander, text, form.as.vector, result);
-        } else if (text == CODE && is_macro(expander, form.as.list->first)) {
+        } else if (macro) {
             status = expand_macro(expander, form.as.list, position, result);
         } else {
             struct node *list;

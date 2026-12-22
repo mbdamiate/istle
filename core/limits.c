@@ -110,6 +110,34 @@ istle_status core_check_limits(istle_context *context) {
     return core_look(context, 0);
 }
 
+struct core_limits_state core_limits_suspend(istle_context *context) {
+    struct core_limits_state state = {
+        .steps_until_look = context->steps_until_look,
+        .steps_left = context->steps_left,
+        .time_limit = context->time_limit,
+        .nesting_limit = context->nesting_limit,
+        .pending_limit = context->pending_limit,
+        .steps_limited = context->steps_limited,
+        .time_limited = context->time_limited,
+    };
+    context->steps_until_look = INT64_MAX;
+    context->steps_limited = false;
+    context->time_limited = false;
+    context->pending_limit = CORE_NO_LIMIT;
+    context->nesting_limit = CORE_DEFAULT_CALLS;
+    return state;
+}
+
+void core_limits_resume(istle_context *context, const struct core_limits_state *state) {
+    context->steps_until_look = state->steps_until_look;
+    context->steps_left = state->steps_left;
+    context->time_limit = state->time_limit;
+    context->nesting_limit = state->nesting_limit;
+    context->pending_limit = state->pending_limit;
+    context->steps_limited = state->steps_limited;
+    context->time_limited = state->time_limited;
+}
+
 /* --- For embedders and plugins --- */
 
 /* The moment when the time is over. One more millisecond makes up for the fraction left out. */

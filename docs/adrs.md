@@ -1508,6 +1508,35 @@ A macro that defines a name for each option would read well, but could not be pa
 - An argument that starts with `-` needs `--` before it.
 - The help aligns by bytes, so names beyond ASCII move its columns.
 
+## ADR-062 — A faster start: names that plugins define when they are first used
+
+**Status:** Accepted
+
+**Context.** Every context read, expanded, compiled and ran the source of each plugin written in Istle, although most programs use few of their names. In a start of `hello.ist`, that took 28 of 74 million instructions, 21 of them for `http`, `command-line` and `dates`, which few programs use (*Istle Benchmarks*). Tests and isolated code make a context each time (ADR-042, ADR-056), so they paid for it again and again.
+
+**Decision.** A plugin can list names that it defines later. The core runs the function that defines them, which evaluates the source, when something first uses one of them.
+
+- **API.** `istle_names_define_later(context, count, names, define)`, called by the init function of a plugin, is an addition to ABI 3, which stays. The list is written by hand in the C part of the plugin, and a test compares it with what the source defines.
+- **Which plugins.** `prelude`, `sequences`, `http`, `dates` and `command-line`. What the others evaluate is small, and most of their names are functions in C.
+- **First use.** The names in a form get their values while it is expanded (ADR-009), before any of it runs, as they can be macros. Code compiled before the plugin was loaded gives them their values when it runs. Local names and quoted ones are not uses.
+- **Definitions by others.** Before a name gets another value, the plugins loaded after it was defined define what they still have pending. Otherwise the source of a plugin could find a macro of the program under a name of the core or of the prelude.
+- **Lists of names.** `istle_global_names` and `istle_check_names`, which the REPL and the language server use, define everything first.
+- **Limits** (ADR-055). Defining the names spends no steps and no time of the program, and ignores its limit of nesting. The memory counts from that moment.
+- **Faults.** A plugin that faults meanwhile, as when it reaches the limit of memory, makes what used the name fault. The names that it had defined go away, and the next use runs the function again.
+- **What does not change.** The representation of values, and bytecode, which still has no format in files (ADR-033).
+
+Compiled code inside the executable would help programs that use `http` too, but needs a format for bytecode and an `istle` that compiles the plugins while building. A snapshot of a context would have to be made again for each process, since the places of symbols and tables depend on a random seed (ADR-021), and its pointers corrected. Defining only the names that are used, one by one, would save less than a tenth of what is left of a start.
+
+**Consequences.**
+
+- A program pays for a plugin only if it uses it, and then as much as before.
+- A program that redefines a name of the core pays for all of them.
+- With a limit of memory, a program that does not use these plugins has more left, up to about a megabyte, and one that does can reach the limit where it first uses a name.
+- A name added to the source of one of these plugins has to be added to its list too. The test fails without it.
+- The numbers of the unique names that `expand` shows depend on which plugins were used before.
+- Making a context for isolated code no longer takes most of a millisecond, as ADR-056 says, but less than a tenth of one.
+- The largest part of a start is now loading OpenSSL (*Loading OpenSSL only when it is needed*, in *Istle Ideas*).
+
 ## ADR-063 — Tests of larger projects: directories, names, time and cleaning up
 
 **Status:** Accepted
@@ -1544,7 +1573,7 @@ A form around the body, with a part that always runs, would need new syntax, and
 **Decision.** The `compression` plugin, written in C, offers `compressed-writer` and `compressed-reader` for streams, and `compress` and `decompress` for buffers. The `istle` executable always loads it.
 
 - **Dependencies.** zlib 1.2.11 or later, the one of the system, for gzip, which everything reads. zstd 1.4.0 or later, the first with its present API of streams, for what is faster and smaller.
-- **A static zstd.** `make` links `libzstd.a`. The functions of zstd that take an allocator are meant only for its static library, and loading a dynamic one adds some 4.5 million instructions to every start of `istle`, about 6%, while the static one adds half a million. zlib is linked as the system has it, which costs nothing that can be measured. `ZSTD_LIBS` replaces the choice.
+- **A static zstd.** `make` links `libzstd.a`. The functions of zstd that take an allocator are meant only for its static library, and loading a dynamic one adds some 4.5 million instructions to every start of `istle`, about 10% after ADR-062, while the static one adds half a million. zlib is linked as the system has it, which costs nothing that can be measured. `ZSTD_LIBS` replaces the choice.
 - **One function for each way.** A file or a pipe mostly goes one way, and using the wrong one is then a fault. A single stream that compresses what is written and decompresses what is read would hide the mistake.
 - **The format is always given**, when decompressing too. Data from outside does not choose which decoder runs. zstd can be built to read formats older than its first stable one, and the plugin refuses them.
 - **Closing** a writer ends the data, waits for it to go and closes the stream below, which belongs to the new one, as in TLS. An error on the way is given once the stream below is closed.

@@ -285,7 +285,9 @@ static enum step finish_again(struct evaluator *evaluator) {
     core_retain_object(activation->loop_scope);
     size_t count = fiber->value_count - activation->base;
     struct frame *scope = core_frame_new(fiber->context, activation->loop_scope, count);
-    memcpy(scope->slots, fiber->values + activation->base, count * sizeof scope->slots[0]);
+    if (count > 0) { /* the fiber may have no room for values yet, which memcpy never accepts */
+        memcpy(scope->slots, fiber->values + activation->base, count * sizeof scope->slots[0]);
+    }
     fiber->value_count = activation->base;
     core_release_object(fiber->context, activation->scope);
     activation->scope = scope;

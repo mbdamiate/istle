@@ -1,15 +1,18 @@
+(use standard-streams print)
+(use system)
+
 ; A child process with its own input, output and errors.
-(let (child (try (start-process "sort" ["-r"])))
+(let (child (try (system/start-process "sort" ["-r"])))
   (do
     (write-all (get child :input) (buffer "a\nb\nc\n"))
     (close (get child :input))
     (print (string (try (read-all (get child :output)))))
-    (print (wait-process (get child :process)))))
+    (print (system/wait-process (get child :process)))))
 
-(let (child (try (start-process "sh" ["-c" "echo out; echo err >&2; exit 3"])))
+(let (child (try (system/start-process "sh" ["-c" "echo out; echo err >&2; exit 3"])))
   (print [(string (try (read-all (get child :output))))
           (string (try (read-all (get child :error))))
-          (wait-process (get child :process))]))
+          (system/wait-process (get child :process))]))
 
-(print (get (error-data (start-process "no-such-program")) :kind))
-(print (= nil (environment-variable "ISTLE_NO_SUCH_VARIABLE")))
+(print (get (error-data (system/start-process "no-such-program")) :kind))
+(print (= nil (system/environment-variable "ISTLE_NO_SUCH_VARIABLE")))

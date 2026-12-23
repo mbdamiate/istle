@@ -255,7 +255,7 @@ static istle_status error_with(istle_context *context, const char *kind, const c
     return istle_error(context, kind, message, istle_table(context, 1, pair), result);
 }
 
-/* What start-process received, as C strings, all of them owned by the values. */
+/* What system/start-process received, as C strings, all of them owned by the values. */
 struct start {
     const char *program;
     const char **arguments;   /* the program first, then NULL at the end */
@@ -280,7 +280,7 @@ static istle_status get_text(istle_context *context, istle_value value, const ch
                              bool *has_null) {
     size_t length;
     if (istle_get_string(context, value, text, &length) != ISTLE_OK) {
-        return fault_in(context, "start-process");
+        return fault_in(context, "system/start-process");
     }
     *has_null = strlen(*text) != length;
     return ISTLE_OK;
@@ -291,7 +291,8 @@ static istle_status read_arguments(istle_context *context, istle_value sequence,
     size_t count;
     istle_value *elements;
     if (istle_get_elements(context, sequence, &count, &elements) != ISTLE_OK) {
-        return istle_fault(context, "start-process: expected the arguments in a list or a vector");
+        return istle_fault(context,
+                           "system/start-process: expected the arguments in a list or a vector");
     }
     start->arguments = istle_allocate((count + 2) * sizeof *start->arguments);
     start->arguments[0] = start->program;
@@ -315,7 +316,7 @@ static istle_status read_environment(istle_context *context, istle_value table, 
     size_t pair_count;
     istle_value *pairs;
     if (istle_get_pairs(context, table, &pair_count, &pairs) != ISTLE_OK) {
-        return istle_fault(context, "start-process: expected the :environment in a table");
+        return istle_fault(context, "system/start-process: expected the :environment in a table");
     }
     start->environment = istle_allocate((pair_count + 1) * sizeof *start->environment);
     istle_status status = ISTLE_OK;
@@ -351,7 +352,7 @@ static istle_status read_environment(istle_context *context, istle_value table, 
 static istle_status read_options(istle_context *context, istle_value options, struct start *start,
                                  istle_value *result) {
     if (istle_type_of(options) != ISTLE_TABLE) {
-        return istle_fault(context, "start-process: expected the options in a table");
+        return istle_fault(context, "system/start-process: expected the options in a table");
     }
     istle_value key;
     istle_value value;
@@ -495,7 +496,8 @@ static istle_status start_process(istle_context *context, size_t count,
                                   const istle_value *arguments, istle_value *result) {
     if (count < 1 || count > 3) {
         return istle_fault(
-            context, "start-process: expected a program and, optionally, arguments and options");
+            context,
+            "system/start-process: expected a program and, optionally, arguments and options");
     }
     reap_left_behind();
     struct start start = {0};
@@ -589,7 +591,7 @@ static istle_status wait_again(istle_context *context, size_t count, const istle
 static istle_status wait_process(istle_context *context, size_t count, const istle_value *arguments,
                                  istle_value *result) {
     struct process *process;
-    if (get_process(context, "wait-process", count, 1, arguments, &process) != ISTLE_OK) {
+    if (get_process(context, "system/wait-process", count, 1, arguments, &process) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     reap_left_behind();
@@ -601,7 +603,7 @@ static istle_status stop_process(istle_context *context, size_t count, const ist
                                  istle_value *result) {
     (void)result;
     struct process *process = NULL;
-    if (get_process(context, "stop-process", count, 2, arguments, &process) != ISTLE_OK) {
+    if (get_process(context, "system/stop-process", count, 2, arguments, &process) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     int signal_number = SIGTERM;
@@ -609,7 +611,7 @@ static istle_status stop_process(istle_context *context, size_t count, const ist
         const char *option;
         if (istle_get_keyword(context, arguments[1], &option) != ISTLE_OK ||
             strcmp(option, "force") != 0) {
-            return istle_fault(context, "stop-process: expected the option :force");
+            return istle_fault(context, "system/stop-process: expected the option :force");
         }
         signal_number = SIGKILL;
     }
@@ -628,7 +630,7 @@ static istle_status environment_variable(istle_context *context, size_t count,
     const char *name;
     size_t length;
     if (count != 1 || istle_get_string(context, arguments[0], &name, &length) != ISTLE_OK) {
-        return istle_fault(context, "environment-variable: expected the name of a variable");
+        return istle_fault(context, "system/environment-variable: expected the name of a variable");
     }
     if (strlen(name) != length) {
         return error_with(context, "invalid-argument", "a variable cannot have a null byte",
@@ -655,16 +657,20 @@ istle_status istle_system_init(istle_context *context) {
         const char *documentation;
     } functions[] = {
         {"start-process", start_process,
-         "`(start-process program arguments options)`: starts a program, and gives a table with "
+         "`(system/start-process program arguments options)`: starts a program, and gives a table "
+         "with "
          "its `:process` and the streams `:input`, `:output` and `:error`. The arguments and the "
          "options are optional."},
         {"wait-process", wait_process,
-         "`(wait-process process)`: pauses until the process ends, and gives its exit status."},
+         "`(system/wait-process process)`: pauses until the process ends, and gives its exit "
+         "status."},
         {"stop-process", stop_process,
-         "`(stop-process process)`: asks the process to end, and gives `nil` without waiting. With "
+         "`(system/stop-process process)`: asks the process to end, and gives `nil` without "
+         "waiting. With "
          "`:force` after it, ends the process."},
         {"environment-variable", environment_variable,
-         "`(environment-variable name)`: the value of a variable of the environment, or `nil` if "
+         "`(system/environment-variable name)`: the value of a variable of the environment, or "
+         "`nil` if "
          "it is not set."},
     };
     if (istle_plugin_declare(context, "system", ISTLE_ABI_VERSION) != ISTLE_OK) {

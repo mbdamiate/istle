@@ -1,4 +1,7 @@
+(use clock)
+(use standard-streams print)
+
 ; exit ends the program from any fiber, without waiting for the others.
 (start (function () (do (print "in a fiber") (exit 4))))
-(sleep 60000)
+(clock/sleep 60000)
 (print "not reached")

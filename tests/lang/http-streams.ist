@@ -1,22 +1,29 @@
 ; Bodies of HTTP as streams, sent and received.
 
+(use clock)
+(use http)
+(use networking)
+(use sequences)
+(use standard-streams print)
+(use text)
+
 (define kind-of (function (value) (if (error? value) (get (error-data value) :kind) value)))
 (define url-of
   (function (listener path)
-    (string "http://127.0.0.1:" (text-of (listening-port listener)) path)))
+    (string "http://127.0.0.1:" (text/of (networking/listening-port listener)) path)))
 
 ; A stream that gives the pieces one by one, with a pause between them: the other side of a
 ; connection. When it breaks, it gives an error instead of its end.
-(define sources (listen "127.0.0.1" 0))
+(define sources (networking/listen "127.0.0.1" 0))
 (define stream-of
   (function (pieces)
-    (let (connecting (start connect "127.0.0.1" (listening-port sources))
-          reading (try (accept sources))
+    (let (connecting (start networking/connect "127.0.0.1" (networking/listening-port sources))
+          reading (try (networking/accept sources))
           writing (try (wait connecting))
           sending (start (function ()
                            (do
                              (each (function (piece)
-                                     (let (unused-pause (sleep 2)
+                                     (let (unused-pause (clock/sleep 2)
                                            ; It fails once whoever reads closed the stream.
                                            unused-sent (write-all writing (buffer piece)))
                                        nil))
@@ -24,12 +31,12 @@
                              (close writing)))))
       reading)))
 
-(define show-raw (function (bytes) (print (join (split (string bytes) "\r\n") " | "))))
+(define show-raw (function (bytes) (print (text/join (text/split (string bytes) "\r\n") " | "))))
 
 (define exchange
   (function (listener pieces)
-    (let (connection (try (connect "127.0.0.1" (listening-port listener) 5000)))
-      (each (function (piece) (do (try (write-all connection (buffer piece))) (sleep 2))) pieces)
+    (let (connection (try (networking/connect "127.0.0.1" (networking/listening-port listener) 5000)))
+      (each (function (piece) (do (try (write-all connection (buffer piece))) (clock/sleep 2))) pieces)
       (show-raw (try (read-all connection)))
       (close connection))))
 
@@ -43,11 +50,11 @@
   (function (request)
     (let ((table :path path :body body) request)
       (match path
-        "/count" (table :status 200 :body (text-of (try (count-bytes body))))
+        "/count" (table :status 200 :body (text/of (try (count-bytes body))))
         "/echo" (table :status 200 :body body)
         "/ignore" (table :status 200 :body "ignored")
         "/first" (let (some (try (read body))) (table :status 200 :body some))
-        "/kind" (table :status 200 :body (text-of (kind-of (read-all body))))
+        "/kind" (table :status 200 :body (text/of (kind-of (read-all body))))
         "/pieces" (table :status 200 :headers (table "x-name" "pieces")
                          :body (stream-of ["one" "two" "three"]))
         "/empty" (table :status 204 :body (stream-of ["unread"]))
@@ -57,9 +64,9 @@
 ; The body of a response whose chunks are these bytes, which may be broken.
 (define stream-of-chunks
   (function (bytes)
-    (let (listener (try (listen "127.0.0.1" 0))
+    (let (listener (try (networking/listen "127.0.0.1" 0))
           serving (start (function ()
-                           (let (connection (try (accept listener))
+                           (let (connection (try (networking/accept listener))
                                  unused-request (read connection)
                                  unused-sent
                                  (write-all connection
@@ -67,11 +74,11 @@
                                                     "Transfer-Encoding: chunked\r\n\r\n" bytes)))
                              (close connection)
                              (close listener))))
-          response (try (request-http (table :url (url-of listener "/") :stream true))))
+          response (try (http/request (table :url (url-of listener "/") :stream true))))
       (get response :body))))
 
-(define listener (listen "127.0.0.1" 0 5000))
-(define server (start serve-http listener handler (table :stream true :body-limit 100)))
+(define listener (networking/listen "127.0.0.1" 0 5000))
+(define server (start http/serve listener handler (table :stream true :body-limit 100)))
 
 (print "-- a stream sent in chunks, as each piece comes")
 (exchange listener ["GET /pieces HTTP/1.1\r\nConnection: close\r\n\r\n"])
@@ -93,7 +100,7 @@
 (print "-- bodies that are too large or not valid")
 (exchange listener ["POST /count HTTP/1.1\r\nContent-Length: 101\r\n\r\n"])
 (exchange listener ["POST /count HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n64\r\n"
-                    (join (map (function (i) "0123456789") (range 0 10)) "") "\r\n1\r\n"])
+                    (text/join (map (function (i) "0123456789") (sequences/range 0 10)) "") "\r\n1\r\n"])
 (each (function (chunks)
         (exchange listener [(string "POST /count HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
                                     chunks)]))
@@ -108,7 +115,7 @@
 (print "-- the client sends and receives streams")
 (define ask
   (function (path body options)
-    (request-http (reduce (function (request name) (put request name (get options name)))
+    (http/request (reduce (function (request name) (put request name (get options name)))
                           (table :url (url-of listener path) :method "POST" :body body)
                           (keys options)))))
 (define sent (stream-of ["ab" "cde"]))
@@ -135,12 +142,12 @@
 (define counting (start (function ()
                           (loop ()
                             (set-cell turns (+ (cell-value turns) 1))
-                            (sleep 1)
+                            (clock/sleep 1)
                             (again)))))
-(define slow (start ask "/count" (stream-of (map (function (i) "x") (range 0 20))) (table)))
+(define slow (start ask "/count" (stream-of (map (function (i) "x") (sequences/range 0 20))) (table)))
 (print (string (get (wait slow) :body)) (> (cell-value turns) 5))
-(define cancelled (start ask "/count" (stream-of (map (function (i) "x") (range 0 20))) (table)))
-(sleep 10)
+(define cancelled (start ask "/count" (stream-of (map (function (i) "x") (sequences/range 0 20))) (table)))
+(clock/sleep 10)
 (cancel cancelled)
 (cancel counting)
 (print (string (get (ask "/count" "after" (table)) :body)))
@@ -149,12 +156,12 @@
 (print (wait server))
 
 (print "-- a server that reads whole bodies sends streams too")
-(define whole (listen "127.0.0.1" 0 5000))
-(define serving (start serve-http whole
+(define whole (networking/listen "127.0.0.1" 0 5000))
+(define serving (start http/serve whole
                        (function (request)
                          (table :status 200
                                 :body (stream-of ["[" (string (get request :body)) "]"])))))
-(print (string (get (request-http (table :url (url-of whole "/") :method "PUT"
+(print (string (get (http/request (table :url (url-of whole "/") :method "PUT"
                                          :body (stream-of ["in " "pieces"])))
                     :body)))
 (close whole)

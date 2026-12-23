@@ -5,22 +5,25 @@
 ; the C part gives their names to. This source finds functions in C under names of the plugin until
 ; its own values take their place.
 
-(let (create open-websocket
-      answer-key accept-websocket
-      new-key send-message
-      request request-http
+(use http)
+(use text)
+
+(let (create websockets/open
+      answer-key websockets/accept
+      new-key websockets/send-message
+      request http/request
 
       server-limit 1048576
       client-limit 67108864
       delimiters (buffer "\"(),/:;<=>?@[\\]{}")
 
-      lower (function (value) (lower-case (or value "")))
+      lower (function (value) (text/lower-case (or value "")))
 
       ; The words of a header that lists them, without the spaces around them.
       words
       (function (headers name)
         (filter (function (word) (not (empty? word)))
-                (map trim (split (or (get headers name) "") ","))))
+                (map text/trim (text/split (or (get headers name) "") ","))))
 
       ; The first of the values that is among the others, or nil.
       first-among
@@ -33,7 +36,7 @@
               (again (rest values))))))
 
       has-word?
-      (function (headers name word) (first-among [word] (map lower-case (words headers name))))
+      (function (headers name word) (first-among [word] (map text/lower-case (words headers name))))
 
       ; The option, or otherwise when it is left out. Faults unless the check accepts it.
       option
@@ -43,7 +46,7 @@
             otherwise
             (if (valid? value)
               value
-              (fault (string name ": the " (text-of key) " must be " expected))))))
+              (fault (string name ": the " (text/of key) " must be " expected))))))
 
       limit-of
       (function (name options otherwise)
@@ -61,7 +64,7 @@
                  (if (= i (length bytes))
                    true
                    (let (byte (get bytes i))
-                     (if (or (< byte 33) (> byte 126) (position-of delimiters (buffer byte)))
+                     (if (or (< byte 33) (> byte 126) (text/position-of delimiters (buffer byte)))
                        false
                        (again (+ i 1)))))))))
 
@@ -85,19 +88,19 @@
           (or (not origin)
               (= origins :any)
               (if origins
-                (first-among [(lower origin)] (map lower-case origins))
-                (let (start (position-of origin "://"))
+                (first-among [(lower origin)] (map text/lower-case origins))
+                (let (start (text/position-of origin "://"))
                   (and start
-                       (= (lower (slice origin (+ start 3))) (lower (get headers "host")))))))))
+                       (= (lower (text/slice origin (+ start 3))) (lower (get headers "host")))))))))
 
       refusal (function (status text) (table :status status :body text))
 
       accept-websocket
       (function (request action (rest more))
         (let (options (if (empty? more) (table) (first more))
-              limit (limit-of "accept-websocket" options server-limit)
-              protocols (protocols-of "accept-websocket" options)
-              origins (option "accept-websocket" options :origins nil
+              limit (limit-of "websockets/accept" options server-limit)
+              protocols (protocols-of "websockets/accept" options)
+              origins (option "websockets/accept" options :origins nil
                               (function (value) (or (= value :any) (sequence? value)))
                               ":any or a vector of origins")
               headers (get request :headers)
@@ -122,16 +125,16 @@
                          (function (stream)
                            (let (websocket (create stream true limit protocol)
                                  outcome (action websocket))
-                             (close-websocket websocket (if (error? outcome) 1011 1000)))))))))))
+                             (websockets/close websocket (if (error? outcome) 1011 1000)))))))))))
 
       ; --- Client ---
 
       ; The same URL for HTTP, or nil.
       http-url
       (function (url)
-        (if (= (position-of url "ws://") 0)
-          (string "http://" (slice url 5))
-          (if (= (position-of url "wss://") 0) (string "https://" (slice url 6)) nil)))
+        (if (= (text/position-of url "ws://") 0)
+          (string "http://" (text/slice url 5))
+          (if (= (text/position-of url "wss://") 0) (string "https://" (text/slice url 6)) nil)))
 
       invalid-url
       (function (url)
@@ -142,8 +145,8 @@
       reserved?
       (function (name)
         (and (= (type-of name) :string)
-             (or (= (lower-case name) "upgrade")
-                 (= (position-of (lower-case name) "sec-websocket-") 0))))
+             (or (= (text/lower-case name) "upgrade")
+                 (= (text/position-of (text/lower-case name) "sec-websocket-") 0))))
 
       ; Why an answer with the status 101 does not open a websocket, or nil when it does.
       problem-of
@@ -162,8 +165,8 @@
       open-websocket
       (function (url (rest more))
         (let (options (if (empty? more) (table) (first more))
-              limit (limit-of "open-websocket" options client-limit)
-              protocols (protocols-of "open-websocket" options)
+              limit (limit-of "websockets/open" options client-limit)
+              protocols (protocols-of "websockets/open" options)
               given (or (get options :headers) (table))
               address (http-url url)
               key (new-key)
@@ -173,7 +176,7 @@
           (if (not address)
             (invalid-url url)
             (if (and (= (type-of given) :table) (< 0 (length (filter reserved? (keys given)))))
-              (error :invalid-request (string "open-websocket: the :headers cannot have upgrade nor "
+              (error :invalid-request (string "websockets/open: the :headers cannot have upgrade nor "
                                               "those that start with sec-websocket-"))
               (let (response (request
                                (table :url address :upgrade "websocket" :stream true
@@ -181,7 +184,7 @@
                                       :headers (if (empty? protocols)
                                                  headers
                                                  (put headers "sec-websocket-protocol"
-                                                      (join protocols ", "))))))
+                                                      (text/join protocols ", "))))))
                 (match response
                   (error :invalid-url) (invalid-url url)
                   (error kind) response
@@ -195,6 +198,6 @@
                     (close body)
                     (error :websocket-refused
                            (string "the server refused the websocket with the status "
-                                   (text-of status))
+                                   (text/of status))
                            (table :status status))))))))))
   [open-websocket accept-websocket])

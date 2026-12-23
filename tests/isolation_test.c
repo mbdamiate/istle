@@ -1,5 +1,6 @@
 #include "istle.h"
 #include "test.h"
+#include "use.h"
 
 #include <string.h>
 
@@ -12,10 +13,10 @@ istle_init istle_isolation_init;
 
 static istle_context *create(void) {
     istle_context *context = istle_context_create(NULL);
-    CHECK(istle_plugin_load(context, istle_text_init) == ISTLE_OK);
+    CHECK(load_and_use(context, istle_text_init, "text") == ISTLE_OK);
     CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
-    CHECK(istle_plugin_load(context, istle_sequences_init) == ISTLE_OK);
-    CHECK(istle_plugin_load(context, istle_isolation_init) == ISTLE_OK);
+    CHECK(load_and_use(context, istle_sequences_init, "sequences") == ISTLE_OK);
+    CHECK(load_and_use(context, istle_isolation_init, "isolation") == ISTLE_OK);
     return context;
 }
 
@@ -52,7 +53,7 @@ static bool stops(istle_context *context, const char *code, const char *options,
     istle_scope scope = istle_scope_open(context);
     CHECK(istle_string(context, code, strlen(code), &code_value) == ISTLE_OK);
     CHECK(istle_global_define(context, "code", code_value) == ISTLE_OK);
-    snprintf(source, sizeof source, "(evaluate-isolated code (table %s))", options);
+    snprintf(source, sizeof source, "(isolation/evaluate code (table %s))", options);
     if (istle_evaluate(context, "t", source, strlen(source), &result) != ISTLE_OK) {
         name = "a fault";
         shown = istle_fault_message(context);
@@ -100,10 +101,10 @@ static void test_data(void) {
         char source[512];
         snprintf(source, sizeof source,
                  "(define before %s)"
-                 "(define after (evaluate-isolated \"[value (type-of value)]\""
+                 "(define after (isolation/evaluate \"[value (type-of value)]\""
                  "  (table :values (table :value before))))"
                  "(and (= before (get after 0)) (= (type-of before) (get after 1))"
-                 "  (= (text-of [before]) (text-of [(get after 0)])))",
+                 "  (= (text/of [before]) (text/of [(get after 0)])))",
                  data[i]);
         CHECK(gives(context, source, "true"));
     }
@@ -128,11 +129,11 @@ static void test_what_is_not_data(void) {
     for (size_t i = 0; i < sizeof values / sizeof values[0]; i++) {
         CHECK(stops(context, values[i][0], "", "invalid-result", values[i][1]));
     }
-    CHECK(gives(context, "(evaluate-isolated \"1\" (table :values (table :a [(cell 1)])))",
-                "t:1:1: evaluate-isolated: in the value of :a, a cell cannot be copied"));
+    CHECK(gives(context, "(isolation/evaluate \"1\" (table :values (table :a [(cell 1)])))",
+                "t:1:1: isolation/evaluate: in the value of :a, a cell cannot be copied"));
     /* Copying recurs, so how deep a value goes has a limit. */
     CHECK(gives(context,
-                "(length (evaluate-isolated"
+                "(length (isolation/evaluate"
                 "  \"(loop (all [] i 1) (if (= i 512) all (again [all] (+ i 1))))\"))",
                 "1"));
     static const char nested[] = "(loop (all [] i 1) (if (= i %d) all (again [all] (+ i 1))))";
@@ -148,18 +149,18 @@ static void test_what_is_not_data(void) {
 static void test_isolation(void) {
     static const char *const missing[] = {
         "(read-file \"/etc/hosts\")",
-        "(connect \"localhost\" 80)",
-        "(start-process \"ls\")",
-        "(current-time)",
-        "(random-buffer 8)",
-        "(print 1)",
-        "standard-output",
-        "(sleep 1)",
+        "(networking/connect \"localhost\" 80)",
+        "(system/start-process \"ls\")",
+        "(clock/current-time)",
+        "(randomness/buffer 8)",
+        "(standard-streams/print 1)",
+        "standard-streams/output",
+        "(clock/sleep 1)",
         "(exit 0)",
         "program-arguments",
-        "(evaluate-isolated \"1\")",
+        "(isolation/evaluate \"1\")",
         "mine",
-        "(environment-variable \"HOME\")",
+        "(system/environment-variable \"HOME\")",
     };
     istle_context *context = create();
     CHECK(gives(context, "(define mine 1)", "1"));
@@ -167,26 +168,27 @@ static void test_isolation(void) {
         CHECK(stops(context, missing[i], "", "isolated-fault", "undefined name"));
     }
     CHECK(stops(context, "(use \"module\" name)", "", "isolated-fault", "no module reader"));
-    CHECK(gives(context, "(evaluate-isolated \"(define mine 2) (define + -) (+ mine 1)\")", "1"));
+    CHECK(gives(context, "(isolation/evaluate \"(define mine 2) (define + -) (+ mine 1)\")", "1"));
     CHECK(gives(context, "(+ mine 1)", "2"));
-    CHECK(gives(context, "(evaluate-isolated \"(+ 2 1)\")", "3"));
+    CHECK(gives(context, "(isolation/evaluate \"(+ 2 1)\")", "3"));
     istle_context_destroy(context);
 }
 
 static void test_plugins(void) {
     istle_context *context = create();
-    CHECK(gives(context, "(evaluate-isolated \"(+ 1 2)\" (table :plugins []))", "3"));
+    CHECK(gives(context, "(isolation/evaluate \"(+ 1 2)\" (table :plugins []))", "3"));
     CHECK(stops(context, "(or 1 2)", ":plugins []", "isolated-fault", "undefined name: or"));
-    CHECK(gives(context, "(evaluate-isolated \"(or 1 2)\" (table :plugins [:prelude :prelude]))",
+    CHECK(gives(context, "(isolation/evaluate \"(or 1 2)\" (table :plugins [:prelude :prelude]))",
                 "1"));
     /* In any order, as those that others need are loaded first. */
     CHECK(gives(context,
-                "(evaluate-isolated \"(date-text 0)\" (table :plugins [:dates :text :prelude]))",
+                "(isolation/evaluate \"(use dates) (dates/text 0)\" (table :plugins [:dates :text "
+                ":prelude]))",
                 "\"1970-01-01T00:00:00.000Z\""));
-    CHECK(gives(context, "(evaluate-isolated \"1\" (table :plugins [:dates]))",
-                "t:1:1: evaluate-isolated: plugin dates needs prelude, which is not loaded"));
-    CHECK(gives(context, "(evaluate-isolated \"1\" (table :plugins [:files]))",
-                "t:1:1: evaluate-isolated: isolated code cannot have the plugin :files"));
+    CHECK(gives(context, "(isolation/evaluate \"1\" (table :plugins [:dates]))",
+                "t:1:1: isolation/evaluate: plugin dates needs prelude, which is not loaded"));
+    CHECK(gives(context, "(isolation/evaluate \"1\" (table :plugins [:files]))",
+                "t:1:1: isolation/evaluate: isolated code cannot have the plugin :files"));
     istle_context_destroy(context);
 }
 
@@ -216,12 +218,12 @@ static void test_limits(void) {
                 "", "limit-reached", "memory"));
     CHECK(gives(context,
                 "(define shared (loop (all [1] i 0) (if (= i 60) all (again [all all] (+ i 1)))))"
-                "(get (get (error-data (evaluate-isolated \"1\""
+                "(get (get (error-data (isolation/evaluate \"1\""
                 "  (table :values (table :a shared)))) :context) :limit)",
                 ":memory"));
     CHECK(
         gives(context,
-              "(get (get (error-data (evaluate-isolated \"(loop () (again))\")) :context) :limit)",
+              "(get (get (error-data (isolation/evaluate \"(loop () (again))\")) :context) :limit)",
               ":steps"));
     istle_context_destroy(context);
 }
@@ -230,7 +232,7 @@ static void test_limits(void) {
 static void test_limits_of_the_caller(void) {
     istle_context *context = create();
     istle_limit limit;
-    static const char call[] = "(evaluate-isolated \"1\" (table :steps 400 :memory 1000000))";
+    static const char call[] = "(isolation/evaluate \"1\" (table :steps 400 :memory 1000000))";
     CHECK(istle_limit_set(context, ISTLE_LIMIT_STEPS, 1000) == ISTLE_OK);
     CHECK(gives(context, call, "1"));
     CHECK(gives(context, call, "1"));
@@ -239,13 +241,13 @@ static void test_limits_of_the_caller(void) {
     CHECK(istle_limit_set(context, ISTLE_LIMIT_STEPS, 0) == ISTLE_OK);
     CHECK(istle_limit_set(context, ISTLE_LIMIT_MEMORY, 16 << 20) == ISTLE_OK);
     CHECK(gives(context, call, "1"));
-    CHECK(gives(context, "(evaluate-isolated \"1\")", "t:1:1: the limit of memory was reached"));
+    CHECK(gives(context, "(isolation/evaluate \"1\")", "t:1:1: the limit of memory was reached"));
     CHECK(istle_limit_reached(context, &limit) && limit == ISTLE_LIMIT_MEMORY);
     CHECK(gives(context, call, "1"));
     /* The largest limits there are fit when the caller has none. */
     CHECK(istle_limit_set(context, ISTLE_LIMIT_MEMORY, 0) == ISTLE_OK);
     CHECK(gives(context,
-                "(evaluate-isolated \"1\""
+                "(isolation/evaluate \"1\""
                 "  (table :steps 1000000000000000 :memory 1000000000000000))",
                 "1"));
     istle_context_destroy(context);
@@ -262,13 +264,13 @@ static void test_errors(void) {
     CHECK(stops(context, "(receive (channel))", "", "isolated-fault", "every fiber waits"));
     CHECK(stops(context, "(receive (channel) 10)", "", "isolated-fault", "event loop"));
     CHECK(gives(context,
-                "(get (error-data (evaluate-isolated (buffer \"\\\"\" 255 \"\\\"\"))) :kind)",
+                "(get (error-data (isolation/evaluate (buffer \"\\\"\" 255 \"\\\"\"))) :kind)",
                 ":isolated-fault"));
     /* An error of the code passes for none of the function. */
     CHECK(stops(context, "(error :limit-reached \"fake\" (table :a 1))", "", "isolated-error",
                 "fake"));
     CHECK(gives(context,
-                "(= (get (error-data (evaluate-isolated \"(error :a \\\"b\\\" (table :c 1))\"))"
+                "(= (get (error-data (isolation/evaluate \"(error :a \\\"b\\\" (table :c 1))\"))"
                 "        :context)"
                 "   (table :kind :a :message \"b\" :context (table :c 1)))",
                 "true"));
@@ -277,38 +279,38 @@ static void test_errors(void) {
 
 static void test_faults(void) {
     static const char *const calls[][2] = {
-        {"(evaluate-isolated)", "expected a source and, optionally, options"},
-        {"(evaluate-isolated \"1\" (table) 1)", "expected a source and, optionally, options"},
-        {"(evaluate-isolated 1)", "the source must be a string or a buffer"},
-        {"(evaluate-isolated (quote (+ 1 2)))", "the source must be a string or a buffer"},
-        {"(evaluate-isolated \"1\" nil)", "expected the options in a table"},
-        {"(evaluate-isolated \"1\" (table \"steps\" 1))", "the options must be keywords"},
-        {"(evaluate-isolated \"1\" (table :step 1))", "there is no option :step"},
-        {"(evaluate-isolated \"1\" (table :steps 0))",
+        {"(isolation/evaluate)", "expected a source and, optionally, options"},
+        {"(isolation/evaluate \"1\" (table) 1)", "expected a source and, optionally, options"},
+        {"(isolation/evaluate 1)", "the source must be a string or a buffer"},
+        {"(isolation/evaluate (quote (+ 1 2)))", "the source must be a string or a buffer"},
+        {"(isolation/evaluate \"1\" nil)", "expected the options in a table"},
+        {"(isolation/evaluate \"1\" (table \"steps\" 1))", "the options must be keywords"},
+        {"(isolation/evaluate \"1\" (table :step 1))", "there is no option :step"},
+        {"(isolation/evaluate \"1\" (table :steps 0))",
          "the :steps must be an integer from 1 to 1,000,000,000,000,000"},
-        {"(evaluate-isolated \"1\" (table :steps 1.5))",
+        {"(isolation/evaluate \"1\" (table :steps 1.5))",
          "the :steps must be an integer from 1 to 1,000,000,000,000,000"},
-        {"(evaluate-isolated \"1\" (table :memory -1))",
+        {"(isolation/evaluate \"1\" (table :memory -1))",
          "the :memory must be an integer from 1 to 1,000,000,000,000,000"},
-        {"(evaluate-isolated \"1\" (table :memory 1000000000000001))",
+        {"(isolation/evaluate \"1\" (table :memory 1000000000000001))",
          "the :memory must be an integer from 1 to 1,000,000,000,000,000"},
-        {"(evaluate-isolated \"1\" (table :name :a))",
+        {"(isolation/evaluate \"1\" (table :name :a))",
          "the :name must be a string without null bytes"},
-        {"(evaluate-isolated \"1\" (table :name (string (buffer 97 0))))",
+        {"(isolation/evaluate \"1\" (table :name (string (buffer 97 0))))",
          "the :name must be a string without null bytes"},
-        {"(evaluate-isolated \"1\" (table :values [1]))", "the :values must be a table"},
-        {"(evaluate-isolated \"1\" (table :values (table \"a\" 1)))",
+        {"(isolation/evaluate \"1\" (table :values [1]))", "the :values must be a table"},
+        {"(isolation/evaluate \"1\" (table :values (table \"a\" 1)))",
          "the keys of the :values must be keywords"},
-        {"(evaluate-isolated \"1\" (table :values (table :if 1)))",
+        {"(isolation/evaluate \"1\" (table :values (table :if 1)))",
          "cannot define a value with the name: if"},
-        {"(evaluate-isolated \"1\" (table :plugins :text))",
+        {"(isolation/evaluate \"1\" (table :plugins :text))",
          "the :plugins must be a vector of keywords"},
-        {"(evaluate-isolated \"1\" (table :plugins [\"text\"]))", "the :plugins must be keywords"},
+        {"(isolation/evaluate \"1\" (table :plugins [\"text\"]))", "the :plugins must be keywords"},
     };
     istle_context *context = create();
     for (size_t i = 0; i < sizeof calls / sizeof calls[0]; i++) {
         char expected[256];
-        snprintf(expected, sizeof expected, "t:1:1: evaluate-isolated: %s", calls[i][1]);
+        snprintf(expected, sizeof expected, "t:1:1: isolation/evaluate: %s", calls[i][1]);
         CHECK(gives(context, calls[i][0], expected));
     }
     istle_context_destroy(context);
@@ -321,13 +323,13 @@ static void test_fibers(void) {
                 "(define turns (cell 0))"
                 "(define other (start (function () (do (pause) (set-cell turns 1)))))"
                 "(pause)"
-                "(define during (evaluate-isolated \"(pause) (wait (start + 1 2))\"))"
+                "(define during (isolation/evaluate \"(pause) (wait (start + 1 2))\"))"
                 "(define seen (cell-value turns))"
                 "(wait other)"
                 "[during seen (cell-value turns)]",
                 "[3 0 1]"));
     CHECK(gives(context,
-                "(define both (map (function (n) (start evaluate-isolated (text-of n))) [1 2]))"
+                "(define both (map (function (n) (start isolation/evaluate (text/of n))) [1 2]))"
                 "(map wait both)",
                 "[1 2]"));
     istle_context_destroy(context);

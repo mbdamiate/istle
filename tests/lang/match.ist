@@ -1,4 +1,7 @@
 ; A match gives the result of the first pattern that the value fits.
+
+(use standard-streams print)
+
 (define describe
   (function (value)
     (match value

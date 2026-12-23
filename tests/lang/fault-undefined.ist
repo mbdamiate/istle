@@ -1,3 +1,5 @@
+(use standard-streams print)
+
 (print "before")
 (define show (function (x)
                (print x missing)))

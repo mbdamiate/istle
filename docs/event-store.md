@@ -9,12 +9,14 @@ A block of code followed at once by its output is an example that runs in `make 
 Copy `projects/event-store/` into the project, where only `event-store.ist` is needed and the other files are its tests, and bring in the names that the program needs:
 
 ```lisp
+(use json)
+(use standard-streams print)
 (use "event-store/event-store" open-store close-store append-events read-history)
 
 (define store (try (open-store "accounts")))
 
 (define event
-  (function (type data) (table :type type :data (buffer (json-of data)))))
+  (function (type data) (table :type type :data (buffer (json/of data)))))
 
 (print (try (append-events store "ada" 0
               [(event "opened" (table :limit 100))
@@ -49,6 +51,8 @@ Copy `projects/event-store/` into the project, where only `event-store.ist` is n
 
 The only option is `:segment-size`: from how many bytes on a file of the log gives way to the next, 16777216 by default.
 
+The module also exports `disk`, a cell with a table of the functions that change files: `:open`, `:write-at`, `:persist`, `:persist-directory`, `:rename` and `:delete`. A test can put others there, to make the disk wait or fail; a program has no use for it.
+
 An event to append is a table with a `:type`, a string, and its `:data`, a buffer that the store does not look into: JSON, binary data or anything else. An event that was read also has:
 
 | Key | Value |
@@ -56,7 +60,7 @@ An event to append is a table with a `:type`, a string, and its `:data`, a buffe
 | `:history` | The name of its history, a string |
 | `:version` | Its place in the history, from 1 on |
 | `:position` | Its place in the whole store, from 1 on |
-| `:time` | When it was appended, as `current-time` gives it. It can go back when the clock of the system is adjusted, so order events by their position |
+| `:time` | When it was appended, as `clock/current-time` gives it. It can go back when the clock of the system is adjusted, so order events by their position |
 
 - `after` is the last version or position already read, so 0 reads from the start.
 - A history needs no creation. One without events has the version 0, and gives `[]` when read.
@@ -82,10 +86,12 @@ The errors have these kinds, besides those of files:
 The state of an entity comes from its events, with `reduce`. A program reads the history, decides what happens next, and appends it with the version it read. If another fiber appended first, the version is another one, nothing is written, and the program decides again:
 
 ```lisp
+(use standard-streams print)
+(use text)
 (use "event-store/event-store" open-store close-store append-events read-history)
 
 (define store (try (open-store "accounts")))
-(define amount-of (function (event) (number (string (get event :data)))))
+(define amount-of (function (event) (text/number (string (get event :data)))))
 
 (define balance
   (function (events)
@@ -105,7 +111,7 @@ The state of an entity comes from its events, with `reduce`. A program reads the
         (if (< left 0)
           (error :no-funds "the balance is too low")
           (match (append-events store name (length events)
-                   [(table :type "withdrawn" :data (buffer (text-of amount)))])
+                   [(table :type "withdrawn" :data (buffer (text/of amount)))])
             (error :wrong-version) (again)
             outcome (do (try outcome) left)))))))
 
@@ -135,6 +141,8 @@ The state of an entity comes from its events, with `reduce`. A program reads the
 `follow-events` keeps something up to date, such as a table in memory or another program. Run it in a fiber of its own:
 
 ```lisp
+(use clock)
+(use standard-streams print)
 (use "event-store/event-store" open-store close-store append-events follow-events)
 
 (define store (try (open-store "visits")))
@@ -152,7 +160,7 @@ The state of an entity comes from its events, with `reduce`. A program reads the
 (try (append-events store "about" :any [visit]))
 (try (append-events store "home" :any [visit]))
 
-(sleep 20)
+(clock/sleep 20)
 (print (get (cell-value counts) "home") (get (cell-value counts) "about"))
 (cancel follower)
 (try (close-store store))
@@ -169,21 +177,24 @@ The state of an entity comes from its events, with `reduce`. A program reads the
 
 ## Totals in batches
 
-To add up a store that is too large for memory, read some events at a time and give the results so far to `reduce-by`, of the `sequences` plugin. It keeps a result for each key, here the number of deposits and their total:
+To add up a store that is too large for memory, read some events at a time and give the results so far to `sequences/reduce-by`, of the `sequences` plugin. It keeps a result for each key, here the number of deposits and their total:
 
 ```lisp
+(use sequences)
+(use standard-streams print)
+(use text)
 (use "event-store/event-store" open-store close-store append-events read-events)
 
 (define store (try (open-store "accounts")))
 (define deposit
-  (function (amount) (table :type "deposited" :data (buffer (text-of amount)))))
+  (function (amount) (table :type "deposited" :data (buffer (text/of amount)))))
 (try (append-events store "ada" 0 [(deposit 10) (deposit 20)]))
 (try (append-events store "grace" 0 [(deposit 5)]))
 (try (append-events store "ada" 2 [(deposit 30)]))
 
 (define add-deposit
   (function ([count total] event)
-    [(+ count 1) (+ total (number (string (get event :data))))]))
+    [(+ count 1) (+ total (text/number (string (get event :data))))]))
 (define history (function (event) (get event :history)))
 
 (define totals
@@ -192,7 +203,7 @@ To add up a store that is too large for memory, read some events at a time and g
       (if (empty? events)
         totals
         (again (+ after (length events))
-               (reduce-by history add-deposit [0 0] events totals))))))
+               (sequences/reduce-by history add-deposit [0 0] events totals))))))
 
 (print (get totals "ada") (get totals "grace"))
 (try (close-store store))
@@ -209,11 +220,14 @@ A real program reads more events at a time, such as 1000. Keeping `after` with t
 A store grows until the program deletes its oldest events. Before that, the program keeps what they say: here, an event with the balance takes the place of all the ones before it:
 
 ```lisp
+(use sequences)
+(use standard-streams print)
+(use text)
 (use "event-store/event-store"
   open-store close-store append-events read-history delete-events)
 
 (define store (try (open-store "accounts" (table :segment-size 200))))
-(define event (function (type amount) (table :type type :data (buffer (text-of amount)))))
+(define event (function (type amount) (table :type type :data (buffer (text/of amount)))))
 
 (define events-left
   (function (name)
@@ -225,7 +239,7 @@ A store grows until the program deletes its oldest events. Before that, the prog
   (function (events)
     (reduce
       (function (total (table :type type :data data))
-        (let (amount (number (string data)))
+        (let (amount (text/number (string data)))
           (if (= type "balance") amount (+ total amount))))
       0
       events)))
@@ -233,7 +247,7 @@ A store grows until the program deletes its oldest events. Before that, the prog
 (each
   (function (version)
     (let (next (try (append-events store "ada" version [(event "deposited" 10)]))) nil))
-  (range 0 6))
+  (sequences/range 0 6))
 
 (let (events (try (events-left "ada"))
       last-event (get events (- (length events) 1))
@@ -279,6 +293,7 @@ If the end of the last segment was cut short or damaged, as a loss of power leav
 Damage anywhere before that is `:damaged-log`, and the log stays as it is, for a person to look at. In the last segment, opening the store finds it. In the others, reading the damaged event does, and so does `verify-store`, which reads the whole log while other fibers run:
 
 ```lisp
+(use standard-streams print)
 (use "event-store/event-store" open-store close-store append-events verify-store)
 
 (define store (try (open-store "audit" (table :segment-size 1000))))

@@ -217,10 +217,10 @@ static void test_faults(void) {
                "main.ist:1:1: the module reader faulted without a message"));
     CHECK(runs(files, "main.ist", "(use \"fault\")",
                "fault.ist:1:14: first: expected a list or a vector, got an integer"));
-    CHECK(runs(files, "main.ist", "(use x)",
-               "main.ist:1:1: use: expected the path of a module, as a string"));
+    CHECK(runs(files, "main.ist", "(use x)", "main.ist:1:1: use: there is no plugin x"));
     CHECK(runs(files, "main.ist", "(use)",
-               "main.ist:1:1: use: expected the path of a module, as a string"));
+               "main.ist:1:1: use: expected the name of a plugin, or the path of a module as a "
+               "string"));
     CHECK(runs(files, "main.ist", "(use \"\")",
                "main.ist:1:1: use: the path of a module cannot be empty or have a null byte"));
     CHECK(runs(files, "main.ist", "(use \"a\" 1)",

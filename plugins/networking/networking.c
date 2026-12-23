@@ -182,10 +182,10 @@ static istle_status remote_address(istle_context *context, size_t count,
                                    const istle_value *arguments, istle_value *result) {
     void *data;
     if (count != 1) {
-        return istle_fault(context, "remote-address: expected a connection");
+        return istle_fault(context, "networking/remote-address: expected a connection");
     }
     if (istle_get_resource(context, arguments[0], &connection_type, &data) != ISTLE_OK) {
-        return networking_fault_in(context, "remote-address");
+        return networking_fault_in(context, "networking/remote-address");
     }
     const struct endpoint *remote = &((const struct connection *)data)->remote;
     if (remote->kind != ENDPOINT_PATH) {
@@ -210,10 +210,10 @@ static istle_status close_writing(istle_context *context, size_t count,
                                   const istle_value *arguments, istle_value *result) {
     void *data;
     if (count != 1) {
-        return istle_fault(context, "close-writing: expected a connection");
+        return istle_fault(context, "networking/close-writing: expected a connection");
     }
     if (istle_get_resource(context, arguments[0], &connection_type, &data) != ISTLE_OK) {
-        return networking_fault_in(context, "close-writing");
+        return networking_fault_in(context, "networking/close-writing");
     }
     struct connection *connection = data;
     if (connection->descriptor < 0) {
@@ -307,10 +307,10 @@ static istle_status accept_connection(istle_context *context, size_t count,
                                       const istle_value *arguments, istle_value *result) {
     void *data;
     if (count != 1) {
-        return istle_fault(context, "accept: expected a listener");
+        return istle_fault(context, "networking/accept: expected a listener");
     }
     if (istle_get_resource(context, arguments[0], &listener_type, &data) != ISTLE_OK) {
-        return networking_fault_in(context, "accept");
+        return networking_fault_in(context, "networking/accept");
     }
     const struct listener *listener = data;
     while (listener->descriptor >= 0) {
@@ -346,16 +346,17 @@ static istle_status listening_port(istle_context *context, size_t count,
                                    const istle_value *arguments, istle_value *result) {
     void *data;
     if (count != 1) {
-        return istle_fault(context, "listening-port: expected a listener");
+        return istle_fault(context, "networking/listening-port: expected a listener");
     }
     int port = datagram_port(context, arguments[0]);
     if (port < 0) {
         if (istle_get_resource(context, arguments[0], &listener_type, &data) != ISTLE_OK) {
-            return networking_fault_in(context, "listening-port");
+            return networking_fault_in(context, "networking/listening-port");
         }
         const struct listener *listener = data;
         if (listener->local.kind == ENDPOINT_PATH) {
-            return istle_fault(context, "listening-port: a listener at a path has no port");
+            return istle_fault(context,
+                               "networking/listening-port: a listener at a path has no port");
         }
         port = listener->local.port;
     }
@@ -644,7 +645,7 @@ static istle_status begin(istle_context *context, const struct purpose *purpose,
 
 static istle_status connect_to(istle_context *context, size_t count, const istle_value *arguments,
                                istle_value *result) {
-    static const struct purpose purpose = {.function = "connect",
+    static const struct purpose purpose = {.function = "networking/connect",
                                            .action = "connect to",
                                            .failure = "connect-failed",
                                            .lowest_port = 1,
@@ -657,7 +658,7 @@ static istle_status connect_to(istle_context *context, size_t count, const istle
 
 static istle_status listen_on(istle_context *context, size_t count, const istle_value *arguments,
                               istle_value *result) {
-    static const struct purpose purpose = {.function = "listen",
+    static const struct purpose purpose = {.function = "networking/listen",
                                            .action = "listen on",
                                            .failure = "listen-failed",
                                            .limited = true,
@@ -668,7 +669,7 @@ static istle_status listen_on(istle_context *context, size_t count, const istle_
 
 static istle_status open_datagram_socket(istle_context *context, size_t count,
                                          const istle_value *arguments, istle_value *result) {
-    static const struct purpose purpose = {.function = "open-datagram-socket",
+    static const struct purpose purpose = {.function = "networking/open-datagram-socket",
                                            .action = "open a datagram socket on",
                                            .failure = "open-failed",
                                            .begin = datagram_open,
@@ -678,7 +679,7 @@ static istle_status open_datagram_socket(istle_context *context, size_t count,
 
 static istle_status connect_datagram_socket(istle_context *context, size_t count,
                                             const istle_value *arguments, istle_value *result) {
-    static const struct purpose purpose = {.function = "connect-datagram-socket",
+    static const struct purpose purpose = {.function = "networking/connect-datagram-socket",
                                            .action = "connect a datagram socket to",
                                            .failure = "connect-failed",
                                            .lowest_port = 1,
@@ -689,13 +690,13 @@ static istle_status connect_datagram_socket(istle_context *context, size_t count
 
 static istle_status host_addresses(istle_context *context, size_t count,
                                    const istle_value *arguments, istle_value *result) {
-    static const struct purpose purpose = {.function = "host-addresses",
+    static const struct purpose purpose = {.function = "networking/host-addresses",
                                            .action = "find the addresses of",
                                            .failure = "lookup-failed"};
     const char *host;
     size_t length;
     if (count != 1) {
-        return istle_fault(context, "host-addresses: expected a host");
+        return istle_fault(context, "networking/host-addresses: expected a host");
     }
     if (istle_get_string(context, arguments[0], &host, &length) != ISTLE_OK) {
         return networking_fault_in(context, purpose.function);
@@ -774,7 +775,7 @@ static istle_status try_path(istle_context *context, size_t count, const istle_v
 
 static istle_status connect_unix(istle_context *context, size_t count, const istle_value *arguments,
                                  istle_value *result) {
-    static const char function[] = "connect-unix";
+    static const char function[] = "networking/connect-unix";
     const char *path;
     size_t length;
     int64_t timeout = 0;
@@ -793,10 +794,10 @@ static istle_status connect_unix(istle_context *context, size_t count, const ist
     return try_path(context, 3, next, result);
 }
 
-/* Reads one option of listen-unix. */
+/* Reads one option of networking/listen-unix. */
 static istle_status read_option(istle_context *context, istle_value key, istle_value value,
                                 int64_t *timeout, mode_t *permissions) {
-    static const char function[] = "listen-unix";
+    static const char function[] = "networking/listen-unix";
     const char *name = "";
     const char *access = "";
     if (istle_type_of(key) == ISTLE_KEYWORD && istle_get_keyword(context, key, &name) != ISTLE_OK) {
@@ -832,7 +833,7 @@ static istle_status read_option(istle_context *context, istle_value key, istle_v
 
 static istle_status listen_unix(istle_context *context, size_t count, const istle_value *arguments,
                                 istle_value *result) {
-    static const char function[] = "listen-unix";
+    static const char function[] = "networking/listen-unix";
     static const char action[] = "listen on";
     const char *bytes;
     size_t length;
@@ -888,46 +889,58 @@ istle_status istle_networking_init(istle_context *context) {
         const char *documentation;
     } functions[] = {
         {"connect", connect_to,
-         "`(connect host port limit)`: connects to a server, and gives the connection, a stream. "
+         "`(networking/connect host port limit)`: connects to a server, and gives the connection, "
+         "a stream. "
          "The limit, in milliseconds, is optional."},
         {"listen", listen_on,
-         "`(listen host port limit)`: starts to receive connections at an address of this machine, "
+         "`(networking/listen host port limit)`: starts to receive connections at an address of "
+         "this machine, "
          "and gives a listener. The limit is optional."},
         {"accept", accept_connection,
-         "`(accept listener)`: pauses until the next connection, and gives it, or `nil` once the "
+         "`(networking/accept listener)`: pauses until the next connection, and gives it, or `nil` "
+         "once the "
          "listener is closed."},
         {"listening-port", listening_port,
-         "`(listening-port listener)`: the port where a listener receives connections, or a "
+         "`(networking/listening-port listener)`: the port where a listener receives connections, "
+         "or a "
          "datagram socket its datagrams."},
         {"remote-address", remote_address,
-         "`(remote-address connection)`: a table with the `:address` and the `:port` of the other "
+         "`(networking/remote-address connection)`: a table with the `:address` and the `:port` of "
+         "the other "
          "side, or with its `:path`, if it has one, over a Unix socket."},
         {"close-writing", close_writing,
-         "`(close-writing connection)`: ends the writing side of a connection, and gives `nil`. "
+         "`(networking/close-writing connection)`: ends the writing side of a connection, and "
+         "gives `nil`. "
          "Reading goes on."},
         {"connect-unix", connect_unix,
-         "`(connect-unix path limit)`: connects to a server of this machine over a Unix socket, "
+         "`(networking/connect-unix path limit)`: connects to a server of this machine over a Unix "
+         "socket, "
          "and gives the connection, a stream. The limit, in milliseconds, is optional."},
         {"listen-unix", listen_unix,
-         "`(listen-unix path options)`: starts to receive connections at a path, and gives a "
+         "`(networking/listen-unix path options)`: starts to receive connections at a path, and "
+         "gives a "
          "listener, which deletes the file when it closes. The options are optional: `:limit`, and "
          "`:access`, which is `:owner`, `:group` or `:everyone`."},
         {"open-datagram-socket", open_datagram_socket,
-         "`(open-datagram-socket host port)`: a socket that receives datagrams at an address of "
+         "`(networking/open-datagram-socket host port)`: a socket that receives datagrams at an "
+         "address of "
          "this machine, over UDP, and sends them to any other. The port 0 takes one that is free."},
         {"connect-datagram-socket", connect_datagram_socket,
-         "`(connect-datagram-socket host port)`: a socket that sends datagrams to one address, "
+         "`(networking/connect-datagram-socket host port)`: a socket that sends datagrams to one "
+         "address, "
          "over UDP, and receives only those that come from it."},
         {"send-datagram", datagram_send,
-         "`(send-datagram socket bytes host port)`: sends a buffer as one datagram, and gives "
+         "`(networking/send-datagram socket bytes host port)`: sends a buffer as one datagram, and "
+         "gives "
          "`nil`. The host is an address as numbers. A connected socket takes no host and no "
          "port."},
         {"receive-datagram", datagram_receive,
-         "`(receive-datagram socket limit)`: pauses until the next datagram, and gives a table "
+         "`(networking/receive-datagram socket limit)`: pauses until the next datagram, and gives "
+         "a table "
          "with its `:bytes` and the `:address` and `:port` of the sender, or `nil` once the socket "
          "is closed. The limit, in milliseconds, is optional."},
         {"host-addresses", host_addresses,
-         "`(host-addresses host)`: a vector with the addresses of a host, as numbers."},
+         "`(networking/host-addresses host)`: a vector with the addresses of a host, as numbers."},
     };
     if (istle_plugin_declare(context, "networking", ISTLE_ABI_VERSION) != ISTLE_OK) {
         return ISTLE_FAULT;

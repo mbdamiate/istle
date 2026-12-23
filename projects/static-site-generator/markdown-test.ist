@@ -1,4 +1,7 @@
 ; The reader of Markdown and what it writes as HTML (ADR-069).
+(use randomness)
+(use sequences)
+(use text)
 (use "markdown" read-markdown html-of plain-text change-inlines all-inlines safe-address?)
 
 (define html (function (text) (html-of (read-markdown text) (table))))
@@ -7,7 +10,7 @@
 (define inline-html
   (function (text)
     (let (written (html text))
-      (slice written 3 (- (length written) 5)))))
+      (text/slice written 3 (- (length written) 5)))))
 
 (define same-html?
   (function (cases)
@@ -22,7 +25,7 @@
           cases)))
 
 (define repeated
-  (function (text count) (join (map (function (unused-index) text) (range 0 count)) "")))
+  (function (text count) (text/join (map (function (unused-index) text) (sequences/range 0 count)) "")))
 
 ; --- Blocks ---
 
@@ -53,7 +56,7 @@
   (assert (= (ids "# Olá, mundo") ["olá-mundo"]))
   (assert (= (ids "# a\n# a\n# a-1\n# a") ["a" "a-1" "a-1-1" "a-2"]))
   (assert (= (ids "# !\n# ?") ["section" "section-1"]))
-  (assert (= (get-in (read-markdown "> # a") [0 1 0 2]) nil)))
+  (assert (= (sequences/get-in (read-markdown "> # a") [0 1 0 2]) nil)))
 
 (test "joins the lines of a paragraph"
   (same-html? [["one\n  two\n\nthree" "<p>one\ntwo</p>\n<p>three</p>\n"]
@@ -82,7 +85,7 @@
                ["``` a`b" "<p>``` a`b</p>\n"]]))
 
 (test "lets a function write the code"
-  (let (options (table :code (function (language text) (if (= language "x") (upper-case text) nil))))
+  (let (options (table :code (function (language text) (if (= language "x") (text/upper-case text) nil))))
     (assert (= (html-of (read-markdown "```x\na\n```\n```y\na<\n```") options)
                "<pre><code class=\"language-x\">A\n</code></pre>\n<pre><code class=\"language-y\">a&lt;\n</code></pre>\n"))))
 
@@ -226,19 +229,19 @@
         marks))
 
 (test "reads any mix of marks without a fault"
-  (let (generator (random-generator 65))
+  (let (generator (randomness/generator 65))
     (each (function (unused-round)
-            (html (join (map (function (unused-index) (get marks (random-integer 0 (length marks) generator)))
-                             (range 0 60))
-                        "")))
-          (range 0 300))))
+            (html (text/join (map (function (unused-index) (get marks (randomness/integer 0 (length marks) generator)))
+                                  (sequences/range 0 60))
+                             "")))
+          (sequences/range 0 300))))
 
 (test "stops at 32 levels, and the rest is text"
   (assert (= (html (string (repeated ">" 34) "a"))
              (string (repeated "<blockquote>\n" 32) "<p>&gt;&gt;a</p>\n" (repeated "</blockquote>\n" 32))))
   (assert (= (html (string (repeated "- " 33) "a"))
              (string (repeated "<ul>\n<li>" 32) "- a" (repeated "</li>\n</ul>" 32) "\n")))
-  (assert (= (length (split (html (string (repeated "*a _b " 20) (repeated "c_ d* " 20))) "<em>")) 33)))
+  (assert (= (length (text/split (html (string (repeated "*a _b " 20) (repeated "c_ d* " 20))) "<em>")) 33)))
 
 ; --- Going through a document ---
 
@@ -249,5 +252,5 @@
 (test "changes inlines everywhere but inside links"
   (let (blocks (read-markdown "# *a*\n\n- **b *a***\n\n> *a* [*a*](x)\n\n| *a* |\n|-|\n| *a* |\n")
         change (function (inline) (match inline [:emphasis ["a"]] [:link "y" [inline]] other other)))
-    (assert (= (length (split (html-of (change-inlines change blocks) (table)) "<a href=\"y\"><em>a</em></a>")) 6))
+    (assert (= (length (text/split (html-of (change-inlines change blocks) (table)) "<a href=\"y\"><em>a</em></a>")) 6))
     (assert (= (length (filter (function (inline) (= inline [:emphasis ["a"]])) (all-inlines blocks))) 6))))

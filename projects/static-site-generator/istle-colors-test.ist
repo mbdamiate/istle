@@ -1,16 +1,18 @@
 ; The colors of code in Istle (ADR-069).
+(use text)
+(use text-patterns)
 (use "istle-colors" color-istle)
 
 ; The classes and the texts that have a color, in order.
 (define colors
   (function (code)
     (map (function ((table :parts (table :class class :text text))) [class text])
-         (find-all-text (color-istle code)
-                        ["<span class=\"" [:name :class [:one-or-more :letter]] "\">"
-                         [:name :text [:zero-or-more [:none-of "<"]]] "</span>"]))))
+         (text-patterns/find-all (color-istle code)
+                                 ["<span class=\"" [:name :class [:one-or-more :letter]] "\">"
+                                  [:name :text [:zero-or-more [:none-of "<"]]] "</span>"]))))
 
 (define without-colors
-  (function (html) (replace (replace-text html ["<span class=\"" [:one-or-more :letter] "\">"] "") "</span>" "")))
+  (function (html) (text/replace (text-patterns/replace html ["<span class=\"" [:one-or-more :letter] "\">"] "") "</span>" "")))
 
 (test "colors each kind of name and value"
   (assert (= (colors "(define area ; both\n  (function (x) (* x 2 -1.5 1e3 :key nil \"a (b\")))")
@@ -25,7 +27,7 @@
 (test "keeps every character, escaped"
   (each (function (code)
           (assert (= (without-colors (color-istle code))
-                     (replace (replace (replace (replace code "&" "&amp;") "<" "&lt;") ">" "&gt;") "\"" "&quot;"))
+                     (text/replace (text/replace (text/replace (text/replace code "&" "&amp;") "<" "&lt;") ">" "&gt;") "\"" "&quot;"))
                   code))
         ["" "(< a b)" "\"never closed <b>" "\"a\\\"b\" & c" "(define" "(define  \n é <x>)" ";" "\\" "(((" ")#$'`{|}"
          "\"ends in \\" ": :" "(define \"a\")"]))

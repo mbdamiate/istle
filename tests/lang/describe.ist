@@ -1,4 +1,6 @@
 ; describe (ADR-051): how a name is called and its documentation.
+(use repl)
+(use standard-streams print)
 (use "modules/described" describe-own)
 
 (define area
@@ -12,29 +14,29 @@
 (define sides "How many sides a rectangle has." 4)
 (define later "Gives the form." (macro (form) form))
 
-(print (describe area))
-(describe greet)
-(describe first-of)
-(describe together)
-(describe sides)
-(describe later)
+(print (repl/describe area))
+(repl/describe greet)
+(repl/describe first-of)
+(repl/describe together)
+(repl/describe sides)
+(repl/describe later)
 
 ; Special forms, functions in C, and what the plugins define in Istle.
-(describe if)
-(describe first)
-(describe map)
-(describe when)
-(describe describe)
-(describe standard-output)
+(repl/describe if)
+(repl/describe first)
+(repl/describe map)
+(repl/describe when)
+(repl/describe repl/describe)
+(repl/describe standard-streams/output)
 
 (describe-own)
 
 ; The same, as text.
-(print (= (name-description (quote sides) (documentation sides))
+(print (= (repl/name-description (quote sides) (documentation sides))
           "sides\nHow many sides a rectangle has."))
-(print (name-description (quote anything) nil))
+(print (repl/name-description (quote anything) nil))
 
 (print (map (function (finding) (get finding :message))
-            (check-source "any.ist" "(describe missing)\n(describe if)\n(let (x 1) (describe x))")))
+            (check-source "any.ist" "(use repl describe)\n(describe missing)\n(describe if)\n(let (x 1) (describe x))")))
 
-(describe missing)
+(repl/describe missing)

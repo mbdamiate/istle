@@ -10,7 +10,7 @@ Scope rule: keep it as small as possible and ship something runnable early. The 
 |----------|-------|
 | `STATUS.md` | Work in progress: current phase, next step, blockers. **Read it first in every session.** |
 | `docs/roadmap.md` (*Istle Roadmap*) | Phases, dependencies, done criteria, milestones, and phase status (**Done (date)**). |
-| `docs/adrs.md` (*Istle ADRs*) | Architecture decisions (ADR-001 to ADR-072) and open questions. |
+| `docs/adrs.md` (*Istle ADRs*) | Architecture decisions (ADR-001 to ADR-073) and open questions. |
 | `docs/tech-stack.md` (*Istle Tech Stack*) | Compilers, build tool, sanitizers, test and fuzz tools, with versions. |
 | `docs/reference.md` (*Istle Reference*) | The rules of names (ADR-002), then every special form and built-in function. Its examples run in `make test`. |
 | `docs/tutorial.md` (*Istle Tutorial*) | Teaches the core of the language and how to think in functions, chapter by chapter. Its examples run in `make test`. |
@@ -70,6 +70,7 @@ The build tool and flags are recorded in *Istle Tech Stack*; change them there f
 
 - **Minimal core (ADR-001).** The core holds the reader, the evaluator, value types, collections, memory management, fibers and the plugin interface. It performs no I/O: no `stdio.h` output, `fopen`, sockets, clocks or randomness in `core/`. Those come from plugins.
 - **Descriptive names (ADR-002).** No names that say nothing at the language level: `first`, `rest`, `prepend`, `function`, never `car`, `cdr`, `cons`, `lambda`, `gensym`. Traditional names that say what they do, such as `quote` and `unquote`, are fine. No abbreviations in the names that the language and its plugins define, except established acronyms (`json`); parameters in Istle code are free. New built-ins are added to *Istle Reference*.
+- **Names of plugins (ADR-073).** They start with the name of the plugin, `text/slice`, and do not repeat it: `json/parse`. Each file declares its plugins with `(use text)`. Istle code brings in only `print`, with `(use standard-streams print)`, and writes the others whole. Only the core, the prelude and what the embedder defines have no prefix.
 - **Words over punctuation.** Avoid symbolic notation in Istle code, including in macros and templates: `(quote x)`, never `'x`. Never introduce one on your own: when a phase needs new syntax, grill the user about it first.
 - **Data structures (ADR-003).** Linked lists represent code; vectors, tables, UTF-8 strings, buffers, symbols, keywords, 64-bit integers, floats, booleans and nil are the everyday types. Sequence functions accept lists and vectors alike.
 - **Immutable by default (ADR-004).** No built-in mutates a value. "Updates" return new values.

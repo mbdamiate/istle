@@ -5,6 +5,8 @@ Every special form and every built-in function of Istle, with the rules of their
 A block of code followed at once by its output is an example that runs in `make test`, alone, as a program of its own:
 
 ```lisp
+(use standard-streams print)
+
 (print (+ 1 2))
 ```
 
@@ -12,7 +14,7 @@ A block of code followed at once by its output is an example that runs in `make 
 3
 ```
 
-Other blocks of code show a part of a program and do not run. Those with tests run with `istle test`.
+Other blocks of code show a part of a program and do not run, so they leave out the `use` of the plugins whose names they write. Those with tests run with `istle test`.
 
 ## Names
 
@@ -24,6 +26,7 @@ ADR-002 in *Istle ADRs* explains these rules.
 - A function that answers true or false ends in `?`: `empty?`.
 - Arithmetic and comparison use their usual symbols.
 - The names that the language defines have no abbreviations, except established acronyms such as `json`. Parameters and the names of a program are free.
+- The names of a plugin start with its name and a slash: `text/slice`. A file declares each plugin that it uses, as *Names of plugins* below shows. Only the names of the core and of the prelude, and those that the `istle` executable defines, have no prefix.
 - Everything else prefers words to punctuation, in syntax and in macros too. Any new punctuation is decided with the user first.
 
 ## Reading and truth
@@ -36,7 +39,7 @@ ADR-002 in *Istle ADRs* explains these rules.
 - `:name` is a keyword. It evaluates to itself, and its name follows the rules for names.
 - A float has a fraction, an exponent or both, with digits on both sides of the point: `1.5`, `-0.5`, `1e3`, `1.5e-3`. It is written with the fewest digits that read back as the same float, and never as an integer: `2.0`.
 - Strings are between double quotes, may span lines and accept the escapes `\n`, `\t`, `\r`, `\"` and `\\`.
-- Names use letters, digits, any character outside ASCII and `+ - * / = < > ! ? _ % &`. They do not start like a number.
+- Names use letters, digits, any character outside ASCII and `+ - * / = < > ! ? _ % &`. The slash separates the name of a plugin from the rest, as in `text/slice`, so avoid it in names of your own. They do not start like a number.
 - All other characters are reserved for later phases and are faults until then.
 
 ## Special forms
@@ -57,6 +60,7 @@ ADR-002 in *Istle ADRs* explains these rules.
 | `template` | `(template form)` | Gives a copy of the form with its gaps filled |
 | `unquote` | `(unquote expression)` | A gap of a template, for the value of the expression |
 | `unquote-splicing` | `(unquote-splicing expression)` | A gap of a template, for each element of a list or a vector |
+| `use` | `(use plugin name...)` | Declares that the file uses a plugin, and brings in the names listed without their prefix; only at the top level |
 | `use` | `(use "path" name...)` | Loads a module and brings in the names listed; only at the top level |
 | `export` | `(export name...)` | Offers names of a module to those that use it; only at the top level of a module |
 | `documentation` | `(documentation name)` | Gives the documentation of a global name or a special form, or `nil` if it has none |
@@ -68,6 +72,8 @@ Parameters and bindings are lists, because code is represented as lists (ADR-003
 - `again` is only allowed in tail position of its loop: the last expression of its body, or of a `do`, a `let` or a branch of `if` there. It cannot be inside a `function` within the loop, and it takes one value for each name. A loop checks this when it starts, even in branches that never run.
 
 ```lisp
+(use standard-streams print)
+
 (define sum-to
   (function (n)
     (loop (i 1 total 0)
@@ -84,13 +90,16 @@ Parameters and bindings are lists, because code is represented as lists (ADR-003
 
 - A function takes exactly as many arguments as it has parameters, unless the last one is `(rest name)`. That name receives a list with the remaining arguments, which may be empty: `(function (a (rest others)) others)`.
 - A body with no expressions gives `nil`.
-- The names of special forms cannot be given to anything else. The names of core functions can.
+- The names of special forms cannot be given to anything else. The names of core functions can, and so can those of the prelude: a definition holds for the code that comes after it in the program or in the module, while the core, the plugins and the other files keep the original. Inside such a definition the name already means the new one, so to call the original, give it another name first: `(define whole-map map)`.
 
 ### Documentation
 
 A `define` can say what the name is for, in a string between the name and the value. `documentation` gives it back, and editors show it (*Istle Language Server*):
 
 ```lisp
+(use sequences)
+(use standard-streams print)
+
 (define area
   "The area of a rectangle.
 
@@ -98,7 +107,7 @@ A `define` can say what the name is for, in a string between the name and the va
   (function (width height) (* width height)))
 
 (print (documentation area))
-(print (documentation reverse))
+(print (documentation sequences/reverse))
 ```
 
 ```output
@@ -115,7 +124,7 @@ The elements from the last to the first.
 - `use` brings the text along with the name.
 - Every special form and every name of the core, the plugins and the `istle` executable has a text.
 - `(documentation name)` of a name that is not defined is a fault, and so is that of a parameter or a local name, which cannot have a text.
-- The REPL writes the text as in source code. `(describe name)` shows its lines, after how the name is called.
+- The REPL writes the text as in source code. `repl/describe` shows its lines, after how the name is called.
 - ADR-050 in *Istle ADRs* explains the rest.
 
 ### Patterns
@@ -129,6 +138,8 @@ Where `let`, `loop`, `function` and `macro` take a name, they also take a patter
 | `(table :key x "other" y)` | A table, by its keys |
 
 ```lisp
+(use standard-streams print)
+
 (define area
   (function ((table :size [width height]))
     (* width height)))
@@ -172,6 +183,9 @@ Where `let`, `loop`, `function` and `macro` take a name, they also take a patter
 | `(where pattern condition)` | What the pattern inside fits, if the condition counts as true |
 
 ```lisp
+(use standard-streams print)
+(use text)
+
 (define area
   (function (shape)
     (match shape
@@ -180,7 +194,7 @@ Where `let`, `loop`, `function` and `macro` take a name, they also take a patter
       [:box width height] (* width height)
       (table :kind (or :point :line)) 0
       (error :missing) nil
-      other (error :unknown-shape (string "not a shape: " (text-of other))))))
+      other (error :unknown-shape (string "not a shape: " (text/of other))))))
 
 (print (map area [[:circle 2] [:box 3 3] [:box 3 4] (table :kind :point :at [1 2])]))
 (print (area (error :missing "no shape")) (area [:box 3]))
@@ -242,8 +256,7 @@ nil (error :unknown-shape "not a shape: [:box 3]")
 | `wait` | `(wait fiber limit)`: pauses until the fiber ends, and gives its value. The limit, in milliseconds, is optional: when it runs out first, `wait` gives an error of the kind `:timed-out` |
 | `cancel` | `(cancel fiber)`: ends the fiber, which leaves whatever it waits for, and gives `nil` |
 | `pause` | `(pause)`: lets the other fibers run, and gives `nil` |
-| `print` | Writes its arguments to `standard-output`, separated by spaces, and a line break; gives `nil` |
-| `print-to` | `(print-to stream value ...)`: does the same in another stream |
+| `print-to` | `(print-to stream value ...)`: writes the values to a stream, separated by spaces, and a line break; gives `nil` |
 
 - A sequence is a list or a vector. `rest`, `prepend` and `append` give a sequence of the same type they receive.
 - Any value can be a key, and keys are compared as `=` does: `1` and `1.0` are different keys. When `table` receives a key twice, the last value stays.
@@ -310,6 +323,8 @@ main.ist:3:23: +: expected a number, got a string
 A macro receives code and gives the code to run in its place. This is how the prelude defines `unless`:
 
 ```lisp
+(use standard-streams print)
+
 (define unless
   (macro (condition (rest body))
     (template
@@ -362,12 +377,42 @@ A program can be split into files. `geometry.ist` offers two names and keeps a t
 ```
 
 - The path is relative to the directory of the file that contains the `use`, without `.ist`: `(use "shapes/circle" radius)`. In the REPL it is relative to the current directory.
-- The names come in without a prefix. Bringing in a name that is already defined is a fault, and so is asking for one that the module does not export.
-- The names of a module are its own, unless they are globals of the core or of a plugin that it does not define. A module can define `map` without changing the one of other files.
+- Bringing in a name that is already defined is a fault, and so is asking for one that the module does not export.
+- The names of a module are its own, unless they are globals of the core or of the prelude that it does not define. A module can define `map` without changing the one of other files.
+- A module declares the plugins that it uses, whatever the file that uses the module declares.
 - A module runs once, the first time it is used. Modules that use each other in a cycle are a fault.
 - An exported macro can call the private functions of its module.
 - Names that a module brings in are private to it, and it cannot export them.
 - ADR-027 in *Istle ADRs* explains the rest.
+
+## Names of plugins
+
+What is not in the core comes from plugins. Each one has names of its own, which start with its name and a slash, and a file declares with `use` each plugin whose names it writes:
+
+```lisp
+(use json)
+(use standard-streams print)
+(use text)
+
+(print (json/of [1 2 3]))
+(print (text/upper-case "istle"))
+```
+
+```output
+[1,2,3]
+ISTLE
+```
+
+- After `(use text)`, the names of the plugin are written whole: `text/slice`. Names listed after it can also be written alone: `(use text slice trim)` brings in `slice` and `trim`. There is no form that brings in every name.
+- Writing `text/slice` without the `use` is a fault, `text/slice needs (use text) before it`, even in code that never runs. `istle check` shows it once for each plugin.
+- Each file declares its own plugins, and so does the code that `isolation/evaluate` receives. A `use` can come again, and starts nothing: the plugins are there from the start.
+- A name that is already defined cannot be brought in: `(use sequences range)` is a fault after `(define range 1)`. Two plugins can have the same name, such as `files/open` and `websockets/open`, since the prefix tells them apart.
+- No file can define a name with the prefix of a plugin.
+- Quoted code is data, so it can write any name.
+- `(use text)`, without quotes, is a plugin, and `(use "text")` a module: the file `text.ist`.
+- ADR-073 in *Istle ADRs* explains the rest.
+
+This is the usual way to write it: `(use standard-streams print)`, with `print` alone since nearly every program calls it, and the other plugins without names, so that each call tells where its function comes from.
 
 ## Prelude
 
@@ -390,6 +435,8 @@ The `prelude` plugin adds these names, which are written in Istle. ADR-018 in *I
 | `write-all` | `(write-all stream buffer)`: writes the whole buffer, and gives `nil` |
 
 ```lisp
+(use standard-streams print)
+
 (define total
   (function (prices)
     (reduce + 0 (filter (function (price) (> price 0)) prices))))
@@ -404,6 +451,8 @@ The `prelude` plugin adds these names, which are written in Istle. ADR-018 in *I
 An assertion says what must be true at that point of a program:
 
 ```lisp
+(use standard-streams print)
+
 (define share
   (function (total people)
     (assert (> people 0) "nobody to share with")
@@ -427,7 +476,7 @@ Without the message, a condition that is not met shows its code, and a compariso
 - The functions on sequences stop at the first error that the function they call gives, and give that error.
 - They accept only lists and vectors. For a table, use `keys` or `values`.
 - A fault caused by a wrong argument points to the call in the program.
-- Giving `reduce` another value changes `map`, `filter`, `each` and `read-all`, which use it.
+- A program that defines `reduce` does not change `map`, `filter`, `each` and `read-all`, which use the original.
 - `read-all` and `write-all` pause the fiber as `read` and `write` do, and stop at the first error, which they give. They do not close the stream.
 
 ## Sequences
@@ -436,23 +485,26 @@ The `sequences` plugin adds these functions, which are written in Istle and use 
 
 | Name | Meaning |
 | --- | --- |
-| `sort` | `(sort function sequence)`: the elements in order, where the function says whether the first of two comes before the second |
-| `sort-by` | `(sort-by key function sequence)`: the elements in the order of their keys, where the first function gives the key of an element, and the second says whether the first of two keys comes before the second |
-| `reverse` | `(reverse sequence)`: the elements from the last to the first |
-| `concatenate` | `(concatenate sequence ...)`: the elements of one or more sequences, one sequence after the other |
-| `take` | `(take count sequence)`: the first elements, as many as the count |
-| `drop` | `(drop count sequence)`: the elements left without the first ones, as many as the count |
-| `range` | `(range start end)`: a vector with the integers from the start up to the end, without the end |
-| `sum` | `(sum sequence)`: the sum of the numbers, 0 when there are none |
-| `minimum` `maximum` | `(minimum sequence)`: the smallest or the largest element, comparing numbers or strings as `<` does; `nil` when there are none |
-| `reduce-by` | `(reduce-by key function initial sequence results)`: a table with a result for each key, where the first function gives the key of an element. Each result is what `reduce` would give for the elements with that key |
-| `group-by` | `(group-by key sequence results)`: a table with a vector of the elements that have each key, in their order |
-| `count-by` | `(count-by key sequence results)`: a table with how many elements have each key |
+| `sequences/sort` | `(sequences/sort function sequence)`: the elements in order, where the function says whether the first of two comes before the second |
+| `sequences/sort-by` | `(sequences/sort-by key function sequence)`: the elements in the order of their keys, where the first function gives the key of an element, and the second says whether the first of two keys comes before the second |
+| `sequences/reverse` | `(sequences/reverse sequence)`: the elements from the last to the first |
+| `sequences/concatenate` | `(sequences/concatenate sequence ...)`: the elements of one or more sequences, one sequence after the other |
+| `sequences/take` | `(sequences/take count sequence)`: the first elements, as many as the count |
+| `sequences/drop` | `(sequences/drop count sequence)`: the elements left without the first ones, as many as the count |
+| `sequences/range` | `(sequences/range start end)`: a vector with the integers from the start up to the end, without the end |
+| `sequences/sum` | `(sequences/sum sequence)`: the sum of the numbers, 0 when there are none |
+| `sequences/minimum` `sequences/maximum` | `(sequences/minimum sequence)`: the smallest or the largest element, comparing numbers or strings as `<` does; `nil` when there are none |
+| `sequences/reduce-by` | `(sequences/reduce-by key function initial sequence results)`: a table with a result for each key, where the first function gives the key of an element. Each result is what `reduce` would give for the elements with that key |
+| `sequences/group-by` | `(sequences/group-by key sequence results)`: a table with a vector of the elements that have each key, in their order |
+| `sequences/count-by` | `(sequences/count-by key sequence results)`: a table with how many elements have each key |
 
 ```lisp
+(use sequences)
+(use standard-streams print)
+
 (define three-cheapest
   (function (prices)
-    (take 3 (sort < prices))))
+    (sequences/take 3 (sequences/sort < prices))))
 
 (print (three-cheapest [5 1 4 2 3]))
 ```
@@ -464,18 +516,21 @@ The `sequences` plugin adds these functions, which are written in Istle and use 
 The functions by key take the elements in one pass. Given the results so far, a table, at the end, they go on from them, so a program can take one batch at a time:
 
 ```lisp
+(use sequences)
+(use standard-streams print)
+
 (define city (function (sale) (get sale :city)))
 (define add (function (total sale) (+ total (get sale :amount))))
 
 (define monday [(table :city "Lima" :amount 10) (table :city "Oslo" :amount 5)])
 (define tuesday [(table :city "Lima" :amount 7)])
 
-(define totals (reduce-by city add 0 monday))
-(define totals (reduce-by city add 0 tuesday totals))
+(define totals (sequences/reduce-by city add 0 monday))
+(define totals (sequences/reduce-by city add 0 tuesday totals))
 
 (print (get totals "Lima") (get totals "Oslo"))
-(print (sum (values totals)) (maximum (values totals)))
-(print (get (count-by city tuesday (count-by city monday)) "Lima"))
+(print (sequences/sum (values totals)) (sequences/maximum (values totals)))
+(print (get (sequences/count-by city tuesday (sequences/count-by city monday)) "Lima"))
 ```
 
 ```output
@@ -484,15 +539,14 @@ The functions by key take the elements in one pass. Given the results so far, a 
 2
 ```
 
-- `sort`, `reverse`, `concatenate`, `take` and `drop` give a sequence of the same type they receive, and `range` always gives a vector. `concatenate` follows the type of the first.
-- `sort` keeps the order of elements when neither comes before the other, as long as the function says false for equal ones: use `<` and `>`, not `<=` and `>=`.
-- `sort` stops at the first error that the function gives, and gives that error.
-- `sort-by` does both as `sort` does, and calls the function of the key once for each element: `(sort-by age < people)`. It stops at the first error of either function.
-- When there are fewer elements than the count, `take` gives all of them and `drop` an empty sequence. A count of zero or less stands for no elements.
-- To add up by key, `reduce-by` keeps only the results in memory, while `group-by` keeps every element.
+- `sequences/sort`, `sequences/reverse`, `sequences/concatenate`, `sequences/take` and `sequences/drop` give a sequence of the same type they receive, and `sequences/range` always gives a vector. `sequences/concatenate` follows the type of the first.
+- `sequences/sort` keeps the order of elements when neither comes before the other, as long as the function says false for equal ones: use `<` and `>`, not `<=` and `>=`.
+- `sequences/sort` stops at the first error that the function gives, and gives that error.
+- `sequences/sort-by` does both as `sequences/sort` does, and calls the function of the key once for each element: `(sequences/sort-by age < people)`. It stops at the first error of either function.
+- When there are fewer elements than the count, `sequences/take` gives all of them and `sequences/drop` an empty sequence. A count of zero or less stands for no elements.
+- To add up by key, `sequences/reduce-by` keeps only the results in memory, while `sequences/group-by` keeps every element.
 - The functions by key stop at the first error that a function they call gives, and give that error. The initial result is for keys without a result yet, and the table of results that they receive does not change.
-- `range` is empty when the end is not after the start. `(range 0 (length names))` gives the indexes of a sequence.
-- Giving another value to a name of the core or of the prelude that these functions use, such as `reduce`, changes them too.
+- `sequences/range` is empty when the end is not after the start. `(sequences/range 0 (length names))` gives the indexes of a sequence.
 
 ### Tables
 
@@ -500,19 +554,22 @@ The `sequences` plugin also has functions for the pairs of a table:
 
 | Name | Meaning |
 | --- | --- |
-| `pairs` | `(pairs table)`: a vector with a `[key value]` for each key |
-| `table-from-pairs` | `(table-from-pairs pairs)`: a table from a sequence of `[key value]` |
-| `map-values` | `(map-values function table)`: a table with the same keys and what the function gives for each value |
+| `sequences/pairs` | `(sequences/pairs table)`: a vector with a `[key value]` for each key |
+| `sequences/table-from-pairs` | `(sequences/table-from-pairs pairs)`: a table from a sequence of `[key value]` |
+| `sequences/map-values` | `(sequences/map-values function table)`: a table with the same keys and what the function gives for each value |
 
-`map`, `filter`, `reduce` and `sort` take sequences and not tables, so `pairs` comes before them, and `table-from-pairs` after them when the result is a table:
+`map`, `filter`, `reduce` and `sequences/sort` take sequences and not tables, so `sequences/pairs` comes before them, and `sequences/table-from-pairs` after them when the result is a table:
 
 ```lisp
+(use sequences)
+(use standard-streams print)
+
 (define stock (table "pears" 4 "apples" 10 "plums" 0))
 (define in-stock? (function ([product count]) (> count 0)))
-(define left (table-from-pairs (filter in-stock? (pairs stock))))
+(define left (sequences/table-from-pairs (filter in-stock? (sequences/pairs stock))))
 
 (print (length left) (has? left "plums"))
-(print (sort-by first < (pairs (map-values (function (count) (* count 2)) left))))
+(print (sequences/sort-by first < (sequences/pairs (sequences/map-values (function (count) (* count 2)) left))))
 ```
 
 ```output
@@ -520,9 +577,9 @@ The `sequences` plugin also has functions for the pairs of a table:
 [["apples" 20] ["pears" 8]]
 ```
 
-- `pairs` gives the pairs in no guaranteed order, as `keys` does.
-- `table-from-pairs` accepts lists and vectors of exactly two elements, and anything else is a fault. When a key repeats, the last value stays, as in `table`.
-- `map-values` stops at the first error that the function gives, and gives that error.
+- `sequences/pairs` gives the pairs in no guaranteed order, as `keys` does.
+- `sequences/table-from-pairs` accepts lists and vectors of exactly two elements, and anything else is a fault. When a key repeats, the last value stays, as in `table`.
+- `sequences/map-values` stops at the first error that the function gives, and gives that error.
 
 ### Nested collections
 
@@ -530,19 +587,22 @@ And functions for a value inside collections that are inside others. A path is a
 
 | Name | Meaning |
 | --- | --- |
-| `get-in` | `(get-in collection path)`: the value at the end of the path, or `nil` where one is missing |
-| `put-in` | `(put-in collection path value)`: the collection with the value at the end of the path replaced |
-| `update-in` | `(update-in collection path function)`: the same, with what the function gives for the value that is there |
-| `update` | `(update collection key function)`: the same, for a single key |
+| `sequences/get-in` | `(sequences/get-in collection path)`: the value at the end of the path, or `nil` where one is missing |
+| `sequences/put-in` | `(sequences/put-in collection path value)`: the collection with the value at the end of the path replaced |
+| `sequences/update-in` | `(sequences/update-in collection path function)`: the same, with what the function gives for the value that is there |
+| `sequences/update` | `(sequences/update collection key function)`: the same, for a single key |
 
 ```lisp
+(use sequences)
+(use standard-streams print)
+
 (define order (table :customer (table :name "Ada" :visits [1 2])))
 (define increment (function (number) (+ number 1)))
 
-(print (get-in order [:customer :visits 0]) (get-in order [:shop :city]))
-(print (get-in (update-in order [:customer :visits 1] increment) [:customer :visits]))
-(print (put-in (table) [:shop :city] "Lima"))
-(print (update (table :count 1) :count increment))
+(print (sequences/get-in order [:customer :visits 0]) (sequences/get-in order [:shop :city]))
+(print (sequences/get-in (sequences/update-in order [:customer :visits 1] increment) [:customer :visits]))
+(print (sequences/put-in (table) [:shop :city] "Lima"))
+(print (sequences/update (table :count 1) :count increment))
 ```
 
 ```output
@@ -552,11 +612,11 @@ And functions for a value inside collections that are inside others. A path is a
 (table :count 2)
 ```
 
-- Where a key is missing, or its value is `nil`, `get-in` gives `nil`, and `put-in`, `update-in` and `update` make a table. The collection itself can be `nil` too.
-- The function of `update` and `update-in` receives `nil` for a value that is missing. An error that it gives is the result, and is not kept in the collection. `put-in` keeps any value, even an error.
-- An empty path stands for the collection itself: `get-in` gives it, `put-in` gives the value, and `update-in` what the function gives for it.
+- Where a key is missing, or its value is `nil`, `sequences/get-in` gives `nil`, and `sequences/put-in`, `sequences/update-in` and `sequences/update` make a table. The collection itself can be `nil` too.
+- The function of `sequences/update` and `sequences/update-in` receives `nil` for a value that is missing. An error that it gives is the result, and is not kept in the collection. `sequences/put-in` keeps any value, even an error.
+- An empty path stands for the collection itself: `sequences/get-in` gives it, `sequences/put-in` gives the value, and `sequences/update-in` what the function gives for it.
 - Each level follows `get` and `put`: another value on the way, such as a number or an error, is a fault, and so is putting in a list or on an index that a vector does not have.
-- `get-in` makes a path at each call and goes through it, so it takes about three times as long as a `get` inside another. It matters only in code that runs for every element of something large.
+- `sequences/get-in` makes a path at each call and goes through it, so it takes about three times as long as a `get` inside another. It matters only in code that runs for every element of something large.
 
 ## Buffers and streams
 
@@ -572,11 +632,11 @@ And functions for a value inside collections that are inside others. A path is a
 - A buffer is not a sequence: `first` and `rest` do not accept one. `get` gives a byte as an integer.
 - A buffer is written the way it is created: `(buffer "text")`, or `(buffer 255 0)` when its bytes are not valid UTF-8. It is never equal to a string.
 - `string` gives an error of the kind `:invalid-text` when the bytes are not valid UTF-8. A character can be split between two buffers, so join them first.
-- `read`, `write`, `close`, `print` and `print-to` can give an error. Its kind comes from the stream.
+- `read`, `write`, `close`, `print-to` and `standard-streams/print` can give an error. Its kind comes from the stream.
 - When a stream is not ready, these functions pause the fiber until it is. With no other fiber, the program just waits.
 - Closing a closed stream does nothing. Reading from one or writing to one is a fault, and so is using a stream in a direction it does not have.
 - `print` writes strings as they are, and everything else as in source code, including strings inside lists.
-- `print` looks `standard-output` up every time, so giving the name another stream redirects it. It is a fault if the name is not defined or is not a stream.
+- To write a line somewhere other than the standard output, use `print-to` with the stream.
 - When `print` gives an error, part of the line may already be written.
 - When a stream takes only a part of a line, another fiber may print in the middle of it.
 - Closing a stream that another fiber is waiting for is a fault in that fiber.
@@ -588,26 +648,26 @@ The `files` plugin adds these functions.
 
 | Name | Meaning |
 | --- | --- |
-| `open-file` | `(open-file path mode)`: opens a file as a stream. The mode is `:read`, `:write`, `:append`, `:create` or `:update`, and `:read` when it is left out |
-| `delete-file` | `(delete-file path)`: deletes a file and gives `nil` |
-| `file-exists?` | `(file-exists? path)`: whether there is a file at the path |
-| `list-directory` | `(list-directory path)`: a vector with the names in a directory, sorted by their bytes, without `.` and `..` |
-| `create-directory` | `(create-directory path)`: creates a directory, whose parent must exist, and gives `nil` |
-| `delete-directory` | `(delete-directory path)`: deletes an empty directory and gives `nil` |
-| `rename-file` | `(rename-file from to)`: gives a file or a directory another path, in the same file system, replacing a file that is there, and gives `nil` |
-| `file-details` | `(file-details path)`: a table with the `:kind` of a file, `:file`, `:directory` or `:other`, its `:size` in bytes and when it last `:modified`, in milliseconds since the start of 1970 |
-| `read-at` | `(read-at file position count)`: a buffer with up to as many bytes as the count, from a position counted in bytes from zero; fewer only at the end of the file, and `nil` when there are none |
-| `write-at` | `(write-at file position buffer)`: writes the whole buffer at a position, and gives `nil` |
-| `resize-file` | `(resize-file file size)`: cuts a file to a size in bytes, or fills it with zeros up to it, and gives `nil` |
-| `persist-file` | `(persist-file file)`: pauses until everything written to the file so far is on the disk, where it survives a loss of power, and gives `nil` |
-| `persist-directory` | `(persist-directory path)`: pauses until the names in a directory are on the disk, and gives `nil` |
-| `lock-file` | `(lock-file file)`: takes the lock of a file, which only one open file can have at a time, and gives `nil` |
+| `files/open` | `(files/open path mode)`: opens a file as a stream. The mode is `:read`, `:write`, `:append`, `:create` or `:update`, and `:read` when it is left out |
+| `files/delete` | `(files/delete path)`: deletes a file and gives `nil` |
+| `files/exists?` | `(files/exists? path)`: whether there is a file at the path |
+| `files/list-directory` | `(files/list-directory path)`: a vector with the names in a directory, sorted by their bytes, without `.` and `..` |
+| `files/create-directory` | `(files/create-directory path)`: creates a directory, whose parent must exist, and gives `nil` |
+| `files/delete-directory` | `(files/delete-directory path)`: deletes an empty directory and gives `nil` |
+| `files/rename` | `(files/rename from to)`: gives a file or a directory another path, in the same file system, replacing a file that is there, and gives `nil` |
+| `files/details` | `(files/details path)`: a table with the `:kind` of a file, `:file`, `:directory` or `:other`, its `:size` in bytes and when it last `:modified`, in milliseconds since the start of 1970 |
+| `files/read-at` | `(files/read-at file position count)`: a buffer with up to as many bytes as the count, from a position counted in bytes from zero; fewer only at the end of the file, and `nil` when there are none |
+| `files/write-at` | `(files/write-at file position buffer)`: writes the whole buffer at a position, and gives `nil` |
+| `files/resize` | `(files/resize file size)`: cuts a file to a size in bytes, or fills it with zeros up to it, and gives `nil` |
+| `files/persist` | `(files/persist file)`: pauses until everything written to the file so far is on the disk, where it survives a loss of power, and gives `nil` |
+| `files/persist-directory` | `(files/persist-directory path)`: pauses until the names in a directory are on the disk, and gives `nil` |
+| `files/lock` | `(files/lock file)`: takes the lock of a file, which only one open file can have at a time, and gives `nil` |
 
 ```lisp
 (define copy
   (function (from to)
-    (let (bytes (try (read-all (try (open-file from)))))
-      (write-all (try (open-file to :write)) bytes))))
+    (let (bytes (try (read-all (try (files/open from)))))
+      (write-all (try (files/open to :write)) bytes))))
 
 (try (copy (first program-arguments) (get program-arguments 1)))
 ```
@@ -615,12 +675,16 @@ The `files` plugin adds these functions.
 This one writes a file in the current directory and reads it back:
 
 ```lisp
-(try (write-all (try (open-file "note.txt" :write)) (buffer "first line\n")))
-(try (write-all (try (open-file "note.txt" :append)) (buffer "second line\n")))
-(print (split (string (try (read-all (try (open-file "note.txt"))))) "\n"))
-(print (get (try (file-details "note.txt")) :size))
-(try (delete-file "note.txt"))
-(print (file-exists? "note.txt"))
+(use files)
+(use standard-streams print)
+(use text)
+
+(try (write-all (try (files/open "note.txt" :write)) (buffer "first line\n")))
+(try (write-all (try (files/open "note.txt" :append)) (buffer "second line\n")))
+(print (text/split (string (try (read-all (try (files/open "note.txt"))))) "\n"))
+(print (get (try (files/details "note.txt")) :size))
+(try (files/delete "note.txt"))
+(print (files/exists? "note.txt"))
 ```
 
 ```output
@@ -632,23 +696,27 @@ false
 This one keeps a log in which every record ends in a new line. It drops the last record, cut short by a loss of power, and adds another that will survive one (ADR-037):
 
 ```lisp
-(try (write-all (try (open-file "log.txt" :create)) (buffer "first\nsecond\nthi")))
+(use files)
+(use standard-streams print)
+(use text)
+
+(try (write-all (try (files/open "log.txt" :create)) (buffer "first\nsecond\nthi")))
 
 (define whole-records
   (function (bytes)
     (loop (end 0)
-      (let (next (position-of bytes (buffer "\n") end))
+      (let (next (text/position-of bytes (buffer "\n") end))
         (if next (again (+ next 1)) end)))))
 
-(let (log (try (open-file "log.txt" :append)))
-  (try (lock-file log))
-  (try (resize-file log (whole-records (try (read-all (try (open-file "log.txt")))))))
+(let (log (try (files/open "log.txt" :append)))
+  (try (files/lock log))
+  (try (files/resize log (whole-records (try (read-all (try (files/open "log.txt")))))))
   (try (write-all log (buffer "third\n")))
-  (try (persist-file log))
-  (try (persist-directory ".")))
+  (try (files/persist log))
+  (try (files/persist-directory ".")))
 
-(print (read-at (try (open-file "log.txt")) 6 12))
-(try (delete-file "log.txt"))
+(print (files/read-at (try (files/open "log.txt")) 6 12))
+(try (files/delete "log.txt"))
 ```
 
 ```output
@@ -656,17 +724,17 @@ This one keeps a log in which every record ends in a new line. It drops the last
 ```
 
 - The errors have the kinds `:not-found`, also for a path through something that is not a directory, `:permission-denied`, `:is-directory`, `:already-exists`, `:not-empty` and `:invalid-path`, for a path with a null byte. Anything else gives a kind named after what failed, such as `:open-failed` or `:rename-failed`. Their context has the `:path`.
-- `file-details` follows links, so it describes the file that a link points to. A name in a directory that is not valid UTF-8 gives `:invalid-text` in `list-directory`.
+- `files/details` follows links, so it describes the file that a link points to. A name in a directory that is not valid UTF-8 gives `:invalid-text` in `files/list-directory`.
 - `:write` creates the file, or removes what it had. `:append` creates it if needed and writes at the end. `:create` creates it to write, and gives `:already-exists` if it is there. `:update` opens a file that is there to read and write from its start, and removes nothing. Any other mode is a fault.
 - A path is a string. When it is relative, it starts at the directory where the program was run, not at that of its source.
 - A file is closed when nothing refers to it anymore. Use `close` to do it earlier, or to see an error of closing.
 - The streams of files give `:read-failed`, `:write-failed` and `:close-failed`, with the `:path` in their context too.
-- `file-exists?` never gives an error, which would count as true. It gives false for directories and for what cannot be reached. The file can be gone right after it, so prefer to open the file and handle `:not-found`.
-- `read-at`, `write-at` and `resize-file` do not move the place where `read` and `write` go on. `write-at` can write past the end, which leaves zeros between. They fault when the mode does not allow them, and so does `write-at` on a file open with `:append`, which only grows at its end.
-- `persist-file` holds back only the fiber that calls it. Fibers that call it at once on the same open file share their trips to the disk, so many small writes cost little more than one. It covers what `write` and `write-at` already took, not what another fiber writes later.
-- When `persist-file` gives `:persist-failed` because the disk failed, some of what was written may be lost, and every later call on that open file gives the same error. Open the file again and check what it has.
-- A new, renamed or deleted file survives a loss of power only after `persist-directory` on its directory.
-- `lock-file` never waits: when another open file has the lock, in this program or in another, it gives `:already-locked`. The lock ends when the file is closed or the program ends. It only keeps out those that ask for it too, and some network file systems do not support it.
+- `files/exists?` never gives an error, which would count as true. It gives false for directories and for what cannot be reached. The file can be gone right after it, so prefer to open the file and handle `:not-found`.
+- `files/read-at`, `files/write-at` and `files/resize` do not move the place where `read` and `write` go on. `files/write-at` can write past the end, which leaves zeros between. They fault when the mode does not allow them, and so does `files/write-at` on a file open with `:append`, which only grows at its end.
+- `files/persist` holds back only the fiber that calls it. Fibers that call it at once on the same open file share their trips to the disk, so many small writes cost little more than one. It covers what `write` and `files/write-at` already took, not what another fiber writes later.
+- When `files/persist` gives `:persist-failed` because the disk failed, some of what was written may be lost, and every later call on that open file gives the same error. Open the file again and check what it has.
+- A new, renamed or deleted file survives a loss of power only after `files/persist-directory` on its directory.
+- `files/lock` never waits: when another open file has the lock, in this program or in another, it gives `:already-locked`. The lock ends when the file is closed or the program ends. It only keeps out those that ask for it too, and some network file systems do not support it.
 - A file is written `<file>`.
 
 ## Fibers
@@ -681,13 +749,13 @@ This program copies in both directions at once, with `write-all` from the prelud
         (do (try (write-all to bytes)) (copy from to))
         nil))))
 
-(let (upload (start copy standard-input connection)
-      download (start copy connection standard-output))
+(let (upload (start copy standard-streams/input connection)
+      download (start copy connection standard-streams/output))
   (list (wait upload) (wait download)))
 ```
 
 - `start` does not run the fiber at once: the caller goes on until it pauses. Then fibers run in the order in which they became ready.
-- A fiber pauses when it waits for another one, for a stream or for the network, and when it calls `pause` or `sleep`. A long computation without any of these holds back all the others.
+- A fiber pauses when it waits for another one, for a stream or for the network, and when it calls `pause` or `clock/sleep`. A long computation without any of these holds back all the others.
 - Several fibers can wait for the same one, even after it ended.
 - `start` takes functions, not macros. A wrong number of arguments is a fault at the `start`.
 - The program ends when all its fibers have ended. A REPL session ends them.
@@ -699,13 +767,16 @@ This program copies in both directions at once, with `write-all` from the prelud
 This function gives up on a fiber that takes too long, as one that reads from a stream that never answers (ADR-035):
 
 ```lisp
+(use clock)
+(use standard-streams print)
+
 (define within
   (function (milliseconds fiber)
     (let (outcome (wait fiber milliseconds))
       (when (error? outcome) (cancel fiber))
       outcome)))
 
-(print (within 1000 (start (function () (do (sleep 10) :quick)))))
+(print (within 1000 (start (function () (do (clock/sleep 10) :quick)))))
 (print (get (error-data (within 20 (start receive (channel)))) :kind))
 ```
 
@@ -737,6 +808,9 @@ These functions belong to the core (ADR-025).
 This program counts what a worker receives, until the channel closes:
 
 ```lisp
+(use sequences)
+(use standard-streams print)
+
 (define count-all
   (function (jobs total)
     (loop ()
@@ -747,7 +821,7 @@ This program counts what a worker receives, until the channel closes:
 (let (jobs (channel 10)
       total (cell 0)
       worker (start count-all jobs total))
-  (each (function (job) (send jobs job)) (range 0 100))
+  (each (function (job) (send jobs job)) (sequences/range 0 100))
   (close jobs)
   (print (wait worker)))
 ```
@@ -771,6 +845,9 @@ This program counts what a worker receives, until the channel closes:
 This worker (ADR-039) takes jobs until another channel closes, and notices when none comes for a while:
 
 ```lisp
+(use clock)
+(use standard-streams print)
+
 (define work
   (function (jobs stop)
     (loop (done [])
@@ -786,7 +863,7 @@ This worker (ADR-039) takes jobs until another channel closes, and notices when 
       worker (start work jobs stop))
   (send jobs :first)
   (send jobs :second)
-  (sleep 30)
+  (clock/sleep 30)
   (close stop)
   (print (wait worker)))
 ```
@@ -806,14 +883,17 @@ The `clock` plugin adds these functions. They count time in milliseconds, as int
 
 | Name | Meaning |
 | --- | --- |
-| `sleep` | `(sleep milliseconds)`: pauses the fiber for this long, and gives `nil` |
-| `every` | `(every milliseconds action)`: calls the action, a function without arguments, each time that this long passes, until it gives an error, and gives that error |
-| `running-time` | `(running-time)`: the time since the program started. It never goes back |
-| `current-time` | `(current-time)`: the time since the start of 1970, in UTC |
+| `clock/sleep` | `(clock/sleep milliseconds)`: pauses the fiber for this long, and gives `nil` |
+| `clock/every` | `(clock/every milliseconds action)`: calls the action, a function without arguments, each time that this long passes, until it gives an error, and gives that error |
+| `clock/running-time` | `(clock/running-time)`: the time since the program started. It never goes back |
+| `clock/current-time` | `(clock/current-time)`: the time since the start of 1970, in UTC |
 
 ```lisp
+(use clock)
+(use standard-streams print)
+
 (define ticks (channel))
-(define ticking (start every 10 (function () (send ticks :tick))))
+(define ticking (start clock/every 10 (function () (send ticks :tick))))
 
 (print (receive ticks) (receive ticks))
 (cancel ticking)
@@ -823,11 +903,11 @@ The `clock` plugin adds these functions. They count time in milliseconds, as int
 :tick :tick
 ```
 
-- `sleep` lets the other fibers run. It never ends early, but ends late if another fiber takes long to pause.
-- `every` runs in the fiber that calls it, so `start` it to go on with something else, and `cancel` that fiber to end it. The first call comes after one interval; to act at once too, call the action before.
-- The times of `every` are counted from its start, so they never drift. Those that pass while the action runs are skipped. The interval is an integer from 1 on.
-- For `sleep`, zero or less does not wait, nor lets others run. `(sleep (- deadline (running-time)))` is right even when the deadline has passed.
-- Use `running-time` to measure how long something takes. `current-time` can jump, forwards or backwards, when the clock of the system is adjusted.
+- `clock/sleep` lets the other fibers run. It never ends early, but ends late if another fiber takes long to pause.
+- `clock/every` runs in the fiber that calls it, so `start` it to go on with something else, and `cancel` that fiber to end it. The first call comes after one interval; to act at once too, call the action before.
+- The times of `clock/every` are counted from its start, so they never drift. Those that pass while the action runs are skipped. The interval is an integer from 1 on.
+- For `clock/sleep`, zero or less does not wait, nor lets others run. `(clock/sleep (- deadline (clock/running-time)))` is right even when the deadline has passed.
+- Use `clock/running-time` to measure how long something takes. `clock/current-time` can jump, forwards or backwards, when the clock of the system is adjusted.
 - The program ends only after the fibers that sleep have ended.
 
 ## Networking
@@ -836,13 +916,13 @@ The `networking` plugin adds these functions, for connections over TCP. *Unix so
 
 | Name | Meaning |
 | --- | --- |
-| `connect` | `(connect host port limit)`: connects to a server, and gives the connection, a stream that reads and writes |
-| `listen` | `(listen host port limit)`: starts to receive connections at an address of this machine, and gives a listener |
-| `accept` | `(accept listener)`: the next connection, for which it pauses the fiber; `nil` once the listener is closed |
-| `listening-port` | `(listening-port listener)`: the port where a listener receives connections, or a datagram socket its datagrams |
-| `host-addresses` | `(host-addresses host)`: a vector with the addresses of a host, as numbers, each once |
-| `remote-address` | `(remote-address connection)`: a table with the `:address`, as numbers, and the `:port` of the other side |
-| `close-writing` | `(close-writing connection)`: ends the writing side of a connection, so that the other side reads the end, and gives `nil`. Reading goes on |
+| `networking/connect` | `(networking/connect host port limit)`: connects to a server, and gives the connection, a stream that reads and writes |
+| `networking/listen` | `(networking/listen host port limit)`: starts to receive connections at an address of this machine, and gives a listener |
+| `networking/accept` | `(networking/accept listener)`: the next connection, for which it pauses the fiber; `nil` once the listener is closed |
+| `networking/listening-port` | `(networking/listening-port listener)`: the port where a listener receives connections, or a datagram socket its datagrams |
+| `networking/host-addresses` | `(networking/host-addresses host)`: a vector with the addresses of a host, as numbers, each once |
+| `networking/remote-address` | `(networking/remote-address connection)`: a table with the `:address`, as numbers, and the `:port` of the other side |
+| `networking/close-writing` | `(networking/close-writing connection)`: ends the writing side of a connection, so that the other side reads the end, and gives `nil`. Reading goes on |
 
 This server sends back what it receives. Each connection has a fiber of its own:
 
@@ -856,24 +936,24 @@ This server sends back what it receives. Each connection has a fiber of its own:
 
 (define serve
   (function (listener)
-    (let (connection (try (accept listener)))
+    (let (connection (try (networking/accept listener)))
       (when connection
         (start (function () (let (outcome (echo connection)) nil)))
         (serve listener)))))
 
-(try (serve (try (listen "127.0.0.1" 8080 60000))))
+(try (serve (try (networking/listen "127.0.0.1" 8080 60000))))
 ```
 
 - A host is a string with a name or an address, of IPv4 or IPv6. When a name has several addresses, each one is tried until one works.
-- A port goes from 1 to 65535. `listen` also accepts 0, for any port that is free, which `listening-port` tells.
-- `listen` on `"127.0.0.1"` receives connections only from this machine, and on `"::"` from any other.
-- The limit, in milliseconds, is optional, and without it there is none. `connect` takes at most this long, and then each wait to read from the connection or to write to it does too. For `listen`, it is the limit of the connections that it accepts. `accept` itself waits for as long as it takes.
+- A port goes from 1 to 65535. `networking/listen` also accepts 0, for any port that is free, which `networking/listening-port` tells.
+- `networking/listen` on `"127.0.0.1"` receives connections only from this machine, and on `"::"` from any other.
+- The limit, in milliseconds, is optional, and without it there is none. `networking/connect` takes at most this long, and then each wait to read from the connection or to write to it does too. For `networking/listen`, it is the limit of the connections that it accepts. `networking/accept` itself waits for as long as it takes.
 - Connecting, accepting and looking up a name pause only their own fiber.
-- `host-addresses` gives the addresses in the order in which `connect` tries them, and gives an address as it is. Its errors have the `:host` in their context, and are of the kind `:not-found`, or `:lookup-failed` for anything else.
+- `networking/host-addresses` gives the addresses in the order in which `networking/connect` tries them, and gives an address as it is. Its errors have the `:host` in their context, and are of the kind `:not-found`, or `:lookup-failed` for anything else.
 - `read` gives `nil` when the other side has closed the connection.
 - `close` on a listener stops it, and the connections that it accepted go on. A connection or a listener is closed when nothing refers to it anymore.
 - Closing a connection before reading all that the other side sent can make it lose the end of what was written to it.
-- `close-writing` lets the other side know that the request is whole, while the answer can still arrive. Writing after it gives an error of the kind `:connection-closed`. Doing it again, or on a closed connection, does nothing. It works on connections over TCP only, not on TLS.
+- `networking/close-writing` lets the other side know that the request is whole, while the answer can still arrive. Writing after it gives an error of the kind `:connection-closed`. Doing it again, or on a closed connection, does nothing. It works on connections over TCP only, not on TLS.
 - An error that ends a fiber is a fault if nobody receives it, and would end the whole server when a client disappears. That is why the example names the `outcome` of `echo`.
 - The errors have the `:host` and the `:port` in their context, and these kinds:
 
@@ -889,7 +969,7 @@ This server sends back what it receives. Each connection has a fiber of its own:
 | `:connect-failed` `:listen-failed` `:accept-failed` `:read-failed` `:write-failed` `:close-failed` | Anything else |
 
 - A connection is written `<connection>`, and a listener `<listener>`.
-- `remote-address` works on a connection that is already closed, and gives what it was when the connection was made.
+- `networking/remote-address` works on a connection that is already closed, and gives what it was when the connection was made.
 
 ### Unix sockets
 
@@ -897,25 +977,29 @@ Programs of the same machine can connect at the path of a file, in place of a ho
 
 | Name | Meaning |
 | --- | --- |
-| `connect-unix` | `(connect-unix path limit)`: connects to a server at a path, and gives the connection, a stream that reads and writes. The limit is optional |
-| `listen-unix` | `(listen-unix path options)`: creates the file of a socket at a path, starts to receive connections there, and gives a listener. The options are optional |
+| `networking/connect-unix` | `(networking/connect-unix path limit)`: connects to a server at a path, and gives the connection, a stream that reads and writes. The limit is optional |
+| `networking/listen-unix` | `(networking/listen-unix path options)`: creates the file of a socket at a path, starts to receive connections there, and gives a listener. The options are optional |
 
 ```lisp
-(define listener (try (listen-unix "greetings.socket")))
+(use files)
+(use networking)
+(use standard-streams print)
+
+(define listener (try (networking/listen-unix "greetings.socket")))
 (define server
   (start (function ()
-           (let (connection (try (accept listener))
+           (let (connection (try (networking/accept listener))
                  name (string (try (read-all connection))))
              (try (write-all connection (buffer "hello, " name)))
              (close connection)))))
 
-(define client (try (connect-unix "greetings.socket")))
+(define client (try (networking/connect-unix "greetings.socket")))
 (try (write-all client (buffer "Ada")))
-(try (close-writing client))
+(try (networking/close-writing client))
 (print (string (try (read-all client))))
 (try (wait server))
 (close listener)
-(print (file-exists? "greetings.socket"))
+(print (files/exists? "greetings.socket"))
 ```
 
 ```output
@@ -923,14 +1007,14 @@ hello, Ada
 false
 ```
 
-- The connection and the listener are those of TCP, so `accept`, `close-writing`, `tls-client`, `tls-server` and `serve-http` work on them. `request-http` and `open-websocket` take a URL, which has no place for a path. `listening-port` is a fault.
-- The options are a table with `:limit`, the limit of the connections as in `listen`, and `:access`, who can connect: `:owner`, only the user of the process, which it is without the option, `:group`, also its group, or `:everyone`. The permissions of the directories on the way count too.
+- The connection and the listener are those of TCP, so `networking/accept`, `networking/close-writing`, `tls/client`, `tls/server` and `http/serve` work on them. `http/request` and `websockets/open` take a URL, which has no place for a path. `networking/listening-port` is a fault.
+- The options are a table with `:limit`, the limit of the connections as in `networking/listen`, and `:access`, who can connect: `:owner`, only the user of the process, which it is without the option, `:group`, also its group, or `:everyone`. The permissions of the directories on the way count too.
 - `close` on the listener deletes the file, and so does the end of the program. A listener never deletes a file that is not the one it created.
-- A program that is killed, even with Control and C, leaves the file. The path then gives an error of the kind `:address-in-use`, as it does while another server uses it, and nobody can connect there. A program that knows that no other server runs can call `delete-file` before it listens.
-- `remote-address` gives a table with the `:path` of the other side, which is empty for a client without a path, as almost every one is. The requests of `serve-http` then have `nil` as their `:address` and `:port`.
+- A program that is killed, even with Control and C, leaves the file. The path then gives an error of the kind `:address-in-use`, as it does while another server uses it, and nobody can connect there. A program that knows that no other server runs can call `files/delete` before it listens.
+- `networking/remote-address` gives a table with the `:path` of the other side, which is empty for a client without a path, as almost every one is. The requests of `http/serve` then have `nil` as their `:address` and `:port`.
 - A path has at most 103 bytes on macOS and 107 on Linux.
 - The errors have the `:path` in their context, and the kinds of the table above, with these differences: `:not-found` is for a path that does not exist, `:connection-refused` for a file that no server uses anymore, and `:invalid-path` for a path that is empty, too long or has a null byte.
-- When a listener has no room for more connections, `connect-unix` waits on Linux, and gives `:connection-refused` on macOS.
+- When a listener has no room for more connections, `networking/connect-unix` waits on Linux, and gives `:connection-refused` on macOS.
 
 ### Datagrams
 
@@ -938,34 +1022,37 @@ A datagram is a buffer that travels by itself, over UDP. It arrives whole or not
 
 | Name | Meaning |
 | --- | --- |
-| `open-datagram-socket` | `(open-datagram-socket host port)`: a socket that receives datagrams at an address of this machine, and sends them to any other |
-| `connect-datagram-socket` | `(connect-datagram-socket host port)`: a socket that sends datagrams to a single address, and receives only those that come from it |
-| `send-datagram` | `(send-datagram socket bytes host port)`: sends the buffer as one datagram, and gives `nil`. A connected socket takes no host and no port |
-| `receive-datagram` | `(receive-datagram socket limit)`: pauses until there is a datagram, and gives a table with its `:bytes`, and the `:address` and the `:port` of who sent it; `nil` once the socket is closed. The limit, in milliseconds, is optional |
+| `networking/open-datagram-socket` | `(networking/open-datagram-socket host port)`: a socket that receives datagrams at an address of this machine, and sends them to any other |
+| `networking/connect-datagram-socket` | `(networking/connect-datagram-socket host port)`: a socket that sends datagrams to a single address, and receives only those that come from it |
+| `networking/send-datagram` | `(networking/send-datagram socket bytes host port)`: sends the buffer as one datagram, and gives `nil`. A connected socket takes no host and no port |
+| `networking/receive-datagram` | `(networking/receive-datagram socket limit)`: pauses until there is a datagram, and gives a table with its `:bytes`, and the `:address` and the `:port` of who sent it; `nil` once the socket is closed. The limit, in milliseconds, is optional |
 
 This server answers each datagram, and the client asks again when no answer comes:
 
 ```lisp
-(define socket (try (open-datagram-socket "127.0.0.1" 0)))
+(use networking)
+(use standard-streams print)
+
+(define socket (try (networking/open-datagram-socket "127.0.0.1" 0)))
 
 (define serve
   (function ()
-    (let (got (try (receive-datagram socket)))
+    (let (got (try (networking/receive-datagram socket)))
       (when got
-        (try (send-datagram socket (buffer "hello, " (get got :bytes))
+        (try (networking/send-datagram socket (buffer "hello, " (get got :bytes))
                             (get got :address) (get got :port)))
         (serve)))))
 
 (define ask
   (function (client text)
-    (let (unused-sent (try (send-datagram client (buffer text))))
-      (match (receive-datagram client 1000)
+    (let (unused-sent (try (networking/send-datagram client (buffer text))))
+      (match (networking/receive-datagram client 1000)
         (error :timed-out) (ask client text)
         (table :bytes bytes) (string bytes)
         failure failure))))
 
 (define server (start serve))
-(define client (try (connect-datagram-socket "127.0.0.1" (listening-port socket))))
+(define client (try (networking/connect-datagram-socket "127.0.0.1" (networking/listening-port socket))))
 (print (try (ask client "Ada")))
 (close socket)
 (print (wait server))
@@ -976,11 +1063,11 @@ hello, Ada
 nil
 ```
 
-- The host and the port of `open-datagram-socket` are as in `listen`: 0 takes any port that is free, which `listening-port` tells, and `"::"` receives from any other machine, over IPv4 too. `connect-datagram-socket` takes the first address of a name, without knowing whether anything receives there.
-- `send-datagram` takes an address only as numbers, such as the `:address` of a datagram that came, and gives an error of the kind `:invalid-address` for a name. `host-addresses` finds the addresses of one. A socket opened at an address of IPv4 cannot send to one of IPv6.
+- The host and the port of `networking/open-datagram-socket` are as in `networking/listen`: 0 takes any port that is free, which `networking/listening-port` tells, and `"::"` receives from any other machine, over IPv4 too. `networking/connect-datagram-socket` takes the first address of a name, without knowing whether anything receives there.
+- `networking/send-datagram` takes an address only as numbers, such as the `:address` of a datagram that came, and gives an error of the kind `:invalid-address` for a name. `networking/host-addresses` finds the addresses of one. A socket opened at an address of IPv4 cannot send to one of IPv6.
 - A datagram has up to 65,507 bytes over IPv4 and 65,527 over IPv6; a larger one gives an error of the kind `:too-large`. Beyond about 1,200 bytes, the network may divide it, and losing one part loses it all. One without bytes is a datagram like the others.
-- With a limit, `receive-datagram` gives an error of the kind `:timed-out` once it runs out, and with 0 it only tries, without pausing. A negative one is a fault.
-- When nothing receives at the address of a connected socket, its next `send-datagram` or `receive-datagram` may give an error of the kind `:connection-refused`. The socket still works. Any other socket never knows.
+- With a limit, `networking/receive-datagram` gives an error of the kind `:timed-out` once it runs out, and with 0 it only tries, without pausing. A negative one is a fault.
+- When nothing receives at the address of a connected socket, its next `networking/send-datagram` or `networking/receive-datagram` may give an error of the kind `:connection-refused`. The socket still works. Any other socket never knows.
 - The system keeps the datagrams that nobody received yet, and loses those that come once there is no room. A loop that always finds another one waiting does not let other fibers run, unless it calls `pause`.
 - Anybody can write any address as that of the sender of a datagram, so an answer much larger than its question can be used to flood somebody else.
 - The other errors have the kinds of the table above, with `:open-failed`, `:connect-failed`, `:send-failed` and `:receive-failed` for anything else.
@@ -993,32 +1080,36 @@ The `randomness` plugin adds these functions. Without a generator, nobody can pr
 
 | Name | Meaning |
 | --- | --- |
-| `random-integer` | `(random-integer start end generator)`: an integer from the start up to the end, without the end |
-| `random-float` | `(random-float generator)`: a float from 0 up to 1, without 1 |
-| `random-buffer` | `(random-buffer count generator)`: a buffer with as many bytes as the count |
-| `shuffle` | `(shuffle sequence generator)`: the elements in a random order |
-| `random-generator` | `(random-generator seed)`: a generator whose values repeat for the same seed, an integer |
+| `randomness/integer` | `(randomness/integer start end generator)`: an integer from the start up to the end, without the end |
+| `randomness/float` | `(randomness/float generator)`: a float from 0 up to 1, without 1 |
+| `randomness/buffer` | `(randomness/buffer count generator)`: a buffer with as many bytes as the count |
+| `randomness/shuffle` | `(randomness/shuffle sequence generator)`: the elements in a random order |
+| `randomness/generator` | `(randomness/generator seed)`: a generator whose values repeat for the same seed, an integer |
 
 ```lisp
 (define choose
   (function (sequence)
-    (get sequence (random-integer 0 (length sequence)))))
+    (get sequence (randomness/integer 0 (length sequence)))))
 ```
 
-- All integers in the range are equally likely, and so are all the orders of `shuffle`. An end that is not after the start is a fault, since there is nothing to choose from, and so is `choose` with an empty sequence.
+- All integers in the range are equally likely, and so are all the orders of `randomness/shuffle`. An end that is not after the start is a fault, since there is nothing to choose from, and so is `choose` with an empty sequence.
 - A negative count is a fault.
-- `shuffle` gives a sequence of the same type it receives.
+- `randomness/shuffle` gives a sequence of the same type it receives.
 - The generator is optional in each of them. Without one, the values come from the operating system.
 
 A generator gives the same values for the same seed, on every machine and in every version, so tests can repeat them (ADR-036):
 
 ```lisp
+(use randomness)
+(use sequences)
+(use standard-streams print)
+
 (define deal
   (function (cards generator)
-    (take 3 (shuffle cards generator))))
+    (sequences/take 3 (randomness/shuffle cards generator))))
 
-(print (deal [:a :b :c :d :e] (random-generator 7)))
-(print (= (deal [:a :b :c :d :e] (random-generator 7)) (deal [:a :b :c :d :e] (random-generator 7))))
+(print (deal [:a :b :c :d :e] (randomness/generator 7)))
+(print (= (deal [:a :b :c :d :e] (randomness/generator 7)) (deal [:a :b :c :d :e] (randomness/generator 7))))
 ```
 
 ```output
@@ -1036,24 +1127,24 @@ The `text` plugin adds these functions, written in C. ADR-023 and ADR-031 in *Is
 
 | Name | Meaning |
 | --- | --- |
-| `number` | `(number text)`: the integer or the float that a string writes |
-| `slice` | `(slice text start end)`: the part of a string or a buffer from the start up to the end, without the end. The end is optional and defaults to the length |
-| `position-of` | `(position-of text piece start)`: the position of the first piece in a string or a buffer, from the start on; `nil` if there is none. The start is optional and defaults to 0 |
-| `split` | `(split text separator)`: a vector with the parts of a string or a buffer between the separators |
-| `join` | `(join pieces separator)`: the strings or the buffers of a list or a vector, one after the other, with the separator between them |
-| `text-of` | `(text-of value)`: a string with the value written as `print` writes it: a string as it is, anything else as in source code |
-| `upper-case` `lower-case` | `(upper-case text)`: a string or a buffer with the ASCII letters in upper case; `lower-case` puts them in lower case |
-| `trim` | `(trim text)`: a string or a buffer without the ASCII white space at its start and at its end |
-| `replace` | `(replace text piece replacement)`: a string or a buffer with every piece replaced |
+| `text/number` | `(text/number text)`: the integer or the float that a string writes |
+| `text/slice` | `(text/slice text start end)`: the part of a string or a buffer from the start up to the end, without the end. The end is optional and defaults to the length |
+| `text/position-of` | `(text/position-of text piece start)`: the position of the first piece in a string or a buffer, from the start on; `nil` if there is none. The start is optional and defaults to 0 |
+| `text/split` | `(text/split text separator)`: a vector with the parts of a string or a buffer between the separators |
+| `text/join` | `(text/join pieces separator)`: the strings or the buffers of a list or a vector, one after the other, with the separator between them |
+| `text/of` | `(text/of value)`: a string with the value written as `print` writes it: a string as it is, anything else as in source code |
+| `text/upper-case` `text/lower-case` | `(text/upper-case text)`: a string or a buffer with the ASCII letters in upper case; `text/lower-case` puts them in lower case |
+| `text/trim` | `(text/trim text)`: a string or a buffer without the ASCII white space at its start and at its end |
+| `text/replace` | `(text/replace text piece replacement)`: a string or a buffer with every piece replaced |
 
 This function reads the request line of HTTP from what a connection sends, which can arrive in pieces:
 
 ```lisp
 (define read-head
   (function (connection received)
-    (let (end (position-of received (buffer "\r\n\r\n")))
+    (let (end (text/position-of received (buffer "\r\n\r\n")))
       (if end
-        (string (slice received 0 end))
+        (string (text/slice received 0 end))
         (let (bytes (try (read connection)))
           (if bytes
             (read-head connection (buffer received bytes))
@@ -1061,14 +1152,17 @@ This function reads the request line of HTTP from what a connection sends, which
 
 (define request-line
   (function (connection)
-    (split (first (split (try (read-head connection (buffer))) "\r\n")) " ")))
+    (text/split (first (text/split (try (read-head connection (buffer))) "\r\n")) " ")))
 ```
 
 ```lisp
-(print (number "1.5e3") (slice "hello, world" 7) (position-of "banana" "an" 2))
-(print (split "a,,b" ",") (join ["a" "b" "c"] "-"))
-(print (upper-case "café") (trim "  both sides \n") (replace "aaa" "aa" "b"))
-(print (get (error-data (number "4 2")) :kind))
+(use standard-streams print)
+(use text)
+
+(print (text/number "1.5e3") (text/slice "hello, world" 7) (text/position-of "banana" "an" 2))
+(print (text/split "a,,b" ",") (text/join ["a" "b" "c"] "-"))
+(print (text/upper-case "café") (text/trim "  both sides \n") (text/replace "aaa" "aa" "b"))
+(print (get (error-data (text/number "4 2")) :kind))
 ```
 
 ```output
@@ -1079,16 +1173,16 @@ CAFé both sides ba
 ```
 
 - Positions and lengths count bytes, in strings too: `(length "é")` is 2. They start at 0.
-- `slice`, `position-of`, `split` and `join` accept strings and buffers, and give the type that they receive. The text, the piece and the separator of one call must be of the same type, and so must the pieces of `join`.
-- `number` accepts the numbers of source code, such as `"42"`, `"-7"` and `"1.5e3"`, and nothing else, not even spaces around them. Otherwise, or when the number does not fit in 64 bits or in a float, it gives an error of the kind `:invalid-number`, with the `:text` in its context.
-- A position outside the text, from 0 up to its length, is a fault, and so is an end before the start. In a string, a part that starts or ends in the middle of a character is a fault too. A position that `position-of` gives never is.
-- `position-of` with an empty piece gives the start.
-- `split` gives the parts in order, with the empty ones: `(split "a,,b" ",")` gives `["a" "" "b"]`, and `(split "" ",")` gives `[""]`. An empty separator is a fault.
-- `join` of no pieces gives an empty string or buffer, of the type of the separator.
-- `(text-of 42)` gives `"42"`, and `(text-of [1 "a"])` gives `"[1 \"a\"]"`. `number` reads back what `text-of` gives for a number.
-- `upper-case` and `lower-case` change only the letters from `a` to `z` and from `A` to `Z`: `(upper-case "café")` gives `"CAFé"`.
-- `trim` takes the space, the tab, the line feed, the carriage return, the form feed and the vertical tab.
-- `replace` goes from left to right, and replaced text is not searched again: `(replace "aaa" "aa" "b")` gives `"ba"`. The text, the piece and the replacement must be of the same type, and an empty piece is a fault.
+- `text/slice`, `text/position-of`, `text/split` and `text/join` accept strings and buffers, and give the type that they receive. The text, the piece and the separator of one call must be of the same type, and so must the pieces of `text/join`.
+- `text/number` accepts the numbers of source code, such as `"42"`, `"-7"` and `"1.5e3"`, and nothing else, not even spaces around them. Otherwise, or when the number does not fit in 64 bits or in a float, it gives an error of the kind `:invalid-number`, with the `:text` in its context.
+- A position outside the text, from 0 up to its length, is a fault, and so is an end before the start. In a string, a part that starts or ends in the middle of a character is a fault too. A position that `text/position-of` gives never is.
+- `text/position-of` with an empty piece gives the start.
+- `text/split` gives the parts in order, with the empty ones: `(text/split "a,,b" ",")` gives `["a" "" "b"]`, and `(text/split "" ",")` gives `[""]`. An empty separator is a fault.
+- `text/join` of no pieces gives an empty string or buffer, of the type of the separator.
+- `(text/of 42)` gives `"42"`, and `(text/of [1 "a"])` gives `"[1 \"a\"]"`. `text/number` reads back what `text/of` gives for a number.
+- `text/upper-case` and `text/lower-case` change only the letters from `a` to `z` and from `A` to `Z`: `(text/upper-case "café")` gives `"CAFé"`.
+- `text/trim` takes the space, the tab, the line feed, the carriage return, the form feed and the vertical tab.
+- `text/replace` goes from left to right, and replaced text is not searched again: `(text/replace "aaa" "aa" "b")` gives `"ba"`. The text, the piece and the replacement must be of the same type, and an empty piece is a fault.
 
 ## Text patterns
 
@@ -1096,10 +1190,10 @@ The `text-patterns` plugin adds these functions, which look for text by its shap
 
 | Name | Meaning |
 | --- | --- |
-| `match-text` | `(match-text text pattern)`: the match of a pattern with a whole string or buffer; `nil` if it does not fit |
-| `find-text` | `(find-text text pattern start)`: the first match of a pattern in a string or a buffer, from the start on; `nil` if there is none. The start is optional and defaults to 0 |
-| `find-all-text` | `(find-all-text text pattern)`: a vector with every match, in order and without overlaps |
-| `replace-text` | `(replace-text text pattern replacement)`: a string or a buffer with every match replaced by a text, or by what a function gives for the match |
+| `text-patterns/match` | `(text-patterns/match text pattern)`: the match of a pattern with a whole string or buffer; `nil` if it does not fit |
+| `text-patterns/find` | `(text-patterns/find text pattern start)`: the first match of a pattern in a string or a buffer, from the start on; `nil` if there is none. The start is optional and defaults to 0 |
+| `text-patterns/find-all` | `(text-patterns/find-all text pattern)`: a vector with every match, in order and without overlaps |
+| `text-patterns/replace` | `(text-patterns/replace text pattern replacement)`: a string or a buffer with every match replaced by a text, or by what a function gives for the match |
 
 A pattern is made of these pieces:
 
@@ -1121,17 +1215,20 @@ A pattern is made of these pieces:
 A match is a table with its `:start` and `:end`, its `:text`, and its `:parts`, a table with the text of each name:
 
 ```lisp
+(use standard-streams print)
+(use text-patterns)
+
 (define month
   [[:name :year [:repeat 4 :digit]] "-" [:name :month [:repeat 2 :digit]]])
 (define report "from 2026-11 to 2027-02")
 
-(let ((table :start start :end end :text text :parts (table :year year)) (find-text report month))
+(let ((table :start start :end end :text text :parts (table :year year)) (text-patterns/find report month))
   (print start end text year))
-(print (match-text report month))
-(print (map (function (found) (get found :text)) (find-all-text report month)))
-(print (replace-text report month "?"))
+(print (text-patterns/match report month))
+(print (map (function (found) (get found :text)) (text-patterns/find-all report month)))
+(print (text-patterns/replace report month "?"))
 (print
-  (replace-text report month
+  (text-patterns/replace report month
                 (function ((table :parts (table :year year :month month)))
                   (string month "/" year))))
 ```
@@ -1147,6 +1244,9 @@ from 11/2026 to 02/2027
 Since a pattern is a value, one can be part of another:
 
 ```lisp
+(use standard-streams print)
+(use text-patterns)
+
 (define spaces [:zero-or-more :space])
 (define word [:one-or-more [:one-of :letter "-_"]])
 (define quoted ["\"" [:name :value [:zero-or-more [:none-of "\""]]] "\""])
@@ -1156,7 +1256,7 @@ Since a pattern is a value, one can be part of another:
 
 (define read-setting
   (function (line)
-    (match (find-text line setting)
+    (match (text-patterns/find line setting)
       (table :parts (table :key key :value value)) [key value]
       nil (error :invalid-setting line))))
 
@@ -1169,14 +1269,14 @@ Since a pattern is a value, one can be part of another:
 (error :invalid-setting "no value")
 ```
 
-- The match that starts first wins. From there, repetitions take as much as they can, and `[:or a b]` prefers the first piece with which the rest of the pattern works: `(find-text "ab" [:or "a" "ab"])` finds `"a"`. To stop at the first quote, use `:none-of`, as `quoted` does, and not `:any`.
+- The match that starts first wins. From there, repetitions take as much as they can, and `[:or a b]` prefers the first piece with which the rest of the pattern works: `(text-patterns/find "ab" [:or "a" "ab"])` finds `"a"`. To stop at the first quote, use `:none-of`, as `quoted` does, and not `:any`.
 - A name that took no part in the match is not in `:parts`. In a repetition, the part is that of the last turn. The same name can be in several pieces of an `:or`, but not inside itself.
 - Positions count bytes, as in the other functions on text. In a string, `:any` and the sets take whole characters, and in a buffer, bytes. A pattern for a buffer can also have buffers as pieces, and its sets only ASCII characters.
-- `:start` and `:end` are those of the text, even when `find-text` starts further on. For lines, use `split` first.
+- `:start` and `:end` are those of the text, even when `text-patterns/find` starts further on. For lines, use `text/split` first.
 - The text of a replacement is taken as it is. It has the type of the text, and so must what the function gives. If the function gives an error, that is the result.
 - A malformed pattern is a fault, and so is one that is too large: 10,000 instructions, pieces and characters of sets, with the repetitions written out, 64 names or 512 levels.
-- In `find-all-text` and `replace-text`, a pattern that can accept an empty text, such as `[:zero-or-more :digit]`, is a fault.
-- The time of a search grows with the text and with the pattern, never exponentially. Each call prepares the pattern, so to search many lines, a single `find-all-text` on the whole text is faster than a call for each.
+- In `text-patterns/find-all` and `text-patterns/replace`, a pattern that can accept an empty text, such as `[:zero-or-more :digit]`, is a fault.
+- The time of a search grows with the text and with the pattern, never exponentially. Each call prepares the pattern, so to search many lines, a single `text-patterns/find-all` on the whole text is faster than a call for each.
 
 ## Dates
 
@@ -1184,22 +1284,26 @@ The `dates` plugin adds these functions, written in Istle. They use the time of 
 
 | Name | Meaning |
 | --- | --- |
-| `date-of` | `(date-of time offset)`: a table with the `:year`, `:month`, `:day`, `:hour`, `:minute`, `:second`, `:millisecond`, `:weekday` and `:offset` of a time. The offset is optional and defaults to 0 |
-| `time-of` | `(time-of date)`: the time of a table such as `date-of` gives, or of text such as `"2026-12-16T09:07:18.500-03:00"` |
-| `date-text` | `(date-text time offset)`: the time as text, such as `"2026-12-16T09:07:18.500-03:00"`. The offset is optional and defaults to 0 |
+| `dates/of` | `(dates/of time offset)`: a table with the `:year`, `:month`, `:day`, `:hour`, `:minute`, `:second`, `:millisecond`, `:weekday` and `:offset` of a time. The offset is optional and defaults to 0 |
+| `dates/time-of` | `(dates/time-of date)`: the time of a table such as `dates/of` gives, or of text such as `"2026-12-16T09:07:18.500-03:00"` |
+| `dates/text` | `(dates/text time offset)`: the time as text, such as `"2026-12-16T09:07:18.500-03:00"`. The offset is optional and defaults to 0 |
 
 ```lisp
+(use clock)
+(use dates)
+(use standard-streams print)
+
 (define stamp
   (function (message)
-    (print (string (date-text (current-time) -180) " " message))))
+    (print (string (dates/text (clock/current-time) -180) " " message))))
 
 (define days-between
   (function (from to)
-    (quotient (- (try (time-of to)) (try (time-of from))) 86400000)))
+    (quotient (- (try (dates/time-of to)) (try (dates/time-of from))) 86400000)))
 
 (print (days-between "2026-01-01T00:00:00Z" "2026-12-16T00:00:00Z"))
-(print (date-text 0 -180))
-(print (get (date-of 0) :weekday))
+(print (dates/text 0 -180))
+(print (get (dates/of 0) :weekday))
 ```
 
 ```output
@@ -1211,8 +1315,8 @@ The `dates` plugin adds these functions, written in Istle. They use the time of 
 - The offset counts minutes from UTC, from -1439 to 1439: -180 is the time of Brasília. There are no named time zones and no local time of the system.
 - The calendar is the Gregorian one, also before 1582, for the years from 0 to 9999. There are no leap seconds.
 - Months and days start at 1, and the rest at 0. The `:weekday` is a keyword, from `:monday` to `:sunday`.
-- `time-of` needs the `:year`, the `:month` and the `:day` of a table; the other fields default to 0, and the `:weekday` is not read.
-- The text is that of RFC 3339: the date, `T`, the time with optional fractions of a second, and `Z` or the offset as `+03:00` or `-03:00`. `T` and `Z` may be in lower case. `time-of` keeps the first three digits of a fraction, and `date-text` always writes three, with `Z` for an offset of 0.
+- `dates/time-of` needs the `:year`, the `:month` and the `:day` of a table; the other fields default to 0, and the `:weekday` is not read.
+- The text is that of RFC 3339: the date, `T`, the time with optional fractions of a second, and `Z` or the offset as `+03:00` or `-03:00`. `T` and `Z` may be in lower case. `dates/time-of` keeps the first three digits of a fraction, and `dates/text` always writes three, with `Z` for an offset of 0.
 - Text that is not a date, or a date that does not exist, such as `"2026-02-30T00:00:00Z"`, gives an error of the kind `:invalid-date`, with the `:text` in its context. A second 60 does not exist.
 - A field or an offset out of its range, or that is not an integer, is a fault, and so is a time whose date falls outside the years from 0 to 9999.
 
@@ -1222,18 +1326,21 @@ The `json` plugin adds these functions, written in C. ADR-026 in *Istle ADRs* ex
 
 | Name | Meaning |
 | --- | --- |
-| `parse-json` | `(parse-json text)`: the value that a string or a buffer of JSON writes |
-| `json-of` | `(json-of value)`: a string with the value written as JSON |
+| `json/parse` | `(json/parse text)`: the value that a string or a buffer of JSON writes |
+| `json/of` | `(json/of value)`: a string with the value written as JSON |
 
 This function answers a request whose body is JSON with a greeting, or explains what is wrong:
 
 ```lisp
+(use json)
+(use standard-streams print)
+
 (define greeting
   (function (body)
-    (let (request (parse-json body))
+    (let (request (json/parse body))
       (if (error? request)
-        (json-of (table :problem "invalid JSON" :at (get (get (error-data request) :context) :position)))
-        (json-of (table :greeting (string "hello, " (get request "name"))))))))
+        (json/of (table :problem "invalid JSON" :at (get (get (error-data request) :context) :position)))
+        (json/of (table :greeting (string "hello, " (get request "name"))))))))
 
 (print (greeting "{\"name\": \"Ada\"}"))
 (print (greeting "{\"name\": "))
@@ -1247,7 +1354,7 @@ This function answers a request whose body is JSON with a greeting, or explains 
 - `null` is `nil`, `true` and `false` are themselves, an array becomes a vector and an object a table whose keys are strings. A number without `.` or `e` becomes an integer, and one with either becomes a float.
 - When a key repeats, the last value stays. `has?` tells a key whose value is `null` from a missing one.
 - Invalid JSON gives an error of the kind `:invalid-json`, with the `:position` in bytes in its context. That includes text after the value, a number that does not fit in 64 bits or in a float, invalid UTF-8 in a buffer, an escape of half a surrogate pair and nesting deeper than 512 levels.
-- `json-of` writes `nil`, booleans, integers, floats, strings, vectors, lists and tables, and keywords as strings with their name. Keys must be strings or keywords, and are written sorted by their bytes, with no spaces. A float is written with `.` or `e`, so that it reads back as a float.
+- `json/of` writes `nil`, booleans, integers, floats, strings, vectors, lists and tables, and keywords as strings with their name. Keys must be strings or keywords, and are written sorted by their bytes, with no spaces. A float is written with `.` or `e`, so that it reads back as a float.
 - Writing any other value, any other key, a table where a keyword and a string give the same key, or nesting deeper than 512 levels, is a fault.
 
 ## Binary data
@@ -1256,16 +1363,16 @@ The `binary` plugin adds these functions, written in C. ADR-038 in *Istle ADRs* 
 
 | Name | Meaning |
 | --- | --- |
-| `parse-binary` | `(parse-binary format buffer start)`: the table that the bytes stand for, from a position on. The start is optional and defaults to 0 |
-| `binary-of` | `(binary-of format table)`: a buffer with the table written as bytes |
-| `binary-size` | `(binary-size format table)`: how many bytes the table takes. The table is optional when the format has a fixed size |
-| `checksum` | `(checksum buffer previous)`: the CRC-32C of the bytes, an integer from 0 to 4294967295. The previous one, optional, is that of the bytes that come before them |
-| `hexadecimal-of` | `(hexadecimal-of data)`: the bytes of a buffer or a string as text, two lowercase hexadecimal digits for each |
-| `parse-hexadecimal` | `(parse-hexadecimal text)`: a buffer with the bytes that hexadecimal digits stand for |
-| `base64-of` | `(base64-of data)`: the bytes of a buffer or a string as text in base64, completed with `=` |
-| `parse-base64` | `(parse-base64 text)`: a buffer with the bytes that a text in base64 stands for |
-| `base64-url-of` | `(base64-url-of data)`: the same in the base64 of URLs, with `-` and `_` in place of `+` and `/`, and without `=` |
-| `parse-base64-url` | `(parse-base64-url text)`: a buffer with the bytes that a text in the base64 of URLs stands for |
+| `binary/parse` | `(binary/parse format buffer start)`: the table that the bytes stand for, from a position on. The start is optional and defaults to 0 |
+| `binary/of` | `(binary/of format table)`: a buffer with the table written as bytes |
+| `binary/size` | `(binary/size format table)`: how many bytes the table takes. The table is optional when the format has a fixed size |
+| `binary/checksum` | `(binary/checksum buffer previous)`: the CRC-32C of the bytes, an integer from 0 to 4294967295. The previous one, optional, is that of the bytes that come before them |
+| `binary/hexadecimal-of` | `(binary/hexadecimal-of data)`: the bytes of a buffer or a string as text, two lowercase hexadecimal digits for each |
+| `binary/parse-hexadecimal` | `(binary/parse-hexadecimal text)`: a buffer with the bytes that hexadecimal digits stand for |
+| `binary/base64-of` | `(binary/base64-of data)`: the bytes of a buffer or a string as text in base64, completed with `=` |
+| `binary/parse-base64` | `(binary/parse-base64 text)`: a buffer with the bytes that a text in base64 stands for |
+| `binary/base64-url-of` | `(binary/base64-url-of data)`: the same in the base64 of URLs, with `-` and `_` in place of `+` and `/`, and without `=` |
+| `binary/parse-base64-url` | `(binary/parse-base64-url text)`: a buffer with the bytes that a text in the base64 of URLs stands for |
 
 A format is a vector with the name of each field, a keyword, followed by its type:
 
@@ -1282,6 +1389,9 @@ A format is a vector with the name of each field, a keyword, followed by its typ
 This program writes two readings of a sensor, one after the other, and reads them back:
 
 ```lisp
+(use binary)
+(use standard-streams print)
+
 (define reading
   [:sensor :unsigned-16
    :length :unsigned-8
@@ -1289,15 +1399,15 @@ This program writes two readings of a sensor, one after the other, and reads the
    :values [:repeat 2 :float-32]])
 
 (define bytes
-  (buffer (binary-of reading (table :sensor 7 :place "roof" :values [21.5 22.0]))
-          (binary-of reading (table :sensor 260 :place "yard" :values [18.25 17.0]))))
+  (buffer (binary/of reading (table :sensor 7 :place "roof" :values [21.5 22.0]))
+          (binary/of reading (table :sensor 260 :place "yard" :values [18.25 17.0]))))
 
 (define show-readings
   (function (position)
     (when (< position (length bytes))
-      (let (value (try (parse-binary reading bytes position)))
+      (let (value (try (binary/parse reading bytes position)))
         (print (get value :sensor) (get value :place) (get value :values))
-        (show-readings (+ position (binary-size reading value)))))))
+        (show-readings (+ position (binary/size reading value)))))))
 
 (print (length bytes))
 (show-readings 0)
@@ -1312,19 +1422,23 @@ This program writes two readings of a sensor, one after the other, and reads the
 A checksum kept beside a record finds damage to it:
 
 ```lisp
+(use binary)
+(use standard-streams print)
+(use text)
+
 (define record [:checksum :unsigned-32 :length :unsigned-32 :body [:buffer :length]])
 
 (define whole?
   (function (bytes)
-    (let (value (parse-binary record bytes))
-      (if (error? value) false (= (get value :checksum) (checksum (get value :body)))))))
+    (let (value (binary/parse record bytes))
+      (if (error? value) false (= (get value :checksum) (binary/checksum (get value :body)))))))
 
 (define body (buffer "paid"))
-(define bytes (binary-of record (table :checksum (checksum body) :body body)))
+(define bytes (binary/of record (table :checksum (binary/checksum body) :body body)))
 
 (print (whole? bytes))
-(print (whole? (buffer (slice bytes 0 11) "n")))
-(print (parse-binary record (slice bytes 0 10)))
+(print (whole? (buffer (text/slice bytes 0 11) "n")))
+(print (binary/parse record (text/slice bytes 0 10)))
 ```
 
 ```output
@@ -1334,23 +1448,26 @@ false
 ```
 
 - The most significant byte of a number comes first. The suffix `-little` puts the least significant one first, as in `:unsigned-32-little`; the types of 8 bits do not have it.
-- A size or a count is an integer, or the name of an earlier field of the same format that holds an integer. `binary-of` writes that field itself, so the table can leave it out. When the table has it, it must be the real one, or it is a fault. Fields that share a size must agree on it.
-- `parse-binary` ignores the bytes after the value. To read the next one, add the `binary-size` of this one to the position.
-- `parse-binary` gives two kinds of error, with the `:position` in the buffer in their context. `:incomplete-binary` means that the bytes end before the value does: read more, or drop what was cut short. `:invalid-binary` means that they stand for no value: text that is not valid UTF-8, an unsigned integer beyond 9223372036854775807, a float that is infinite or not a number, or a negative size.
+- A size or a count is an integer, or the name of an earlier field of the same format that holds an integer. `binary/of` writes that field itself, so the table can leave it out. When the table has it, it must be the real one, or it is a fault. Fields that share a size must agree on it.
+- `binary/parse` ignores the bytes after the value. To read the next one, add the `binary/size` of this one to the position.
+- `binary/parse` gives two kinds of error, with the `:position` in the buffer in their context. `:incomplete-binary` means that the bytes end before the value does: read more, or drop what was cut short. `:invalid-binary` means that they stand for no value: text that is not valid UTF-8, an unsigned integer beyond 9223372036854775807, a float that is infinite or not a number, or a negative size.
 - A format that is not valid, a position outside the buffer, a field that the table does not have and a value that its type cannot hold are faults. A float field takes only floats, and an integer one only integers. What a table has besides the fields of the format is left out.
 - `:float-32` rounds to the nearest float of 32 bits, so `0.1` reads back as `0.10000000149011612`.
 - `:repeat` does not take a type that can take no bytes, such as a buffer whose size is in another field. Put it in a `:record` together with its size. Types nest up to 512 levels.
-- A checksum finds damage by accident. It protects nothing from someone who changes the bytes on purpose, who can compute it again. `authentication-code` does protect.
+- A checksum finds damage by accident. It protects nothing from someone who changes the bytes on purpose, who can compute it again. `cryptography/authentication-code` does protect.
 
 Hexadecimal and base64 write any bytes as text (ADR-057):
 
 ```lisp
+(use binary)
+(use standard-streams print)
+
 (define bytes (buffer "istle" 255 254))
 
-(print (hexadecimal-of bytes))
-(print (base64-of bytes) (base64-url-of bytes))
-(print (= (parse-base64 (base64-of bytes)) bytes))
-(print (parse-hexadecimal "ff0"))
+(print (binary/hexadecimal-of bytes))
+(print (binary/base64-of bytes) (binary/base64-url-of bytes))
+(print (= (binary/parse-base64 (binary/base64-of bytes)) bytes))
+(print (binary/parse-hexadecimal "ff0"))
 ```
 
 ```output
@@ -1361,8 +1478,8 @@ true
 ```
 
 - A text that stands for no bytes gives an error of the kind `:invalid-hexadecimal` or `:invalid-base64`, for both kinds of base64, with the `:position` in its context. Spaces and ends of lines are not accepted: take them out first.
-- `parse-hexadecimal` accepts uppercase letters too.
-- Only one text in base64 stands for each buffer. `parse-base64` requires the `=` at the end, `parse-base64-url` refuses them, and both refuse a last digit with bits that belong to no byte.
+- `binary/parse-hexadecimal` accepts uppercase letters too.
+- Only one text in base64 stands for each buffer. `binary/parse-base64` requires the `=` at the end, `binary/parse-base64-url` refuses them, and both refuse a last digit with bits that belong to no byte.
 
 ## Cryptography
 
@@ -1370,25 +1487,29 @@ The `cryptography` plugin adds these functions, written in C over OpenSSL. ADR-0
 
 | Name | Meaning |
 | --- | --- |
-| `digest` | `(digest algorithm data)`: a buffer with the digest of the data. The algorithm is `:sha-256` or `:sha-512` |
-| `authentication-code` | `(authentication-code algorithm key data)`: a buffer with the HMAC of the data, which only who has the key can make. The algorithms are the same |
-| `derive-key` | `(derive-key key count purpose salt)`: a new key, a buffer of as many bytes as the count, made from another one with HKDF and SHA-256. The salt is optional |
-| `encrypt` | `(encrypt key data associated)`: a buffer with the data encrypted with AES-256-GCM. What is associated with it is optional |
-| `decrypt` | `(decrypt key bytes associated)`: a buffer with the data that `encrypt` received |
-| `hash-password` | `(hash-password password)`: a string to keep in place of the password, made with scrypt |
-| `password-matches?` | `(password-matches? password hash)`: whether the password is the one that `hash-password` received |
-| `same-bytes?` | `(same-bytes? a b)`: whether two strings or buffers have the same bytes, in a time that does not tell where they differ |
+| `cryptography/digest` | `(cryptography/digest algorithm data)`: a buffer with the digest of the data. The algorithm is `:sha-256` or `:sha-512` |
+| `cryptography/authentication-code` | `(cryptography/authentication-code algorithm key data)`: a buffer with the HMAC of the data, which only who has the key can make. The algorithms are the same |
+| `cryptography/derive-key` | `(cryptography/derive-key key count purpose salt)`: a new key, a buffer of as many bytes as the count, made from another one with HKDF and SHA-256. The salt is optional |
+| `cryptography/encrypt` | `(cryptography/encrypt key data associated)`: a buffer with the data encrypted with AES-256-GCM. What is associated with it is optional |
+| `cryptography/decrypt` | `(cryptography/decrypt key bytes associated)`: a buffer with the data that `cryptography/encrypt` received |
+| `cryptography/hash-password` | `(cryptography/hash-password password)`: a string to keep in place of the password, made with scrypt |
+| `cryptography/password-matches?` | `(cryptography/password-matches? password hash)`: whether the password is the one that `cryptography/hash-password` received |
+| `cryptography/same-bytes?` | `(cryptography/same-bytes? a b)`: whether two strings or buffers have the same bytes, in a time that does not tell where they differ |
 
 A secret encrypted for one name cannot be read as that of another, nor after any change:
 
 ```lisp
-(define master (random-buffer 32))
-(define key (derive-key master 32 "secrets"))
+(use cryptography)
+(use randomness)
+(use standard-streams print)
 
-(define sealed (encrypt key "p4ssw0rd" "database"))
+(define master (randomness/buffer 32))
+(define key (cryptography/derive-key master 32 "secrets"))
 
-(print (string (decrypt key sealed "database")))
-(print (get (error-data (decrypt key sealed "mail")) :kind))
+(define sealed (cryptography/encrypt key "p4ssw0rd" "database"))
+
+(print (string (cryptography/decrypt key sealed "database")))
+(print (get (error-data (cryptography/decrypt key sealed "mail")) :kind))
 ```
 
 ```output
@@ -1399,20 +1520,25 @@ p4ssw0rd
 A server keeps the hash of each password, and signs what it gives to its clients:
 
 ```lisp
-(define kept (hash-password "correct horse"))
+(use binary)
+(use cryptography)
+(use randomness)
+(use standard-streams print)
 
-(print (password-matches? "correct horse" kept))
-(print (password-matches? "battery staple" kept))
+(define kept (cryptography/hash-password "correct horse"))
+
+(print (cryptography/password-matches? "correct horse" kept))
+(print (cryptography/password-matches? "battery staple" kept))
 
 (define sign
   (function (key text)
-    (base64-url-of (authentication-code :sha-256 key text))))
+    (binary/base64-url-of (cryptography/authentication-code :sha-256 key text))))
 
 (define genuine?
   (function (key text signature)
-    (same-bytes? (sign key text) signature)))
+    (cryptography/same-bytes? (sign key text) signature)))
 
-(define key (random-buffer 32))
+(define key (randomness/buffer 32))
 (define signature (sign key "client 7"))
 
 (print (genuine? key "client 7" signature))
@@ -1426,15 +1552,15 @@ true
 false
 ```
 
-- The key of `encrypt` and `decrypt` is a buffer of 32 bytes, from `(random-buffer 32)` or `derive-key`. Anything else, such as a password, is a fault. That of `derive-key` is a buffer too, and has to be as hard to guess as a random one.
-- `encrypt` gives 28 bytes more than it receives: a random nonce of 12 bytes first, and a tag of 16 bytes last. Nobody chooses the nonce, since using one twice with the same key gives the messages away. One key is good for four billion messages; make another with `derive-key` before that.
-- `decrypt` gives an error of the kind `:cannot-decrypt` when the key, the bytes or what is associated with them is not the same, without saying which.
-- What is associated with a message is not encrypted nor included in it. It says what the message is for, and `decrypt` needs the same.
-- `derive-key` gives the same key for the same arguments, and keys that say nothing about each other for different purposes. It gives from 1 to 8160 bytes, and the purpose has up to 1024.
-- `hash-password` and `password-matches?` take a fraction of a second and 32 MiB on purpose, so that guessing costs as much. They pause the fiber while a thread works, and the others go on. Many at once take as much memory each: a server can hold them back with a channel.
-- A hash is written `$scrypt$ln=15,r=8,p=3$salt$hash`, as other libraries write it, and says how it was made, so old ones go on working if the cost changes. `password-matches?` reads any with up to 128 MiB and about five times the work, and gives an error of the kind `:invalid-password-hash` for the others and for text that is not a hash. A wrong password is only `false`.
-- `digest` is not for passwords, since it is fast, nor for signing, since anyone can compute it.
-- Compare signatures and codes with `same-bytes?` and not with `=`, which takes longer the more bytes are right. It gives `false` at once for different lengths.
+- The key of `cryptography/encrypt` and `cryptography/decrypt` is a buffer of 32 bytes, from `(randomness/buffer 32)` or `cryptography/derive-key`. Anything else, such as a password, is a fault. That of `cryptography/derive-key` is a buffer too, and has to be as hard to guess as a random one.
+- `cryptography/encrypt` gives 28 bytes more than it receives: a random nonce of 12 bytes first, and a tag of 16 bytes last. Nobody chooses the nonce, since using one twice with the same key gives the messages away. One key is good for four billion messages; make another with `cryptography/derive-key` before that.
+- `cryptography/decrypt` gives an error of the kind `:cannot-decrypt` when the key, the bytes or what is associated with them is not the same, without saying which.
+- What is associated with a message is not encrypted nor included in it. It says what the message is for, and `cryptography/decrypt` needs the same.
+- `cryptography/derive-key` gives the same key for the same arguments, and keys that say nothing about each other for different purposes. It gives from 1 to 8160 bytes, and the purpose has up to 1024.
+- `cryptography/hash-password` and `cryptography/password-matches?` take a fraction of a second and 32 MiB on purpose, so that guessing costs as much. They pause the fiber while a thread works, and the others go on. Many at once take as much memory each: a server can hold them back with a channel.
+- A hash is written `$scrypt$ln=15,r=8,p=3$salt$hash`, as other libraries write it, and says how it was made, so old ones go on working if the cost changes. `cryptography/password-matches?` reads any with up to 128 MiB and about five times the work, and gives an error of the kind `:invalid-password-hash` for the others and for text that is not a hash. A wrong password is only `false`.
+- `cryptography/digest` is not for passwords, since it is fast, nor for signing, since anyone can compute it.
+- Compare signatures and codes with `cryptography/same-bytes?` and not with `=`, which takes longer the more bytes are right. It gives `false` at once for different lengths.
 - An algorithm that is not one of the two, or an empty key, is a fault.
 
 ## Compression
@@ -1443,16 +1569,20 @@ The `compression` plugin adds these functions, written in C over zlib and zstd. 
 
 | Name | Meaning |
 | --- | --- |
-| `compress` | `(compress buffer format options)`: a buffer with the bytes compressed |
-| `decompress` | `(decompress buffer format options)`: a buffer with the bytes that were compressed, or an error |
-| `compressed-writer` | `(compressed-writer stream format options)`: a new stream that compresses what is written to it into the one below |
-| `compressed-reader` | `(compressed-reader stream format options)`: a new stream that gives, decompressed, what it reads from the one below |
+| `compression/compress` | `(compression/compress buffer format options)`: a buffer with the bytes compressed |
+| `compression/decompress` | `(compression/decompress buffer format options)`: a buffer with the bytes that were compressed, or an error |
+| `compression/writer` | `(compression/writer stream format options)`: a new stream that compresses what is written to it into the one below |
+| `compression/reader` | `(compression/reader stream format options)`: a new stream that gives, decompressed, what it reads from the one below |
 
 ```lisp
-(define packed (compress (buffer "row, row, row your boat") :zstd))
+(use compression)
+(use standard-streams print)
+(use text)
 
-(print (string (decompress packed :zstd)))
-(print (get (error-data (decompress (slice packed 0 10) :zstd)) :message))
+(define packed (compression/compress (buffer "row, row, row your boat") :zstd))
+
+(print (string (compression/decompress packed :zstd)))
+(print (get (error-data (compression/decompress (text/slice packed 0 10) :zstd)) :message))
 ```
 
 ```output
@@ -1463,12 +1593,16 @@ cannot decompress zstd: it ends too early
 With streams, data larger than memory goes through. This writes a file that the command `gzip` can read, and reads it back:
 
 ```lisp
-(let (log (compressed-writer (try (open-file "log.gz" :write)) :gzip (table :level 9)))
+(use compression)
+(use files)
+(use standard-streams print)
+
+(let (log (compression/writer (try (files/open "log.gz" :write)) :gzip (table :level 9)))
   (try (write-all log (buffer "first line\n")))
   (try (write-all log (buffer "second line\n")))
   (try (close log)))
 
-(let (log (compressed-reader (try (open-file "log.gz")) :gzip))
+(let (log (compression/reader (try (files/open "log.gz")) :gzip))
   (print (string (try (read-all log))))
   (close log))
 ```
@@ -1479,10 +1613,10 @@ second line
 
 ```
 
-- **Levels.** `:level`, for `compress` and `compressed-writer`, goes from 1, the fastest, to 9 with `:gzip` and to 19 with `:zstd`, which give the smallest result. Without it, they are 6 and 3, as in the commands. The highest levels of `:zstd` take up to 90 MiB while they work.
-- **Closing.** The new stream owns the one below. `close` on a `compressed-writer` writes the end of the data, waits for it to go and closes both; without it, the data is cut short. If the end cannot be written, `close` gives the error, and both are closed all the same.
+- **Levels.** `:level`, for `compression/compress` and `compression/writer`, goes from 1, the fastest, to 9 with `:gzip` and to 19 with `:zstd`, which give the smallest result. Without it, they are 6 and 3, as in the commands. The highest levels of `:zstd` take up to 90 MiB while they work.
+- **Closing.** The new stream owns the one below. `close` on a `compression/writer` writes the end of the data, waits for it to go and closes both; without it, the data is cut short. If the end cannot be written, `close` gives the error, and both are closed all the same.
 - **Writing.** The stream keeps bytes until it has enough to compress, so what was written can take long to reach the one below, and so can an error of it.
-- **Size limits.** A few bytes can stand for gigabytes. `:size-limit`, for `decompress` and `compressed-reader`, is the most bytes that they give, and going beyond it is an error of the kind `:decompressed-too-large`. It is 64 MiB for `decompress` unless given. A `compressed-reader` has none unless given, so `read-all` of data that nobody can trust needs one.
+- **Size limits.** A few bytes can stand for gigabytes. `:size-limit`, for `compression/decompress` and `compression/reader`, is the most bytes that they give, and going beyond it is an error of the kind `:decompressed-too-large`. It is 64 MiB for `compression/decompress` unless given. A `compression/reader` has none unless given, so `read-all` of data that nobody can trust needs one.
 - **Damaged data** gives an error of the kind `:invalid-compressed-data`, with the `:format` in its context. That includes data in another format, that ends too early, that is empty, or that has something else after it. A stream gives what came before the damage first, so only its end says that the data was whole.
 - **Several in a row.** Compressed data followed by more in the same format is read as one, as the commands do.
 - `:zstd` data that needs more than 128 MiB of memory to be decompressed, which only `--ultra` and `--long` of the command make, is an error too.
@@ -1495,29 +1629,32 @@ The `sqlite` plugin adds these functions, for databases of SQLite. ADR-060 in *I
 
 | Name | Meaning |
 | --- | --- |
-| `open-database` | `(open-database path options)`: opens the database in a file, which it creates if there is none, or a new one in memory if the path is `:memory`. The options are optional |
-| `query-database` | `(query-database database statement parameters)`: runs a statement of SQL that gives rows, and gives a vector of tables. The parameters are optional |
-| `execute-statement` | `(execute-statement database statement parameters)`: runs a statement of SQL that gives no rows, and gives how many it inserted, changed or deleted. The parameters are optional |
-| `run-transaction` | `(run-transaction database action)`: calls the action with a transaction, to use in place of the database, and gives its value. If that is an error, everything the action did is undone |
+| `sqlite/open-database` | `(sqlite/open-database path options)`: opens the database in a file, which it creates if there is none, or a new one in memory if the path is `:memory`. The options are optional |
+| `sqlite/query-database` | `(sqlite/query-database database statement parameters)`: runs a statement of SQL that gives rows, and gives a vector of tables. The parameters are optional |
+| `sqlite/execute-statement` | `(sqlite/execute-statement database statement parameters)`: runs a statement of SQL that gives no rows, and gives how many it inserted, changed or deleted. The parameters are optional |
+| `sqlite/run-transaction` | `(sqlite/run-transaction database action)`: calls the action with a transaction, to use in place of the database, and gives its value. If that is an error, everything the action did is undone |
 
 ```lisp
-(define database (try (open-database "people.db")))
-(try (execute-statement database "create table people (name text unique, age integer)"))
-(try (execute-statement database "insert into people values (?, ?), ('Bob', 41)" ["Ana" 30]))
+(use sqlite)
+(use standard-streams print)
+
+(define database (try (sqlite/open-database "people.db")))
+(try (sqlite/execute-statement database "create table people (name text unique, age integer)"))
+(try (sqlite/execute-statement database "insert into people values (?, ?), ('Bob', 41)" ["Ana" 30]))
 
 (define names
   (function (limit)
     (map
       (function (row) (get row "name"))
-      (query-database
+      (sqlite/query-database
         database
         "select name from people where age < :limit order by name"
         (table :limit limit)))))
 
 (print (names 100))
 (print (names 35))
-(print (query-database database "select avg(age) as average from people"))
-(print (get (error-data (execute-statement database "insert into people values ('Ana', 1)")) :kind))
+(print (sqlite/query-database database "select avg(age) as average from people"))
+(print (get (error-data (sqlite/execute-statement database "insert into people values ('Ana', 1)")) :kind))
 (close database)
 ```
 
@@ -1531,31 +1668,34 @@ The `sqlite` plugin adds these functions, for databases of SQLite. ADR-060 in *I
 A transaction keeps everything or nothing:
 
 ```lisp
-(define database (open-database :memory))
-(execute-statement database "create table accounts (name text, amount integer)")
-(execute-statement database "insert into accounts values ('Ana', 100), ('Bob', 0)")
+(use sqlite)
+(use standard-streams print)
+
+(define database (sqlite/open-database :memory))
+(sqlite/execute-statement database "create table accounts (name text, amount integer)")
+(sqlite/execute-statement database "insert into accounts values ('Ana', 100), ('Bob', 0)")
 
 (define add
   (function (transaction name amount)
-    (execute-statement
+    (sqlite/execute-statement
       transaction
       "update accounts set amount = amount + ? where name = ?"
       [amount name])))
 
 (define move
   (function (amount)
-    (run-transaction
+    (sqlite/run-transaction
       database
       (function (transaction)
         (do
           (try (add transaction "Ana" (- amount)))
           (try (add transaction "Bob" amount))
-          (let ([row] (query-database transaction "select min(amount) as least from accounts"))
+          (let ([row] (sqlite/query-database transaction "select min(amount) as least from accounts"))
             (if (< (get row "least") 0) (error :no-funds "too much") :moved)))))))
 
 (print (move 70))
 (print (move 70))
-(print (query-database database "select max(amount) as most from accounts"))
+(print (sqlite/query-database database "select max(amount) as most from accounts"))
 ```
 
 ```output
@@ -1567,11 +1707,11 @@ A transaction keeps everything or nothing:
 - **Values.** `nil`, integers, floats, strings and buffers are NULL, INTEGER, REAL, TEXT and BLOB. `true` and `false` go in as 1 and 0, and come out as integers. Any other value is a fault.
 - **Parameters.** A list or a vector fills in each `?`, in order, and a table fills in the names, such as `:limit`, with keywords or strings as keys. Give values this way, never joined into the statement: a text from outside could change what the statement does. A value that is missing or left over is a fault.
 - **Rows.** The keys of each table are the names of the columns, as strings. Name computed columns with `as`. Two columns with the same name are a fault. All the rows come at once, so use `limit` for a large table.
-- **Statements.** One in each call. A statement that gives rows, such as `insert ... returning`, is for `query-database`, and any other for `execute-statement`; the wrong function is a fault.
-- **Transactions.** They start and end only with `run-transaction`, and `begin` in a statement is a fault. Other fibers that use the database wait until the transaction ends. Inside the action, use the transaction and not the database, which would wait forever. A transaction inside another is a fault, but `savepoint` works.
+- **Statements.** One in each call. A statement that gives rows, such as `insert ... returning`, is for `sqlite/query-database`, and any other for `sqlite/execute-statement`; the wrong function is a fault.
+- **Transactions.** They start and end only with `sqlite/run-transaction`, and `begin` in a statement is a fault. Other fibers that use the database wait until the transaction ends. Inside the action, use the transaction and not the database, which would wait forever. A transaction inside another is a fault, but `savepoint` works.
 - **Errors.** The kinds are `:constraint-failed`, `:database-busy`, when another program holds the database for too long, and `:database-failed` for everything else, wrong SQL and a file that is not a database included. The message is the one of SQLite, and the context has its `:code`.
 - **Fibers.** The others go on while a statement runs. Statements of one database run one at a time, in order; to read in parallel, open it more than once. Cancelling a fiber interrupts its statement and undoes its transaction.
-- **On disk.** What `execute-statement` or `run-transaction` changed survives a loss of power once it returns. While a database is open, there are two more files next to it, whose names end in `-wal` and `-shm`. It should not be on a network drive, nor be read with `read-file` while it is open. Foreign keys are enforced.
+- **On disk.** What `sqlite/execute-statement` or `sqlite/run-transaction` changed survives a loss of power once it returns. While a database is open, there are two more files next to it, whose names end in `-wal` and `-shm`. It should not be on a network drive, nor be read with `read-file` while it is open. Foreign keys are enforced.
 - **Closing.** `close` waits for the statements and the transactions that came before it. A database that nothing refers to is closed too.
 
 The options are a table:
@@ -1587,32 +1727,38 @@ The `http` plugin adds these functions, written in Istle over `networking` and `
 
 | Name | Meaning |
 | --- | --- |
-| `serve-http` | `(serve-http listener handler options)`: answers the requests of each connection that the listener accepts, with the table that the handler gives for each one, until the listener is closed; then gives `nil`. The options are optional |
-| `request-http` | `(request-http request)`: sends a request, described by a table, and gives the response as a table |
-| `parse-url-path` | `(parse-url-path path)`: a vector with the parts of the path of a URL, decoded |
-| `url-path-of` | `(url-path-of parts)`: the path of a URL with these parts, encoded |
-| `parse-query` | `(parse-query query)`: a table with the names and the values of a query or a form, decoded. When a name repeats, the last value stays |
-| `query-pairs` | `(query-pairs query)`: a vector with each name and value of a query or a form, decoded, in order |
-| `query-of` | `(query-of values)`: the text of a query, encoded, from a table or from pairs of names and values |
+| `http/serve` | `(http/serve listener handler options)`: answers the requests of each connection that the listener accepts, with the table that the handler gives for each one, until the listener is closed; then gives `nil`. The options are optional |
+| `http/request` | `(http/request request)`: sends a request, described by a table, and gives the response as a table |
+| `http/parse-url-path` | `(http/parse-url-path path)`: a vector with the parts of the path of a URL, decoded |
+| `http/url-path-of` | `(http/url-path-of parts)`: the path of a URL with these parts, encoded |
+| `http/parse-query` | `(http/parse-query query)`: a table with the names and the values of a query or a form, decoded. When a name repeats, the last value stays |
+| `http/query-pairs` | `(http/query-pairs query)`: a vector with each name and value of a query or a form, decoded, in order |
+| `http/query-of` | `(http/query-of values)`: the text of a query, encoded, from a table or from pairs of names and values |
 
 This service greets in JSON whoever sends a name, and a client asks it in the same program:
 
 ```lisp
+(use http)
+(use json)
+(use networking)
+(use standard-streams print)
+(use text)
+
 (define greet
   (function (request)
-    (let (data (try (parse-json (get request :body))))
+    (let (data (try (json/parse (get request :body))))
       (table :status 200
              :headers (table "content-type" "application/json")
-             :body (json-of (table "greeting" (string "hello, " (get data "name"))))))))
+             :body (json/of (table "greeting" (string "hello, " (get data "name"))))))))
 
-(define listener (try (listen "127.0.0.1" 0 60000)))
-(define server (start serve-http listener greet))
-(define url (string "http://127.0.0.1:" (text-of (listening-port listener)) "/greet"))
+(define listener (try (networking/listen "127.0.0.1" 0 60000)))
+(define server (start http/serve listener greet))
+(define url (string "http://127.0.0.1:" (text/of (networking/listening-port listener)) "/greet"))
 
 (define response
-  (try (request-http (table :url url :method "POST"
-                            :body (json-of (table "name" "Ada"))))))
-(print (get (parse-json (get response :body)) "greeting"))
+  (try (http/request (table :url url :method "POST"
+                            :body (json/of (table "name" "Ada"))))))
+(print (get (json/parse (get response :body)) "greeting"))
 (close listener)
 ```
 
@@ -1627,24 +1773,27 @@ hello, Ada
 - A connection stays open for the next request, unless the client is on HTTP/1.0 or asked to close it.
 - The plugin answers by itself, and then closes the connection: 400 for a request that is not valid HTTP, 431 for a head larger than 64 KiB and 413 for a body larger than the limit. The limit is 1 MiB, or `(table :body-limit bytes)` in the options.
 - The limit of time of the listener covers each wait for a request. Without one, a connection that stays open waits for as long as the client wants.
-- A request for `request-http` has the `:url`, such as `"http://host:8080/path?query"`, and optionally the `:method`, `"GET"` when left out, `:headers`, `:body`, a string, a buffer or a stream, and a `:limit` of time, as `connect` takes. The port is 80 when left out, and an address of IPv6 goes between brackets.
-- A URL of `https://` speaks TLS, with port 443 when it is left out, and the request may have `:trust`, as `tls-client` takes.
-- `(table :tls (table :certificate path :key path))` in the options of `serve-http` makes it speak TLS on each connection, as `tls-server` does. A server that cannot read its certificate or its key is a fault, at the first connection; any other failure of TLS closes the connection.
+- A request for `http/request` has the `:url`, such as `"http://host:8080/path?query"`, and optionally the `:method`, `"GET"` when left out, `:headers`, `:body`, a string, a buffer or a stream, and a `:limit` of time, as `networking/connect` takes. The port is 80 when left out, and an address of IPv6 goes between brackets.
+- A URL of `https://` speaks TLS, with port 443 when it is left out, and the request may have `:trust`, as `tls/client` takes.
+- `(table :tls (table :certificate path :key path))` in the options of `http/serve` makes it speak TLS on each connection, as `tls/server` does. A server that cannot read its certificate or its key is a fault, at the first connection; any other failure of TLS closes the connection.
 - The plugin writes `host`, `content-length` and `connection` itself, and the headers of a request cannot have them, nor `transfer-encoding`.
-- A response of `request-http` has the `:status`, the `:headers`, the `:body`, a buffer, and the `:url` that gave it. A status of 4xx or 5xx is a response like any other.
-- The body of a response goes up to 64 MiB, or up to the `:body-limit` of the request. Beyond it, `request-http` gives an error of the kind `:body-too-large`.
-- `request-http` gives an error of the kind `:invalid-url`, with the `:url` in its context, for a URL that is not of `http://` or `https://`; `:invalid-request` for a method that is not a word, or headers or a body that cannot be sent; and `:invalid-http` for a response that is not valid HTTP. Errors of the connection come from `networking`, and those of TLS from `tls`.
+- A response of `http/request` has the `:status`, the `:headers`, the `:body`, a buffer, and the `:url` that gave it. A status of 4xx or 5xx is a response like any other.
+- The body of a response goes up to 64 MiB, or up to the `:body-limit` of the request. Beyond it, `http/request` gives an error of the kind `:body-too-large`.
+- `http/request` gives an error of the kind `:invalid-url`, with the `:url` in its context, for a URL that is not of `http://` or `https://`; `:invalid-request` for a method that is not a word, or headers or a body that cannot be sent; and `:invalid-http` for a response that is not valid HTTP. Errors of the connection come from `networking`, and those of TLS from `tls`.
 
 ### Paths and queries
 
 `:path` and `:query` are as the request wrote them. These functions give what they mean, and write them from what a program has:
 
 ```lisp
-(print (parse-url-path "/authors/Ana%20Mar%C3%ADa/books"))
-(print (url-path-of ["authors" "Ana María" "a/b"]))
-(print (get (parse-query "q=two+words&page=2") "q"))
-(print (query-pairs "tag=a&tag=b"))
-(print (query-of [["q" "two words"] ["page" "2"]]))
+(use http)
+(use standard-streams print)
+
+(print (http/parse-url-path "/authors/Ana%20Mar%C3%ADa/books"))
+(print (http/url-path-of ["authors" "Ana María" "a/b"]))
+(print (get (http/parse-query "q=two+words&page=2") "q"))
+(print (http/query-pairs "tag=a&tag=b"))
+(print (http/query-of [["q" "two words"] ["page" "2"]]))
 ```
 
 ```output
@@ -1657,15 +1806,21 @@ q=two%20words&page=2
 
 - The path is split at each `/` before it is decoded, so a `/` that was encoded stays inside its part. `"/"` has no parts, and `"/a/"` has two, the last one empty.
 - **A part can be `..` or have a `/` in it.** It comes from whoever sent the request, so check it before using it in the name of a file.
-- `parse-url-path`, `parse-query` and `query-pairs` take a string or a buffer, so the last two also read the body of a form sent as `application/x-www-form-urlencoded`. They take `nil`, the `:query` of a request without `?`, as an empty query. A name without `=` has an empty value.
+- `http/parse-url-path`, `http/parse-query` and `http/query-pairs` take a string or a buffer, so the last two also read the body of a form sent as `application/x-www-form-urlencoded`. They take `nil`, the `:query` of a request without `?`, as an empty query. A name without `=` has an empty value.
 - What is not valid, such as `%` without two hexadecimal digits or bytes that are not UTF-8, gives an error of the kind `:invalid-url-encoding`.
-- `url-path-of` and `query-of` take strings only, and anything else is a fault. A table gives its pairs in no particular order.
+- `http/url-path-of` and `http/query-of` take strings only, and anything else is a fault. A table gives its pairs in no particular order.
 
 ### Bodies as streams
 
 A body that is a stream never has to be whole in memory. This server sends a file and counts what it receives, and both directions go piece by piece:
 
 ```lisp
+(use files)
+(use http)
+(use networking)
+(use standard-streams print)
+(use text)
+
 (define count-bytes
   (function (stream)
     (loop (total 0)
@@ -1675,24 +1830,24 @@ A body that is a stream never has to be whole in memory. This server sends a fil
 (define answer
   (function (request)
     (if (= (get request :method) "PUT")
-      (table :status 200 :body (text-of (try (count-bytes (get request :body)))))
-      (table :status 200 :body (try (open-file "notes.txt" :read))))))
+      (table :status 200 :body (text/of (try (count-bytes (get request :body)))))
+      (table :status 200 :body (try (files/open "notes.txt" :read))))))
 
-(let (file (try (open-file "notes.txt" :write)))
+(let (file (try (files/open "notes.txt" :write)))
   (try (write-all file (buffer "a long text")))
   (close file))
-(define listener (try (listen "127.0.0.1" 0 60000)))
-(define server (start serve-http listener answer (table :stream true)))
-(define url (string "http://127.0.0.1:" (text-of (listening-port listener)) "/"))
+(define listener (try (networking/listen "127.0.0.1" 0 60000)))
+(define server (start http/serve listener answer (table :stream true)))
+(define url (string "http://127.0.0.1:" (text/of (networking/listening-port listener)) "/"))
 
 (define sent
-  (try (request-http (table :url url :method "PUT" :body (open-file "notes.txt" :read)))))
+  (try (http/request (table :url url :method "PUT" :body (files/open "notes.txt" :read)))))
 (print (string (get sent :body)))
-(define received (try (request-http (table :url url :stream true))))
+(define received (try (http/request (table :url url :stream true))))
 (print (try (count-bytes (get received :body))))
 (close (get received :body))
 (close listener)
-(try (delete-file "notes.txt"))
+(try (files/delete "notes.txt"))
 ```
 
 ```output
@@ -1701,16 +1856,16 @@ A body that is a stream never has to be whole in memory. This server sends a fil
 ```
 
 - **Sending.** Any stream that can be read can be the `:body` of a response or of a request. Each piece goes as soon as it is read, in a chunk of its own, so a response can last for as long as its stream does. A client on HTTP/1.0 receives it until the connection closes. The plugin closes the stream in the end, also when it fails or is not read, as for `HEAD`.
-- **When the stream that is sent gives an error,** `request-http` gives that error, and `serve-http` closes the connection without the end of the body, so that the client knows that a part is missing.
-- `request-http` reads the response only after it sent the whole body. A server that answers with the stream it receives, as it comes, needs a client that reads and writes at the same time, or both wait for each other once the body is large.
-- **Receiving.** With `:stream true`, in the options of `serve-http` or in the request for `request-http`, the `:body` is a stream, even when it is empty. There is no limit then, unless `:body-limit` gives one.
+- **When the stream that is sent gives an error,** `http/request` gives that error, and `http/serve` closes the connection without the end of the body, so that the client knows that a part is missing.
+- `http/request` reads the response only after it sent the whole body. A server that answers with the stream it receives, as it comes, needs a client that reads and writes at the same time, or both wait for each other once the body is large.
+- **Receiving.** With `:stream true`, in the options of `http/serve` or in the request for `http/request`, the `:body` is a stream, even when it is empty. There is no limit then, unless `:body-limit` gives one.
 - In a server, the stream is valid until the response was sent. When the handler did not read it to its end, the connection closes after the response, as what was left could be of any size, and a client that is still sending may miss the response.
 - In a client, close the stream when done, which closes the connection.
 - Reading gives an error of the kind `:body-too-large` when the body goes beyond the limit, and `:invalid-http` when it is not valid or ends too early. A handler that gives an error after that answers with 413 or 400, as with whole bodies.
 
 ### Redirects
 
-- `request-http` follows redirects only with `:redirects`, the most of them that it may follow. One more gives an error of the kind `:too-many-redirects`. The `:url` of the response says where it came from.
+- `http/request` follows redirects only with `:redirects`, the most of them that it may follow. One more gives an error of the kind `:too-many-redirects`. The `:url` of the response says where it came from.
 - 303 goes on with `GET` and without the body, and so do 301 and 302 after `POST`. In any other case the method and the body are the same.
 - The headers `authorization`, `cookie` and `proxy-authorization` do not go to another scheme, host or port.
 - A redirect that cannot be followed is a response like any other: one from `https` to `http`, one without a valid location, and one that needs a stream to be sent again.
@@ -1721,20 +1876,25 @@ A body that is a stream never has to be whole in memory. This server sends a fil
 A connection can leave HTTP for another protocol that both sides agree on, as that of *WebSockets* does:
 
 ```lisp
+(use http)
+(use networking)
+(use standard-streams print)
+(use text)
+
 (define shout
   (function (stream)
     (let (bytes (try (read stream)))
       (if bytes
-        (do (try (write-all stream (upper-case bytes))) (shout stream))
+        (do (try (write-all stream (text/upper-case bytes))) (shout stream))
         nil))))
-(define listener (try (listen "127.0.0.1" 0 60000)))
+(define listener (try (networking/listen "127.0.0.1" 0 60000)))
 (define server
-  (start serve-http listener
+  (start http/serve listener
          (function (request)
            (table :status 101 :headers (table "upgrade" "shout") :upgrade shout))))
 
-(define url (string "http://127.0.0.1:" (text-of (listening-port listener)) "/"))
-(define response (try (request-http (table :url url :upgrade "shout"))))
+(define url (string "http://127.0.0.1:" (text/of (networking/listening-port listener)) "/"))
+(define response (try (http/request (table :url url :upgrade "shout"))))
 (define stream (get response :body))
 (try (write-all stream (buffer "hello")))
 (print (get response :status) (string (try (read stream))))
@@ -1748,7 +1908,7 @@ A connection can leave HTTP for another protocol that both sides agree on, as th
 
 - A response with the `:status` 101 has an `:upgrade`, a function, and no `:body`. The function receives the connection as a stream that reads and writes, in the fiber of the connection, which closes when the function ends. The response names the protocol in the header `upgrade`, and the plugin writes `connection`.
 - The handler checks that the request asked for the protocol, in its header `upgrade`. A client on HTTP/1.0, or one that sent a body that the handler did not read, receives 400 instead.
-- `:upgrade` in the request for `request-http` is the name of a protocol. If the server agrees, the response has the `:status` 101 and its `:body` is a stream that reads and writes. If not, it is a response like any other.
+- `:upgrade` in the request for `http/request` is the name of a protocol. If the server agrees, the response has the `:status` 101 and its `:body` is a stream that reads and writes. If not, it is a response like any other.
 
 ## WebSockets
 
@@ -1756,32 +1916,38 @@ The `websockets` plugin adds these functions, for conversations with messages in
 
 | Name | Meaning |
 | --- | --- |
-| `open-websocket` | `(open-websocket url options)`: connects to a server, and gives a websocket. The options are optional |
-| `accept-websocket` | `(accept-websocket request action options)`: the response with which a handler of `serve-http` accepts a websocket, which the action then receives. The options are optional |
-| `send-message` | `(send-message websocket message)`: sends a string as text, or a buffer as bytes, and gives `nil` once it left |
-| `receive-message` | `(receive-message websocket)`: waits for the next message, and gives a string or a buffer, or `nil` once the other side closed the websocket |
-| `close-websocket` | `(close-websocket websocket code reason)`: tells the other side that the conversation ends, waits for its answer, closes the connection and gives `nil`. The code, 1000 when left out, and the reason are optional |
-| `websocket-protocol` | `(websocket-protocol websocket)`: the protocol that both sides agreed on, a string, or `nil` |
+| `websockets/open` | `(websockets/open url options)`: connects to a server, and gives a websocket. The options are optional |
+| `websockets/accept` | `(websockets/accept request action options)`: the response with which a handler of `http/serve` accepts a websocket, which the action then receives. The options are optional |
+| `websockets/send-message` | `(websockets/send-message websocket message)`: sends a string as text, or a buffer as bytes, and gives `nil` once it left |
+| `websockets/receive-message` | `(websockets/receive-message websocket)`: waits for the next message, and gives a string or a buffer, or `nil` once the other side closed the websocket |
+| `websockets/close` | `(websockets/close websocket code reason)`: tells the other side that the conversation ends, waits for its answer, closes the connection and gives `nil`. The code, 1000 when left out, and the reason are optional |
+| `websockets/protocol` | `(websockets/protocol websocket)`: the protocol that both sides agreed on, a string, or `nil` |
 
 This server gives each message back, and a client talks to it in the same program:
 
 ```lisp
+(use http)
+(use networking)
+(use standard-streams print)
+(use text)
+(use websockets)
+
 (define echo
   (function (websocket)
-    (let (message (try (receive-message websocket)))
+    (let (message (try (websockets/receive-message websocket)))
       (if message
-        (do (try (send-message websocket message)) (echo websocket))
+        (do (try (websockets/send-message websocket message)) (echo websocket))
         nil))))
-(define listener (try (listen "127.0.0.1" 0 60000)))
+(define listener (try (networking/listen "127.0.0.1" 0 60000)))
 (define server
-  (start serve-http listener (function (request) (accept-websocket request echo))))
+  (start http/serve listener (function (request) (websockets/accept request echo))))
 
-(define url (string "ws://127.0.0.1:" (text-of (listening-port listener)) "/echo"))
-(define websocket (try (open-websocket url)))
-(try (send-message websocket "hello"))
-(print (try (receive-message websocket)))
-(close-websocket websocket)
-(print (get (error-data (send-message websocket "too late")) :kind))
+(define url (string "ws://127.0.0.1:" (text/of (networking/listening-port listener)) "/echo"))
+(define websocket (try (websockets/open url)))
+(try (websockets/send-message websocket "hello"))
+(print (try (websockets/receive-message websocket)))
+(websockets/close websocket)
+(print (get (error-data (websockets/send-message websocket "too late")) :kind))
 (close listener)
 ```
 
@@ -1790,10 +1956,10 @@ hello
 :websocket-closed
 ```
 
-- The URL is of `ws://`, or of `wss://` for TLS. The server speaks TLS with the option `:tls` of `serve-http`.
+- The URL is of `ws://`, or of `wss://` for TLS. The server speaks TLS with the option `:tls` of `http/serve`.
 - The action runs in the fiber of the connection, and the websocket closes when it ends: with the code 1000, or 1011 if it gave an error.
 - A message is received whole, even if the other side sent it in fragments.
-- **The end.** `receive-message` gives `nil` when the other side closes with the code 1000 or 1001, or without one, and after this side closes. Any other end is an error, the same each time:
+- **The end.** `websockets/receive-message` gives `nil` when the other side closes with the code 1000 or 1001, or without one, and after this side closes. Any other end is an error, the same each time:
 
 | Error | Meaning |
 | --- | --- |
@@ -1802,22 +1968,22 @@ hello
 | `:message-too-large` | A message was larger than the limit |
 | `:timed-out` | The other side is gone, as below |
 
-- `send-message` gives those errors too, and `:websocket-closed` when the conversation ended well.
-- `close-websocket` waits for up to 5 seconds, and drops the messages that arrive meanwhile. The code is one that can be sent, such as 1000, 1001, 1008 or, for the meanings of a program, one from 3000 to 4999, and the reason has at most 123 bytes. `close` closes a websocket too, without waiting.
-- **Pings.** The plugin answers those of the other side while a fiber waits in `receive-message`. When nothing arrives for as long as the limit of time of the connection, it sends a ping, and when nothing arrives for as long again, it gives `:timed-out`. A program that only sends should have a fiber that receives as well.
-- **Several fibers** can send at the same time, and each message goes whole. `send-message` waits while the other side does not read. When several receive, each message goes to one of them.
+- `websockets/send-message` gives those errors too, and `:websocket-closed` when the conversation ended well.
+- `websockets/close` waits for up to 5 seconds, and drops the messages that arrive meanwhile. The code is one that can be sent, such as 1000, 1001, 1008 or, for the meanings of a program, one from 3000 to 4999, and the reason has at most 123 bytes. `close` closes a websocket too, without waiting.
+- **Pings.** The plugin answers those of the other side while a fiber waits in `websockets/receive-message`. When nothing arrives for as long as the limit of time of the connection, it sends a ping, and when nothing arrives for as long again, it gives `:timed-out`. A program that only sends should have a fiber that receives as well.
+- **Several fibers** can send at the same time, and each message goes whole. `websockets/send-message` waits while the other side does not read. When several receive, each message goes to one of them.
 - An address that expects a WebSocket answers 426 to a request that is not one, and 400 to one that is malformed.
 
 | Option | Of | Meaning | When left out |
 | --- | --- | --- | --- |
 | `:message-limit` | both | The most bytes of a message that is received | 1 MiB in a server, 64 MiB in a client |
 | `:protocols` | both | A vector of names of protocols, the preferred first. The server chooses the first of its own that the client offers | None |
-| `:origins` | `accept-websocket` | A vector with the origins that may connect, such as `"https://example.com"`, or `:any` | Only the host and port of the request |
-| `:headers` | `open-websocket` | More headers for the request, as in `request-http` | None |
-| `:limit` `:trust` | `open-websocket` | As in `request-http` | None |
+| `:origins` | `websockets/accept` | A vector with the origins that may connect, such as `"https://example.com"`, or `:any` | Only the host and port of the request |
+| `:headers` | `websockets/open` | More headers for the request, as in `http/request` | None |
+| `:limit` `:trust` | `websockets/open` | As in `http/request` | None |
 
 - **Origins.** A browser says which page connects, and lets any page connect to any server, with the cookies of the server. A page of another origin receives 403. A program that is not a browser usually says nothing, and is accepted, so the origin does not replace authentication.
-- `open-websocket` gives an error of the kind `:websocket-refused`, with the `:status` in its context, when the server answers with anything but a websocket. It does not follow redirects. Its other errors are those of `request-http`.
+- `websockets/open` gives an error of the kind `:websocket-refused`, with the `:status` in its context, when the server answers with anything but a websocket. It does not follow redirects. Its other errors are those of `http/request`.
 
 ## TLS
 
@@ -1825,23 +1991,23 @@ The `tls` plugin adds these functions, written in C over OpenSSL. ADR-029 in *Is
 
 | Name | Meaning |
 | --- | --- |
-| `tls-client` | `(tls-client stream host options)`: speaks TLS as a client over a stream that reads and writes, usually a connection, and gives a new stream once the certificate of the host is checked. The options are optional |
-| `tls-server` | `(tls-server stream options)`: speaks TLS as a server over a stream that reads and writes, with the certificate and the key that the options name, and gives a new stream once the client has started |
+| `tls/client` | `(tls/client stream host options)`: speaks TLS as a client over a stream that reads and writes, usually a connection, and gives a new stream once the certificate of the host is checked. The options are optional |
+| `tls/server` | `(tls/server stream options)`: speaks TLS as a server over a stream that reads and writes, with the certificate and the key that the options name, and gives a new stream once the client has started |
 
 This client and this server talk in the same program, with a certificate that the server's own authority signed:
 
 ```lisp
-(define listener (try (listen "127.0.0.1" 8443 60000)))
+(define listener (try (networking/listen "127.0.0.1" 8443 60000)))
 (define server
   (start (function ()
-           (let (connection (try (accept listener))
-                 secure (try (tls-server connection (table :certificate "server.pem"
+           (let (connection (try (networking/accept listener))
+                 secure (try (tls/server connection (table :certificate "server.pem"
                                                            :key "server-key.pem"))))
              (try (write-all secure (buffer "hello")))
              (close secure)))))
 
 (define secure
-  (try (tls-client (try (connect "localhost" 8443 60000)) "localhost"
+  (try (tls/client (try (networking/connect "localhost" 8443 60000)) "localhost"
                    (table :trust "authority.pem"))))
 (print (string (try (read-all secure))))
 (close secure)
@@ -1850,7 +2016,7 @@ This client and this server talk in the same program, with a certificate that th
 
 - Both functions pause the fiber until the handshake ends. The new stream owns the one below: closing it sends the closing message of TLS, if it can, and closes the one below, and a handshake that fails closes the one below too.
 - The client checks the certificate against the authorities that the system trusts, and against the host, a name or an address as numbers. `(table :trust path)` in the options adds the authorities of a PEM file. Nothing skips the check.
-- The options of `tls-server` are `:certificate`, a PEM file with the certificate followed by those of the authorities between it and the root, and `:key`, a PEM file with its private key. They are read at each call.
+- The options of `tls/server` are `:certificate`, a PEM file with the certificate followed by those of the authorities between it and the root, and `:key`, a PEM file with its private key. They are read at each call.
 - TLS 1.2 and 1.3. A stream that ends without the closing message of TLS ends as any other.
 - Limits of time and errors of the stream below pass through unchanged. The errors of TLS have the kinds `:untrusted-certificate`, with the `:host` and the `:reason` in their context, when the certificate fails the check, and `:tls-failure` for everything else, with the `:file` in their context when a certificate or a key cannot be read.
 
@@ -1860,17 +2026,20 @@ The `system` plugin adds these functions, written in C. ADR-030 in *Istle ADRs* 
 
 | Name | Meaning |
 | --- | --- |
-| `start-process` | `(start-process program arguments options)`: starts a program with the arguments, a list or a vector of strings, and gives a table with the streams `:input`, `:output` and `:error` of the child and the `:process`. The arguments and the options are optional |
-| `wait-process` | `(wait-process process)`: pauses the fiber until the child ends, and gives its exit status |
-| `stop-process` | `(stop-process process)` or `(stop-process process :force)`: asks the child to end, or ends it, and gives `nil` without waiting |
-| `environment-variable` | `(environment-variable name)`: the value of a variable of the environment, or `nil` if it is not set |
+| `system/start-process` | `(system/start-process program arguments options)`: starts a program with the arguments, a list or a vector of strings, and gives a table with the streams `:input`, `:output` and `:error` of the child and the `:process`. The arguments and the options are optional |
+| `system/wait-process` | `(system/wait-process process)`: pauses the fiber until the child ends, and gives its exit status |
+| `system/stop-process` | `(system/stop-process process)` or `(system/stop-process process :force)`: asks the child to end, or ends it, and gives `nil` without waiting |
+| `system/environment-variable` | `(system/environment-variable name)`: the value of a variable of the environment, or `nil` if it is not set |
 
 ```lisp
-(let (child (try (start-process "sort" ["-r"])))
+(use standard-streams print)
+(use system)
+
+(let (child (try (system/start-process "sort" ["-r"])))
   (write-all (get child :input) (buffer "a\nb\nc\n"))
   (close (get child :input))
   (print (string (try (read-all (get child :output)))))
-  (print (wait-process (get child :process))))
+  (print (system/wait-process (get child :process))))
 ```
 
 ```output
@@ -1884,9 +2053,9 @@ a
 - There is no shell: the arguments reach the program as they are. A program without `/` is searched in the `PATH` of the process.
 - The options are `:directory`, where the child starts, and `:environment`, a table of strings that replaces the environment of the child. By default it has those of the process.
 - The exit status is the integer that the child gave, or 128 plus the number of the signal that ended it. A status other than 0 is not an error.
-- `stop-process` sends `SIGTERM`, or `SIGKILL` with `:force`, and does nothing to a child that has ended. A child that nothing refers to anymore is not stopped: its streams close and it is reaped once it ends.
+- `system/stop-process` sends `SIGTERM`, or `SIGKILL` with `:force`, and does nothing to a child that has ended. A child that nothing refers to anymore is not stopped: its streams close and it is reaped once it ends.
 - Writing to a child that closed its input gives `:write-failed`. The streams of a child are written as `<process-input>`, `<process-output>` and `<process-error>`, and the process as `<process>`.
-- The errors of `start-process` have the kinds `:not-found`, for a program or a directory that does not exist, `:permission-denied`, `:start-failed`, `:invalid-path`, for a program or a directory with a null byte, and `:invalid-argument`, for an argument or a variable with one. A variable whose value is not valid UTF-8 gives `:invalid-text`.
+- The errors of `system/start-process` have the kinds `:not-found`, for a program or a directory that does not exist, `:permission-denied`, `:start-failed`, `:invalid-path`, for a program or a directory with a null byte, and `:invalid-argument`, for an argument or a variable with one. A variable whose value is not valid UTF-8 gives `:invalid-text`.
 - A wait learns that the child ended up to 50 ms late.
 
 ## Terminal
@@ -1895,48 +2064,48 @@ The `terminal` plugin adds these functions, written in C but for the first one. 
 
 | Name | Meaning |
 | --- | --- |
-| `take-terminal` | `(take-terminal action options)`: takes the terminal, calls the action with it and gives its value, once the terminal is as it was. The options are optional |
-| `read-key` | `(read-key terminal limit)`: waits for a key and gives a table, or `nil` when no more can come. The limit, in milliseconds, is optional |
-| `draw-screen` | `(draw-screen terminal lines options)`: shows the lines on the whole screen, and gives `nil`. The options are optional |
-| `terminal-size` | `(terminal-size)`: a table with the `:columns` and the `:rows` of the terminal, or `nil` if the standard output is not one or its size is not known |
-| `styled-text` | `(styled-text line options)`: a line of `draw-screen` as a string. The options are optional |
-| `text-width` | `(text-width text)`: how many columns a string takes in a terminal |
+| `terminal/take` | `(terminal/take action options)`: takes the terminal, calls the action with it and gives its value, once the terminal is as it was. The options are optional |
+| `terminal/read-key` | `(terminal/read-key terminal limit)`: waits for a key and gives a table, or `nil` when no more can come. The limit, in milliseconds, is optional |
+| `terminal/draw-screen` | `(terminal/draw-screen terminal lines options)`: shows the lines on the whole screen, and gives `nil`. The options are optional |
+| `terminal/size` | `(terminal/size)`: a table with the `:columns` and the `:rows` of the terminal, or `nil` if the standard output is not one or its size is not known |
+| `terminal/styled-text` | `(terminal/styled-text line options)`: a line of `terminal/draw-screen` as a string. The options are optional |
+| `terminal/text-width` | `(terminal/text-width text)`: how many columns a string takes in a terminal |
 
 This counts with the arrow up until `q` is pressed:
 
 ```lisp
 (define count
-  (take-terminal
+  (terminal/take
     (function (terminal)
       (loop (count 0)
         (do
-          (draw-screen terminal
-                       [["Count: " (table :text (text-of count) :color :green :bold true)]
+          (terminal/draw-screen terminal
+                       [["Count: " (table :text (text/of count) :color :green :bold true)]
                         "The arrow up adds one, and q leaves."])
-          (match (read-key terminal)
+          (match (terminal/read-key terminal)
             (table :key "q") count
             (table :key :up) (again (+ count 1))
             other (again count)))))))
 ```
 
-- **Taking.** The standard input and output must both be a terminal, or the error has the kind `:not-a-terminal`. With `:screen false` in the options, only the keys are taken: what the program writes stays on the screen, and `draw-screen` is a fault.
+- **Taking.** The standard input and output must both be a terminal, or the error has the kind `:not-a-terminal`. With `:screen false` in the options, only the keys are taken: what the program writes stays on the screen, and `terminal/draw-screen` is a fault.
 - **One at a time.** While something else in the process has the terminal, the error has the kind `:terminal-in-use`. That is also so while the REPL edits a line, or if the terminal was already in the mode that gives keys one by one. Any other failure to take it is `:terminal-failed`.
 - **Giving back.** The terminal is given back when the action ends, with a value, an error or a fault, when its fiber is cancelled and when the program ends, by itself, with `exit`, with a fault, at a limit or by a signal such as `SIGTERM` or `SIGHUP`. Nothing can do it after `SIGKILL`, when the machine stops, or when the C stack overflows: the command `reset` does it by hand. A terminal that was given back cannot be used, which is a fault, also for a fiber that was waiting for a key.
 - **Ctrl-C and Ctrl-Z** end and suspend the program, as always, with the terminal given back. A suspended program takes it again when it goes on. With `:interrupt false`, they are keys, and the program has to offer another way out. In the REPL, Ctrl-C ends the whole session while a program has the terminal.
 - **Printing.** While the whole screen is taken, what `print` writes spoils it until everything is drawn again, and is lost when it is given back.
 
-`read-key` gives a table that always has the same keys: `:key`, and `:control`, `:alt` and `:shift`, which are true or false.
+`terminal/read-key` gives a table that always has the same keys: `:key`, and `:control`, `:alt` and `:shift`, which are true or false.
 
 - **Characters** have a string as their `:key`, with the case that was typed: `"a"`, `"A"`, `" "`, `"é"`. `:shift` is false for them, since a terminal does not tell. Ctrl with a letter gives it in lowercase, with `:control`.
 - **Other keys** have a keyword: `:enter`, `:tab`, `:backspace`, `:escape`, `:up`, `:down`, `:left`, `:right`, `:home`, `:end`, `:page-up`, `:page-down`, `:insert`, `:delete`, and `:f1` to `:f12`.
 - **Same bytes.** A terminal sends the same for Ctrl-I and Tab, Ctrl-M and Enter, and Ctrl-H and, in some, Backspace: they are `:tab`, `:enter` and `:backspace`. Other sequences, that no key above sends, are skipped.
-- **A new size** arrives as the key `:resized`, and so does coming back after being suspended. `terminal-size` gives the size, and the next `draw-screen` draws everything.
+- **A new size** arrives as the key `:resized`, and so does coming back after being suspended. `terminal/size` gives the size, and the next `terminal/draw-screen` draws everything.
 - **Escape** starts the sequences of other keys, so it is a key of its own once nothing follows it for 50 ms. Over a connection with longer gaps, an arrow can arrive in pieces, as `[` with `:alt` and `"A"`. A program that is busy for longer finds what was typed meanwhile together, so Escape and then a letter can become that letter with `:alt`.
 - **Limits.** When the limit runs out, the error has the kind `:timed-out`; 0 only looks, without pausing. A negative one is a fault. Without a limit, it waits for as long as it takes.
 - **Fibers.** The others run while one waits for a key, and a fiber that waits can be cancelled. When several wait, each key goes to one of them.
 - A pasted text arrives as its characters, one key each.
 
-`draw-screen` receives the whole screen each time, a list or a vector of lines from the top, and writes only what changed. A line is a string, or a list or a vector of pieces, each a string or a table with its `:text` and any of these:
+`terminal/draw-screen` receives the whole screen each time, a list or a vector of lines from the top, and writes only what changed. A line is a string, or a list or a vector of pieces, each a string or a table with its `:text` and any of these:
 
 | Key | Meaning |
 | --- | --- |
@@ -1949,11 +2118,14 @@ This counts with the arrow up until `q` is pressed:
 - **Options.** `:cursor` is a vector with the column and the row where the cursor shows, counted from 0; without it, it is hidden. `:redraw true` writes everything, for when something else wrote on the screen.
 - **Colors that a terminal lacks.** Unless the environment variable `COLORTERM` is `truecolor` or `24bit`, a color such as `"#ff8000"` becomes the closest of the 256. When `NO_COLOR` is set and not empty, there are no colors, and the other styles stay.
 
-`styled-text` gives a line as text for `print`, with the sequences that show its styles only when the standard output is a terminal that understands them. `:styles` in the options, true or false, decides it instead, as for text that goes to `standard-error`. Control characters are left out too, but for line breaks and tabs:
+`terminal/styled-text` gives a line as text for `print`, with the sequences that show its styles only when the standard output is a terminal that understands them. `:styles` in the options, true or false, decides it instead, as for text that goes to `standard-streams/error`. Control characters are left out too, but for line breaks and tabs:
 
 ```lisp
-(print (styled-text [(table :text "error:" :color :red :bold true) " no such file"]))
-(print (map text-width ["word" "漢字" "é"]))
+(use standard-streams print)
+(use terminal)
+
+(print (terminal/styled-text [(table :text "error:" :color :red :bold true) " no such file"]))
+(print (map terminal/text-width ["word" "漢字" "é"]))
 ```
 
 ```output
@@ -1961,7 +2133,7 @@ error: no such file
 [4 4 1]
 ```
 
-`text-width` counts two columns for the characters that Unicode calls wide, such as those of East Asia and most emoji, and none for marks that go over another character and for control characters. An emoji made of several, such as a family, counts as the sum of its parts, which some terminals show in fewer columns.
+`terminal/text-width` counts two columns for the characters that Unicode calls wide, such as those of East Asia and most emoji, and none for marks that go over another character and for control characters. An emoji made of several, such as a family, counts as the sum of its parts, which some terminals show in fewer columns.
 
 ## Command line
 
@@ -1969,12 +2141,16 @@ The `command-line` plugin adds these functions, written in Istle. ADR-061 in *Is
 
 | Name | Meaning |
 | --- | --- |
-| `parse-arguments` | `(parse-arguments command arguments environment)`: a table with the values that the arguments, a sequence of strings, give to a command, or an error. The last argument, a function that reads a variable of the environment, is needed only by options with a `:variable` |
-| `command-help` | `(command-help command)`: a string that explains how to call the command |
+| `command-line/parse-arguments` | `(command-line/parse-arguments command arguments environment)`: a table with the values that the arguments, a sequence of strings, give to a command, or an error. The last argument, a function that reads a variable of the environment, is needed only by options with a `:variable` |
+| `command-line/help` | `(command-line/help command)`: a string that explains how to call the command |
 
 A command is a table that describes its options and its arguments. This program keeps the arguments in a vector so that the example runs alone. One of your own passes `program-arguments`:
 
 ```lisp
+(use command-line)
+(use standard-streams print)
+(use system)
+
 (define command
   (table :name "backup"
          :description "Copies a directory."
@@ -1986,9 +2162,9 @@ A command is a table that describes its options and its arguments. This program 
 
 (define run
   (function (arguments)
-    (match (parse-arguments command arguments environment-variable)
+    (match (command-line/parse-arguments command arguments system/environment-variable)
       (error :invalid-arguments message) (print "backup:" message)
-      (table :help true) (print (command-help command))
+      (table :help true) (print (command-line/help command))
       (table :source source :retries retries :verbose verbose) (print source retries verbose))))
 
 (run ["photos" "--retries=5" "-v"])
@@ -2042,12 +2218,15 @@ The `isolation` plugin adds this function, for code that a program does not trus
 
 | Name | Meaning |
 | --- | --- |
-| `evaluate-isolated` | `(evaluate-isolated source options)`: evaluates a source, a string or a buffer, in a context of its own, and gives a copy of its value, or an error. The options are optional |
+| `isolation/evaluate` | `(isolation/evaluate source options)`: evaluates a source, a string or a buffer, in a context of its own, and gives a copy of its value, or an error. The options are optional |
 
 ```lisp
+(use isolation)
+(use standard-streams print)
+
 (define discount
   (function (rule price)
-    (evaluate-isolated rule (table :values (table :price price) :steps 10000))))
+    (isolation/evaluate rule (table :values (table :price price) :steps 10000))))
 
 (print (discount "(if (> price 100) (- price 10) price)" 120))
 (print (discount "(loop () (again))" 120))
@@ -2071,7 +2250,7 @@ The options are a table:
 | `:name` | What the messages of faults call the source, a string | `"isolated"` |
 
 - The code reaches nothing outside: no files, networks, processes, clock, randomness, streams or modules, nor the names of the program. Nothing of one call stays for the next.
-- Only data goes in and out, as copies: `nil`, booleans, numbers, strings, buffers, keywords, and vectors and tables of them, up to 512 levels deep. Lists do not: `(concatenate [] items)` gives a vector with the elements of one.
+- Only data goes in and out, as copies: `nil`, booleans, numbers, strings, buffers, keywords, and vectors and tables of them, up to 512 levels deep. Lists do not: `(sequences/concatenate [] items)` gives a vector with the elements of one.
 - The errors have the kinds `:isolated-fault`, when the code faults or cannot be read; `:limit-reached`, with the `:limit` in its context: `:steps`, `:memory` or `:nesting`; `:invalid-result`, when the value is not data; and `:isolated-error`, when the value is an error, whose `error-data` is the context.
 - A wrong call is a fault: an option that does not exist, a limit that is not from 1 to 1,000,000,000,000,000, a value that is not data, or a plugin without one that it needs, as `:dates` needs `:text` and `:prelude`.
 - The call returns once the fibers that the code started have ended, and the other fibers of the program wait until then. Give few steps where others cannot wait.
@@ -2127,7 +2306,7 @@ failed: share-test.ist: shares in equal parts
 - Each test runs alone, in a file that was just evaluated again for it, so it does not see what another one changed. Keep slow work out of the top level of the file.
 - The test ends when the fibers that it started have ended. A fault in one of them, or an error that nobody received, makes it fail.
 - `exit` is a fault in a test, and `program-arguments` is empty.
-- The names are strings, and two tests of a file with the same name are a fault. A test cannot be inside another, but a function can define tests: `(each (function (n) (test (string "case " (text-of n)) ...)) [1 2 3])`.
+- The names are strings, and two tests of a file with the same name are a fault. A test cannot be inside another, but a function can define tests: `(each (function (n) (test (string "case " (text/of n)) ...)) [1 2 3])`.
 - The text of `test-fault` can be any part of the message as a program shows it, with the place and the calls.
 - The exit status is 0 when every test passed, 1 when something failed and 2 for a wrong command line. A file that cannot be read or evaluated, or that has no tests, counts as a failure, and the next files still run.
 - ADR-042 and ADR-063 in *Istle ADRs* explain the rest.
@@ -2146,11 +2325,13 @@ Each test has 60 seconds, or what `--time` says, which include evaluating its fi
 A fault ends the body of a test, so what cleans up goes to `after-test`, as soon as there is something to clean:
 
 ```lisp test
+(use files)
+
 (define with-file
   (function (path action)
-    (let (file (try (open-file path :write)))
+    (let (file (try (files/open path :write)))
       (do
-        (after-test (function () (delete-file path)))
+        (after-test (function () (files/delete path)))
         (try (write-all file (buffer "one line")))
         (try (close file))
         (action path)))))
@@ -2159,13 +2340,13 @@ A fault ends the body of a test, so what cleans up goes to `after-test`, as soon
   (limit-test-time 5000)
   (with-file "notes.txt"
     (function (path)
-      (assert (= (string (read-all (try (open-file path)))) "one line")))))
+      (assert (= (string (read-all (try (files/open path)))) "one line")))))
 
 (test-fault "deletes the file after a fault" "a defect"
   (with-file "notes.txt" (function (path) (fault "a defect"))))
 
 (test "finds no file from another test"
-  (assert (not (file-exists? "notes.txt"))))
+  (assert (not (files/exists? "notes.txt"))))
 ```
 
 ```output
@@ -2184,6 +2365,8 @@ A fault ends the body of a test, so what cleans up goes to `after-test`, as soon
 A property says what holds for any input of some shape. It runs its body 100 times, each with other random inputs, and fails if one of the runs does. The names of the inputs come in a list, as in `let`, each followed by what gives it:
 
 ```lisp test
+(use sequences)
+
 (define encode
   (function (text)
     (map (function (group) [(first group) (length group)])
@@ -2196,9 +2379,9 @@ A property says what holds for any input of some shape. It runs its body 100 tim
         text))))
 (define decode
   (function (groups)
-    (reduce concatenate
+    (reduce sequences/concatenate
       []
-      (map (function ([byte count]) (map (function (unused-index) byte) (range 0 count)))
+      (map (function ([byte count]) (map (function (unused-index) byte) (sequences/range 0 count)))
         groups))))
 
 (define any-byte (function () (any-integer 0 256)))
@@ -2239,7 +2422,7 @@ These functions are generators, and exist only where `property` does:
 | `any-element` | `(any-element sequence)`: one of the elements of a list or a vector |
 | `any-of` | `(any-of generator ...)`: what one of the generators gives |
 
-- A function without arguments that calls generators is a generator too, such as `any-byte` above. The functions that receive a generator receive the function: `(any-vector any-integer)`, not `(any-vector (any-integer))`. The list of inputs has calls: `(number (any-integer))`.
+- A function without arguments that calls generators is a generator too, such as `any-byte` above. The functions that receive a generator receive the function: `(any-vector any-integer)`, not `(any-vector (any-integer))`. The list of inputs has calls: `(text/number (any-integer))`.
 - Only what gives the inputs can call a generator, as the inputs are all that a failure shows. Anywhere else it is a fault. An input can use the ones before it, and its name can be a pattern, as in `let`.
 - Without limits, sizes are 7 on average. Small numbers are more likely than large ones, and the largest ones come now and then. The first element of `any-element`, and the first generator of `any-of`, count as the simplest.
 - A property fails as a test does, by a fault or an error, never because its body gives `false`: use `assert`.
@@ -2305,7 +2488,7 @@ area.ist:7:37: table: repeated key: :unit
 It warns about names that nothing reads:
 
 - A name that a `let` or a `loop` binds. Parameters and the names inside patterns give no warning, as they are often there only for the shape.
-- A global that the file defines and does not export. A function that only calls itself counts as unused. A global with the name of one of the core or of a plugin gives no warning, since modules may read it.
+- A global that the file defines and does not export. A function that only calls itself counts as unused. A name that `use` brings in, and a plugin that the file declares and never calls, give a warning too.
 - A name that a `use` brings in.
 
 And about forms that do nothing:
@@ -2356,6 +2539,8 @@ The rest:
 `(format-source source)` gives the layout of a source, a string or a buffer, as a string. It gives an error of the kind `:invalid-source`, with the `:line` and the `:column` in its context, when the source cannot be laid out:
 
 ```lisp
+(use standard-streams print)
+
 (print (format-source "(define area (function (width height)\n(* width height)))"))
 (print (get (error-data (format-source "(print 1")) :message))
 ```
@@ -2371,16 +2556,19 @@ list is never closed
 
 | Name | Plugin | Meaning |
 | --- | --- | --- |
-| `standard-input` `standard-output` `standard-error` | `standard-streams` | The standard streams of the process |
-| `repl` | `repl` | `(repl options)`: reads expressions from standard input and prints their values until the input ends. The options are optional |
-| `describe` | `repl` | `(describe name)`: writes how a name is called and its documentation, and gives `nil` |
-| `name-description` | `repl` | `(name-description symbol documentation)`: what `describe` writes, as a string |
+| `standard-streams/input` `standard-streams/output` `standard-streams/error` | `standard-streams` | The standard streams of the process |
+| `standard-streams/print` | `standard-streams` | `(standard-streams/print value ...)`: does what `print-to` does, in the standard output |
+| `repl/start` | `repl` | `(repl/start options)`: reads expressions from standard input and prints their values until the input ends. The options are optional |
+| `repl/describe` | `repl` | `(repl/describe name)`: writes how a name is called and its documentation, and gives `nil` |
+| `repl/name-description` | `repl` | `(repl/name-description symbol documentation)`: what `repl/describe` writes, as a string |
 
 The `istle` executable itself defines `program-arguments`, a vector of strings with what comes after the file on the command line. It is empty in the REPL. It also defines `exit`: `(exit status)` ends the program at once with the status, an integer from 0 to 255, from any fiber, without waiting for the others or closing streams. In the REPL it ends the session.
 
 `(check-source name source)`, also from the executable, checks a source, a string or a buffer, as `istle check` checks a file with that name, in a context of its own, so that nothing of one check stays for the next (ADR-048). It gives a vector with a table for each finding, in the order of their places: its `:kind`, `:problem` or `:not-checked`, its `:message` without the place, and the `:source`, `:line` and `:column` of the place, which are `nil` when the message has none. A name that ends in `-test.ist` has `test` and `test-fault`, and `use` finds modules from the directory of the name. A name or a source of another type is a fault.
 
 ```lisp
+(use standard-streams print)
+
 (print (map (function (finding) [(get finding :line) (get finding :message)])
             (check-source "pair.ist" "(define pair (function (a b) [a b]))\n(pair 1)")))
 ```
@@ -2392,6 +2580,8 @@ The `istle` executable itself defines `program-arguments`, a vector of strings w
 `(lint-source name source)` gives in the same way what `istle lint` finds, with the `:kind` `:warning`, or `:problem` for a source that cannot be read (ADR-054):
 
 ```lisp
+(use standard-streams print)
+
 (print (map (function (finding) [(get finding :column) (get finding :message)])
             (lint-source "sum.ist" "(let (x 1 y 2) (print (+ x 1)))")))
 ```
@@ -2403,7 +2593,7 @@ The `istle` executable itself defines `program-arguments`, a vector of strings w
 `(names-in-source name source)` gives the definitions and the uses of names in a source, checked as `check-source` checks it, in a context of its own (ADR-049). It gives a table:
 
 - `:definitions`, a vector with a table for each definition: the built-ins first, in the order of their names, then the others in the order the check finds them. Each has its `:name`, its `:kind` (`:built-in`, `:function`, `:macro`, `:value`, `:parameter` or `:local`), the `:source`, `:line` and `:column` of the name, `nil` for a built-in; `:end-line` and `:end-column`, the last place where a parameter or a local name is seen, the start of the last element of the form that binds it, and `nil` for the others; `:parameters`, the parameters of a function or a macro written in Istle as text, or `nil`; `:exported`, whether the module of a global exports it; and `:documentation`, the text of a global or a special form, or `nil`.
-- `:uses`, a vector with a table for each name that the source writes and code reads or calls, the names of `use` and `export` included: its `:name`, `:source`, `:line` and `:column`, and `:definition`, the position in `:definitions` of what it refers to, or `nil` for a built-in or a name not defined.
+- `:uses`, a vector with a table for each name that the source writes and code reads or calls, the names of `use` and `export` included: its `:name`, `:source`, `:line` and `:column`, and `:definition`, the position in `:definitions` of what it refers to, or `nil` for a built-in or a name not defined. A short name that `use` brought in from a plugin has the position of the built-in.
 - `:readable`, whether the source could be read. One that cannot gives no definitions and no uses.
 
 Names that a macro writes are not uses, and what a macro defines has the place of its call. A name that the source writes in the call of a macro is a use where the macro puts it in code, more than once if the macro copies it, and so is the name of the macro. The names of the modules that the source uses come with their places in those modules.
@@ -2411,6 +2601,8 @@ Names that a macro writes are not uses, and what a macro defines has the place o
 `(names-in-source name source texts)` takes the texts of modules from a table, by their paths, instead of from their files, as an editor needs before it saves them. Modules that are not in the table come from their files (ADR-067).
 
 ```lisp
+(use standard-streams print)
+
 (let (names (names-in-source "pair.ist" "(define pair (function (a b) [a b]))\n(pair 1 2)")
       definitions (get names :definitions))
   (each (function (found)
@@ -2431,25 +2623,27 @@ pair 2 2 -> :function 1 9
 
 The errors of the standard streams have the kinds `:read-failed` and `:write-failed`. Closing one of these streams leaves the descriptor of the process open. The `event-loop` plugin adds no names: it lets fibers wait for streams and for time without keeping the processor busy.
 
-`repl` writes the value of the last expression of each input to `standard-output`, as in source code. The message of a fault goes to `standard-error` and does not end the session. An error is written like any other value. The session ends when the REPL cannot write. Other fibers run while it waits for input, and the messages of their faults go to `standard-error` too.
+`repl/start` writes the value of the last expression of each input to `standard-streams/output`, as in source code. The message of a fault goes to `standard-streams/error` and does not end the session. An error is written like any other value. The session ends when the REPL cannot write. Other fibers run while it waits for input, and the messages of their faults go to `standard-streams/error` too.
 
 In a terminal that can edit lines, the REPL also helps to write them (ADR-051):
 
 - Tab completes the name at the end of the line, with the global names and the special forms that start like it, one for each Tab, in the order of their names. After the last one comes what was typed. Inside a string or a comment there is nothing to complete.
 - The arrows up and down go through the lines typed before, the latest 1,000 of them. A line that repeats the one before it is kept once.
-- `(repl (table :history path))` keeps those lines in a file, also for later sessions. Each one is added as it is typed, only the owner of the file can read it, and a file with more than 1,000 is cut when it is opened. If the file cannot be used, the REPL says so once and goes on without it. A path with a null byte gives the error `:invalid-path`.
+- `(repl/start (table :history path))` keeps those lines in a file, also for later sessions. Each one is added as it is typed, only the owner of the file can read it, and a file with more than 1,000 is cut when it is opened. If the file cannot be used, the REPL says so once and goes on without it. A path with a null byte gives the error `:invalid-path`.
 
-The `istle` executable keeps them in `~/.istle-history`. The environment variable `ISTLE_HISTORY` gives another path, and an empty one turns the file off. Everything typed in the REPL stays there as plain text, passwords included.
+The REPL of `istle` starts with `(use standard-streams print)` and `(use repl describe)`, and every other plugin has to be declared, as in a file: a `use` holds until the session ends. It keeps the lines in `~/.istle-history`. The environment variable `ISTLE_HISTORY` gives another path, and an empty one turns the file off. Everything typed in the REPL stays there as plain text, passwords included.
 
-`describe` takes any name that `documentation` takes, in any program: a function, a macro, a value or a special form. It shows the parameters of what is written in Istle; the documentation of a function in C starts with how it is called. A private name of a module shows without its parameters. A name that is not defined is a fault, which `istle check` finds.
+`repl/describe` takes any name that `documentation` takes, in any program: a function, a macro, a value or a special form. It shows the parameters of what is written in Istle; the documentation of a function in C starts with how it is called. A private name of a module shows without its parameters. A name that is not defined is a fault, which `istle check` finds.
 
 ```lisp
+(use repl)
+
 (define area
   "The area of a rectangle."
   (function (width height) (* width height)))
 
-(describe area)
-(describe first)
+(repl/describe area)
+(repl/describe first)
 ```
 
 ```output

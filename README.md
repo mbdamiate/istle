@@ -29,6 +29,8 @@ If clang-format is not found, pass it explicitly: `make format-check CLANG_FORMA
 
 ```lisp
 ; hello.ist
+(use standard-streams print)
+
 (define greet (function (name) (print "hello," name)))
 (greet "world")
 ```
@@ -41,13 +43,16 @@ hello, world
 ./build/istle hello.ist
 ```
 
-Macros and functions such as `or`, `when` and `map` come from the prelude, and `sort`, `range` and others on sequences from the `sequences` plugin. Both are written in Istle, and an embedder can leave them out. Turning text into numbers, taking parts of it, searching in it, changing its case and replacing in it come from the `text` plugin, finding and replacing what a pattern describes from the `text-patterns` plugin, dates at UTC or at a fixed offset, as tables and as ISO 8601 text, from the `dates` plugin, also written in Istle, the options and arguments of a program and its help from the `command-line` plugin, written in Istle too, reading and writing JSON from the `json` plugin, binary data, checksums, hexadecimal and base64 from the `binary` plugin, digests, encryption and hashes of passwords from the `cryptography` plugin, HTTP servers and clients from the `http` plugin, also written in Istle, conversations over WebSocket from the `websockets` plugin, TLS, for `https://` too, from the `tls` plugin, databases of SQLite from the `sqlite` plugin, reading and writing gzip and zstd from the `compression` plugin, and keys, colors and the whole screen of a terminal from the `terminal` plugin.
+Macros and functions such as `or`, `when` and `map` come from the prelude, and `sequences/sort`, `sequences/range` and others on sequences from the `sequences` plugin. The names of a plugin start with its name, and `use` declares the plugins of a file, as `(use standard-streams print)` above, which also brings in `print` without its prefix. Both are written in Istle, and an embedder can leave them out. Turning text into numbers, taking parts of it, searching in it, changing its case and replacing in it come from the `text` plugin, finding and replacing what a pattern describes from the `text-patterns` plugin, dates at UTC or at a fixed offset, as tables and as ISO 8601 text, from the `dates` plugin, also written in Istle, the options and arguments of a program and its help from the `command-line` plugin, written in Istle too, reading and writing JSON from the `json` plugin, binary data, checksums, hexadecimal and base64 from the `binary` plugin, digests, encryption and hashes of passwords from the `cryptography` plugin, HTTP servers and clients from the `http` plugin, also written in Istle, conversations over WebSocket from the `websockets` plugin, TLS, for `https://` too, from the `tls` plugin, databases of SQLite from the `sqlite` plugin, reading and writing gzip and zstd from the `compression` plugin, and keys, colors and the whole screen of a terminal from the `terminal` plugin.
 
 Fibers wait without holding back the others:
 
 ```lisp
 ; timers.ist
-(define remind (function (milliseconds text) (do (sleep milliseconds) (print text))))
+(use clock)
+(use standard-streams print)
+
+(define remind (function (milliseconds text) (do (clock/sleep milliseconds) (print text))))
 (start remind 2000 "two seconds")
 (start remind 1000 "one second")
 ```
@@ -56,10 +61,12 @@ Connections are streams too. This server answers each client once, and `nc 127.0
 
 ```lisp
 ; server.ist
-(define listener (try (listen "127.0.0.1" 8080)))
+(use networking)
+
+(define listener (try (networking/listen "127.0.0.1" 8080)))
 (define serve
   (function ()
-    (let (connection (try (accept listener)))
+    (let (connection (try (networking/accept listener)))
       (let (outcome (write-all connection (buffer "hello from istle\n"))) nil)
       (serve))))
 (serve)
@@ -69,7 +76,10 @@ What comes after the file goes to the program, in the vector `program-arguments`
 
 ```lisp
 ; show.ist
-(print (string (try (read-all (try (open-file (first program-arguments)))))))
+(use files)
+(use standard-streams print)
+
+(print (string (try (read-all (try (files/open (first program-arguments)))))))
 ```
 
 ```sh
@@ -86,6 +96,7 @@ A program can be split into files. A module exports some of its names and keeps 
 
 ```lisp
 ; greetings.ist
+(use standard-streams print)
 (export greet)
 (define punctuation "!")
 (define greet (function (name) (print (string "hello, " name punctuation))))

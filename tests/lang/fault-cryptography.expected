@@ -1,3 +1,3 @@
 34
-fault-cryptography.ist:3:8: encrypt: the key is a buffer of 32 bytes, such as (random-buffer 32)
+fault-cryptography.ist:7:8: cryptography/encrypt: the key is a buffer of 32 bytes, such as (randomness/buffer 32)
 exit status 1

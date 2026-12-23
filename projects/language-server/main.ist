@@ -1,4 +1,5 @@
 ; Runs the language server on the standard streams (ADR-048): istle projects/language-server/main.ist
+(use standard-streams)
 (use "language-server" serve)
 
-(exit (serve standard-input standard-output))
+(exit (serve standard-streams/input standard-streams/output))

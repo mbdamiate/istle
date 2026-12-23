@@ -1,24 +1,28 @@
 ; Without a terminal: the tests run with their output in a file. tests/terminal_test.c has one.
 
-(print (terminal-size))
-(define refused (take-terminal (function (terminal) (fault "not called"))))
+(use standard-streams print)
+(use terminal)
+(use text)
+
+(print (terminal/size))
+(define refused (terminal/take (function (terminal) (fault "not called"))))
 (print (get (error-data refused) :kind) (get (error-data refused) :message))
-(print (get (error-data (take-terminal first (table :screen false :interrupt false))) :kind))
+(print (get (error-data (terminal/take first (table :screen false :interrupt false))) :kind))
 
 ; --- Widths ---
 
 (print
-  (map text-width ["" "abc" "é" "é" "漢字" "ｱ" "Ａ" "😀" "👩‍💻" "🇧🇷" "한" "a\tb" "a\nb"]))
+  (map terminal/text-width ["" "abc" "é" "é" "漢字" "ｱ" "Ａ" "😀" "👩‍💻" "🇧🇷" "한" "a\tb" "a\nb"]))
 
 ; --- Styles ---
 
 ; What a line is as text, with the escape character made visible.
 (define shown
   (function (line)
-    (join (split (styled-text line (table :styles true)) (string (buffer 27))) "^")))
+    (text/join (text/split (terminal/styled-text line (table :styles true)) (string (buffer 27))) "^")))
 
-(print (styled-text ["plain " (table :text "red" :color :red :bold true)]))
-(print (styled-text "text" (table :styles true)) (styled-text [] (table :styles true)))
+(print (terminal/styled-text ["plain " (table :text "red" :color :red :bold true)]))
+(print (terminal/styled-text "text" (table :styles true)) (terminal/styled-text [] (table :styles true)))
 (print (shown ["a" (table :text "b" :color :red) "c"]))
 (print (shown [(table :text "b" :color :bright-white :background :black)]))
 (print (shown (list (table :text "b" :color 7 :background 15))))

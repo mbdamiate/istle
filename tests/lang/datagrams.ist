@@ -1,16 +1,19 @@
+(use networking)
+(use standard-streams print)
+
 ; A server of datagrams and its clients in the same program. The system chooses the port.
-(define socket (try (open-datagram-socket "127.0.0.1" 0)))
-(define port (listening-port socket))
+(define socket (try (networking/open-datagram-socket "127.0.0.1" 0)))
+(define port (networking/listening-port socket))
 (print socket (< 0 port))
 
 ; Answers each datagram to whoever sent it, until the socket closes.
 (define serve
   (function ()
-    (let (got (try (receive-datagram socket)))
+    (let (got (try (networking/receive-datagram socket)))
       (if got
         (do
-          (try (send-datagram socket (buffer "you said " (get got :bytes))
-                              (get got :address) (get got :port)))
+          (try (networking/send-datagram socket (buffer "you said " (get got :bytes))
+                                         (get got :address) (get got :port)))
           (serve))
         "the server stopped"))))
 
@@ -18,9 +21,9 @@
 
 (define ask
   (function (text)
-    (let (client (try (connect-datagram-socket "127.0.0.1" port))
-          unused-sent (try (send-datagram client (buffer text)))
-          answer (try (receive-datagram client 10000)))
+    (let (client (try (networking/connect-datagram-socket "127.0.0.1" port))
+          unused-sent (try (networking/send-datagram client (buffer text)))
+          answer (try (networking/receive-datagram client 10000)))
       (string (get answer :bytes)))))
 
 (define clients (map (function (text) (start ask text)) ["one" "two" ""]))
@@ -30,8 +33,8 @@
   (function (value)
     (if (error? value) (get (error-data value) :kind) value)))
 
-(print (kind-of (open-datagram-socket "127.0.0.1" port)))
-(print (kind-of (send-datagram socket (buffer "x") "localhost" port)))
-(print (host-addresses "127.0.0.1"))
-(print (close socket) (wait server) (receive-datagram socket))
-(send-datagram socket (buffer "x") "127.0.0.1" port)
+(print (kind-of (networking/open-datagram-socket "127.0.0.1" port)))
+(print (kind-of (networking/send-datagram socket (buffer "x") "localhost" port)))
+(print (networking/host-addresses "127.0.0.1"))
+(print (close socket) (wait server) (networking/receive-datagram socket))
+(networking/send-datagram socket (buffer "x") "127.0.0.1" port)

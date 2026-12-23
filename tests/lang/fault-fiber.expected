@@ -1,4 +1,4 @@
 before
-fault-fiber.ist:2:31: first: expected a list or a vector, got an integer
-  in function, called at fault-fiber.ist:2:11
+fault-fiber.ist:4:31: first: expected a list or a vector, got an integer
+  in function, called at fault-fiber.ist:4:11
 exit status 1

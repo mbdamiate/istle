@@ -1,6 +1,8 @@
+(use repl)
+
 ; A private name that is also the name of a function of the prelude.
 (export describe-own)
 
 (define map "Not the one of everybody." 1)
 
-(define describe-own (function () (describe map)))
+(define describe-own (function () (repl/describe map)))

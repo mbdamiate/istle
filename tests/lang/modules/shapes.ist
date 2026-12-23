@@ -1,13 +1,15 @@
 ; Used by modules.ist. Its paths are relative to this file.
 
 (export area sentence unless-zero)
+(use standard-streams print)
+(use text)
 (use "numbers" double)
 
 (define area (function (side) (square side)))
 (define square (function (x) (* x x)))
 (define sentence
   (function (side)
-    (string "a square of " (text-of side) " has a perimeter of " (text-of (double (double side))))))
+    (string "a square of " (text/of side) " has a perimeter of " (text/of (double (double side))))))
 
 ; A map of its own, which does not change the one of other files.
 (define map (function (fn sequence) :private))

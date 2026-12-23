@@ -424,7 +424,7 @@ static const istle_resource_type reader_type = {
 
 static istle_status compressed_writer(istle_context *context, size_t count,
                                       const istle_value *arguments, istle_value *result) {
-    static const struct operation operation = {"compressed-writer", true, true};
+    static const struct operation operation = {"compression/writer", true, true};
     struct options options;
     istle_stream_answer answer;
     if (read_arguments(context, &operation, count, arguments, &options) != ISTLE_OK) {
@@ -451,7 +451,7 @@ static istle_status compressed_writer(istle_context *context, size_t count,
 
 static istle_status compressed_reader(istle_context *context, size_t count,
                                       const istle_value *arguments, istle_value *result) {
-    static const struct operation operation = {"compressed-reader", false, true};
+    static const struct operation operation = {"compression/reader", false, true};
     struct options options;
     istle_stream_answer answer;
     char nothing;
@@ -600,13 +600,13 @@ static istle_status start_work(istle_context *context, const struct operation *o
 
 static istle_status compress_buffer(istle_context *context, size_t count,
                                     const istle_value *arguments, istle_value *result) {
-    static const struct operation operation = {"compress", true, false};
+    static const struct operation operation = {"compression/compress", true, false};
     return start_work(context, &operation, count, arguments, result);
 }
 
 static istle_status decompress_buffer(istle_context *context, size_t count,
                                       const istle_value *arguments, istle_value *result) {
-    static const struct operation operation = {"decompress", false, false};
+    static const struct operation operation = {"compression/decompress", false, false};
     return start_work(context, &operation, count, arguments, result);
 }
 
@@ -618,20 +618,22 @@ istle_status istle_compression_init(istle_context *context) {
         istle_function *function;
         const char *documentation;
     } functions[] = {
-        {"compressed-writer", compressed_writer,
-         "`(compressed-writer stream format options)`: a new stream that compresses what is "
+        {"writer", compressed_writer,
+         "`(compression/writer stream format options)`: a new stream that compresses what is "
          "written "
          "to it into the one below. The format is `:gzip` or `:zstd`. `close` writes the end of "
          "the data and closes both. The options, a table, are optional: `:level`."},
-        {"compressed-reader", compressed_reader,
-         "`(compressed-reader stream format options)`: a new stream that gives what it reads from "
+        {"reader", compressed_reader,
+         "`(compression/reader stream format options)`: a new stream that gives what it reads from "
          "the one below, decompressed. The format is `:gzip` or `:zstd`, and `close` closes both. "
          "The options, a table, are optional: `:size-limit`."},
         {"compress", compress_buffer,
-         "`(compress buffer format options)`: a buffer with the bytes compressed as `:gzip` or "
+         "`(compression/compress buffer format options)`: a buffer with the bytes compressed as "
+         "`:gzip` or "
          "`:zstd`. The options, a table, are optional: `:level`."},
         {"decompress", decompress_buffer,
-         "`(decompress buffer format options)`: a buffer with the bytes that `compress` received, "
+         "`(compression/decompress buffer format options)`: a buffer with the bytes that "
+         "`compression/compress` received, "
          "or an error. The format is `:gzip` or `:zstd`. The options, a table, are optional: "
          "`:size-limit`, 64 MiB unless given."},
     };

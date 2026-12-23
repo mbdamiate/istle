@@ -1,9 +1,9 @@
 <standard-input> <standard-output> <standard-error>
 written
 nil
-restored
+not redirected
 to standard error [1 "two"]
-redirected
+redirected 1
 nil nil
 streams.ist:13:1: cannot write to a closed stream
 exit status 1

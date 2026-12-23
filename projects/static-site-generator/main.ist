@@ -1,5 +1,9 @@
 ; Generates a site from a directory (ADR-069):
 ; istle projects/static-site-generator/main.ist <input> <output>
+(use command-line)
+(use files)
+(use standard-streams print)
+(use text)
 (use "static-site-generator" generate-site)
 
 (define command
@@ -18,28 +22,28 @@
   (function (failure)
     (let ((table :message message :context context) (error-data failure)
           path (if (= (type-of context) :table) (get context :path) nil))
-      (print-to standard-error (if path (string path ": " message) message)))))
+      (print-to standard-streams/error (if path (string path ": " message) message)))))
 
 (define count-of
-  (function (count name) (string (text-of count) " " name (if (= count 1) "" "s"))))
+  (function (count name) (string (text/of count) " " name (if (= count 1) "" "s"))))
 
 (define run
   (function ((table :input input :output output :title title :style style :link-titles link-titles))
-    (let (style (if style (read-all (try (open-file style))) nil)
+    (let (style (if style (read-all (try (files/open style))) nil)
           result (try (generate-site input output
                                      (table :title title :style (try style) :link-titles link-titles)))
           (table :written written :broken broken :left left) result)
       (each (function (link)
-              (print-to standard-error (string (get link :page) ": broken link: " (get link :address))))
+              (print-to standard-streams/error (string (get link :page) ": broken link: " (get link :address))))
             broken)
-      (each (function (path) (print-to standard-error (string path ": no longer part of the site")))
+      (each (function (path) (print-to standard-streams/error (string path ": no longer part of the site")))
             left)
       (print (string (count-of (length written) "file") ", " (count-of (length broken) "broken link")))
       (if (empty? broken) 0 1))))
 
-(match (parse-arguments command program-arguments)
-  (error unused-kind message) (do (print-to standard-error message) (exit 2))
-  (table :help true) (print (command-help command))
+(match (command-line/parse-arguments command program-arguments)
+  (error unused-kind message) (do (print-to standard-streams/error message) (exit 2))
+  (table :help true) (print (command-line/help command))
   values (match (run values)
            (where failure (error? failure)) (do (explain failure) (exit 1))
            status (exit status)))

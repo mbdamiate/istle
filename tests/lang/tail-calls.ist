@@ -1,3 +1,5 @@
+(use standard-streams print)
+
 ; Calls in tail position use no stack, through if, do, let and the end of a function.
 (define count (function (n) (if (= n 0) "done" (do nil (let (next (- n 1)) (count next))))))
 (print (count 200000))

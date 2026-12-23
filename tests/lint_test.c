@@ -1,5 +1,6 @@
 #include "internal.h"
 #include "test.h"
+#include "use.h"
 
 #include <string.h>
 
@@ -40,6 +41,7 @@ static void collect(istle_context *context, istle_finding finding, const char *m
 static bool warns(const char *source, const char *expected) {
     istle_context *context = istle_context_create(NULL);
     CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
+    CHECK(istle_embedder_load(context, register_print) == ISTLE_OK);
     istle_set_module_reader(context, read_module, NULL);
     found[0] = '\0';
     CHECK(istle_lint(context, "a.ist", source, strlen(source), collect, NULL) == ISTLE_OK);
@@ -107,7 +109,7 @@ static void test_globals(void) {
     CHECK(warns("(define unused-f 1)", ""));
     CHECK(warns("(define f \"Adds.\" 1)\n(documentation f)", ""));
     /* A name of the core may be read by a module. */
-    CHECK(warns("(define print (function (x) x))", ""));
+    CHECK(warns("(define print (function (x) x))", "W a.ist:1:9: unused name: print"));
 }
 
 static void test_modules(void) {

@@ -1,3 +1,3 @@
-fault-nested-define.ist:1:22: define: only allowed outside function and let
-  in function, called at fault-nested-define.ist:1:1
+fault-nested-define.ist:3:22: define: only allowed outside function and let
+  in function, called at fault-nested-define.ist:3:1
 exit status 1

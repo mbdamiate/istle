@@ -1,4 +1,4 @@
-; The take-terminal of the terminal plugin (ADR-068). The C part takes the terminal and gives it
+; The terminal/take of the terminal plugin (ADR-068). The C part takes the terminal and gives it
 ; back, under this name until the value of this source takes its place. Only the core and the rest of
 ; the plugin are used here.
 ;
@@ -6,7 +6,7 @@
 ; it anymore, and releasing it gives the terminal back, even if other fibers still have the
 ; terminal.
 
-(let (step take-terminal)
+(let (step terminal/take)
   (function (action (rest options))
     (let ([terminal hold] (try (step :take action options))
           result (action terminal))

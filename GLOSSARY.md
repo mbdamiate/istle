@@ -9,11 +9,11 @@ The part of Istle that is always present: **reader**, **evaluator**, **values**,
 _Avoid_: Kernel, engine
 
 **Plugin**:
-A unit that adds functions and types to the language through the C API, chosen by the **embedder**.
+A unit that adds functions and types to the language through the C API, chosen by the **embedder**. Its names start with its own, as in `text/slice`, and a file declares it with `use`.
 _Avoid_: Extension, module, native library
 
 **Module**:
-A source file that another one loads with `use`. Its names are private, except those it exports.
+A source file that another one loads with `use` and its path. Its names are private, except those it exports.
 _Avoid_: Package, namespace, library, import
 
 **Embedder**:

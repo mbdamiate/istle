@@ -1,3 +1,5 @@
+(use standard-streams print)
+
 (define add (function (x y) (+ x y)))
 (print (add 1 2) add first)
 

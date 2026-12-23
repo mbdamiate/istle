@@ -1,3 +1,5 @@
+(use standard-streams print)
+
 ; A status outside 0 to 255 is a fault.
 (exit 256)
 (print "not reached")

@@ -63,11 +63,16 @@ static bool open_terminal(void) {
     return tcgetattr(session.inner, &session.before) == 0;
 }
 
+/* The program can write the names of the plugins that the tests need, on the line it starts with.
+ */
 static bool write_program(const char *source) {
     FILE *file = fopen(path, "w");
     if (file == NULL) {
         return false;
     }
+    fputs("(use clock) (use files) (use standard-streams print) (use system) (use terminal) ",
+          file);
+    fputs("(use sequences) (use text) ", file);
     fputs(source, file);
     return fclose(file) == 0;
 }
@@ -383,12 +388,12 @@ static void test_other_bytes(void) {
 #define SHOW_KEY                                                                                   \
     "(define show (function (key) (print \"key\" (get key :key) (get key :control)"                \
     " (get key :alt) (get key :shift))))"
-#define TAKE_KEYS "(take-terminal (function (terminal) (do (print \"ready\") "
+#define TAKE_KEYS "(terminal/take (function (terminal) (do (print \"ready\") "
 #define KEYS_ONLY ")) (table :screen false))"
 
 static void test_reading_keys(void) {
     CHECK(start(SHOW_KEY TAKE_KEYS
-                "(loop () (let (key (read-key terminal)) (do (show key)"
+                "(loop () (let (key (terminal/read-key terminal)) (do (show key)"
                 " (if (= (get key :key) \"q\") (length key) (again)))))" KEYS_ONLY
                 "(print \"after\")"));
     CHECK(expect("ready\r\n"));
@@ -413,10 +418,10 @@ static void test_late_reading(void) {
     char source[1024];
     snprintf(typed, sizeof typed, "%s/typed", directory);
     snprintf(source, sizeof source,
-             SHOW_KEY TAKE_KEYS "(show (read-key terminal))"
-                                "(loop () (do (sleep 60)"
-                                " (if (error? (open-file \"%s\" :read)) (again) nil)))"
-                                "(show (read-key terminal))" KEYS_ONLY,
+             SHOW_KEY TAKE_KEYS "(show (terminal/read-key terminal))"
+                                "(loop () (do (clock/sleep 60)"
+                                " (if (error? (files/open \"%s\" :read)) (again) nil)))"
+                                "(show (terminal/read-key terminal))" KEYS_ONLY,
              typed);
     CHECK(start(source));
     CHECK(expect("ready\r\n") && type("x\x1b["));
@@ -429,9 +434,10 @@ static void test_late_reading(void) {
 }
 
 static void test_limits(void) {
-    CHECK(start(SHOW_KEY TAKE_KEYS "(print (get (error-data (read-key terminal 0)) :kind))"
-                                   "(print (get (error-data (read-key terminal 30)) :kind))"
-                                   "(show (read-key terminal 20000))" KEYS_ONLY));
+    CHECK(start(SHOW_KEY TAKE_KEYS
+                "(print (get (error-data (terminal/read-key terminal 0)) :kind))"
+                "(print (get (error-data (terminal/read-key terminal 30)) :kind))"
+                "(show (terminal/read-key terminal 20000))" KEYS_ONLY));
     CHECK(expect("ready\r\n:timed-out\r\n:timed-out\r\n") && type("k"));
     CHECK(expect("key k false false false\r\n"));
     CHECK(ends_with(0));
@@ -439,16 +445,17 @@ static void test_limits(void) {
 
 /* Other fibers run while one waits for a key, and that one can be cancelled. */
 static void test_fibers(void) {
-    CHECK(start(SHOW_KEY TAKE_KEYS
-                "(let (reader (start (function () (read-key terminal)))"
-                "      other (start (function () (do (sleep 20) (print \"other\")))))"
-                "  (do (wait other) (cancel reader)"
-                "      (print (get (error-data (wait reader)) :kind)) (show (read-key terminal))"
-                /* Two that wait share the keys that come together. */
-                "      (let (first-one (start (function () (read-key terminal)))"
-                "            second-one (start (function () (read-key terminal))))"
-                "        (do (sleep 20) (print \"both\")"
-                "            (print (= (wait first-one) (wait second-one)))))))" KEYS_ONLY));
+    CHECK(start(
+        SHOW_KEY TAKE_KEYS
+        "(let (reader (start (function () (terminal/read-key terminal)))"
+        "      other (start (function () (do (clock/sleep 20) (print \"other\")))))"
+        "  (do (wait other) (cancel reader)"
+        "      (print (get (error-data (wait reader)) :kind)) (show (terminal/read-key terminal))"
+        /* Two that wait share the keys that come together. */
+        "      (let (first-one (start (function () (terminal/read-key terminal)))"
+        "            second-one (start (function () (terminal/read-key terminal))))"
+        "        (do (clock/sleep 20) (print \"both\")"
+        "            (print (= (wait first-one) (wait second-one)))))))" KEYS_ONLY));
     CHECK(expect("other\r\n:cancelled\r\n") && type("k"));
     CHECK(expect("key k false false false\r\nboth\r\n") && type("12") && expect("false\r\n"));
     CHECK(ends_with(0));
@@ -461,8 +468,8 @@ static void test_end_of_keys(void) {
     snprintf(report, sizeof report, "%s/report", directory);
     snprintf(
         source, sizeof source,
-        "(take-terminal (function (terminal) (do (print \"ready\") (let (key (read-key "
-        "terminal) file (open-file \"%s\" :write)) (do (write file (buffer (text-of key))) (close "
+        "(terminal/take (function (terminal) (do (print \"ready\") (let (key (terminal/read-key "
+        "terminal) file (files/open \"%s\" :write)) (do (write file (buffer (text/of key))) (close "
         "file))))) (table :screen false))",
         report);
     signal(SIGHUP, SIG_IGN); /* which the program inherits */
@@ -490,7 +497,7 @@ static void test_end_of_keys(void) {
 
 /* What a program shows when it leaves the whole screen. */
 #define LEFT "\x1b[?1049l"
-#define TAKE "(take-terminal (function (terminal) (do (draw-screen terminal [\"ready\"]) "
+#define TAKE "(terminal/take (function (terminal) (do (terminal/draw-screen terminal [\"ready\"]) "
 
 static void test_ends(void) {
     static const struct {
@@ -503,18 +510,21 @@ static void test_ends(void) {
         {TAKE "(first 1))))", 1, "first: expected a list or a vector, got an integer"},
         {TAKE "(error :mine \"told\"))))", 1, "told"},
         /* The fault of another fiber ends the program too. */
-        {"(start (function () (do (sleep 50) (first 1))))" TAKE "(read-key terminal))))", 1,
-         "first: expected a list or a vector, got an integer"},
-        {TAKE "(start (function () (read-key terminal))) (first 1))))", 1, "first: expected"},
+        {"(start (function () (do (clock/sleep 50) (first 1))))" TAKE
+         "(terminal/read-key terminal))))",
+         1, "first: expected a list or a vector, got an integer"},
+        {TAKE "(start (function () (terminal/read-key terminal))) (first 1))))", 1,
+         "first: expected"},
         {"(let (fiber (start (function () " TAKE
-         "(read-key terminal))))))) (do (sleep 50) (cancel fiber) (print \"after\") (sleep 10)))",
+         "(terminal/read-key terminal))))))) (do (clock/sleep 50) (cancel fiber) (print \"after\") "
+         "(clock/sleep 10)))",
          0, "after\r\n"},
         /* Even if another fiber still has the terminal. */
         {"(let (fiber (start (function () " TAKE
-         "(start (function () (read-key terminal))) (read-key terminal)))))))"
-         "  (do (sleep 50) (cancel fiber) (print \"after\")))",
+         "(start (function () (terminal/read-key terminal))) (terminal/read-key terminal)))))))"
+         "  (do (clock/sleep 50) (cancel fiber) (print \"after\")))",
          1, "after\r\n"},
-        {"(take-terminal (function (terminal) (first 1)) (table :interrupt false))", 1, "first:"},
+        {"(terminal/take (function (terminal) (first 1)) (table :interrupt false))", 1, "first:"},
     };
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
         CHECK(start(cases[i].source));
@@ -536,7 +546,7 @@ static void test_limits_of_programs(void) {
 static void test_signals(void) {
     static const int signals[] = {SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGABRT, SIGSEGV, SIGUSR1};
     for (size_t i = 0; i < sizeof signals / sizeof signals[0]; i++) {
-        CHECK(start(TAKE "(read-key terminal))))"));
+        CHECK(start(TAKE "(terminal/read-key terminal))))"));
         CHECK(expect("ready") && !is_restored());
         CHECK(kill(session.process, signals[i]) == 0 && expect(LEFT));
         int status = wait_end();
@@ -549,23 +559,24 @@ static void test_signals(void) {
 }
 
 static void test_interrupt(void) {
-    CHECK(start(TAKE "(read-key terminal))))"));
+    CHECK(start(TAKE "(terminal/read-key terminal))))"));
     CHECK(expect("ready") && type("\x03") && expect(LEFT));
     int status = wait_end();
     CHECK(WIFSIGNALED(status) && WTERMSIG(status) == SIGINT && is_restored());
     close_terminal();
-    CHECK(start(SHOW_KEY "(take-terminal (function (terminal) (do (print \"ready\")"
-                         " (show (read-key terminal)) (show (read-key terminal))))"
-                         " (table :screen false :interrupt false))"));
+    CHECK(start(SHOW_KEY
+                "(terminal/take (function (terminal) (do (print \"ready\")"
+                " (show (terminal/read-key terminal)) (show (terminal/read-key terminal))))"
+                " (table :screen false :interrupt false))"));
     CHECK(expect("ready\r\n") && type("\x03\x1a"));
     CHECK(expect("key c true false false\r\nkey z true false false\r\n"));
     CHECK(ends_with(0));
 }
 
 static void test_suspend(void) {
-    CHECK(start(TAKE "(let (key (read-key terminal)) (do"
-                     "  (draw-screen terminal [(text-of (get key :key))])"
-                     "  (read-key terminal))))))"));
+    CHECK(start(TAKE "(let (key (terminal/read-key terminal)) (do"
+                     "  (terminal/draw-screen terminal [(text/of (get key :key))])"
+                     "  (terminal/read-key terminal))))))"));
     CHECK(expect("ready") && type("\x1a") && expect(LEFT));
     int status = -1;
     CHECK(receive_status(&status) && WIFSTOPPED(status) && WSTOPSIG(status) == SIGTSTP);
@@ -606,19 +617,20 @@ static void test_drawing(void) {
     static struct emulator emulator;
     emulator_start(&emulator);
     unsetenv("NO_COLOR");
-    CHECK(start(
-        "(take-terminal (function (terminal) (do"
-        "  (draw-screen terminal [[\"Count: \" (table :text \"1\" :color :green :bold true)]"
-        "    \"\" \"a\\tb\x1b"
-        "c\\nd\" (quote (\"x\" \"y\"))] (table :cursor [2 1]))"
-        "  (read-key terminal)"
-        "  (draw-screen terminal [[\"Count: \" (table :text \"2\" :color :green :bold true)]])"
-        "  (read-key terminal)"
-        "  (draw-screen terminal [\"\xe6\xbc\xa2\xe5\xad\x97 e\xcc\x81\" "
-        "\"0123456789012345678901234567890123456789more\"])"
-        "  (read-key terminal)"
-        "  (draw-screen terminal [\"same\"] (table :redraw true))"
-        "  (read-key terminal))))"));
+    CHECK(start("(terminal/take (function (terminal) (do"
+                "  (terminal/draw-screen terminal [[\"Count: \" (table :text \"1\" :color :green "
+                ":bold true)]"
+                "    \"\" \"a\\tb\x1b"
+                "c\\nd\" (quote (\"x\" \"y\"))] (table :cursor [2 1]))"
+                "  (terminal/read-key terminal)"
+                "  (terminal/draw-screen terminal [[\"Count: \" (table :text \"2\" :color :green "
+                ":bold true)]])"
+                "  (terminal/read-key terminal)"
+                "  (terminal/draw-screen terminal [\"\xe6\xbc\xa2\xe5\xad\x97 e\xcc\x81\" "
+                "\"0123456789012345678901234567890123456789more\"])"
+                "  (terminal/read-key terminal)"
+                "  (terminal/draw-screen terminal [\"same\"] (table :redraw true))"
+                "  (terminal/read-key terminal))))"));
     CHECK(show(&emulator));
     CHECK(emulator.is_whole && emulator.shows_cursor && emulator.row == 1 && emulator.column == 2);
     CHECK(strcmp(emulator_row(&emulator, 0), "Count: 1") == 0);
@@ -641,11 +653,11 @@ static void test_drawing(void) {
 }
 
 static void test_resize(void) {
-    CHECK(start("(print (terminal-size))"
-                "(take-terminal (function (terminal) (do (draw-screen terminal [\"one\"])"
-                "  (let (key (read-key terminal)) (draw-screen terminal ["
-                "    (string (text-of (get key :key)) (text-of (get (terminal-size) :columns)))]))"
-                "  (read-key terminal))))"));
+    CHECK(start("(print (terminal/size))"
+                "(terminal/take (function (terminal) (do (terminal/draw-screen terminal [\"one\"])"
+                "  (let (key (terminal/read-key terminal)) (terminal/draw-screen terminal ["
+                "    (string (text/of (get key :key)) (text/of (get (terminal/size) :columns)))]))"
+                "  (terminal/read-key terminal))))"));
     CHECK(expect("one"));
     set_size(100, 30);
     CHECK(expect("\x1b[2J") && expect(":resized100") && type("q") && expect(LEFT));
@@ -654,13 +666,14 @@ static void test_resize(void) {
 
 /* One that is cancelled while it draws leaves a screen that the next one draws in full. */
 static void test_cancelled_drawing(void) {
-    CHECK(start("(define wide (join (map (function (i) \"abcdefghij\") (range 0 30)) \"\"))"
-                "(define many (map (function (i) wide) (range 0 200)))"
-                "(take-terminal (function (terminal) (let ("
-                "    first-one (start (function () (draw-screen terminal many)))"
-                "    second-one (start (function () (draw-screen terminal [\"second\"]))))"
-                "  (do (sleep 100) (cancel first-one) (wait second-one)"
-                "      (draw-screen terminal [\"third\"]) (read-key terminal)))))"));
+    CHECK(start(
+        "(define wide (text/join (map (function (i) \"abcdefghij\") (sequences/range 0 30)) \"\"))"
+        "(define many (map (function (i) wide) (sequences/range 0 200)))"
+        "(terminal/take (function (terminal) (let ("
+        "    first-one (start (function () (terminal/draw-screen terminal many)))"
+        "    second-one (start (function () (terminal/draw-screen terminal [\"second\"]))))"
+        "  (do (clock/sleep 100) (cancel first-one) (wait second-one)"
+        "      (terminal/draw-screen terminal [\"third\"]) (terminal/read-key terminal)))))"));
     set_size(300, 200);
     CHECK(expect("abc"));
     usleep(300000); /* nobody reads, so the first one cannot go on */
@@ -682,8 +695,9 @@ static void test_no_color(void) {
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
         cases[i].refusal == NULL ? unsetenv("NO_COLOR") : setenv("NO_COLOR", cases[i].refusal, 1);
         cases[i].colors == NULL ? unsetenv("COLORTERM") : setenv("COLORTERM", cases[i].colors, 1);
-        CHECK(start("(print (styled-text [(table :text \"a\" :color \"#ff8000\" :background 200"
-                    " :bold true)]))"));
+        CHECK(start(
+            "(print (terminal/styled-text [(table :text \"a\" :color \"#ff8000\" :background 200"
+            " :bold true)]))"));
         CHECK(expect(cases[i].expected));
         CHECK(ends_with(0));
     }
@@ -694,18 +708,18 @@ static void test_no_color(void) {
 /* --- Who else has the terminal --- */
 
 static void test_in_use(void) {
-    CHECK(start("(take-terminal (function (terminal) (print (get (error-data"
-                "  (take-terminal (function (other) other))) :kind))) (table :screen false))"
-                "(take-terminal (function (terminal) (print \"again\")) (table :screen false))"));
+    CHECK(start("(terminal/take (function (terminal) (print (get (error-data"
+                "  (terminal/take (function (other) other))) :kind))) (table :screen false))"
+                "(terminal/take (function (terminal) (print \"again\")) (table :screen false))"));
     CHECK(expect(":terminal-in-use\r\nagain\r\n"));
     CHECK(ends_with(0));
 }
 
 static void test_simple_terminal(void) {
     setenv("TERM", "dumb", 1);
-    CHECK(start("(print (get (error-data (take-terminal (function (terminal) terminal))) :kind)"
-                "  (take-terminal (function (terminal) 5) (table :screen false))"
-                "  (styled-text [(table :text \"plain\" :color :red)]))"));
+    CHECK(start("(print (get (error-data (terminal/take (function (terminal) terminal))) :kind)"
+                "  (terminal/take (function (terminal) 5) (table :screen false))"
+                "  (terminal/styled-text [(table :text \"plain\" :color :red)]))"));
     setenv("TERM", "xterm-256color", 1);
     CHECK(expect(":not-a-terminal 5 plain\r\n"));
     CHECK(ends_with(0));
@@ -713,11 +727,12 @@ static void test_simple_terminal(void) {
 
 /* Once the action ends, the terminal cannot be used. */
 static void test_given_back(void) {
-    static const char *const uses[] = {"(read-key kept)", "(draw-screen kept [])"};
+    static const char *const uses[] = {"(terminal/read-key kept)",
+                                       "(terminal/draw-screen kept [])"};
     for (size_t i = 0; i < 2; i++) {
         char source[256];
         snprintf(source, sizeof source,
-                 "(define kept (take-terminal (function (terminal) terminal))) %s", uses[i]);
+                 "(define kept (terminal/take (function (terminal) terminal))) %s", uses[i]);
         CHECK(start(source));
         CHECK(expect("the terminal was already given back"));
         CHECK(ends_with(1));
@@ -727,15 +742,16 @@ static void test_given_back(void) {
 static void test_repl(void) {
     char *command[] = {executable, NULL};
     CHECK(start_command(command));
-    CHECK(expect("> ") && type("(take-terminal (function (terminal) (do (print \"in\")"
-                               " (read-key terminal))) (table :screen false))\r"));
+    CHECK(expect("> ") && type("(use clock) (use terminal)\r") && expect("nil\r\n"));
+    CHECK(expect("> ") && type("(terminal/take (function (terminal) (do (print \"in\")"
+                               " (terminal/read-key terminal))) (table :screen false))\r"));
     CHECK(expect("\r\nin\r\n") && type("k") && expect(":key \"k\""));
     /* A fiber that wants it while a line is edited does not get it. */
-    CHECK(expect("> ") && type("(start (function () (do (sleep 100) (print (get (error-data"
-                               " (take-terminal (function (terminal) 1))) :kind)))))\r"));
+    CHECK(expect("> ") && type("(start (function () (do (clock/sleep 100) (print (get (error-data"
+                               " (terminal/take (function (terminal) 1))) :kind)))))\r"));
     CHECK(expect(":terminal-in-use"));
     CHECK(type("(+ 20 3)\r") && expect("23\r\n"));
-    CHECK(expect("> ") && type("(take-terminal (function (terminal) (first 1)))\r"));
+    CHECK(expect("> ") && type("(terminal/take (function (terminal) (first 1)))\r"));
     CHECK(expect(LEFT) && expect("first: expected"));
     CHECK(expect("> ") && type("\x04"));
     CHECK(ends_with(0));

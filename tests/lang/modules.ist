@@ -1,5 +1,6 @@
 ; A program in three files: this one, modules/shapes and modules/numbers, which shapes uses too.
 
+(use standard-streams print)
 (use "modules/shapes" area sentence unless-zero)
 (use "modules/numbers" evaluations)
 

@@ -1,2 +1,4 @@
+(use standard-streams print)
+
 (print program-arguments)
 (each print program-arguments)

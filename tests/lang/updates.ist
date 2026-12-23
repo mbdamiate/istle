@@ -1,3 +1,5 @@
+(use standard-streams print)
+
 (define original [1 2 3])
 (print (put original 1 "two") (append original 4) (append [] 1) (append (quote (1 2)) 3) (append () 1))
 (print original)

@@ -1,9 +1,9 @@
-; The replace-text of the text-patterns plugin (ADR-059). Until the value of this source takes its
+; The text-patterns/replace of the text-patterns plugin (ADR-059). Until the value of this source takes its
 ; place, the name stands for two functions of the C part. search gives the text replaced when the
 ; replacement is text, and the matches when it is a function; build puts what the function gave for
 ; each match in its place. Only the core and the rest of the plugin are used here.
 
-(let ([search build] replace-text)
+(let ([search build] text-patterns/replace)
   (function (text pattern replacement)
     (let (found (search text pattern replacement))
       (if (= (type-of replacement) :function)

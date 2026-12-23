@@ -1,3 +1,5 @@
+(use standard-streams print)
+
 (define hello (buffer "olá" 44 32 (buffer "world")))
 (print hello (length hello) (get hello 0) (get hello 3) (get hello 99) (get hello -1))
 (print (buffer) (empty? (buffer)) (empty? hello) (length (buffer)))

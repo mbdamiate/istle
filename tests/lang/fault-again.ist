@@ -1,3 +1,5 @@
+(use standard-streams print)
+
 ; The fault comes before the loop runs, even where it would never be reached.
 (print "before")
 (loop (i 0)

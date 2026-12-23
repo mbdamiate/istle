@@ -1,5 +1,9 @@
 ; Renames names in a program of three files, which then gives the same result (ADR-067). The first
 ; argument is the istle executable, and the second a directory for the program.
+(use files)
+(use standard-streams print)
+(use system)
+(use text)
 (use "../../../projects/language-server/references" rename-at)
 
 (define folder (get program-arguments 1))
@@ -7,22 +11,22 @@
 
 (define read-file
   (function (path)
-    (let (file (try (open-file path :read))
+    (let (file (try (files/open path :read))
           bytes (try (read-all file)))
       (try (close file))
       bytes)))
 
 (define write-file
   (function (path text)
-    (let (file (try (open-file path :write)))
+    (let (file (try (files/open path :write)))
       (try (write-all file (buffer text)))
       (try (close file)))))
 
 (define run
   (function ()
-    (let (process (try (start-process (first program-arguments) [(path-in "main.ist")]))
+    (let (process (try (system/start-process (first program-arguments) [(path-in "main.ist")]))
           written (try (read-all (get process :output))))
-      (print (string written) (wait-process (get process :process))))))
+      (print (string written) (system/wait-process (get process :process))))))
 
 ; Writes the files with the new name, or prints why it cannot.
 (define rename
@@ -33,15 +37,15 @@
         (each (function (found)
                 (let (bytes (buffer (get found :text))
                       [pieces end] (reduce (function ([pieces end] place)
-                                             [(append (append pieces (slice bytes end (get place :start)))
+                                             [(append (append pieces (text/slice bytes end (get place :start)))
                                                       (buffer new-name))
                                               (get place :stop)])
                                            [[] 0]
                                            (get found :places)))
-                  (try (write-file (get found :path) (join (append pieces (slice bytes end)) (buffer))))))
+                  (try (write-file (get found :path) (text/join (append pieces (text/slice bytes end)) (buffer))))))
               changed)))))
 
-(try (create-directory folder))
+(try (files/create-directory folder))
 (try (write-file (path-in "shapes.ist")
                  "(export area each-side)
 (define double (function (n) (* n 2)))
@@ -56,7 +60,7 @@
 (define total (function (shapes) (reduce (function (sum shape) (+ sum (area shape))) 0 shapes)))
 "))
 (try (write-file (path-in "main.ist")
-                 "(use \"shapes\" area each-side)
+                 "(use standard-streams print) (use \"shapes\" area each-side)
 (use \"totals\" total)
 (define shape [2 3])
 (print \"area\" (area shape) (total [shape [4 5]]))

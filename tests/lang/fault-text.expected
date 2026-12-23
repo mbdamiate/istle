@@ -1,2 +1,2 @@
-fault-text.ist:2:8: slice: position 3 is in the middle of a character
+fault-text.ist:5:8: text/slice: position 3 is in the middle of a character
 exit status 1

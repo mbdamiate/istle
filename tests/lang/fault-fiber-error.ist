@@ -1,3 +1,5 @@
+(use standard-streams print)
+
 ; Nobody can receive the error of this fiber.
 (define load (function () (error :not-found "no such file")))
 (start load)

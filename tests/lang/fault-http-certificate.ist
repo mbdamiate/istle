@@ -1,11 +1,16 @@
 ; A server that cannot read its key is a defect, found at the first connection.
 
-(define listener (listen "127.0.0.1" 0 5000))
+(use http)
+(use networking)
+(use standard-streams print)
+(use text)
+
+(define listener (networking/listen "127.0.0.1" 0 5000))
 (define server
-  (start serve-http listener (function (request) (table :status 200))
+  (start http/serve listener (function (request) (table :status 200))
          (table :tls (table :certificate "../tls/server.pem" :key "../tls/missing.pem"))))
-(print (error? (request-http (table :url (string "https://localhost:"
-                                                 (text-of (listening-port listener)))
+(print (error? (http/request (table :url (string "https://localhost:"
+                                                 (text/of (networking/listening-port listener)))
                                     :trust "../tls/authority.pem"))))
 (close listener)
 (wait server)

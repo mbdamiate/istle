@@ -1,3 +1,5 @@
+(use standard-streams print)
+
 (print (list 1 "two" true nil (quote four) (list)) (list))
 (print (first (list 1 2)) (rest (list 1 2)) (prepend 0 (list 1 2)))
 (print (first ()) (rest ()) (prepend 1 ()))

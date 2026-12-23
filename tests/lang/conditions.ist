@@ -1,3 +1,5 @@
+(use standard-streams print)
+
 ; Only nil and false count as false.
 (print (if nil 1 2) (if false 1 2) (if true 1 2) (if 0 1 2) (if "" 1 2) (if () 1 2))
 (print (if false 1) (if true 1))

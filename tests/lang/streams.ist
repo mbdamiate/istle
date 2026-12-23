@@ -1,13 +1,13 @@
-(print standard-input standard-output standard-error)
-(print (write-all standard-output (buffer "written\n")))
-(print-to standard-error "to standard error" [1 "two"])
+(use standard-streams print)
 
-; Giving standard-output another value redirects print.
-(define original standard-output)
-(define standard-output standard-error)
-(print "redirected")
-(define standard-output original)
-(print "restored")
+(print standard-streams/input standard-streams/output standard-streams/error)
+(print (write-all standard-streams/output (buffer "written\n")))
+(print-to standard-streams/error "to standard error" [1 "two"])
 
-(print-to standard-error (close standard-output) (close standard-output))
-(print "too late")
+; A print of the program's own does not change that of the plugin.
+(define print (function (value) (print-to standard-streams/error "redirected" value)))
+(print 1)
+(standard-streams/print "not redirected")
+
+(print-to standard-streams/error (close standard-streams/output) (close standard-streams/output))
+(standard-streams/print "too late")

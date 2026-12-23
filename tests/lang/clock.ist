@@ -1,40 +1,43 @@
+(use clock)
+(use standard-streams print)
+
 ; Each fiber sleeps by itself, so the shortest wait ends first.
 (define later
   (function (milliseconds name)
     (do
-      (sleep milliseconds)
+      (clock/sleep milliseconds)
       (print name)
       name)))
-(define before (running-time))
+(define before (clock/running-time))
 (define fibers (map (function (n) (start later n n)) [300 100 200]))
 (print "started")
 (print (map wait fibers))
-(print (>= (- (running-time) before) 300))
+(print (>= (- (clock/running-time) before) 300))
 
 ; Zero or less does not wait, so a deadline may already have passed.
-(print (sleep 0) (sleep (- before (running-time))))
+(print (clock/sleep 0) (clock/sleep (- before (clock/running-time))))
 
 ; The time since 1970, which is past 2020 by now.
-(print (> (current-time) 1577836800000))
+(print (> (clock/current-time) 1577836800000))
 
 ; Something to do every once in a while.
 (define tick
   (function (times)
     (unless (= times 0)
       (print "tick" times)
-      (sleep 10)
+      (clock/sleep 10)
       (tick (- times 1)))))
 (wait (start tick 3))
 
 ; The same over and over, until the action gives an error or the fiber is cancelled.
 (define left (cell 3))
 (print
-  (every 5
-         (function ()
-           (if (= (cell-value left) 0)
-             (error :done "no more")
-             (do (print "every" (set-cell left (- (cell-value left) 1))) nil)))))
+  (clock/every 5
+               (function ()
+                 (if (= (cell-value left) 0)
+                   (error :done "no more")
+                   (do (print "every" (set-cell left (- (cell-value left) 1))) nil)))))
 (define ticks (channel))
-(define ticking (start every 5 (function () (send ticks :tick))))
+(define ticking (start clock/every 5 (function () (send ticks :tick))))
 (print (receive ticks) (receive ticks))
 (cancel ticking)

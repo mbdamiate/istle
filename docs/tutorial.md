@@ -2,7 +2,7 @@
 
 This tutorial teaches the core of Istle, from the first program to a complete one. Part 1 presents the language. Part 2 teaches how to think in functions, and is written for people who come from object-oriented and procedural languages. Part 3 goes on to macros, modules, tests and fibers. Each chapter builds on the ones before it.
 
-Almost everything here belongs to the core. The rest is the little that makes it useful: `print`, and a few functions on sequences and text. *Istle Reference* describes every name in full.
+Almost everything here belongs to the core. The rest comes from plugins, and is the little that makes it useful: `print`, and a few functions on sequences and text. *Istle Reference* describes every name in full.
 
 A block of code followed at once by its output is an example that runs in `make test`, alone, as a program of its own. Save one in a file such as `example.ist` and run it with `./build/istle example.ist` to see the same output. Then change it and run it again: that is the quickest way to learn.
 
@@ -44,12 +44,16 @@ A block of code followed at once by its output is an example that runs in `make 
 A program is a file with the extension `.ist`. Build Istle with `make`, write this in `hello.ist`, and run it with `./build/istle hello.ist`:
 
 ```lisp
+(use standard-streams print)
+
 (print "hello, world")
 ```
 
 ```output
 hello, world
 ```
+
+The first line says that the program uses the plugin `standard-streams`, the input and the output of a program, and brings in its function `print`. The core of Istle does no input and no output, so all of it comes from plugins. Without the name after it, `(use standard-streams)` only declares the plugin, and the function is called by its whole name, `standard-streams/print`. This tutorial calls `print` by its short name, since every example uses it, and the functions of other plugins by the whole one, such as `text/trim`, which tells where each comes from.
 
 `./build/istle` with no file starts the REPL, which reads an expression, evaluates it and writes its value, until the input ends:
 
@@ -63,6 +67,8 @@ nil
 
 The REPL writes `nil` after `hi` because `print` writes its arguments and then gives `nil`, the value that stands for nothing. Use the REPL to try what the following chapters show. Tab completes the name being typed, and the arrow up brings back earlier lines, those of earlier sessions too, which `istle` keeps in `~/.istle-history`.
 
+The REPL brings in `print` by itself. Other plugins need a `use` there too, once in each session.
+
 A semicolon starts a comment, which runs to the end of the line.
 
 ### 2. Values and expressions
@@ -70,6 +76,8 @@ A semicolon starts a comment, which runs to the end of the line.
 Istle code is made of expressions. A number, a string or a keyword is an expression that gives itself. A list in parentheses is a call: its first element says what to call, and the others are the arguments.
 
 ```lisp
+(use standard-streams print)
+
 (print 42 -7 1.5 "text" :keyword true false nil)
 (print (+ 1 2) (* 2 3 4) (- 10 4) (/ 7 2))
 (print (+ 1 (* 2 3)))
@@ -84,6 +92,8 @@ Istle code is made of expressions. A number, a string or a keyword is an express
 There are no rules of precedence: the parentheses say the order. Integers have 64 bits, and floats have a point or an exponent. `/` always gives a float; `quotient` and `remainder` divide integers.
 
 ```lisp
+(use standard-streams print)
+
 (print (quotient 7 2) (remainder 7 2) (/ 6 3) (round 2.5) (float 3))
 (print (= 1 1) (= 1 1.0) (< 1 2) (< "apple" "banana"))
 (print (type-of 1) (type-of 1.0) (type-of "a") (type-of :a) (type-of nil))
@@ -100,6 +110,8 @@ true false true true
 Lists and vectors hold several values. A vector is written between brackets, and a list is made with `list` or with `quote`, which gives code as data instead of evaluating it:
 
 ```lisp
+(use standard-streams print)
+
 (print [1 2 3] (list 1 2 3) (quote (1 2 3)))
 (print (first [1 2 3]) (rest [1 2 3]) (length "hello"))
 (print (quote (+ 1 2)) (+ 1 2))
@@ -116,6 +128,8 @@ Lists and vectors hold several values. A vector is written between brackets, and
 `define` gives a value a global name. `function` creates a function, with a list of parameters and a body:
 
 ```lisp
+(use standard-streams print)
+
 (define greeting "hello")
 (define greet
   (function (name)
@@ -133,6 +147,8 @@ hello Grace
 A function gives the value of the last expression of its body. `let` names values for a part of the code only, and each value sees the names before it:
 
 ```lisp
+(use standard-streams print)
+
 (define hypotenuse-squared
   (function (a b)
     (let (a-squared (* a a)
@@ -149,6 +165,8 @@ A function gives the value of the last expression of its body. `let` names value
 A function is a value like any other: it can be passed to another function, or created and returned by one.
 
 ```lisp
+(use standard-streams print)
+
 (define twice (function (fn value) (fn (fn value))))
 (define adder (function (amount) (function (value) (+ value amount))))
 
@@ -162,6 +180,8 @@ A function is a value like any other: it can be passed to another function, or c
 A function takes exactly as many arguments as it has parameters, unless the last parameter is `(rest name)`, which receives the remaining ones in a list:
 
 ```lisp
+(use standard-streams print)
+
 (define label (function (title (rest items)) (print title items)))
 
 (label "fruits:" "apple" "pear")
@@ -176,12 +196,15 @@ none: ()
 A definition can also say what it is for, in a string between the name and the value. `documentation` gives the text back, and works with the names that come with Istle too, which makes the REPL a good place to ask:
 
 ```lisp
+(use sequences)
+(use standard-streams print)
+
 (define half
   "The number divided by two."
   (function (number) (/ number 2)))
 
 (print (documentation half))
-(print (documentation sum))
+(print (documentation sequences/sum))
 ```
 
 ```output
@@ -189,14 +212,17 @@ The number divided by two.
 The sum of the numbers, 0 when there are none.
 ```
 
-In the REPL, `describe` is shorter, and also shows how the name is called:
+In the REPL, `describe` is shorter, and also shows how the name is called. In a file it comes from the `repl` plugin:
 
 ```lisp
-(describe sum)
+(use repl describe)
+(use sequences)
+
+(describe sequences/sum)
 ```
 
 ```output
-(sum sequence)
+(sequences/sum sequence)
 The sum of the numbers, 0 when there are none.
 ```
 
@@ -207,6 +233,8 @@ Names are words joined with hyphens, such as `hypotenuse-squared`, and a functio
 `if` chooses between two expressions. Only `nil` and `false` count as false; everything else counts as true, `0` and the empty list too.
 
 ```lisp
+(use standard-streams print)
+
 (define describe
   (function (number)
     (if (< number 0)
@@ -231,11 +259,14 @@ There is no loop here yet. Chapter 11 shows how to repeat.
 A sequence is a list or a vector, and the functions on sequences accept both and give back the type they receive. Code is made of lists, so lists are for code and vectors for everyday data: adding to the end of a vector is cheap.
 
 ```lisp
+(use sequences)
+(use standard-streams print)
+
 (define numbers [3 1 4 1 5 9 2 6])
 
 (print (length numbers) (get numbers 2) (append numbers 5) (prepend 0 (list 1 2)))
-(print (sort < numbers) (reverse numbers) (take 3 numbers) (drop 5 numbers))
-(print (range 0 5) (concatenate [1 2] [3] (list 4)))
+(print (sequences/sort < numbers) (sequences/reverse numbers) (sequences/take 3 numbers) (sequences/drop 5 numbers))
+(print (sequences/range 0 5) (sequences/concatenate [1 2] [3] (list 4)))
 ```
 
 ```output
@@ -244,16 +275,19 @@ A sequence is a list or a vector, and the functions on sequences accept both and
 [0 1 2 3 4] [1 2 3 4]
 ```
 
-`sort` receives the function that says which of two elements comes first, so `<` puts the smallest first. `get` counts from zero, and gives `nil` when there is no such element. Chapter 12 presents the functions that go through a whole sequence.
+`sequences/sort` receives the function that says which of two elements comes first, so `<` puts the smallest first. `get` counts from zero, and gives `nil` when there is no such element. Chapter 12 presents the functions that go through a whole sequence.
 
 #### Text
 
-`string` joins strings into a new one. `split` cuts one at each separator and gives a vector, `trim` takes the white space off both ends, `replace` changes every piece equal to another, and `lower-case` changes the letters. `number` reads a number from text, and `text-of` writes any value as text:
+`string` joins strings into a new one. `text/split` cuts one at each separator and gives a vector, `text/trim` takes the white space off both ends, `text/replace` changes every piece equal to another, and `text/lower-case` changes the letters. `text/number` reads a number from text, and `text/of` writes any value as text:
 
 ```lisp
-(print (string "fi" "bre") (split "a,b,c" ",") (trim "  both ends "))
-(print (replace "a b c" " " "-") (lower-case "ISTLE"))
-(print (+ 1 (number "41")) (string "total: " (text-of 42)))
+(use standard-streams print)
+(use text)
+
+(print (string "fi" "bre") (text/split "a,b,c" ",") (text/trim "  both ends "))
+(print (text/replace "a b c" " " "-") (text/lower-case "ISTLE"))
+(print (+ 1 (text/number "41")) (string "total: " (text/of 42)))
 ```
 
 ```output
@@ -267,6 +301,8 @@ a-b-c istle
 A table maps keys to values. Any value can be a key, but keywords are the usual choice:
 
 ```lisp
+(use standard-streams print)
+
 (define ada (table :name "Ada" :born 1815))
 
 (print (get ada :name) (get ada :died) (has? ada :born) (length ada))
@@ -281,6 +317,8 @@ Ada nil true 2
 No function changes a value. `put` and `remove` give a new table and leave the old one as it was; `put` on a vector does the same:
 
 ```lisp
+(use standard-streams print)
+
 (define before (table :count 1))
 (define after (put before :count 2))
 
@@ -300,22 +338,28 @@ Chapter 10 shows how to program this way.
 The order of the keys of a table is not guaranteed and changes from one run to the next. To have them in order, sort them:
 
 ```lisp
+(use sequences)
+(use standard-streams print)
+
 (define stock (table "pears" 4 "apples" 10 "plums" 0))
 
-(print (sort < (keys stock)))
+(print (sequences/sort < (keys stock)))
 ```
 
 ```output
 ["apples" "pears" "plums"]
 ```
 
-`pairs` gives each key with its value, as a vector of two elements. The functions on sequences work on the pairs, and `sort-by` sorts by what a function gives for each element:
+`sequences/pairs` gives each key with its value, as a vector of two elements. The functions on sequences work on the pairs, and `sequences/sort-by` sorts by what a function gives for each element:
 
 ```lisp
+(use sequences)
+(use standard-streams print)
+
 (define stock (table "pears" 4 "apples" 10 "plums" 0))
 (define count-of (function (pair) (get pair 1)))
 
-(print (sort-by count-of > (pairs stock)))
+(print (sequences/sort-by count-of > (sequences/pairs stock)))
 ```
 
 ```output
@@ -327,6 +371,8 @@ The order of the keys of a table is not guaranteed and changes from one run to t
 Often the first thing to do with a vector or a table is to name its parts. A pattern does it at once: write the value the way you would create it, with names where the parts are.
 
 ```lisp
+(use standard-streams print)
+
 (define ada (table :name "Ada" :born 1815 :languages ["English" "French"]))
 
 (let ((table :name name :languages [native (rest others)]) ada)
@@ -340,12 +386,15 @@ Ada speaks English and ["French"]
 A pattern can be wherever `let`, `loop` and `function` take a name. In a function, it says which parts of its argument matter:
 
 ```lisp
+(use standard-streams print)
+(use text)
+
 (define price-of
   (function ((table :price price :quantity quantity))
     (* price (or quantity 1))))
 
 (print (price-of (table :price 20 :quantity 3)) (price-of (table :price 20)))
-(print (map (function ([name age]) (string name ": " (text-of age))) [["Ada" 36] ["Grace" 85]]))
+(print (map (function ([name age]) (string name ": " (text/of age))) [["Ada" 36] ["Grace" 85]]))
 ```
 
 ```output
@@ -360,6 +409,8 @@ A part that is missing is `nil`, as with `get`, and `or` gives another value for
 When a value can come in several shapes, `match` takes the value and then pairs of a pattern and a result. It gives the result of the first pattern that the value fits:
 
 ```lisp
+(use standard-streams print)
+
 (define area
   (function (shape)
     (match shape
@@ -380,6 +431,8 @@ Here a pattern can also have values, such as `:square`, which must be equal to t
 In `match`, a pattern asks for the exact shape: `[:box width height]` does not fit a vector with two elements or with four, and a table must have the keys. `(or ...)` accepts any of several values, and `where` adds a condition:
 
 ```lisp
+(use standard-streams print)
+
 (define days-in
   (function (month leap-year)
     (match month
@@ -426,6 +479,8 @@ This table is the map of this part and of the next one:
 In a procedural language, a statement does something and an expression is worth something. Istle has only expressions. `if` does not choose which lines run: it chooses which value it gives, so there is no need to declare a variable first and fill it in each branch.
 
 ```lisp
+(use standard-streams print)
+
 (define shipping
   (function (total)
     (if (>= total 10000) 0 1500)))
@@ -444,6 +499,8 @@ In a procedural language, a statement does something and an expression is worth 
 There is no `return` either. The value of a function is that of the last expression of its body, so there is one way out, at the end. Where you would return early from the middle, put the rest of the work in the other branch:
 
 ```lisp
+(use standard-streams print)
+
 (define discount
   (function (customer)
     (if (not (get customer :active))
@@ -466,9 +523,11 @@ There is no `return` either. The value of a function is that of the last express
 
 ### 10. New values instead of changes
 
-Nothing in Istle changes a number, a string, a vector or a table. `append`, `put`, `remove` and `sort` all give a new value and leave the old one alone. The first mistake of everyone who comes from other languages is to call one of them and expect the original to change:
+Nothing in Istle changes a number, a string, a vector or a table. `append`, `put`, `remove` and `sequences/sort` all give a new value and leave the old one alone. The first mistake of everyone who comes from other languages is to call one of them and expect the original to change:
 
 ```lisp
+(use standard-streams print)
+
 (define cart ["bread"])
 
 (append cart "milk")
@@ -488,6 +547,8 @@ The first `append` did its job, and its result was thrown away. **The result is 
 To change several things, pass the result of each step to the next one:
 
 ```lisp
+(use standard-streams print)
+
 (define ada (table :name "Ada" :city "London" :visits 1))
 
 (define moved (put (put ada :city "Turin") :visits 2))
@@ -501,33 +562,39 @@ Turin 2
 London 1
 ```
 
-A change that depends on the current value, the `x += 1` of other languages, is an `update`. It receives the key and the function that computes the new value:
+A change that depends on the current value, the `x += 1` of other languages, is a `sequences/update`. It receives the key and the function that computes the new value:
 
 ```lisp
+(use sequences)
+(use standard-streams print)
+
 (define increment (function (number) (+ number 1)))
 
 (define ada (table :name "Ada" :visits 1))
 
-(print (get (update ada :visits increment) :visits) (get ada :visits))
+(print (get (sequences/update ada :visits increment) :visits) (get ada :visits))
 ```
 
 ```output
 2 1
 ```
 
-To change a value inside another one, such as the customer inside an order, you need a new customer, and then a new order that holds it. `put-in` and `update-in` make both. They receive the path to the value, with a key for each level, and `get-in` reads by the same path:
+To change a value inside another one, such as the customer inside an order, you need a new customer, and then a new order that holds it. `sequences/put-in` and `sequences/update-in` make both. They receive the path to the value, with a key for each level, and `sequences/get-in` reads by the same path:
 
 ```lisp
+(use sequences)
+(use standard-streams print)
+
 (define increment (function (number) (+ number 1)))
 
 (define order
   (table :number 7
          :customer (table :name "Ada" :visits 1)))
 
-(define updated (update-in order [:customer :visits] increment))
+(define updated (sequences/update-in order [:customer :visits] increment))
 
-(print (get-in updated [:customer :visits]) (get-in order [:customer :visits]))
-(print (get-in (put-in order [:customer :city] "Turin") [:customer :city]))
+(print (sequences/get-in updated [:customer :visits]) (sequences/get-in order [:customer :visits]))
+(print (sequences/get-in (sequences/put-in order [:customer :city] "Turin") [:customer :city]))
 ```
 
 ```output
@@ -552,6 +619,8 @@ A `for` loop works by changing a counter and a total. Without variables to chang
 A recursive function answers two questions. When is the answer obvious? And, if it is not, how does the answer for something a little smaller help?
 
 ```lisp
+(use standard-streams print)
+
 (define sum
   (function (numbers)
     (if (empty? numbers)
@@ -583,6 +652,9 @@ Look at the shape of those lines: they grow. Each call has to wait for the next 
 The way out is to leave nothing to do afterwards. Carry the total so far as an argument, so that the last thing the function does is to call itself:
 
 ```lisp
+(use sequences)
+(use standard-streams print)
+
 (define sum-onto
   (function (total numbers)
     (if (empty? numbers)
@@ -592,7 +664,7 @@ The way out is to leave nothing to do afterwards. Carry the total so far as an a
 (define sum (function (numbers) (sum-onto 0 numbers)))
 
 (print (sum [10 20 30]))
-(print (sum (range 0 200001)))
+(print (sum (sequences/range 0 200001)))
 ```
 
 ```output
@@ -634,6 +706,8 @@ The change is mechanical, and after a few times you will write the result direct
 Take the greatest common divisor. With a loop, you repeat while `b` is not zero, putting `b` in `a` and the remainder in `b`, and you need a temporary variable so as not to lose `a`. With a tail call, the new values are all computed before any of them is used, and the temporary variable goes away:
 
 ```lisp
+(use standard-streams print)
+
 (define greatest-common-divisor
   (function (a b)
     (if (= b 0)
@@ -652,6 +726,8 @@ Take the greatest common divisor. With a loop, you repeat while `b` is not zero,
 A function that needs an accumulator often ends up as two: one for the caller, and one with the additional arguments. `loop` puts the second inside the first. It names the starting values, and `again` starts its body once more with new ones:
 
 ```lisp
+(use standard-streams print)
+
 (define digits-of
   (function (number)
     (loop (left number digits ())
@@ -674,6 +750,8 @@ Do not be misled by the name: `loop` changes no variable. It is a tail call to a
 Any call in tail position takes no room, not just those of a function to itself. This gives a simple way to write a machine with states: each state is a function, and changing state is calling another one. This one counts the pieces between quotes, and gives `nil` when a quote is not closed.
 
 ```lisp
+(use standard-streams print)
+
 (define outside-quotes
   (function (characters count)
     (if (empty? characters)
@@ -704,6 +782,8 @@ nil
 Not every recursion should become a tail call. When the data is a tree, plain recursion follows its shape, and the depth is that of the tree, which is small even when the tree has many elements:
 
 ```lisp
+(use standard-streams print)
+
 (define size-of
   (function (entry)
     (if (has? entry :entries)
@@ -738,17 +818,20 @@ Most loops do one of a few things. Once you can write the recursion, you will ra
 | Keeps some of the elements | `filter` |
 | Combines all the elements into one result | `reduce` |
 | Does something for each element, such as printing it | `each` |
-| Counts from one number to another | `range`, with one of the above |
+| Counts from one number to another | `sequences/range`, with one of the above |
 | Stops in the middle, or follows no sequence | `loop` or a tail call |
 
 `map`, `filter` and `each` take a function and call it for each element:
 
 ```lisp
+(use sequences)
+(use standard-streams print)
+
 (define prices [12 -3 7 0 25])
 
 (print (map (function (price) (* price 2)) prices))
 (print (filter (function (price) (> price 0)) prices))
-(each (function (price) (print "price:" price)) (take 2 prices))
+(each (function (price) (print "price:" price)) (sequences/take 2 prices))
 ```
 
 ```output
@@ -761,6 +844,8 @@ price: -3
 Each step can then have its own line and its own name. A procedural program would do all of the following in one loop, with an `if` and two variables:
 
 ```lisp
+(use standard-streams print)
+
 (define orders
   [(table :customer "Ada" :total 12000 :paid true)
    (table :customer "Grace" :total 8000 :paid false)
@@ -785,6 +870,8 @@ Each step can then have its own line and its own name. A procedural program woul
 `reduce` takes a function, a starting value and a sequence. The function receives the result so far and one element, and gives the next result. `(reduce + 0 numbers)` adds them all. It is the `sum-onto` of the last chapter, with the `+` and the 0 left for you to choose. The result can be anything, a table for example:
 
 ```lisp
+(use standard-streams print)
+
 (define group-by
   (function (key-of elements)
     (reduce (function (groups element)
@@ -810,6 +897,8 @@ Each step can then have its own line and its own name. A procedural program woul
 `map`, `filter`, `reduce` and `each` always go to the end, unless they meet an error. To stop at the first element that will do, write the loop:
 
 ```lisp
+(use standard-streams print)
+
 (define find
   (function (suitable? sequence)
     (loop (left sequence)
@@ -835,6 +924,9 @@ nil
 In many object-oriented designs, an object exists only to carry one method: a comparator, a listener, a command, a strategy. In Istle you pass the function.
 
 ```lisp
+(use sequences)
+(use standard-streams print)
+
 (define people
   [(table :name "Grace" :born 1906)
    (table :name "Ada" :born 1815)
@@ -846,8 +938,8 @@ In many object-oriented designs, an object exists only to carry one method: a co
 
 (define names-of (function (records) (map (function (record) (get record :name)) records)))
 
-(print (names-of (sort (by :born) people)))
-(print (names-of (sort (by :name) people)))
+(print (names-of (sequences/sort (by :born) people)))
+(print (names-of (sequences/sort (by :name) people)))
 ```
 
 ```output
@@ -860,6 +952,8 @@ In many object-oriented designs, an object exists only to carry one method: a co
 Two small functions made this way are useful everywhere. One fixes the first argument of a function and leaves the other for later. The other gives the opposite of a question:
 
 ```lisp
+(use standard-streams print)
+
 (define with-first
   (function (fn first-argument)
     (function (second-argument) (fn first-argument second-argument))))
@@ -883,6 +977,8 @@ Two small functions made this way are useful everywhere. One fixes the first arg
 A function can also wrap another to add behavior, as a decorator does. The wrapped function does not know, and neither does who calls it:
 
 ```lisp
+(use standard-streams print)
+
 (define announced
   (function (name fn)
     (function (value)
@@ -906,7 +1002,10 @@ square 4 -> 16
 Object-oriented programs grow by adding methods to classes. Functional ones grow by connecting small functions: the result of one is the argument of the next. To connect them you need nothing new, only calls inside calls:
 
 ```lisp
-(define words-of (function (text) (split (trim (lower-case text)) " ")))
+(use standard-streams print)
+(use text)
+
+(define words-of (function (text) (text/split (text/trim (text/lower-case text)) " ")))
 
 (print (words-of "  The Quick Fox "))
 ```
@@ -918,13 +1017,16 @@ Object-oriented programs grow by adding methods to classes. Functional ones grow
 This reads from the inside out: lower case, then trim, then split. Chapter 18 shows how to write a long chain from top to bottom. When the same chain is needed as a function, make one that composes. Functions are values, so a chain of them is just a vector or a list, and running it is a `reduce`:
 
 ```lisp
+(use standard-streams print)
+(use text)
+
 (define pipeline
   (function ((rest steps))
     (function (value)
       (reduce (function (result step) (step result)) value steps))))
 
-(define dashed (function (text) (replace text " " "-")))
-(define page-name (pipeline trim lower-case dashed))
+(define dashed (function (text) (text/replace text " " "-")))
+(define page-name (pipeline text/trim text/lower-case dashed))
 
 (print (page-name "  Thinking In Functions "))
 (print (map page-name ["First Page" " Second Page"]))
@@ -949,9 +1051,12 @@ For functions to connect easily:
 An exception jumps out of the function to somewhere you cannot see from the call. In Istle, a function that can fail *returns* an error, a value like any other. An error has a kind, a keyword that says what went wrong, and a message. `error?` tells it from other values, and `error-data` gives a table to read:
 
 ```lisp
-(define reading (number "forty-two"))
+(use standard-streams print)
+(use text)
 
-(print (error? reading) (error? (number "42")))
+(define reading (text/number "forty-two"))
+
+(print (error? reading) (error? (text/number "42")))
 (print (get (error-data reading) :kind))
 (print (get (error-data reading) :message))
 ```
@@ -965,9 +1070,12 @@ the text is not a number
 Programs create their own with `error`. `try` says, at the exact place, "if this is an error, return it from here"; otherwise, it gives the value:
 
 ```lisp
+(use standard-streams print)
+(use text)
+
 (define parse-quantity
   (function (text)
-    (let (quantity (try (number text)))
+    (let (quantity (try (text/number text)))
       (if (and (= (type-of quantity) :integer) (> quantity 0))
         quantity
         (error :invalid-quantity "a quantity must be a positive integer")))))
@@ -998,6 +1106,9 @@ refused: the text is not a number
 Errors and composition fit together. The functions of the prelude on sequences stop at the first error and give it, so the `pipeline` of chapter 14, which is a `reduce`, already stops at the first step that fails:
 
 ```lisp
+(use standard-streams print)
+(use text)
+
 (define pipeline
   (function ((rest steps))
     (function (value)
@@ -1009,7 +1120,7 @@ Errors and composition fit together. The functions of the prelude on sequences s
       value
       (error :odd-number "expected an even number"))))
 
-(define half-of (pipeline trim number check-even (function (value) (quotient value 2))))
+(define half-of (pipeline text/trim text/number check-even (function (value) (quotient value 2))))
 
 (print (half-of " 42 "))
 (print (get (error-data (half-of "7")) :kind))
@@ -1027,6 +1138,8 @@ Not everything is an error. Passing a string to `+`, or dividing by zero, is a f
 Your functions can end the program too. `fault` refuses an argument that only a defect could have given, and `assert` states what the code takes for granted:
 
 ```lisp
+(use standard-streams print)
+
 (define average
   (function (numbers)
     (do
@@ -1053,6 +1166,8 @@ A class joins three things: data, the functions that work on it, and a wall arou
 The object that a method receives without saying, `this` or `self`, becomes an ordinary argument. A method that changes the object becomes a function that gives a new one:
 
 ```lisp
+(use standard-streams print)
+
 (define new-account (function (owner) (table :owner owner :balance 0)))
 
 (define deposit
@@ -1092,6 +1207,8 @@ The fields of the table stay visible, and this matters less than it seems. The m
 Instead of one class for each shape, each with its `area`, the data says its kind, and a table says which function serves each kind:
 
 ```lisp
+(use standard-streams print)
+
 (define areas
   (table :rectangle (function (shape) (* (get shape :width) (get shape :height)))
          :square (function (shape) (* (get shape :side) (get shape :side)))))
@@ -1128,6 +1245,9 @@ A new kind is one more `put`. A new operation, such as the perimeter, is one mor
 When some code needs several functions that belong together, pass them in a table. This is also how to replace a part of the program in a test:
 
 ```lisp
+(use standard-streams print)
+(use text)
+
 (define checkout
   (function (services order)
     (let (charge (get services :charge)
@@ -1137,7 +1257,7 @@ When some code needs several functions that belong together, pass them in a tabl
       receipt)))
 
 (define test-services
-  (table :charge (function (amount) (string "receipt for " (text-of amount)))
+  (table :charge (function (amount) (string "receipt for " (text/of amount)))
          :notify (function (message) (print "would send:" message))))
 
 (print (checkout test-services (table :total 4200)))
@@ -1153,6 +1273,8 @@ receipt for 4200
 A subclass usually wants most of what its parent has, with something added or replaced. With tables, that is putting one over the other:
 
 ```lisp
+(use standard-streams print)
+
 (define put-all
   (function (base changes)
     (reduce (function (result key) (put result key (get changes key)))
@@ -1176,6 +1298,8 @@ It works for a table of functions too: `(put-all default-services (table :notify
 Programs do have state: a game has a score, a server has sessions. A functional program does not deny it. It writes down how one state leads to the next, as a function that receives the state and what happened and gives the new state. Everything that happened is then a sequence, and the final state is a `reduce`:
 
 ```lisp
+(use standard-streams print)
+
 (define next-state
   (function (state event)
     (let (kind (get event :kind))
@@ -1208,6 +1332,8 @@ score 70 lives 2
 Since old states are never destroyed, a list of them is a history. The newest comes first, because adding to the front of a list is cheap:
 
 ```lisp
+(use standard-streams print)
+
 (define write-text
   (function (history text)
     (prepend (string (first history) text) history)))
@@ -1236,6 +1362,8 @@ With objects that change, undoing needs an inverse for each command. Here it is 
 Sometimes passing the state along is not practical, as with a counter that distant parts of the program share. A cell holds a value, and `set-cell` makes it hold another:
 
 ```lisp
+(use standard-streams print)
+
 (define update-cell
   (function (holder change)
     (set-cell holder (change (cell-value holder)))))
@@ -1270,6 +1398,8 @@ A useful rule for the whole program: read at the start, calculate in the middle,
 Functions take you a long way, but there is one thing they cannot do: decide whether their arguments are evaluated. By the time a function runs, they already were.
 
 ```lisp
+(use standard-streams print)
+
 (define unless-function
   (function (condition value)
     (if condition nil value)))
@@ -1296,6 +1426,8 @@ In other languages, only who makes the language can add an `if`. Here you can, b
 A template is code with gaps. The template quotes its code, and `unquote` marks a gap in it, for one piece of code. `unquote-splicing` marks a gap for all the pieces of a list. This macro adds a way to repeat:
 
 ```lisp
+(use standard-streams print)
+
 (define repeat-times
   (macro (count (rest body))
     (template
@@ -1322,6 +1454,8 @@ The macro uses the name `left`, and so does the caller, without trouble: the nam
 Since code is a list, the functions you already know work on it. Calls inside calls read from the inside out, as chapter 14 showed, and a macro can let you write the steps from top to bottom instead. This one takes each step and puts the code so far at its end, as the last argument. It is a `reduce` and an `append`, with no template at all:
 
 ```lisp
+(use standard-streams print)
+
 (define through
   (macro (value (rest steps))
     (reduce (function (code step) (append step code)) value steps)))
@@ -1343,7 +1477,7 @@ Since code is a list, the functions you already know work on it. Calls inside ca
 (reduce + 0 (map square (filter positive? numbers)))
 ```
 
-`expand` shows the code that a macro gives, and it is the first thing to try when one does not do what you expected. This is also why `map`, `filter`, `reduce`, `sort` and `take` receive the sequence last: it leaves the place of the previous step at the end.
+`expand` shows the code that a macro gives, and it is the first thing to try when one does not do what you expected. This is also why `map`, `filter`, `reduce`, `sequences/sort` and `sequences/take` receive the sequence last: it leaves the place of the previous step at the end.
 
 A macro must be defined before the code that uses it, at the top level of a file. The prelude defines `when`, `unless`, `and` and `or` in this way.
 
@@ -1378,12 +1512,13 @@ A program can be split into files. A module is a file that lists the names it of
 A file in the same directory brings in what it needs with `use`, with the path of the module without `.ist`:
 
 ```lisp
+(use standard-streams print)
 (use "accounts" new-account deposit)
 
 (print (get (deposit (new-account "Ada") 50) :balance))
 ```
 
-That program prints `50`. The names come in without a prefix. A module runs once, the first time it is used, and a path is relative to the file that uses it, so `(use "bank/accounts" deposit)` looks in a directory next to it.
+That program prints `50`. A path in quotes is a module, and a name without them, as `standard-streams`, is a plugin. A module runs once, the first time it is used, and a path is relative to the file that uses it, so `(use "bank/accounts" deposit)` looks in a directory next to it.
 
 A good module holds one kind of data and the functions that work on it, and exports as few names as it can.
 
@@ -1439,13 +1574,15 @@ A wrong argument is often a fault, not an error, and a fault ends the program. `
 Nothing after a fault runs, so a test that makes a file gives `after-test` a function that deletes it, which runs however the test ends:
 
 ```lisp test
+(use files)
+
 (test "keeps what was written"
-  (let (file (try (open-file "notes.txt" :write)))
+  (let (file (try (files/open "notes.txt" :write)))
     (do
-      (after-test (function () (delete-file "notes.txt")))
+      (after-test (function () (files/delete "notes.txt")))
       (try (write-all file (buffer "one line")))
       (try (close file))
-      (assert (= (get (try (file-details "notes.txt")) :size) 8)))))
+      (assert (= (get (try (files/details "notes.txt")) :size) 8)))))
 ```
 
 ```output
@@ -1461,6 +1598,8 @@ Test the middle of the program, where the decisions are. If a function is hard t
 A fiber is a function that runs alongside the others. `start` creates one and gives it back, and `wait` gives its value once it ends. Fibers take turns on one thread: a fiber runs until it waits, for another fiber or a channel for example, or calls `pause`.
 
 ```lisp
+(use standard-streams print)
+
 (define worker
   (function (name times)
     (loop (i 1)
@@ -1490,6 +1629,9 @@ The program ends when every fiber has ended. Since only one fiber runs at a time
 A channel passes values from one fiber to another, in order. `send` puts a value in, and `receive` pauses until there is one. After `close`, a channel gives what it still holds and then an error of the kind `:closed`, which tells the receiver to stop:
 
 ```lisp
+(use sequences)
+(use standard-streams print)
+
 (define sum-all
   (function (jobs)
     (loop (total 0)
@@ -1501,7 +1643,7 @@ A channel passes values from one fiber to another, in order. `send` puts a value
 (define jobs (channel 4))
 (define adder (start sum-all jobs))
 
-(each (function (job) (send jobs job)) (range 1 101))
+(each (function (job) (send jobs job)) (sequences/range 1 101))
 (close jobs)
 (print (wait adder))
 ```
@@ -1517,6 +1659,8 @@ This channel has room for 4 values, and `send` pauses when it is full, so the fi
 Chapter 17 kept state that changes in a cell. The other way is to give it to a fiber, as a value of its loop, and let others send it messages. No other part of the program can touch the state, and the messages are dealt with one at a time:
 
 ```lisp
+(use standard-streams print)
+
 (define run-account
   (function (messages)
     (loop (balance 0)
@@ -1554,6 +1698,8 @@ final: 150
 `cancel` ends a fiber that is no longer needed, and the value of that fiber becomes an error of the kind `:cancelled`:
 
 ```lisp
+(use standard-streams print)
+
 (define orders (channel))
 (define waiter (start receive orders))
 
@@ -1571,6 +1717,10 @@ final: 150
 This program receives the sales of a day as text, one per line, and reports the total of each product, along with the lines that it could not read. In a procedural language it would be one loop, with a table of totals, a list of problems and several `if`s inside. Here it is a few functions that each do one thing:
 
 ```lisp
+(use sequences)
+(use standard-streams print)
+(use text)
+
 (define through
   (macro (value (rest steps))
     (reduce (function (code step) (append step code)) value steps)))
@@ -1579,12 +1729,12 @@ This program receives the sales of a day as text, one per line, and reports the 
 
 (define parse-sale
   (function (line)
-    (let (parts (map trim (split line ","))
+    (let (parts (map text/trim (text/split line ","))
           [product quantity price] parts)
       (if (= (length parts) 3)
         (table :product product
-               :quantity (try (number quantity))
-               :price (try (number price)))
+               :quantity (try (text/number quantity))
+               :price (try (text/number price)))
         (error :invalid-line "expected a product, a quantity and a price")))))
 
 (define add-sale
@@ -1597,23 +1747,23 @@ This program receives the sales of a day as text, one per line, and reports the 
   (function (summary line)
     (let (sale (parse-sale line))
       (if (error? sale)
-        (update summary :refused
+        (sequences/update summary :refused
           (function (refused)
             (append refused (string line ": " (get (error-data sale) :message)))))
-        (update summary :totals (function (totals) (add-sale totals sale)))))))
+        (sequences/update summary :totals (function (totals) (add-sale totals sale)))))))
 
 (define summarize
   (function (text)
-    (through (split text "\n")
-      (filter (function (line) (not (empty? (trim line)))))
+    (through (text/split text "\n")
+      (filter (function (line) (not (empty? (text/trim line)))))
       (reduce add-line (table :totals (table) :refused [])))))
 
 (define report-lines
   (function (summary)
     (let (totals (get summary :totals)
-          describe (function (product) (string product ": " (text-of (get totals product)))))
-      (concatenate
-        (map describe (sort < (keys totals)))
+          describe (function (product) (string product ": " (text/of (get totals product)))))
+      (sequences/concatenate
+        (map describe (sequences/sort < (keys totals)))
         (map (function (problem) (string "refused " problem)) (get summary :refused))))))
 
 ; The edge: the only part that touches the world.
@@ -1639,9 +1789,13 @@ Look for what you learned:
 
 #### Reading the command line
 
-The edge of a program is also where its arguments arrive. A table describes them, and `parse-arguments` gives a table with their values, or an error with a message for whoever typed them:
+The edge of a program is also where its arguments arrive. A table describes them, and `command-line/parse-arguments` gives a table with their values, or an error with a message for whoever typed them:
 
 ```lisp
+(use command-line)
+(use standard-streams print)
+(use text)
+
 (define command
   (table :name "sales"
          :options [(table :name :top :type :integer :default 10
@@ -1650,10 +1804,10 @@ The edge of a program is also where its arguments arrive. A table describes them
 
 (define describe
   (function (arguments)
-    (match (parse-arguments command arguments)
+    (match (command-line/parse-arguments command arguments)
       (error kind message) (string "sales: " message)
-      (table :help true) (command-help command)
-      (table :file file :top top) (string "the best " (text-of top) " of " file))))
+      (table :help true) (command-line/help command)
+      (table :file file :top top) (string "the best " (text/of top) " of " file))))
 
 (each print (map describe [["monday.txt" "--top" "3"] ["--top" "few"] ["monday.txt"]]))
 ```

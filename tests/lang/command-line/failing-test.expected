@@ -1,27 +1,27 @@
 what a test prints shows
 failed: command-line/failing-test.ist: does not hold
-  command-line/failing-test.ist:6:3: in macro assert: assertion failed: (= (+ 1 2) 4): got 3 and 4
+  command-line/failing-test.ist:9:3: in macro assert: assertion failed: (= (+ 1 2) 4): got 3 and 4
 failed: command-line/failing-test.ist: gives an error
   the test gave (error :broken "it does not work")
 failed: command-line/failing-test.ist: propagates an error
   the test gave (error :broken "it does not work")
 failed: command-line/failing-test.ist: discards an error
-  command-line/failing-test.ist:9:27: uncaught error: (error :broken "it does not work")
+  command-line/failing-test.ist:12:27: uncaught error: (error :broken "it does not work")
 failed: command-line/failing-test.ist: faults in a fiber
-  command-line/failing-test.ist:10:61: too late
-    in function, called at command-line/failing-test.ist:10:27
+  command-line/failing-test.ist:13:67: too late
+    in function, called at command-line/failing-test.ist:13:27
 failed: command-line/failing-test.ist: leaves an error in a fiber
-  command-line/failing-test.ist:11:36: uncaught error: (error :broken "it does not work")
+  command-line/failing-test.ist:14:36: uncaught error: (error :broken "it does not work")
 failed: command-line/failing-test.ist: exits
-  command-line/failing-test.ist:12:15: exit: a test cannot end the program
+  command-line/failing-test.ist:15:15: exit: a test cannot end the program
 failed: command-line/failing-test.ist: has a test inside
-  command-line/failing-test.ist:13:27: in macro test: test: a test cannot be inside another
+  command-line/failing-test.ist:16:27: in macro test: test: a test cannot be inside another
 failed: command-line/failing-test.ist: does not fault
   expected a fault with: expected text
   the test ended without one
 failed: command-line/failing-test.ist: faults with another message
   expected a fault with: expected text
-  command-line/failing-test.ist:15:59: another text
+  command-line/failing-test.ist:18:59: another text
 failed: command-line/failing-test.ist: gives an error instead
   expected a fault with: it does not work
   the test gave (error :broken "it does not work")

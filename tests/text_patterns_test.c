@@ -1,5 +1,6 @@
 #include "istle.h"
 #include "test.h"
+#include "use.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -35,7 +36,7 @@ static bool gives(istle_context *context, const char *source, const char *expect
 /* The plugin needs no other. */
 static istle_context *create_context(void) {
     istle_context *context = istle_context_create(NULL);
-    CHECK(istle_plugin_load(context, istle_text_patterns_init) == ISTLE_OK);
+    CHECK(load_and_use(context, istle_text_patterns_init, "text-patterns") == ISTLE_OK);
     return context;
 }
 
@@ -44,7 +45,7 @@ static bool finds(istle_context *context, const char *pattern, const char *text,
                   const char *expected) {
     char source[600];
     snprintf(source, sizeof source,
-             "(let (found (find-text %s %s))"
+             "(let (found (text-patterns/find %s %s))"
              "  (if found (list (get found :start) (get found :end) (get found :text))))",
              text, pattern);
     return gives(context, source, expected);
@@ -53,13 +54,13 @@ static bool finds(istle_context *context, const char *pattern, const char *text,
 /* Whether the pattern accepts the whole text. */
 static bool fits(istle_context *context, const char *pattern, const char *text) {
     char source[600];
-    snprintf(source, sizeof source, "(if (match-text %s %s) true false)", text, pattern);
+    snprintf(source, sizeof source, "(if (text-patterns/match %s %s) true false)", text, pattern);
     return gives(context, source, "true");
 }
 
 static bool refuses(istle_context *context, const char *pattern, const char *text) {
     char source[600];
-    snprintf(source, sizeof source, "(match-text %s %s)", text, pattern);
+    snprintf(source, sizeof source, "(text-patterns/match %s %s)", text, pattern);
     return gives(context, source, "nil");
 }
 
@@ -125,110 +126,123 @@ static void test_preferences(void) {
 static void test_names(void) {
     istle_context *context = create_context();
     CHECK(gives(context,
-                "(= (match-text \"2026-12\" [[:name :year [:repeat 4 :digit]] \"-\""
+                "(= (text-patterns/match \"2026-12\" [[:name :year [:repeat 4 :digit]] \"-\""
                 "  [:name :month [:repeat 2 :digit]]])"
                 "  (table :start 0 :end 7 :text \"2026-12\""
                 "    :parts (table :year \"2026\" :month \"12\")))",
                 "true"));
     /* Only the names of the choice that was taken, and the last turn of a repetition. */
-    CHECK(gives(context, "(get (find-text \"b\" [:or [:name :a \"a\"] [:name :b \"b\"]]) :parts)",
-                "(table :b \"b\")"));
-    CHECK(gives(context, "(get (find-text \"abc\" [:one-or-more [:name :last :letter]]) :parts)",
-                "(table :last \"c\")"));
-    CHECK(gives(context, "(get (find-text \"b\" [:or [:name :x \"a\"] [:name :x \"b\"]]) :parts)",
-                "(table :x \"b\")"));
     CHECK(gives(context,
-                "(= (get (find-text \"ab\" [:name :all [\"a\" [:name :rest :any]]]) :parts)"
-                "  (table :all \"ab\" :rest \"b\"))",
-                "true"));
-    CHECK(gives(context, "(get (find-text \"a\" [\"a\" [:name :empty []]]) :parts)",
+                "(get (text-patterns/find \"b\" [:or [:name :a \"a\"] [:name :b \"b\"]]) :parts)",
+                "(table :b \"b\")"));
+    CHECK(gives(context,
+                "(get (text-patterns/find \"abc\" [:one-or-more [:name :last :letter]]) :parts)",
+                "(table :last \"c\")"));
+    CHECK(gives(context,
+                "(get (text-patterns/find \"b\" [:or [:name :x \"a\"] [:name :x \"b\"]]) :parts)",
+                "(table :x \"b\")"));
+    CHECK(
+        gives(context,
+              "(= (get (text-patterns/find \"ab\" [:name :all [\"a\" [:name :rest :any]]]) :parts)"
+              "  (table :all \"ab\" :rest \"b\"))",
+              "true"));
+    CHECK(gives(context, "(get (text-patterns/find \"a\" [\"a\" [:name :empty []]]) :parts)",
                 "(table :empty \"\")"));
     /* A turn that fails leaves nothing behind. */
-    CHECK(gives(context, "(get (find-text \"xyx\" [:one-or-more [[:name :x \"x\"] \"y\"]]) :parts)",
+    CHECK(gives(context,
+                "(get (text-patterns/find \"xyx\" [:one-or-more [[:name :x \"x\"] \"y\"]]) :parts)",
                 "(table :x \"x\")"));
     istle_context_destroy(context);
 }
 
 static void test_positions(void) {
     istle_context *context = create_context();
-    CHECK(gives(context, "(get (find-text \"banana\" \"an\" 2) :start)", "3"));
-    CHECK(gives(context, "(find-text \"banana\" \"b\" 1)", "nil"));
-    CHECK(gives(context, "(get (find-text \"ab\" [] 2) :start)", "2"));
+    CHECK(gives(context, "(get (text-patterns/find \"banana\" \"an\" 2) :start)", "3"));
+    CHECK(gives(context, "(text-patterns/find \"banana\" \"b\" 1)", "nil"));
+    CHECK(gives(context, "(get (text-patterns/find \"ab\" [] 2) :start)", "2"));
     /* The start is that of the text, wherever the search begins. */
-    CHECK(gives(context, "(find-text \"aa\" [:start \"a\"] 1)", "nil"));
-    CHECK(gives(context, "(find-text \"ab\" \"a\" 3)",
-                "t:1:1: find-text: no position 3 in a text of length 2"));
-    CHECK(gives(context, "(find-text \"ab\" \"a\" -1)",
-                "t:1:1: find-text: no position -1 in a text of length 2"));
-    CHECK(gives(context, "(find-text \"\xC3\xA9\" \"a\" 1)",
-                "t:1:1: find-text: position 1 is in the middle of a character"));
-    CHECK(gives(context, "(find-text \"ab\" \"a\" 1.0)",
-                "t:1:1: find-text: expected an integer as the position"));
+    CHECK(gives(context, "(text-patterns/find \"aa\" [:start \"a\"] 1)", "nil"));
+    CHECK(gives(context, "(text-patterns/find \"ab\" \"a\" 3)",
+                "t:1:1: text-patterns/find: no position 3 in a text of length 2"));
+    CHECK(gives(context, "(text-patterns/find \"ab\" \"a\" -1)",
+                "t:1:1: text-patterns/find: no position -1 in a text of length 2"));
+    CHECK(gives(context, "(text-patterns/find \"\xC3\xA9\" \"a\" 1)",
+                "t:1:1: text-patterns/find: position 1 is in the middle of a character"));
+    CHECK(gives(context, "(text-patterns/find \"ab\" \"a\" 1.0)",
+                "t:1:1: text-patterns/find: expected an integer as the position"));
     istle_context_destroy(context);
 }
 
 static void test_buffers(void) {
     istle_context *context = create_context();
-    CHECK(gives(context, "(get (find-text (buffer 97 255 2) [:none-of \"a\"]) :text)",
+    CHECK(gives(context, "(get (text-patterns/find (buffer 97 255 2) [:none-of \"a\"]) :text)",
                 "(buffer 255)"));
-    CHECK(gives(context, "(get (find-text (buffer 1 255 2) [(buffer 255) :any]) :start)", "1"));
-    CHECK(gives(context, "(get (find-text (buffer \"\xC3\xA9\") :any) :end)", "1"));
-    CHECK(gives(context, "(get (find-text (buffer \"a\xC3\xA9\") \"\xC3\xA9\") :start)", "1"));
-    CHECK(gives(context, "(get (find-text (buffer \"k=v\") [:name :key :letter]) :parts)",
+    CHECK(gives(context, "(get (text-patterns/find (buffer 1 255 2) [(buffer 255) :any]) :start)",
+                "1"));
+    CHECK(gives(context, "(get (text-patterns/find (buffer \"\xC3\xA9\") :any) :end)", "1"));
+    CHECK(gives(context, "(get (text-patterns/find (buffer \"a\xC3\xA9\") \"\xC3\xA9\") :start)",
+                "1"));
+    CHECK(gives(context, "(get (text-patterns/find (buffer \"k=v\") [:name :key :letter]) :parts)",
                 "(table :key (buffer \"k\"))"));
-    CHECK(gives(context, "(find-text \"a\" (buffer \"a\"))",
-                "t:1:1: find-text: a pattern for a string cannot have buffers"));
-    CHECK(gives(context, "(find-text (buffer \"a\") [:one-of \"\xC3\xA9\"])",
-                "t:1:1: find-text: a set for a buffer can only have ASCII characters"));
+    CHECK(gives(context, "(text-patterns/find \"a\" (buffer \"a\"))",
+                "t:1:1: text-patterns/find: a pattern for a string cannot have buffers"));
+    CHECK(gives(context, "(text-patterns/find (buffer \"a\") [:one-of \"\xC3\xA9\"])",
+                "t:1:1: text-patterns/find: a set for a buffer can only have ASCII characters"));
     istle_context_destroy(context);
 }
 
 static void test_all(void) {
     istle_context *context = create_context();
-    CHECK(gives(context, "(length (find-all-text \"aaaa\" \"aa\"))", "2"));
-    CHECK(gives(context, "(find-all-text \"b\" \"a\")", "[]"));
+    CHECK(gives(context, "(length (text-patterns/find-all \"aaaa\" \"aa\"))", "2"));
+    CHECK(gives(context, "(text-patterns/find-all \"b\" \"a\")", "[]"));
     CHECK(gives(context,
-                "(= (find-all-text \"a-b\" :letter)"
+                "(= (text-patterns/find-all \"a-b\" :letter)"
                 "  [(table :start 0 :end 1 :text \"a\" :parts (table))"
                 "    (table :start 2 :end 3 :text \"b\" :parts (table))])",
                 "true"));
-    CHECK(gives(context, "(length (find-all-text \"aaa\" [:start \"a\"]))", "1"));
-    CHECK(gives(context, "(find-all-text \"a\" [:optional \"a\"])",
-                "t:1:1: find-all-text: the pattern can accept an empty text"));
-    CHECK(gives(context, "(find-all-text \"a\" :end)",
-                "t:1:1: find-all-text: the pattern can accept an empty text"));
+    CHECK(gives(context, "(length (text-patterns/find-all \"aaa\" [:start \"a\"]))", "1"));
+    CHECK(gives(context, "(text-patterns/find-all \"a\" [:optional \"a\"])",
+                "t:1:1: text-patterns/find-all: the pattern can accept an empty text"));
+    CHECK(gives(context, "(text-patterns/find-all \"a\" :end)",
+                "t:1:1: text-patterns/find-all: the pattern can accept an empty text"));
     istle_context_destroy(context);
 }
 
 static void test_replacing(void) {
     istle_context *context = create_context();
-    CHECK(gives(context, "(replace-text \"a1b22\" [:one-or-more :digit] \"#\")", "\"a#b#\""));
-    CHECK(gives(context, "(replace-text \"abc\" \"x\" \"#\")", "\"abc\""));
-    CHECK(gives(context, "(replace-text \"\" \"x\" \"#\")", "\"\""));
-    CHECK(gives(context, "(replace-text \"aaa\" \"a\" \"\")", "\"\""));
-    CHECK(gives(context, "(replace-text \"a\" \"a\" \"$1\\\\1\")", "\"$1\\\\1\""));
-    CHECK(gives(context, "(= (replace-text (buffer \"a b\") :space (buffer 0)) (buffer 97 0 98))",
+    CHECK(gives(context, "(text-patterns/replace \"a1b22\" [:one-or-more :digit] \"#\")",
+                "\"a#b#\""));
+    CHECK(gives(context, "(text-patterns/replace \"abc\" \"x\" \"#\")", "\"abc\""));
+    CHECK(gives(context, "(text-patterns/replace \"\" \"x\" \"#\")", "\"\""));
+    CHECK(gives(context, "(text-patterns/replace \"aaa\" \"a\" \"\")", "\"\""));
+    CHECK(gives(context, "(text-patterns/replace \"a\" \"a\" \"$1\\\\1\")", "\"$1\\\\1\""));
+    CHECK(gives(context,
+                "(= (text-patterns/replace (buffer \"a b\") :space (buffer 0)) (buffer 97 0 98))",
                 "true"));
     CHECK(gives(context,
-                "(replace-text \"x=1, y=2\" [[:name :k :letter] \"=\" [:name :v :digit]]"
+                "(text-patterns/replace \"x=1, y=2\" [[:name :k :letter] \"=\" [:name :v :digit]]"
                 "  (function ((table :parts (table :k k :v v))) (string v \"=\" k)))",
                 "\"1=x, 2=y\""));
-    CHECK(gives(context, "(replace-text \"abc\" \"x\" (function (found) nil))", "\"abc\""));
+    CHECK(
+        gives(context, "(text-patterns/replace \"abc\" \"x\" (function (found) nil))", "\"abc\""));
     /* The program can give its own meaning to the names that the plugin uses. */
     CHECK(gives(context,
-                "(do (define find-all-text nil)"
-                "  (replace-text \"ab\" \"b\" (function (found) \"c\")))",
+                "(do (define find-all nil)"
+                "  (text-patterns/replace \"ab\" \"b\" (function (found) \"c\")))",
                 "\"ac\""));
     /* An error that the function gives is the result. */
-    CHECK(gives(context, "(replace-text \"a1\" :digit (function (found) (error :refused \"no\")))",
+    CHECK(gives(context,
+                "(text-patterns/replace \"a1\" :digit (function (found) (error :refused \"no\")))",
                 "(error :refused \"no\")"));
-    CHECK(gives(context, "(replace-text \"a\" \"a\" (function (found) 1))",
-                "t:1:1: replace-text: expected the function to give a string, as the text is one"));
-    CHECK(gives(context, "(replace-text (buffer \"a\") \"a\" \"b\")",
-                "t:1:1: replace-text: expected as replacement a function or a buffer, as the text "
+    CHECK(gives(context, "(text-patterns/replace \"a\" \"a\" (function (found) 1))",
+                "t:1:1: text-patterns/replace: expected the function to give a string, as the text "
                 "is one"));
-    CHECK(gives(context, "(replace-text \"a\" [:zero-or-more \"a\"] \"b\")",
-                "t:1:1: replace-text: the pattern can accept an empty text"));
+    CHECK(gives(
+        context, "(text-patterns/replace (buffer \"a\") \"a\" \"b\")",
+        "t:1:1: text-patterns/replace: expected as replacement a function or a buffer, as the text "
+        "is one"));
+    CHECK(gives(context, "(text-patterns/replace \"a\" [:zero-or-more \"a\"] \"b\")",
+                "t:1:1: text-patterns/replace: the pattern can accept an empty text"));
     istle_context_destroy(context);
 }
 
@@ -236,16 +250,16 @@ static void test_replacing(void) {
 static bool faults(istle_context *context, const char *pattern, const char *problem) {
     char source[600];
     char expected[600];
-    snprintf(source, sizeof source, "(find-text \"text\" %s)", pattern);
-    snprintf(expected, sizeof expected, "t:1:1: find-text: %s", problem);
+    snprintf(source, sizeof source, "(text-patterns/find \"text\" %s)", pattern);
+    snprintf(expected, sizeof expected, "t:1:1: text-patterns/find: %s", problem);
     return gives(context, source, expected);
 }
 
 /* A pattern can have 64 names, and no more. */
 static void test_many_names(istle_context *context) {
-    static const char problem[] = "t:1:1: match-text: a pattern can have at most 64 names";
+    static const char problem[] = "t:1:1: text-patterns/match: a pattern can have at most 64 names";
     for (int count = 64; count <= 65; count++) {
-        char source[2000] = "(match-text \"\" [";
+        char source[2000] = "(text-patterns/match \"\" [";
         for (int i = 0; i < count; i++) {
             size_t length = strlen(source);
             snprintf(source + length, sizeof source - length, "[:name :n%d []]", i);
@@ -295,8 +309,10 @@ static void test_faults(void) {
     CHECK(faults(context, "(loop (i 0 p \"a\") (if (= i 600) p (again (+ i 1) [p])))",
                  "the pieces of the pattern nest deeper than 512 levels"));
     test_many_names(context);
-    CHECK(gives(context, "(find-text 1 \"a\")", "t:1:1: find-text: expected a string or a buffer"));
-    CHECK(gives(context, "(match-text \"a\")", "t:1:1: match-text: expected a text and a pattern"));
+    CHECK(gives(context, "(text-patterns/find 1 \"a\")",
+                "t:1:1: text-patterns/find: expected a string or a buffer"));
+    CHECK(gives(context, "(text-patterns/match \"a\")",
+                "t:1:1: text-patterns/match: expected a text and a pattern"));
     istle_context_destroy(context);
 }
 
@@ -310,7 +326,7 @@ static bool ends_within(const char *pattern, int letters, int64_t steps) {
              letters);
     CHECK(istle_evaluate(context, "t", source, strlen(source), NULL) == ISTLE_OK);
     CHECK(istle_limit_set(context, ISTLE_LIMIT_STEPS, steps * letters / 1000 + 100) == ISTLE_OK);
-    snprintf(source, sizeof source, "(match-text text %s)", pattern);
+    snprintf(source, sizeof source, "(text-patterns/match text %s)", pattern);
     bool ends = gives(context, source, "nil");
     istle_context_destroy(context);
     return ends;
@@ -333,8 +349,9 @@ static void test_growth(void) {
 
 /* A search stops at a limit in the middle, and gives its memory back. */
 static void test_limits(void) {
-    static const char search[] = "(find-all-text text [:or [[:zero-or-more :letter] \"b\"] \"a\"])";
-    static const char all[] = "(find-all-text text \"a\")";
+    static const char search[] =
+        "(text-patterns/find-all text [:or [[:zero-or-more :letter] \"b\"] \"a\"])";
+    static const char all[] = "(text-patterns/find-all text \"a\")";
     istle_context *context = create_context();
     istle_limit limit;
     CHECK(gives(context,

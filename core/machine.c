@@ -221,9 +221,8 @@ __attribute__((noinline)) static istle_status run_rare(istle_context *context,
     struct value text;
     switch ((enum instruction_operation)instruction->operation) {
     case OPERATION_DEFINE_START:
-        if (context->module != NULL && symbol->module != context->module) {
-            return core_fault(context, "define: a module can only define its own names, not %.*s",
-                              core_shown_length(symbol), symbol->name);
+        if (core_check_owner(context, symbol) != ISTLE_OK) {
+            return ISTLE_FAULT;
         }
         if (context->declared != NULL) { /* in the init function of a plugin */
             core_share(context, symbol);

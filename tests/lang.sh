@@ -84,7 +84,7 @@ while [ "$i" -lt 2000 ]; do
     echo "(define name-$i $i)"
     i=$((i + 1))
 done >"$output/large-source.ist"
-echo "(print (+ name-0 name-1999))" >>"$output/large-source.ist"
+echo "(use standard-streams print) (print (+ name-0 name-1999))" >>"$output/large-source.ist"
 check large-source command-line/large-source.expected "$output/large-source.ist"
 
 # A server that reads its port from the command line, and one that cannot.
@@ -114,7 +114,7 @@ check test-files command-line/test-files.expected test does-not-exist.ist \
     command-line/empty-test.ist command-line/name-test.ist command-line/text-test.ist \
     command-line/passing-test.ist
 check test-as-program command-line/test-as-program.expected command-line/passing-test.ist
-(cd "$output" && echo '(print "a file named test" program-arguments)' >test)
+(cd "$output" && echo '(use standard-streams print) (print "a file named test" program-arguments)' >test)
 check test-file-name command-line/test-file-name.expected "$output/test" test
 
 # The options of istle test (ADR-063).
@@ -167,9 +167,9 @@ rm -rf "$output/tests" && mkdir -p "$output/tests/first/inner" "$output/tests/.h
     "$output/tests/nothing" "$output/tests/directory-test.ist"
 for name in b-test a-test first/inner/c-test directory-test.ist/d-test .hidden/hidden-test \
     .hidden-test test-helpers contest; do
-    echo "(test \"$name\" (print \"$name\"))" >"$output/tests/$name.ist"
+    echo "(use standard-streams print) (test \"$name\" (print \"$name\"))" >"$output/tests/$name.ist"
 done
-echo '(test "linked" (print "linked"))' >"$output/linked.ist"
+echo '(use standard-streams print) (test "linked" (print "linked"))' >"$output/linked.ist"
 ln -s ../linked.ist "$output/tests/linked-test.ist"
 ln -s missing.ist "$output/tests/missing-test.ist"
 ln -s .. "$output/tests/first/loop"
@@ -195,7 +195,7 @@ check check-option command-line/usage.expected check --option
 check check-problems command-line/check-problems.expected check command-line/check-problems.ist
 check check-files command-line/check-files.expected check does-not-exist.ist \
     command-line/passing-test.ist command-line/arguments.ist modules/shapes.ist
-(cd "$output" && echo '(print "a file named check" program-arguments)' >check)
+(cd "$output" && echo '(use standard-streams print) (print "a file named check" program-arguments)' >check)
 check check-file-name command-line/check-file-name.expected "$output/check" check
 
 # istle lint, whose warnings leave out what istle check finds.
@@ -204,7 +204,7 @@ check lint-option command-line/usage.expected lint --option
 check lint-warnings command-line/lint-warnings.expected lint command-line/lint-warnings.ist
 check lint-files command-line/lint-files.expected lint does-not-exist.ist \
     command-line/lint-warnings.ist fault-syntax.ist modules/shapes.ist
-(cd "$output" && echo '(print "a file named lint" program-arguments)' >lint)
+(cd "$output" && echo '(use standard-streams print) (print "a file named lint" program-arguments)' >lint)
 check lint-file-name command-line/lint-file-name.expected "$output/lint" lint
 
 # istle format, which rewrites only what is not in the layout, and goes on after a file that it
@@ -227,7 +227,7 @@ check format-files "$root/command-line/format-files.expected" format does-not-ex
     open.ist tidy.ist
 cmp open.ist open.before || failures=$((failures + 1))
 check format-again "$root/command-line/format-again.expected" format --check messy.ist tidy.ist
-(echo '(print "a file named format" program-arguments)' >format)
+(echo '(use standard-streams print) (print "a file named format" program-arguments)' >format)
 check format-file-name "$root/command-line/format-file-name.expected" ./format --check
 cd "$root" || exit 1
 check format-source command-line/format-source.expected command-line/format-source.ist

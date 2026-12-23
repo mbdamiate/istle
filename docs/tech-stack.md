@@ -96,7 +96,7 @@ The Makefile turns the source of `prelude`, `sequences` and `http`, such as `plu
 - **Example in C:** the Makefile takes the block marked `c` of *Istle Embedding* and builds it with the sanitizers, and `tests/embedding.sh` compares what it prints with the block marked `output` after it.
 - **Failures of I/O:** the tests provoke them with the operating system itself, such as a broken or full pipe, a limit on the size of files and a limit on descriptors. Nothing simulates system calls, so a failure that cannot be provoked has no test, like that of `getentropy`.
 - **Event loop:** `tests/fiber_test.c` runs fibers over pipes and sockets, with the real event loop, and also over simulated ones, which have a simulated clock.
-- **Clock:** `tests/clock_test.c` sleeps for real, and so does its `every`. Its upper limits are generous, because CI machines can be slow.
+- **Clock:** `tests/clock_test.c` sleeps for real, and so does its `clock/every`. Its upper limits are generous, because CI machines can be slow.
 - **Randomness:** `tests/randomness_test.c` checks limits and rough frequencies of real random values, with margins so wide that chance alone practically never breaks them.
 - **Hash:** `tests/table_test.c` compares SipHash-1-3 with values from CPython, which uses the same function.
 - **Checksum:** `tests/binary_test.c` compares CRC-32C with the values that RFC 3720 publishes, and each entry of its table with the definition, one bit at a time.
@@ -159,7 +159,7 @@ It was preferred over libFuzzer, which Apple clang does not ship.
 
 The machine keeps its stack on the heap (ADR-016, ADR-033), where up to 100,000 calls nest in each fiber unless the embedder sets another limit (ADR-055); the tree walker counts expressions toward the same limit. The C stack limits the rest: code nests up to 1,000 levels in the reader, and macro expansions, templates and evaluations started from C up to 5,000 together. All three limits are in `core/internal.h`.
 
-On macOS, macros that expand each other up to the limit take up to 1.8 MiB of C stack in the `make` build and 4.2 MiB in the sanitized one, out of the 8 MiB a main thread usually has. An embedder that evaluates on a smaller thread stack can overflow it. A macro that calls `evaluate-isolated` can add the expansions of another context to its own (ADR-056): both up to the limit fit in the `make` build, but not in the sanitized one.
+On macOS, macros that expand each other up to the limit take up to 1.8 MiB of C stack in the `make` build and 4.2 MiB in the sanitized one, out of the 8 MiB a main thread usually has. An embedder that evaluates on a smaller thread stack can overflow it. A macro that calls `isolation/evaluate` can add the expansions of another context to its own (ADR-056): both up to the limit fit in the `make` build, but not in the sanitized one.
 
 ## Formatting
 

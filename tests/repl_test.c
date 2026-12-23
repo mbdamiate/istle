@@ -4,6 +4,7 @@
 
 #include "istle.h"
 #include "test.h"
+#include "use.h"
 
 #include <fcntl.h>
 #include <poll.h>
@@ -35,15 +36,18 @@ static char directory[64];    /* for the files of the tests */
 
 /* Runs the REPL, with a history when it is given a path. */
 static int run_repl(const char *history) {
-    char source[256] = "(repl)";
+    static const char uses[] = "(use standard-streams print) (use repl describe) ";
+    char source[256];
+    snprintf(source, sizeof source, "%s(repl/start)", uses);
     if (history != NULL) {
-        snprintf(source, sizeof source, "(repl (table :history \"%s\"))", history);
+        snprintf(source, sizeof source, "%s(repl/start (table :history \"%s\"))", uses, history);
     }
     istle_context *context = istle_context_create(NULL);
-    bool passed = istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK &&
-                  istle_plugin_load(context, istle_standard_streams_init) == ISTLE_OK &&
-                  istle_plugin_load(context, istle_repl_init) == ISTLE_OK &&
-                  istle_evaluate(context, "t", source, strlen(source), NULL) == ISTLE_OK;
+    bool passed =
+        istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK &&
+        load_and_use(context, istle_standard_streams_init, "standard-streams") == ISTLE_OK &&
+        load_and_use(context, istle_repl_init, "repl") == ISTLE_OK &&
+        istle_evaluate(context, "t", source, strlen(source), NULL) == ISTLE_OK;
     istle_context_destroy(context);
     return passed ? 0 : 1;
 }
@@ -198,7 +202,8 @@ static void test_fibers(void) {
     CHECK(ends(&session));
 }
 
-/* A terminal too simple for editing still gets prompts. Its lines come from standard-input. */
+/* A terminal too simple for editing still gets prompts. Its lines come from standard-streams/input.
+ */
 static void test_simple_terminal(void) {
     CHECK(start(&session, "dumb"));
     CHECK(expect(&session, "> ") && write(session.terminal, "(+ 1\n", 5) == 5);
@@ -411,7 +416,7 @@ static void test_long_history(void) {
 /* What it cannot use is reported once, and the session goes on. */
 static void test_useless_history(void) {
     CHECK(start_with_history(&session, directory)); /* a directory */
-    CHECK(expect(&session, "repl: cannot use the history in "));
+    CHECK(expect(&session, "repl/start: cannot use the history in "));
     CHECK(expect(&session, "Is a directory\r\n"));
     CHECK(type(&session, "> ", "(+ 1 1)\r") && expect(&session, "\r\n2\r\n"));
     CHECK(type(&session, "> ", "(+ 1 2)\r") && expect(&session, "\r\n3\r\n"));
@@ -423,7 +428,7 @@ static void test_useless_history(void) {
     /* An empty history, until the first entry has nowhere to go. */
     CHECK(start_with_history(&session, path_of("missing/history")));
     CHECK(type(&session, "> ", "(+ 1 1)\r"));
-    CHECK(expect(&session, "repl: cannot use the history in "));
+    CHECK(expect(&session, "repl/start: cannot use the history in "));
     CHECK(expect(&session, "No such file or directory\r\n"));
     CHECK(expect(&session, "2\r\n"));
     CHECK(type(&session, "> ", "(+ 1 2)\r") && expect(&session, "\r\n3\r\n"));
@@ -433,10 +438,10 @@ static void test_useless_history(void) {
 
 /* The reader has no escape for a null byte, so the path comes from C. */
 static void test_invalid_path(void) {
-    static const char source[] = "(get (error-data (repl (table :history path))) :kind)";
+    static const char source[] = "(get (error-data (repl/start (table :history path))) :kind)";
     istle_context *context = istle_context_create(NULL);
     istle_value value;
-    CHECK(istle_plugin_load(context, istle_repl_init) == ISTLE_OK);
+    CHECK(load_and_use(context, istle_repl_init, "repl") == ISTLE_OK);
     CHECK(istle_string(context, "a\0b", 3, &value) == ISTLE_OK &&
           istle_global_define(context, "path", value) == ISTLE_OK);
     CHECK(istle_evaluate(context, "t", source, strlen(source), &value) == ISTLE_OK);

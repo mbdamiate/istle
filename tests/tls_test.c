@@ -1,5 +1,6 @@
 #include "istle.h"
 #include "test.h"
+#include "use.h"
 
 #include <string.h>
 
@@ -167,11 +168,11 @@ static istle_context *create_context(bool with_event_loop) {
     if (with_event_loop) {
         CHECK(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK);
     }
-    CHECK(istle_plugin_load(context, istle_text_init) == ISTLE_OK);
+    CHECK(load_and_use(context, istle_text_init, "text") == ISTLE_OK);
     CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
-    CHECK(istle_plugin_load(context, istle_sequences_init) == ISTLE_OK);
-    CHECK(istle_plugin_load(context, istle_tls_init) == ISTLE_OK);
-    CHECK(istle_plugin_load(context, memory_init) == ISTLE_OK);
+    CHECK(load_and_use(context, istle_sequences_init, "sequences") == ISTLE_OK);
+    CHECK(load_and_use(context, istle_tls_init, "tls") == ISTLE_OK);
+    CHECK(istle_embedder_load(context, memory_init) == ISTLE_OK);
     CHECK(istle_evaluate(context, "t", definitions, strlen(definitions), NULL) == ISTLE_OK);
     return context;
 }
@@ -180,56 +181,56 @@ static istle_context *create_context(bool with_event_loop) {
 
 static void test_defines(void) {
     istle_context *context = create_context(false);
-    CHECK(gives(context, "[(type-of tls-client) (type-of tls-server)]", "[:function :function]"));
+    CHECK(gives(context, "[(type-of tls/client) (type-of tls/server)]", "[:function :function]"));
     istle_context_destroy(context);
 }
 
 static void test_faults(void) {
     istle_context *context = create_context(false);
-    CHECK(gives(context, "(tls-client 1)",
-                "t:1:1: tls-client: expected a stream, a host and, optionally, options"));
+    CHECK(gives(context, "(tls/client 1)",
+                "t:1:1: tls/client: expected a stream, a host and, optionally, options"));
     CHECK(
-        gives(context, "(tls-client 1 2)", "t:1:1: tls-client: expected a string, got an integer"));
-    CHECK(gives(context, "(tls-client 1 \"\")",
-                "t:1:1: tls-client: expected the name or the address of a host"));
-    CHECK(gives(context, "(tls-client 1 \"localhost\" 3)",
-                "t:1:1: tls-client: expected the options to be a table"));
-    CHECK(gives(context, "(tls-client 1 \"localhost\" (table :trust 3))",
-                "t:1:1: tls-client: expected the option :trust to be the path of a file"));
-    CHECK(gives(context, "(tls-client 42 \"localhost\")",
-                "t:1:1: tls-client: expected a stream, got an integer"));
-    CHECK(gives(context, "(tls-server 1)", "t:1:1: tls-server: expected a stream and options"));
-    CHECK(gives(context, "(tls-server 1 (table :certificate \"a.pem\"))",
-                "t:1:1: tls-server: expected the options :certificate and :key"));
-    CHECK(gives(context, "(tls-server 1 (table :certificate 1 :key \"a.pem\"))",
-                "t:1:1: tls-server: expected the option :certificate to be the path of a file"));
-    CHECK(gives(context, "(tls-server 42 certificates)",
-                "t:1:1: tls-server: expected a stream, got an integer"));
+        gives(context, "(tls/client 1 2)", "t:1:1: tls/client: expected a string, got an integer"));
+    CHECK(gives(context, "(tls/client 1 \"\")",
+                "t:1:1: tls/client: expected the name or the address of a host"));
+    CHECK(gives(context, "(tls/client 1 \"localhost\" 3)",
+                "t:1:1: tls/client: expected the options to be a table"));
+    CHECK(gives(context, "(tls/client 1 \"localhost\" (table :trust 3))",
+                "t:1:1: tls/client: expected the option :trust to be the path of a file"));
+    CHECK(gives(context, "(tls/client 42 \"localhost\")",
+                "t:1:1: tls/client: expected a stream, got an integer"));
+    CHECK(gives(context, "(tls/server 1)", "t:1:1: tls/server: expected a stream and options"));
+    CHECK(gives(context, "(tls/server 1 (table :certificate \"a.pem\"))",
+                "t:1:1: tls/server: expected the options :certificate and :key"));
+    CHECK(gives(context, "(tls/server 1 (table :certificate 1 :key \"a.pem\"))",
+                "t:1:1: tls/server: expected the option :certificate to be the path of a file"));
+    CHECK(gives(context, "(tls/server 42 certificates)",
+                "t:1:1: tls/server: expected a stream, got an integer"));
     istle_context_destroy(context);
 }
 
 /* Each side writes what the other reads, over streams that are often not ready. */
 static void test_slow_streams(bool with_event_loop) {
     istle_context *context = create_context(with_event_loop);
-    CHECK(gives(
-        context,
-        "(define pair (memory-pair))"
-        "(define sent (buffer (join (map (function (i) \"0123456789\") (range 0 20000)) \"\")))"
-        "(define server (start (function ()"
-        "  (let (secure (try (tls-server (get pair 1) certificates))"
-        "        got (loop (got (buffer))"
-        "              (if (< (length got) (length sent))"
-        "                (again (buffer got (try (read secure))))"
-        "                got)))"
-        "    (try (write-all secure (buffer \"got \" (text-of (length got)))))"
-        "    (close secure)"
-        "    (= got sent)))))"
-        "(define secure (try (tls-client (get pair 0) \"localhost\" trusted)))"
-        "(define writer (start (function () (do (try (write-all secure sent)) nil))))"
-        "(define answer (try (read-all secure)))"
-        "(close secure)"
-        "[(string answer) (wait writer) (wait server)]",
-        "[\"got 200000\" nil true]"));
+    CHECK(gives(context,
+                "(define pair (memory-pair))"
+                "(define sent (buffer (text/join (map (function (i) \"0123456789\") "
+                "(sequences/range 0 20000)) \"\")))"
+                "(define server (start (function ()"
+                "  (let (secure (try (tls/server (get pair 1) certificates))"
+                "        got (loop (got (buffer))"
+                "              (if (< (length got) (length sent))"
+                "                (again (buffer got (try (read secure))))"
+                "                got)))"
+                "    (try (write-all secure (buffer \"got \" (text/of (length got)))))"
+                "    (close secure)"
+                "    (= got sent)))))"
+                "(define secure (try (tls/client (get pair 0) \"localhost\" trusted)))"
+                "(define writer (start (function () (do (try (write-all secure sent)) nil))))"
+                "(define answer (try (read-all secure)))"
+                "(close secure)"
+                "[(string answer) (wait writer) (wait server)]",
+                "[\"got 200000\" nil true]"));
     istle_context_destroy(context);
 }
 
@@ -242,20 +243,20 @@ static void test_failure_closes_below(void) {
     CHECK(gives(
         context,
         "(define pair (memory-pair))"
-        "(define server (start (function () (kind-of (tls-server (get pair 1) certificates)))))"
-        "[(kind-of (tls-client (get pair 0) \"localhost\")) (wait server)]",
+        "(define server (start (function () (kind-of (tls/server (get pair 1) certificates)))))"
+        "[(kind-of (tls/client (get pair 0) \"localhost\")) (wait server)]",
         "[:untrusted-certificate :tls-failure]"));
     CHECK(gives(context,
                 "(define pair (memory-pair))"
                 "(define peer (get pair 1))"
                 "(define server (start (function () (do (close peer) nil))))"
-                "[(get (error-data (tls-client (get pair 0) \"localhost\" trusted)) :message)"
+                "[(get (error-data (tls/client (get pair 0) \"localhost\" trusted)) :message)"
                 " (wait server)]",
                 "[\"cannot speak TLS with localhost: the other side ended before the handshake\" "
                 "nil]"));
     CHECK(gives(context,
                 "(define pair (memory-pair))"
-                "(define server (tls-server (get pair 1) (table :certificate \"missing.pem\""
+                "(define server (tls/server (get pair 1) (table :certificate \"missing.pem\""
                 "                                               :key \"missing.pem\")))"
                 "[(get (error-data server) :context) (read (get pair 0))]",
                 "[(table :file \"missing.pem\") nil]"));
@@ -265,23 +266,24 @@ static void test_failure_closes_below(void) {
 /* Two fibers that write at once lose and repeat nothing, though their pieces may mix. */
 static void test_writers_at_once(void) {
     istle_context *context = create_context(false);
-    CHECK(gives(context,
-                "(define pair (memory-pair))"
-                "(define a (buffer (join (map (function (i) \"a\") (range 0 70000)) \"\")))"
-                "(define b (buffer (join (map (function (i) \"b\") (range 0 70000)) \"\")))"
-                "(define server (start (function ()"
-                "  (let (secure (try (tls-server (get pair 1) certificates))"
-                "        got (try (read-all secure)))"
-                "    (close secure)"
-                "    [(length got) (- (length (split got (buffer \"a\"))) 1)]))))"
-                "(define secure (try (tls-client (get pair 0) \"localhost\" trusted)))"
-                "(define first-writer (start write-all secure a))"
-                "(define second-writer (start write-all secure b))"
-                "(wait first-writer)"
-                "(wait second-writer)"
-                "(close secure)"
-                "(wait server)",
-                "[140000 70000]"));
+    CHECK(gives(
+        context,
+        "(define pair (memory-pair))"
+        "(define a (buffer (text/join (map (function (i) \"a\") (sequences/range 0 70000)) \"\")))"
+        "(define b (buffer (text/join (map (function (i) \"b\") (sequences/range 0 70000)) \"\")))"
+        "(define server (start (function ()"
+        "  (let (secure (try (tls/server (get pair 1) certificates))"
+        "        got (try (read-all secure)))"
+        "    (close secure)"
+        "    [(length got) (- (length (text/split got (buffer \"a\"))) 1)]))))"
+        "(define secure (try (tls/client (get pair 0) \"localhost\" trusted)))"
+        "(define first-writer (start write-all secure a))"
+        "(define second-writer (start write-all secure b))"
+        "(wait first-writer)"
+        "(wait second-writer)"
+        "(close secure)"
+        "(wait server)",
+        "[140000 70000]"));
     istle_context_destroy(context);
 }
 

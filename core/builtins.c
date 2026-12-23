@@ -700,19 +700,6 @@ static istle_status write_line(istle_context *context, istle_value stream, size_
     return write_all(context, 2, arguments, result);
 }
 
-static istle_status print(istle_context *context, size_t count, const istle_value *arguments,
-                          istle_value *result) {
-    istle_value stream;
-    if (istle_global_get(context, "standard-output", &stream) != ISTLE_OK) {
-        return ISTLE_FAULT;
-    }
-    if (!core_is_stream(stream->value)) {
-        return core_fault(context, "print: expected standard-output to be a stream, got %s",
-                          core_type_name(stream->value.type));
-    }
-    return write_line(context, stream, count, arguments, result);
-}
-
 static istle_status print_to(istle_context *context, size_t count, const istle_value *arguments,
                              istle_value *result) {
     if (count == 0) {
@@ -1092,18 +1079,10 @@ void core_register_builtins(istle_context *context) {
         const char *name;
         istle_function *function;
     } on_handles[] = {
-        {"type-of", type_of},
-        {"read", read_stream},
-        {"write", write_stream},
-        {"close", close_stream},
-        {"print", print},
-        {"print-to", print_to},
-        {"unique-symbol", unique_symbol},
-        {"expand", expand},
-        {"start", core_start},
-        {"wait", core_wait},
-        {"cancel", core_cancel},
-        {"pause", core_pause},
+        {"type-of", type_of},    {"read", read_stream},  {"write", write_stream},
+        {"close", close_stream}, {"print-to", print_to}, {"unique-symbol", unique_symbol},
+        {"expand", expand},      {"start", core_start},  {"wait", core_wait},
+        {"cancel", core_cancel}, {"pause", core_pause},
     };
     for (size_t i = 0; i < sizeof on_handles / sizeof on_handles[0]; i++) {
         core_define_native(context, on_handles[i].name, on_handles[i].function);

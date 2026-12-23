@@ -1,6 +1,7 @@
 #include "../plugins/binary/checksum.h"
 #include "istle.h"
 #include "test.h"
+#include "use.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -34,7 +35,7 @@ static bool gives(istle_context *context, const char *source, const char *expect
 /* The plugin needs no other. */
 static istle_context *create_context(void) {
     istle_context *context = istle_context_create(NULL);
-    CHECK(istle_plugin_load(context, istle_binary_init) == ISTLE_OK);
+    CHECK(load_and_use(context, istle_binary_init, "binary") == ISTLE_OK);
     return context;
 }
 
@@ -44,8 +45,8 @@ static bool stands_for(istle_context *context, const char *type, const char *val
     char source[600];
     snprintf(source, sizeof source,
              "(let (format [:a %s] value (table :a %s) bytes (buffer %s))"
-             "  (list (= (binary-of format value) bytes) (= (parse-binary format bytes) value)"
-             "    (= (binary-size format value) (length bytes))))",
+             "  (list (= (binary/of format value) bytes) (= (binary/parse format bytes) value)"
+             "    (= (binary/size format value) (length bytes))))",
              type, value, bytes);
     return gives(context, source, "(true true true)");
 }
@@ -82,15 +83,15 @@ static void test_floats(void) {
     CHECK(stands_for(context, ":float-64", "0.1", "63 185 153 153 153 153 153 154"));
     CHECK(stands_for(context, ":float-64-little", "0.1", "154 153 153 153 153 153 185 63"));
     CHECK(
-        gives(context, "(binary-of [:a :float-64] (table :a -0.0))", "(buffer 128 0 0 0 0 0 0 0)"));
-    CHECK(gives(context, "(parse-binary [:a :float-32] (binary-of [:a :float-32] (table :a 0.1)))",
+        gives(context, "(binary/of [:a :float-64] (table :a -0.0))", "(buffer 128 0 0 0 0 0 0 0)"));
+    CHECK(gives(context, "(binary/parse [:a :float-32] (binary/of [:a :float-32] (table :a 0.1)))",
                 "(table :a 0.10000000149011612)"));
     /* The largest of 32 bits, the smallest, and the first that does not fit. */
     CHECK(stands_for(context, ":float-32", "3.4028234663852886e38", "127 127 255 255"));
-    CHECK(gives(context, "(binary-of [:a :float-32] (table :a 3.5e38))",
-                "t:1:1: binary-of: the field :a: the float does not fit in its type"));
-    CHECK(gives(context, "(binary-of [:a :float-32] (table :a -1e300))",
-                "t:1:1: binary-of: the field :a: the float does not fit in its type"));
+    CHECK(gives(context, "(binary/of [:a :float-32] (table :a 3.5e38))",
+                "t:1:1: binary/of: the field :a: the float does not fit in its type"));
+    CHECK(gives(context, "(binary/of [:a :float-32] (table :a -1e300))",
+                "t:1:1: binary/of: the field :a: the float does not fit in its type"));
     istle_context_destroy(context);
 }
 
@@ -105,14 +106,14 @@ static void test_compound(void) {
                      "[[(buffer 1) (buffer 2)] [(buffer 3) (buffer 4)]]", "1 2 3 4"));
     CHECK(stands_for(context, "[:record [:x :integer-8 :y :integer-8]]", "(table :x 1 :y -1)",
                      "1 255"));
-    CHECK(gives(context, "(binary-of [] (table))", "(buffer)"));
-    CHECK(gives(context, "(parse-binary [] (buffer 1))", "(table)"));
+    CHECK(gives(context, "(binary/of [] (table))", "(buffer)"));
+    CHECK(gives(context, "(binary/parse [] (buffer 1))", "(table)"));
     /* A list is a sequence too, both as a format and as a value. */
-    CHECK(gives(context, "(binary-of (quote (:a (:repeat 2 :unsigned-8))) (table :a (list 1 200)))",
+    CHECK(gives(context, "(binary/of (quote (:a (:repeat 2 :unsigned-8))) (table :a (list 1 200)))",
                 "(buffer 1 200)"));
     /* What the format does not name is left out. */
     CHECK(
-        gives(context, "(binary-of [:a :unsigned-8] (table :a 200 :b 2 \"c\" 3))", "(buffer 200)"));
+        gives(context, "(binary/of [:a :unsigned-8] (table :a 200 :b 2 \"c\" 3))", "(buffer 200)"));
     istle_context_destroy(context);
 }
 
@@ -120,47 +121,47 @@ static void test_sizes(void) {
     istle_context *context = create_context();
     CHECK(gives(context,
                 "(define format [:n :unsigned-16-little :body [:buffer :n] :end :unsigned-8])"
-                "(binary-of format (table :body (buffer 7 200) :end 9))",
+                "(binary/of format (table :body (buffer 7 200) :end 9))",
                 "(buffer 2 0 7 200 9)"));
     CHECK(gives(context,
-                "(let (value (parse-binary format (buffer 2 0 7 200 9 1 1)))"
+                "(let (value (binary/parse format (buffer 2 0 7 200 9 1 1)))"
                 "  (list (get value :n) (get value :body) (get value :end)"
-                "    (binary-of format value) (binary-size format value)))",
+                "    (binary/of format value) (binary/size format value)))",
                 "(2 (buffer 7 200) 9 (buffer 2 0 7 200 9) 5)"));
-    CHECK(gives(context, "(binary-of format (table :n 3 :body (buffer 7) :end 9))",
-                "t:1:1: binary-of: the field :body: its size is 1 instead of 3"));
-    CHECK(gives(context, "(binary-size format (table :n 3 :body (buffer 7) :end 9))",
-                "t:1:1: binary-size: the field :body: its size is 1 instead of 3"));
+    CHECK(gives(context, "(binary/of format (table :n 3 :body (buffer 7) :end 9))",
+                "t:1:1: binary/of: the field :body: its size is 1 instead of 3"));
+    CHECK(gives(context, "(binary/size format (table :n 3 :body (buffer 7) :end 9))",
+                "t:1:1: binary/size: the field :body: its size is 1 instead of 3"));
     /* Two fields that share a size must agree. */
     CHECK(gives(context,
                 "(define pair [:n :unsigned-8 :a [:string :n] :b [:repeat :n :unsigned-8]])"
-                "(binary-of pair (table :a \"xy\" :b [1 200]))",
+                "(binary/of pair (table :a \"xy\" :b [1 200]))",
                 "(buffer 2 120 121 1 200)"));
-    CHECK(gives(context, "(binary-of pair (table :a \"xy\" :b [1]))",
-                "t:1:1: binary-of: the field :b: its size is 1 instead of 2"));
+    CHECK(gives(context, "(binary/of pair (table :a \"xy\" :b [1]))",
+                "t:1:1: binary/of: the field :b: its size is 1 instead of 2"));
     /* Records repeated as many times as an earlier field says, each with a size of its own. */
     CHECK(gives(context,
                 "(define names [:count :unsigned-8 :names [:repeat :count"
                 "  [:record [:n :unsigned-8 :name [:string :n]]]]])"
                 "(define two (table :names [(table :name \"a\") (table :name \"\")]))"
-                "(list (= (binary-of names two) (buffer 2 1 97 0)) (binary-size names two)"
-                "  (get (get (get (parse-binary names (binary-of names two)) :names) 0) :name))",
+                "(list (= (binary/of names two) (buffer 2 1 97 0)) (binary/size names two)"
+                "  (get (get (get (binary/parse names (binary/of names two)) :names) 0) :name))",
                 "(true 4 \"a\")"));
-    CHECK(gives(context, "(binary-size [:a :integer-8 :b [:repeat 3 [:record [:c :float-64]]]])",
+    CHECK(gives(context, "(binary/size [:a :integer-8 :b [:repeat 3 [:record [:c :float-64]]]])",
                 "25"));
     CHECK(gives(context,
-                "(binary-size [:a [:repeat 0 [:record [:n :unsigned-8 :b [:buffer :n]]]]])", "0"));
-    CHECK(gives(context, "(binary-size format)",
-                "t:1:1: binary-size: the size depends on the value, so it needs the table"));
-    CHECK(gives(context, "(binary-size [:a [:repeat 4611686018427387904 :integer-64]])",
-                "t:1:1: binary-size: the size does not fit in 64 bits"));
+                "(binary/size [:a [:repeat 0 [:record [:n :unsigned-8 :b [:buffer :n]]]]])", "0"));
+    CHECK(gives(context, "(binary/size format)",
+                "t:1:1: binary/size: the size depends on the value, so it needs the table"));
+    CHECK(gives(context, "(binary/size [:a [:repeat 4611686018427387904 :integer-64]])",
+                "t:1:1: binary/size: the size does not fit in 64 bits"));
     /* A size that its own field cannot hold. */
     istle_scope scope = istle_scope_open(context);
     char bytes[256] = {0};
     CHECK(istle_global_define(context, "long", istle_buffer(context, bytes, 256)) == ISTLE_OK);
     istle_scope_close(context, scope);
-    CHECK(gives(context, "(binary-of [:n :unsigned-8 :a [:buffer :n]] (table :a long))",
-                "t:1:1: binary-of: the field :a: its size, 256, does not fit in :n"));
+    CHECK(gives(context, "(binary/of [:n :unsigned-8 :a [:buffer :n]] (table :a long))",
+                "t:1:1: binary/of: the field :a: its size, 256, does not fit in :n"));
     istle_context_destroy(context);
 }
 
@@ -171,42 +172,42 @@ static void test_errors(void) {
         "(error :incomplete-binary \"the bytes end before the value does\" (table :position %d))";
     char expected[200];
     snprintf(expected, sizeof expected, incomplete, 2);
-    CHECK(gives(context, "(parse-binary [:a :unsigned-8 :b :unsigned-32] (buffer 9 1 2 3 4) 1)",
+    CHECK(gives(context, "(binary/parse [:a :unsigned-8 :b :unsigned-32] (buffer 9 1 2 3 4) 1)",
                 expected));
-    CHECK(gives(context, "(parse-binary [:n :unsigned-8 :b [:buffer :n]] (buffer 0 3 1 2) 1)",
+    CHECK(gives(context, "(binary/parse [:n :unsigned-8 :b [:buffer :n]] (buffer 0 3 1 2) 1)",
                 expected));
-    CHECK(gives(context, "(parse-binary [:a :unsigned-8] (buffer 1 2) 2)", expected));
+    CHECK(gives(context, "(binary/parse [:a :unsigned-8] (buffer 1 2) 2)", expected));
     /* Huge sizes and counts, which ask for no memory. */
     snprintf(expected, sizeof expected, incomplete, 8);
     CHECK(gives(context,
                 "(define huge (buffer 127 255 255 255 255 255 255 255 1))"
-                "(parse-binary [:n :unsigned-64 :b [:buffer :n]] huge)",
+                "(binary/parse [:n :unsigned-64 :b [:buffer :n]] huge)",
                 expected));
-    CHECK(gives(context, "(parse-binary [:n :unsigned-64 :b [:string :n]] huge)", expected));
-    CHECK(gives(context, "(parse-binary [:n :integer-64 :b [:repeat :n :unsigned-8]] huge)",
+    CHECK(gives(context, "(binary/parse [:n :unsigned-64 :b [:string :n]] huge)", expected));
+    CHECK(gives(context, "(binary/parse [:n :integer-64 :b [:repeat :n :unsigned-8]] huge)",
                 expected));
     CHECK(gives(context,
-                "(parse-binary [:n :integer-64 :b [:repeat :n [:record [:c :float-64]]]] huge)",
+                "(binary/parse [:n :integer-64 :b [:repeat :n [:record [:c :float-64]]]] huge)",
                 expected));
     snprintf(expected, sizeof expected, incomplete, 0);
     CHECK(gives(context,
-                "(parse-binary [:a [:repeat 4611686018427387904 [:repeat 9 :integer-64]]] huge)",
+                "(binary/parse [:a [:repeat 4611686018427387904 [:repeat 9 :integer-64]]] huge)",
                 expected));
 
     CHECK(gives(context,
-                "(parse-binary [:a :unsigned-8 :b :unsigned-64] (buffer 0 128 0 0 0 0 0 0 0))",
+                "(binary/parse [:a :unsigned-8 :b :unsigned-64] (buffer 0 128 0 0 0 0 0 0 0))",
                 "(error :invalid-binary \"the unsigned integer does not fit in 64 bits with sign\""
                 " (table :position 1))"));
     static const char infinite[] =
         "(error :invalid-binary \"the float is infinite or not a number\""
         " (table :position 0))";
-    CHECK(gives(context, "(parse-binary [:a :float-32] (buffer 127 128 0 0))", infinite));
-    CHECK(gives(context, "(parse-binary [:a :float-32] (buffer 127 192 0 0))", infinite));
-    CHECK(gives(context, "(parse-binary [:a :float-64] (buffer 255 240 0 0 0 0 0 0))", infinite));
-    CHECK(gives(context, "(parse-binary [:a :unsigned-8 :b [:string 2]] (buffer 1 195 40))",
+    CHECK(gives(context, "(binary/parse [:a :float-32] (buffer 127 128 0 0))", infinite));
+    CHECK(gives(context, "(binary/parse [:a :float-32] (buffer 127 192 0 0))", infinite));
+    CHECK(gives(context, "(binary/parse [:a :float-64] (buffer 255 240 0 0 0 0 0 0))", infinite));
+    CHECK(gives(context, "(binary/parse [:a :unsigned-8 :b [:string 2]] (buffer 1 195 40))",
                 "(error :invalid-binary \"the text is not valid UTF-8\" (table :position 1))"));
     CHECK(gives(context,
-                "(parse-binary [:a :unsigned-8 :n :integer-8 :b [:buffer :n]] (buffer 1 255))",
+                "(binary/parse [:a :unsigned-8 :n :integer-8 :b [:buffer :n]] (buffer 1 255))",
                 "(error :invalid-binary \"the size is negative\" (table :position 1))"));
     istle_context_destroy(context);
 }
@@ -246,18 +247,18 @@ static void test_format_faults(void) {
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
         char source[300];
         char expected[300];
-        snprintf(source, sizeof source, "(parse-binary %s (buffer))", cases[i].format);
-        snprintf(expected, sizeof expected, "t:1:1: parse-binary: %s", cases[i].problem);
+        snprintf(source, sizeof source, "(binary/parse %s (buffer))", cases[i].format);
+        snprintf(expected, sizeof expected, "t:1:1: binary/parse: %s", cases[i].problem);
         CHECK(gives(context, source, expected));
     }
     /* Types nest up to a limit, in records and in repeats. */
     CHECK(
         gives(context,
               "(define nest (function (type n) (if (= n 0) type (nest [:repeat 1 type] (- n 1)))))"
-              "(binary-size [:a (nest :integer-16 511)])",
+              "(binary/size [:a (nest :integer-16 511)])",
               "2"));
-    CHECK(gives(context, "(binary-size [:a (nest :integer-16 512)])",
-                "t:1:1: binary-size: the types of the format nest deeper than 512 levels"));
+    CHECK(gives(context, "(binary/size [:a (nest :integer-16 512)])",
+                "t:1:1: binary/size: the types of the format nest deeper than 512 levels"));
     istle_context_destroy(context);
 }
 
@@ -290,28 +291,28 @@ static void test_value_faults(void) {
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
         char source[300];
         char expected[300];
-        snprintf(source, sizeof source, "(binary-of [:a %s] (table :a %s))", cases[i].type,
+        snprintf(source, sizeof source, "(binary/of [:a %s] (table :a %s))", cases[i].type,
                  cases[i].value);
-        snprintf(expected, sizeof expected, "t:1:1: binary-of: the field :a: %s", cases[i].problem);
+        snprintf(expected, sizeof expected, "t:1:1: binary/of: the field :a: %s", cases[i].problem);
         CHECK(gives(context, source, expected));
     }
-    CHECK(gives(context, "(binary-of [:a [:record [:b :integer-8]]] (table :a (table)))",
-                "t:1:1: binary-of: the field :b: the table does not have it"));
-    CHECK(gives(context, "(binary-of [:n :integer-8 :a [:buffer :n]] (table :n -1 :a (buffer)))",
-                "t:1:1: binary-of: the field :n: a size cannot be negative"));
-    CHECK(gives(context, "(binary-of [:a :integer-8])",
-                "t:1:1: binary-of: expected a format and a table"));
-    CHECK(gives(context, "(binary-size [:a :integer-8] 1)",
-                "t:1:1: binary-size: expected a format and maybe a table"));
+    CHECK(gives(context, "(binary/of [:a [:record [:b :integer-8]]] (table :a (table)))",
+                "t:1:1: binary/of: the field :b: the table does not have it"));
+    CHECK(gives(context, "(binary/of [:n :integer-8 :a [:buffer :n]] (table :n -1 :a (buffer)))",
+                "t:1:1: binary/of: the field :n: a size cannot be negative"));
+    CHECK(gives(context, "(binary/of [:a :integer-8])",
+                "t:1:1: binary/of: expected a format and a table"));
+    CHECK(gives(context, "(binary/size [:a :integer-8] 1)",
+                "t:1:1: binary/size: expected a format and maybe a table"));
     static const char usage[] =
-        "t:1:1: parse-binary: expected a format, a buffer and maybe the position to start at";
-    CHECK(gives(context, "(parse-binary [:a :integer-8])", usage));
-    CHECK(gives(context, "(parse-binary [:a :integer-8] \"a\")", usage));
-    CHECK(gives(context, "(parse-binary [:a :integer-8] (buffer 1) :a)", usage));
-    CHECK(gives(context, "(parse-binary [:a :integer-8] (buffer 1) 2)",
-                "t:1:1: parse-binary: the position is outside the buffer"));
-    CHECK(gives(context, "(parse-binary [:a :integer-8] (buffer 1) -1)",
-                "t:1:1: parse-binary: the position is outside the buffer"));
+        "t:1:1: binary/parse: expected a format, a buffer and maybe the position to start at";
+    CHECK(gives(context, "(binary/parse [:a :integer-8])", usage));
+    CHECK(gives(context, "(binary/parse [:a :integer-8] \"a\")", usage));
+    CHECK(gives(context, "(binary/parse [:a :integer-8] (buffer 1) :a)", usage));
+    CHECK(gives(context, "(binary/parse [:a :integer-8] (buffer 1) 2)",
+                "t:1:1: binary/parse: the position is outside the buffer"));
+    CHECK(gives(context, "(binary/parse [:a :integer-8] (buffer 1) -1)",
+                "t:1:1: binary/parse: the position is outside the buffer"));
     istle_context_destroy(context);
 }
 
@@ -348,19 +349,20 @@ static void test_checksums(void) {
         CHECK(binary_checksum((const char *)&byte, 1, 0) == slow_checksum(&byte, 1));
     }
 
-    CHECK(gives(context, "(checksum (buffer \"123456789\"))", "3808858755"));
-    CHECK(
-        gives(context, "(checksum (buffer \"6789\") (checksum (buffer \"12345\")))", "3808858755"));
-    CHECK(gives(context, "(checksum (buffer))", "0"));
-    CHECK(gives(context, "(checksum (buffer) 4294967295)", "4294967295"));
+    CHECK(gives(context, "(binary/checksum (buffer \"123456789\"))", "3808858755"));
+    CHECK(gives(context, "(binary/checksum (buffer \"6789\") (binary/checksum (buffer \"12345\")))",
+                "3808858755"));
+    CHECK(gives(context, "(binary/checksum (buffer))", "0"));
+    CHECK(gives(context, "(binary/checksum (buffer) 4294967295)", "4294967295"));
     static const char usage[] =
-        "t:1:1: checksum: expected a buffer and maybe the checksum of what comes before it";
-    CHECK(gives(context, "(checksum \"a\")", usage));
-    CHECK(gives(context, "(checksum)", usage));
-    CHECK(gives(context, "(checksum (buffer) 1.0)", usage));
-    static const char range[] = "t:1:1: checksum: a checksum is an integer from 0 to 4294967295";
-    CHECK(gives(context, "(checksum (buffer) -1)", range));
-    CHECK(gives(context, "(checksum (buffer) 4294967296)", range));
+        "t:1:1: binary/checksum: expected a buffer and maybe the checksum of what comes before it";
+    CHECK(gives(context, "(binary/checksum \"a\")", usage));
+    CHECK(gives(context, "(binary/checksum)", usage));
+    CHECK(gives(context, "(binary/checksum (buffer) 1.0)", usage));
+    static const char range[] =
+        "t:1:1: binary/checksum: a checksum is an integer from 0 to 4294967295";
+    CHECK(gives(context, "(binary/checksum (buffer) -1)", range));
+    CHECK(gives(context, "(binary/checksum (buffer) 4294967296)", range));
     istle_context_destroy(context);
 }
 
@@ -386,14 +388,15 @@ static void test_text(void) {
         char source[600];
         snprintf(source, sizeof source,
                  "(let (b (buffer %s) h \"%s\" s \"%s\" u \"%s\")"
-                 "  (list (= (hexadecimal-of b) h) (= (base64-of b) s) (= (base64-url-of b) u)"
-                 "    (= (parse-hexadecimal h) b) (= (parse-base64 s) b)"
-                 "    (= (parse-base64-url (buffer u)) b)))",
+                 "  (list (= (binary/hexadecimal-of b) h) (= (binary/base64-of b) s) (= "
+                 "(binary/base64-url-of b) u)"
+                 "    (= (binary/parse-hexadecimal h) b) (= (binary/parse-base64 s) b)"
+                 "    (= (binary/parse-base64-url (buffer u)) b)))",
                  examples[i].bytes, examples[i].hexadecimal, examples[i].base64, examples[i].url);
         CHECK(gives(context, source, "(true true true true true true)"));
     }
-    CHECK(gives(context, "(hexadecimal-of \"\xC3\xA9\")", "\"c3a9\""));
-    CHECK(gives(context, "(parse-hexadecimal \"FfAa\")", "(buffer 255 170)"));
+    CHECK(gives(context, "(binary/hexadecimal-of \"\xC3\xA9\")", "\"c3a9\""));
+    CHECK(gives(context, "(binary/parse-hexadecimal \"FfAa\")", "(buffer 255 170)"));
     istle_context_destroy(context);
 }
 
@@ -416,29 +419,30 @@ static void test_invalid_text(void) {
     static const char bits[] = "the last digit has bits that belong to no byte";
     static const char equals[] = "the text does not end with the = that complete it";
     istle_context *context = create_context();
-    CHECK(refuses(context, "parse-hexadecimal", "abc", hexadecimal, middle, 3));
-    CHECK(refuses(context, "parse-hexadecimal", "ab cd", hexadecimal,
+    CHECK(refuses(context, "binary/parse-hexadecimal", "abc", hexadecimal, middle, 3));
+    CHECK(refuses(context, "binary/parse-hexadecimal", "ab cd", hexadecimal,
                   "expected a hexadecimal digit", 2));
-    CHECK(refuses(context, "parse-hexadecimal", "0x", hexadecimal, "expected a hexadecimal digit",
-                  1));
-    CHECK(refuses(context, "parse-base64", "A", base64, middle, 1));
-    CHECK(refuses(context, "parse-base64", "Zg", base64, equals, 2));
-    CHECK(refuses(context, "parse-base64", "Zg=", base64, digit, 2));
-    CHECK(refuses(context, "parse-base64", "Zm9v=", base64, digit, 4));
-    CHECK(refuses(context, "parse-base64", "Z===", base64, digit, 1));
-    CHECK(refuses(context, "parse-base64", "====", base64, digit, 0));
-    CHECK(refuses(context, "parse-base64", "Zg==Zg==", base64, digit, 2));
-    CHECK(refuses(context, "parse-base64", "Zh==", base64, bits, 1));
-    CHECK(refuses(context, "parse-base64", "Zm9=", base64, bits, 2));
-    CHECK(refuses(context, "parse-base64", "-_-_", base64, digit, 0));
-    CHECK(refuses(context, "parse-base64", "Zm9v\\n", base64, digit, 4));
-    CHECK(refuses(context, "parse-base64-url", "Zg==", base64, digit, 2));
-    CHECK(refuses(context, "parse-base64-url", "+/+/", base64, digit, 0));
-    CHECK(refuses(context, "parse-base64-url", "Zm9vY", base64, middle, 5));
-    CHECK(refuses(context, "parse-base64-url", "Zh", base64, bits, 1));
-    CHECK(gives(context, "(base64-of 1)", "t:1:1: base64-of: expected a string or a buffer"));
-    CHECK(gives(context, "(parse-base64-url)",
-                "t:1:1: parse-base64-url: expected a string or a buffer"));
+    CHECK(refuses(context, "binary/parse-hexadecimal", "0x", hexadecimal,
+                  "expected a hexadecimal digit", 1));
+    CHECK(refuses(context, "binary/parse-base64", "A", base64, middle, 1));
+    CHECK(refuses(context, "binary/parse-base64", "Zg", base64, equals, 2));
+    CHECK(refuses(context, "binary/parse-base64", "Zg=", base64, digit, 2));
+    CHECK(refuses(context, "binary/parse-base64", "Zm9v=", base64, digit, 4));
+    CHECK(refuses(context, "binary/parse-base64", "Z===", base64, digit, 1));
+    CHECK(refuses(context, "binary/parse-base64", "====", base64, digit, 0));
+    CHECK(refuses(context, "binary/parse-base64", "Zg==Zg==", base64, digit, 2));
+    CHECK(refuses(context, "binary/parse-base64", "Zh==", base64, bits, 1));
+    CHECK(refuses(context, "binary/parse-base64", "Zm9=", base64, bits, 2));
+    CHECK(refuses(context, "binary/parse-base64", "-_-_", base64, digit, 0));
+    CHECK(refuses(context, "binary/parse-base64", "Zm9v\\n", base64, digit, 4));
+    CHECK(refuses(context, "binary/parse-base64-url", "Zg==", base64, digit, 2));
+    CHECK(refuses(context, "binary/parse-base64-url", "+/+/", base64, digit, 0));
+    CHECK(refuses(context, "binary/parse-base64-url", "Zm9vY", base64, middle, 5));
+    CHECK(refuses(context, "binary/parse-base64-url", "Zh", base64, bits, 1));
+    CHECK(gives(context, "(binary/base64-of 1)",
+                "t:1:1: binary/base64-of: expected a string or a buffer"));
+    CHECK(gives(context, "(binary/parse-base64-url)",
+                "t:1:1: binary/parse-base64-url: expected a string or a buffer"));
     istle_context_destroy(context);
 }
 

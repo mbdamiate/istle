@@ -3,7 +3,7 @@
 #
 # Each projects/<name>/ has its tests in files that end in -test.ist, which istle test finds. They
 # run in an empty directory, where they can leave files. istle check and istle lint look at all the
-# files of each project, and at those of the plugins written in Istle. The static site generator also
+# files of each project, and tests/plugins.ist at those of the plugins written in Istle. The static site generator also
 # makes the site of docs/, whose links are checked.
 
 set -u
@@ -17,7 +17,7 @@ failures=0
 for project in "$root"/projects/*/; do
     printf '%s: ' "$(basename "$project")"
     "$istle" test "$project" || failures=$((failures + 1))
-    # istle check finds no problem in the files of a project, nor in those of the plugins in Istle.
+    # istle check finds no problem in the files of a project.
     printf '%s, checked: ' "$(basename "$project")"
     "$istle" check "$project"*.ist || failures=$((failures + 1))
     # Nor does istle lint warn about anything in them.
@@ -47,8 +47,6 @@ for left in static-site-generator-*; do
         failures=$((failures + 1))
     fi
 done
-printf 'plugins, checked: '
-"$istle" check "$root"/plugins/*/*.ist || failures=$((failures + 1))
-printf 'plugins, linted: '
-"$istle" lint "$root"/plugins/*/*.ist || failures=$((failures + 1))
+printf 'plugins: '
+"$istle" "$root/tests/plugins.ist" "$root"/plugins/*/*.ist || failures=$((failures + 1))
 [ "$failures" -eq 0 ]

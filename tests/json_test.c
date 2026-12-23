@@ -1,5 +1,6 @@
 #include "istle.h"
 #include "test.h"
+#include "use.h"
 
 #include <locale.h>
 #include <stdlib.h>
@@ -33,8 +34,8 @@ static bool gives(istle_context *context, const char *source, const char *expect
 static istle_context *create_context(void) {
     istle_context *context = istle_context_create(NULL);
     CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
-    CHECK(istle_plugin_load(context, istle_json_init) == ISTLE_OK);
-    CHECK(istle_plugin_load(context, istle_text_init) == ISTLE_OK);
+    CHECK(load_and_use(context, istle_json_init, "json") == ISTLE_OK);
+    CHECK(load_and_use(context, istle_text_init, "text") == ISTLE_OK);
     return context;
 }
 
@@ -46,7 +47,7 @@ static bool parses(istle_context *context, const char *json, size_t length, cons
     istle_value result;
     const char *actual = "a fault";
     size_t actual_length;
-    if (istle_evaluate(context, "t", "(parse-json document)", 21, &result) == ISTLE_OK) {
+    if (istle_evaluate(context, "t", "(json/parse document)", 21, &result) == ISTLE_OK) {
         if (istle_type_of(result) == ISTLE_ERROR) {
             istle_value data;
             istle_value key;
@@ -71,8 +72,8 @@ static bool parses(istle_context *context, const char *json, size_t length, cons
 /* Without the prelude too, as the plugin needs nothing else. */
 static void test_alone(void) {
     istle_context *context = istle_context_create(NULL);
-    CHECK(istle_plugin_load(context, istle_json_init) == ISTLE_OK);
-    CHECK(gives(context, "(json-of (parse-json \"[1, {\\\"a\\\": null}]\"))",
+    CHECK(load_and_use(context, istle_json_init, "json") == ISTLE_OK);
+    CHECK(gives(context, "(json/of (json/parse \"[1, {\\\"a\\\": null}]\"))",
                 "\"[1,{\\\"a\\\":null}]\""));
     istle_context_destroy(context);
 }
@@ -88,17 +89,17 @@ static void test_accepted(void) {
     CHECK(PARSES(context, "[-9223372036854775808]", "[-9223372036854775808]"));
     CHECK(PARSES(context, "[1e-400]", "[0.0]"));
     CHECK(PARSES(context, "[\"\"]", "[\"\"]"));
-    CHECK(gives(context, "(= (parse-json \"[\\\"\\\\u0000\\\"]\") [(string (buffer 0))])", "true"));
+    CHECK(gives(context, "(= (json/parse \"[\\\"\\\\u0000\\\"]\") [(string (buffer 0))])", "true"));
     CHECK(PARSES(context, "[\"\\u0041\\u00e9\\u20AC\\uD834\\uDD1E\"]",
                  "[\"A\xC3\xA9\xE2\x82\xAC\xF0\x9D\x84\x9E\"]"));
     CHECK(gives(context,
-                "(= (parse-json \"\\\"\\\\b\\\\f\\\\n\\\\r\\\\t\\\\/\\\\\\\\\\\\\\\"\\\"\")"
+                "(= (json/parse \"\\\"\\\\b\\\\f\\\\n\\\\r\\\\t\\\\/\\\\\\\\\\\\\\\"\\\"\")"
                 "   (string (buffer 8 12 10 13 9 47 92 34)))",
                 "true"));
     CHECK(PARSES(context, "[\"\xF4\x8F\xBF\xBF\"]", "[\"\xF4\x8F\xBF\xBF\"]"));
     CHECK(
         gives(context,
-              "(= (parse-json \"{\\\"\\\":1,\\\"a b\\\":[true]}\") (table \"\" 1 \"a b\" [true]))",
+              "(= (json/parse \"{\\\"\\\":1,\\\"a b\\\":[true]}\") (table \"\" 1 \"a b\" [true]))",
               "true"));
     istle_context_destroy(context);
 }
@@ -171,47 +172,47 @@ static void test_depth(void) {
     }
     CHECK(istle_global_define(context, "deep", value) == ISTLE_OK);
     istle_scope_close(context, scope);
-    CHECK(gives(context, "(json-of deep)",
-                "t:1:1: json-of: arrays and objects nest deeper than 512 levels"));
+    CHECK(gives(context, "(json/of deep)",
+                "t:1:1: json/of: arrays and objects nest deeper than 512 levels"));
     CHECK(gives(
         context,
         "(define nest (function (value count) (if (= count 0) value (nest [value] (- count 1)))))"
-        "(= (parse-json (json-of (nest [] 511))) (nest [] 511))",
+        "(= (json/parse (json/of (nest [] 511))) (nest [] 511))",
         "true"));
-    CHECK(gives(context, "(json-of (nest [] 512))",
-                "t:1:1: json-of: arrays and objects nest deeper than 512 levels"));
+    CHECK(gives(context, "(json/of (nest [] 512))",
+                "t:1:1: json/of: arrays and objects nest deeper than 512 levels"));
     istle_context_destroy(context);
 }
 
 static void test_writing(void) {
     istle_context *context = create_context();
-    CHECK(gives(context, "(json-of (table \"b\" 1 \"a\" 2 \"ab\" 3 \"\" 4 :B 5))",
+    CHECK(gives(context, "(json/of (table \"b\" 1 \"a\" 2 \"ab\" 3 \"\" 4 :B 5))",
                 "\"{\\\"\\\":4,\\\"B\\\":5,\\\"a\\\":2,\\\"ab\\\":3,\\\"b\\\":1}\""));
-    CHECK(gives(context, "(json-of (string (buffer 1 31 127)))",
+    CHECK(gives(context, "(json/of (string (buffer 1 31 127)))",
                 "\"\\\"\\\\u0001\\\\u001f\x7F\\\"\""));
-    CHECK(gives(context, "(json-of [0.1 -0.0 1e300 123456789012345680000.0 0.0001 0.00001])",
+    CHECK(gives(context, "(json/of [0.1 -0.0 1e300 123456789012345680000.0 0.0001 0.00001])",
                 "\"[0.1,-0.0,1e300,1.2345678901234568e20,0.0001,1e-5]\""));
-    CHECK(gives(context, "(json-of -9223372036854775808)", "\"-9223372036854775808\""));
-    CHECK(gives(context, "(json-of (table :a 1 \"a\" 2))",
-                "t:1:1: json-of: the key \"a\" is both a keyword and a string"));
+    CHECK(gives(context, "(json/of -9223372036854775808)", "\"-9223372036854775808\""));
+    CHECK(gives(context, "(json/of (table :a 1 \"a\" 2))",
+                "t:1:1: json/of: the key \"a\" is both a keyword and a string"));
     CHECK(gives(
-        context, "(json-of (table 1 2))",
-        "t:1:1: json-of: cannot write an integer as a key; keys must be strings or keywords"));
+        context, "(json/of (table 1 2))",
+        "t:1:1: json/of: cannot write an integer as a key; keys must be strings or keywords"));
     CHECK(
-        gives(context, "(json-of (table (quote a) 2))",
-              "t:1:1: json-of: cannot write a symbol as a key; keys must be strings or keywords"));
-    CHECK(gives(context, "(json-of (buffer \"a\"))",
-                "t:1:1: json-of: cannot write a buffer as JSON"));
-    CHECK(gives(context, "(json-of [(quote a)])", "t:1:1: json-of: cannot write a symbol as JSON"));
-    CHECK(gives(context, "(json-of (cell 1))", "t:1:1: json-of: cannot write a cell as JSON"));
-    CHECK(gives(context, "(json-of (channel))", "t:1:1: json-of: cannot write a channel as JSON"));
-    CHECK(gives(context, "(json-of (error :e \"m\"))",
-                "t:1:1: json-of: cannot write an error as JSON"));
-    CHECK(gives(context, "(json-of)", "t:1:1: json-of: expected one value"));
-    CHECK(gives(context, "(json-of 1 2)", "t:1:1: json-of: expected one value"));
-    CHECK(gives(context, "(parse-json 1)", "t:1:1: parse-json: expected a string or a buffer"));
-    CHECK(gives(context, "(parse-json \"1\" \"2\")",
-                "t:1:1: parse-json: expected a string or a buffer"));
+        gives(context, "(json/of (table (quote a) 2))",
+              "t:1:1: json/of: cannot write a symbol as a key; keys must be strings or keywords"));
+    CHECK(gives(context, "(json/of (buffer \"a\"))",
+                "t:1:1: json/of: cannot write a buffer as JSON"));
+    CHECK(gives(context, "(json/of [(quote a)])", "t:1:1: json/of: cannot write a symbol as JSON"));
+    CHECK(gives(context, "(json/of (cell 1))", "t:1:1: json/of: cannot write a cell as JSON"));
+    CHECK(gives(context, "(json/of (channel))", "t:1:1: json/of: cannot write a channel as JSON"));
+    CHECK(gives(context, "(json/of (error :e \"m\"))",
+                "t:1:1: json/of: cannot write an error as JSON"));
+    CHECK(gives(context, "(json/of)", "t:1:1: json/of: expected one value"));
+    CHECK(gives(context, "(json/of 1 2)", "t:1:1: json/of: expected one value"));
+    CHECK(gives(context, "(json/parse 1)", "t:1:1: json/parse: expected a string or a buffer"));
+    CHECK(gives(context, "(json/parse \"1\" \"2\")",
+                "t:1:1: json/parse: expected a string or a buffer"));
     istle_context_destroy(context);
 }
 
@@ -219,7 +220,7 @@ static void test_writing(void) {
 static void test_numbers_back(void) {
     istle_context *context = create_context();
     CHECK(gives(context,
-                "(define same? (function (number) (= (parse-json (json-of number)) number)))"
+                "(define same? (function (number) (= (json/parse (json/of number)) number)))"
                 "(and (same? 0.1) (same? 5e-324) (same? 1.7976931348623157e308) (same? -2.5)"
                 "     (same? 1.0) (same? 9223372036854775807) (same? -9223372036854775808))",
                 "true"));
@@ -234,8 +235,8 @@ static void test_any_locale(void) {
         chosen = setlocale(LC_NUMERIC, locales[i]);
     }
     istle_context *context = create_context();
-    CHECK(gives(context, "(parse-json \"1.25\")", "1.25"));
-    CHECK(gives(context, "(json-of 1.25)", "\"1.25\""));
+    CHECK(gives(context, "(json/parse \"1.25\")", "1.25"));
+    CHECK(gives(context, "(json/of 1.25)", "\"1.25\""));
     istle_context_destroy(context);
     setlocale(LC_NUMERIC, "C");
 }
@@ -244,7 +245,7 @@ static void test_any_locale(void) {
 static istle_value read_json(istle_context *context, const char *json, size_t length) {
     istle_value result;
     if (istle_global_define(context, "document", istle_buffer(context, json, length)) != ISTLE_OK ||
-        istle_evaluate(context, "t", "(parse-json document)", 21, &result) != ISTLE_OK ||
+        istle_evaluate(context, "t", "(json/parse document)", 21, &result) != ISTLE_OK ||
         istle_type_of(result) == ISTLE_ERROR) {
         fprintf(stderr, "cannot read: %.*s\n", (int)(length > 200 ? 200 : length), json);
         return NULL;
@@ -293,7 +294,7 @@ static void test_every_place(void) {
                        istle_get_string(context, value, &bytes, &length) == ISTLE_OK &&
                        length == (size_t)text_length && memcmp(bytes, text, length) == 0;
                 same = same && istle_global_define(context, "value", value) == ISTLE_OK &&
-                       istle_evaluate(context, "t", "(json-of value)", 15, &back) == ISTLE_OK &&
+                       istle_evaluate(context, "t", "(json/of value)", 15, &back) == ISTLE_OK &&
                        istle_get_string(context, back, &bytes, &length) == ISTLE_OK &&
                        length == (size_t)json_length && memcmp(bytes, json, length) == 0;
                 istle_scope_close(context, scope);
@@ -307,7 +308,7 @@ static void test_every_place(void) {
         char source[160];
         char expected[80];
         snprintf(source, sizeof source,
-                 "(get (get (error-data (parse-json (string \"\\\"%.*s\" (string (buffer 10)) "
+                 "(get (get (error-data (json/parse (string \"\\\"%.*s\" (string (buffer 10)) "
                  "\"b\\\"\"))) :context) :position)",
                  before, "aaaaaaaaaaaaaaaaaaaaaaaa");
         snprintf(expected, sizeof expected, "%d", before + 1);
@@ -377,11 +378,11 @@ static void test_repeated_keys(void) {
     CHECK(PARSES(context, "[{\"key\":\"key\"},{\"key\":{\"key\":[\"key\"]}}]",
                  "[(table \"key\" \"key\") (table \"key\" (table \"key\" [\"key\"]))]"));
     CHECK(gives(context,
-                "(define shaped (function (i) (table (string \"key \" (text-of (remainder i 100)))"
-                "  i \"same\" (string \"key \" (text-of i)))))"
+                "(define shaped (function (i) (table (string \"key \" (text/of (remainder i 100)))"
+                "  i \"same\" (string \"key \" (text/of i)))))"
                 "(define shapes (loop (all [] i 0) (if (= i 1000) all"
                 "  (again (append all (shaped i)) (+ i 1)))))"
-                "(= (parse-json (json-of shapes)) shapes)",
+                "(= (json/parse (json/of shapes)) shapes)",
                 "true"));
     istle_context_destroy(context);
 }
@@ -391,31 +392,31 @@ static void test_growing(void) {
     istle_context *context = create_context();
     CHECK(gives(context,
                 "(define wide (function (count) (loop (value (table) i 0) (if (= i count) value"
-                "  (again (put value (text-of i) [i (text-of i)]) (+ i 1))))))"
+                "  (again (put value (text/of i) [i (text/of i)]) (+ i 1))))))"
                 "(define nested (function (depth) (if (= depth 0) (wide 40)"
                 "  (put (put (wide depth) \"5x\" (nested (- depth 1))) \"zz\" [(wide 3) depth]))))"
                 "(define value (nested 24))"
-                "(define text (json-of value))"
-                "(list (= (parse-json text) value) (= (json-of (parse-json text)) text))",
+                "(define text (json/of value))"
+                "(list (= (json/parse text) value) (= (json/of (json/parse text)) text))",
                 "(true true)"));
     for (int count = 0; count < 70; count++) { /* sorted in both ways, and read back */
         char source[200];
         snprintf(source, sizeof source,
-                 "(let (value (wide %d)) (and (= (parse-json (json-of value)) value)"
-                 "  (= (json-of [value [] value]) (json-of (list value (list) value)))))",
+                 "(let (value (wide %d)) (and (= (json/parse (json/of value)) value)"
+                 "  (= (json/of [value [] value]) (json/of (list value (list) value)))))",
                  count);
         CHECK(gives(context, source, "true"));
     }
-    CHECK(gives(context, "(json-of (table \"b\" 1 \"aaaaaaaab\" 2 \"aaaaaaaa\" 3 \"aaaaaaaaa\" 4))",
+    CHECK(gives(context, "(json/of (table \"b\" 1 \"aaaaaaaab\" 2 \"aaaaaaaa\" 3 \"aaaaaaaaa\" 4))",
                 "\"{\\\"aaaaaaaa\\\":3,\\\"aaaaaaaaa\\\":4,\\\"aaaaaaaab\\\":2,\\\"b\\\":1}\""));
-    CHECK(gives(context, "(json-of (table (string \"a\" (string (buffer 0))) 1 \"a\" 2))",
+    CHECK(gives(context, "(json/of (table (string \"a\" (string (buffer 0))) 1 \"a\" 2))",
                 "\"{\\\"a\\\":2,\\\"a\\\\u0000\\\":1}\""));
     /* Errors and faults with much in progress. */
-    CHECK(gives(context, "(error? (parse-json (slice text 0 (- (length text) 1))))", "true"));
-    CHECK(gives(context, "(json-of (put value \"zzz\" (quote a)))",
-                "t:1:1: json-of: cannot write a symbol as JSON"));
-    CHECK(gives(context, "(json-of (put value \"zzz\" (table 1 2)))",
-                "t:1:1: json-of: cannot write an integer as a key; keys must be strings or "
+    CHECK(gives(context, "(error? (json/parse (text/slice text 0 (- (length text) 1))))", "true"));
+    CHECK(gives(context, "(json/of (put value \"zzz\" (quote a)))",
+                "t:1:1: json/of: cannot write a symbol as JSON"));
+    CHECK(gives(context, "(json/of (put value \"zzz\" (table 1 2)))",
+                "t:1:1: json/of: cannot write an integer as a key; keys must be strings or "
                 "keywords"));
     istle_context_destroy(context);
 }
@@ -425,10 +426,10 @@ static void test_limits(void) {
     istle_context *context = create_context();
     CHECK(gives(context,
                 "(define many (loop (all [] i 0) (if (= i 20000) all"
-                "  (again (append all (table \"id\" i \"name\" (text-of i))) (+ i 1)))))"
-                "(define text (json-of many)) (length many)",
+                "  (again (append all (table \"id\" i \"name\" (text/of i))) (+ i 1)))))"
+                "(define text (json/of many)) (length many)",
                 "20000"));
-    static const char *const sources[] = {"(parse-json text)", "(json-of many)"};
+    static const char *const sources[] = {"(json/parse text)", "(json/of many)"};
     for (size_t i = 0; i < 2; i++) {
         istle_limit reached;
         CHECK(istle_limit_set(context, ISTLE_LIMIT_STEPS, 10000) == ISTLE_OK);
@@ -437,9 +438,9 @@ static void test_limits(void) {
         CHECK(istle_limit_set(context, ISTLE_LIMIT_STEPS, 0) == ISTLE_OK);
     }
     CHECK(istle_limit_set(context, ISTLE_LIMIT_MEMORY, 9 * 1024 * 1024) == ISTLE_OK);
-    CHECK(gives(context, "(length (parse-json text))", "t:1:9: the limit of memory was reached"));
+    CHECK(gives(context, "(length (json/parse text))", "t:1:9: the limit of memory was reached"));
     CHECK(istle_limit_set(context, ISTLE_LIMIT_MEMORY, 0) == ISTLE_OK);
-    CHECK(gives(context, "(= (parse-json text) many)", "true"));
+    CHECK(gives(context, "(= (json/parse text) many)", "true"));
     istle_context_destroy(context);
 }
 

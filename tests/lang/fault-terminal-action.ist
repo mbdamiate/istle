@@ -1,2 +1,5 @@
-(take-terminal 1)
+(use standard-streams print)
+(use terminal)
+
+(terminal/take 1)
 (print "not reached")

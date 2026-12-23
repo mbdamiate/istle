@@ -1,5 +1,7 @@
 ; Calls of functions written in Istle, most of them not in tail position.
 
+(use standard-streams print)
+
 (define fibonacci
   (function (n)
     (if (< n 2)

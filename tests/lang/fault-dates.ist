@@ -1,4 +1,7 @@
+(use dates)
+(use standard-streams print)
+
 ; A date that the program computed and that does not exist is a fault.
 (define month 13)
-(print (time-of (table :year 2026 :month month :day 1)))
+(print (dates/time-of (table :year 2026 :month month :day 1)))
 (print "not reached")

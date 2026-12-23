@@ -1,7 +1,10 @@
 ; An event store whose old events are deleted, one segment at a time (ADR-046).
+(use files)
+(use sequences)
+(use text)
 (use "event-store"
   open-store close-store append-events read-history read-events follow-events verify-store
-  delete-events)
+  delete-events disk)
 (use "test-helpers"
   store-path with-path delete-store event texts kind read-bytes write-bytes names-ending)
 
@@ -23,12 +26,17 @@
 
 (define persist-file (function (file) (do (wait-for-gate) (step))))
 (define persist-directory (function (path) (do (wait-for-gate) (step))))
-(define real-rename-file rename-file)
-(define rename-file (function (from to) (do (try (step)) (real-rename-file from to))))
-(define real-delete-file delete-file)
-(define delete-file (function (path) (do (try (step)) (real-delete-file path))))
+(define rename-file (function (from to) (do (try (step)) (files/rename from to))))
+(define delete-file (function (path) (do (try (step)) (files/delete path))))
+(set-cell disk
+          (reduce (function (functions [name replaced]) (put functions name replaced))
+                  (cell-value disk)
+                  [[:persist persist-file]
+                   [:persist-directory persist-directory]
+                   [:rename rename-file]
+                   [:delete delete-file]]))
 
-(define settle (function () (each (function (i) (pause)) (range 0 50))))
+(define settle (function () (each (function (i) (pause)) (sequences/range 0 50))))
 
 ; Segments that close after two or three of these events.
 (define open-small (function (path) (open-store path (table :segment-size 150))))
@@ -40,31 +48,31 @@
   (function (store from to)
     (each (function (i)
             (let (unused-version (try (append-events store (if (= i 0) "gone" (history-of i)) :any
-                                                     [(event (text-of i))])))
+                                                     [(event (text/of i))])))
               nil))
-          (range from to))))
+          (sequences/range from to))))
 
 (define logs (function (path) (try (names-ending path "log"))))
 (define start-of
-  (function (log) (number (slice log (- (length log) 24) (- (length log) 4)))))
+  (function (log) (text/number (text/slice log (- (length log) 24) (- (length log) 4)))))
 (define context-of (function (problem) (get (error-data problem) :context)))
 (define positions
   (function (events) (map (function (event) (get event :position)) (try events))))
 (define copy-bytes
   (function (path) (map (function (name) [name (try (read-bytes (string path "/" name)))])
-                        (try (list-directory path)))))
+                        (try (files/list-directory path)))))
 (define put-back
   (function (path files)
     (do
-      (try (each (function (name) (real-delete-file (string path "/" name)))
-                 (try (list-directory path))))
+      (try (each (function (name) (files/delete (string path "/" name)))
+                 (try (files/list-directory path))))
       (try (each (function ([name bytes]) (write-bytes (string path "/" name) bytes)) files)))))
 
 ; Whether the store has the events from after a position up to a count and no others, read in every
 ; way, with the versions that they always had.
 (define holds
   (function (store deleted count)
-    (let (left (range (+ deleted 1) (+ count 1)))
+    (let (left (sequences/range (+ deleted 1) (+ count 1)))
       (assert (= (positions (read-events store deleted 1000)) left))
       (when (> deleted 0)
         (let (refused (read-events store (- deleted 1) 1000))
@@ -76,13 +84,13 @@
         (assert (= (read-history store "gone" 1 10) [])))
       (each
         (function (name)
-          (let (all (filter (function (i) (= (history-of i) name)) (range 1 count))
+          (let (all (filter (function (i) (= (history-of i) name)) (sequences/range 1 count))
                 here (filter (function (i) (>= i deleted)) all)
                 before (- (length all) (length here))
                 events (try (read-history store name before 1000)))
-            (assert (= (texts events) (map text-of here)))
+            (assert (= (texts events) (map text/of here)))
             (assert (= (map (function (event) (get event :version)) events)
-                       (range (+ before 1) (+ (length all) 1))))
+                       (sequences/range (+ before 1) (+ (length all) 1))))
             (when (> before 0)
               (let (refused (read-history store name (- before 1) 1))
                 (assert (= (kind refused) :deleted-events))
@@ -130,9 +138,9 @@
                          (length (filter (function (start) (> start deleted)) starts))))
               (holds store deleted 20)
               (try (close-store store))
-              (assert (= (file-exists? (string path "/start")) (> deleted 0)))
+              (assert (= (files/exists? (string path "/start")) (> deleted 0)))
               (goes-on path deleted 20)))
-          (range 0 25))))))
+          (sequences/range 0 25))))))
 
 (test "deletes again and again, with new events in between"
   (with-path
@@ -205,21 +213,21 @@
                          (each (function (version)
                                  (assert (= (append-events store name version [(event "m")])
                                             (+ version 1))))
-                               (range 0 20)))
-            writers (map (function (i) (start write-many (text-of i))) (range 0 10)))
+                               (sequences/range 0 20)))
+            writers (map (function (i) (start write-many (text/of i))) (sequences/range 0 10)))
         (each wait writers)
         (loop () (when (< (length (cell-value seen)) 200) (pause) (again)))
         (set-cell done true)
         (assert (= (wait verifier) nil))
         (assert (= (wait deleter) nil))
         (cancel follower)
-        (assert (= (cell-value seen) (range 1 201)))
+        (assert (= (cell-value seen) (sequences/range 1 201)))
         (let (deleted (try (delete-events store 150)))
           (assert (>= deleted 140))
-          (assert (= (positions (read-events store deleted 1000)) (range (+ deleted 1) 201)))
+          (assert (= (positions (read-events store deleted 1000)) (sequences/range (+ deleted 1) 201)))
           (try (close-store store))
           (let (store (try (open-small path)))
-            (assert (= (positions (read-events store deleted 1000)) (range (+ deleted 1) 201)))
+            (assert (= (positions (read-events store deleted 1000)) (sequences/range (+ deleted 1) 201)))
             (assert (= (append-events store "7" 20 [(event "m")]) 21))
             (assert (= (verify-store store) nil))
             (close-store store)))))))
@@ -295,7 +303,7 @@
 
 (define changed
   (function (bytes at)
-    (buffer (slice bytes 0 at) (remainder (+ (get bytes at) 1) 256) (slice bytes (+ at 1)))))
+    (buffer (text/slice bytes 0 at) (remainder (+ (get bytes at) 1) 256) (text/slice bytes (+ at 1)))))
 
 (define with-deleted
   (function (action)
@@ -315,12 +323,12 @@
                       (let (files (copy-bytes path))
                         (assert (= (kind (open-small path)) :damaged-log))
                         (assert (= (copy-bytes path) files)))))
-        (real-delete-file start-file)
+        (files/delete start-file)
         (refuses)
-        (each (function (size) (try (write-bytes start-file (slice whole 0 size))) (refuses))
-              (range 0 (length whole)))
+        (each (function (size) (try (write-bytes start-file (text/slice whole 0 size))) (refuses))
+              (sequences/range 0 (length whole)))
         (each (function (at) (try (write-bytes start-file (changed whole at))) (refuses))
-              (range 0 (length whole)))
+              (sequences/range 0 (length whole)))
         (try (write-bytes start-file (buffer whole 0)))
         (refuses)
         (try (write-bytes start-file whole))
@@ -333,11 +341,11 @@
             all (logs path))
         (each
           (function (log)
-            (real-delete-file log)
+            (files/delete log)
             (assert (= (kind (open-small path)) :damaged-log))
             (put-back path files))
           all)
-        (each real-delete-file all)
+        (each files/delete all)
         (assert (= (kind (open-small path)) :damaged-log))
         (assert (= (logs path) []))
         (put-back path files)
@@ -346,10 +354,10 @@
 (test "makes the indexes again without the deleted events"
   (with-deleted
     (function (path deleted)
-      (try (each real-delete-file (try (names-ending path "index"))))
+      (try (each files/delete (try (names-ending path "index"))))
       (goes-on path deleted 20)
       (let (store (try (open-small path)))
-        (try (each real-delete-file (try (names-ending path "index"))))
+        (try (each files/delete (try (names-ending path "index"))))
         (holds store deleted 21)
         (close-store store)))))
 

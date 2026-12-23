@@ -79,7 +79,7 @@ static istle_context *create(void) {
     istle_context *context = istle_context_create(NULL);
     definitions = 0;
     faults_first = 0;
-    CHECK(istle_plugin_load(context, init) == ISTLE_OK);
+    CHECK(istle_embedder_load(context, init) == ISTLE_OK);
     CHECK(definitions == 0);
     return context;
 }
@@ -135,7 +135,7 @@ static void test_code_from_before(void) {
                     " (define macro-value (function () (list unlike))) 1",
                     "1"));
         definitions = 0;
-        CHECK(istle_plugin_load(context, init) == ISTLE_OK && definitions == 0);
+        CHECK(istle_embedder_load(context, init) == ISTLE_OK && definitions == 0);
         CHECK(gives(context, calls[i][0], calls[i][1]));
         CHECK(definitions == 1);
         istle_context_destroy(context);
@@ -187,16 +187,16 @@ static istle_status last_init(istle_context *context) {
 
 static void test_definitions_of_plugins(void) {
     istle_context *context = create();
-    CHECK(istle_plugin_load(context, last_init) == ISTLE_OK);
+    CHECK(istle_embedder_load(context, last_init) == ISTLE_OK);
     CHECK(gives(context, "(define last-name 2) last-name", "2"));
-    CHECK(istle_plugin_load(context, last_init) == ISTLE_OK);
+    CHECK(istle_embedder_load(context, last_init) == ISTLE_OK);
     CHECK(istle_global_define(context, "last-name", istle_integer(context, 3)) == ISTLE_OK);
-    CHECK(gives(context, "last-name", "3"));
+    CHECK(gives(context, "last-name", "2")); /* the program has its own */
     CHECK(definitions == 0);
     istle_context_destroy(context);
 
     context = create();
-    CHECK(istle_plugin_load(context, redefining_init) == ISTLE_OK);
+    CHECK(istle_embedder_load(context, redefining_init) == ISTLE_OK);
     CHECK(definitions == 1);
     CHECK(gives(context, "[own limit (twice 1)]", "[2 3 2]"));
     istle_context_destroy(context);
@@ -205,7 +205,7 @@ static void test_definitions_of_plugins(void) {
     context = istle_context_create(NULL);
     CHECK(gives(context, "(define limit 1) (define read (function () limit)) (read)", "1"));
     definitions = 0;
-    CHECK(istle_plugin_load(context, init) == ISTLE_OK);
+    CHECK(istle_embedder_load(context, init) == ISTLE_OK);
     CHECK(definitions == 1);
     CHECK(gives(context, "(read)", "1000"));
     istle_context_destroy(context);
@@ -234,7 +234,6 @@ static void test_faults(void) {
         {"(list\n (twice 1))", "t:2:2: not yet"},
         {"(list limit)", "t:1:7: not yet"},
         {"(list (unlike 1 2 3))", "t:1:7: not yet"},
-        {"(do (define append 1))", "t:1:5: not yet"},
     };
     for (size_t i = 0; i < sizeof uses / sizeof uses[0]; i++) {
         istle_context *context = create();
@@ -292,7 +291,7 @@ static istle_status empty_init(istle_context *context) {
 }
 
 static istle_status invalid_init(istle_context *context) {
-    static const char *const invalid[] = {"fine", "let"};
+    static const char *const invalid[] = {"fine", "a b"};
     if (istle_plugin_declare(context, "invalid", ISTLE_ABI_VERSION) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
@@ -317,12 +316,12 @@ static void test_wrong_plugins(void) {
         {silent_init, "t:1:1: plugin faulted without a message", true},
         {undeclared_init, "cannot define names later before istle_plugin_declare", false},
         {empty_init, "istle_names_define_later: expected at least one name", false},
-        {invalid_init, "cannot define a value with the name: let", false},
+        {invalid_init, "cannot define a value with the name: a b", false},
         {failing_init, "failed after all", false},
     };
     for (size_t i = 0; i < sizeof wrong / sizeof wrong[0]; i++) {
         istle_context *context = istle_context_create(NULL);
-        istle_status status = istle_plugin_load(context, wrong[i].init);
+        istle_status status = istle_embedder_load(context, wrong[i].init);
         if (wrong[i].loads) {
             CHECK(status == ISTLE_OK);
             CHECK(gives(context, "limit", wrong[i].message));
@@ -493,7 +492,10 @@ static void test_lists_are_complete(void) {
     for (size_t i = 0; i < list.count; i++) {
         char source[256];
         context = create_with_plugins();
-        snprintf(source, sizeof source, "(documentation %s)", list.items[i]);
+        int plugin = (int)strcspn(list.items[i], "/");
+        bool prefixed = plugin > 0 && list.items[i][plugin] == '/';
+        snprintf(source, sizeof source, "%s%.*s%s(documentation %s)", prefixed ? "(use " : "",
+                 prefixed ? plugin : 0, list.items[i], prefixed ? ") " : "", list.items[i]);
         if (istle_evaluate(context, "t", source, strlen(source), NULL) != ISTLE_OK) {
             CHECK(!"a name that a plugin defines is not in its list");
             fprintf(stderr, "%s: %s\n", list.items[i], istle_fault_message(context));

@@ -1,7 +1,5 @@
 #include "internal.h"
 
-#include <string.h>
-
 /*
  * Names that a plugin defines when code first uses one of them (ADR-062). Until then each one has
  * no value, but refers to the function of the plugin that gives all of them theirs.
@@ -161,10 +159,10 @@ istle_status istle_names_define_later(istle_context *context, size_t count,
     }
     bool defined = false;
     for (size_t i = 0; i < count; i++) {
-        if (!core_can_define(context, names[i])) {
+        struct symbol *symbol = core_own_name(context, names[i]);
+        if (symbol == NULL) {
             return core_fault(context, "cannot define a value with the name: %s", names[i]);
         }
-        struct symbol *symbol = core_intern(context, names[i], strlen(names[i]));
         if (core_prepare_definition(context, symbol) != ISTLE_OK) {
             return ISTLE_FAULT;
         }
@@ -173,7 +171,7 @@ istle_status istle_names_define_later(istle_context *context, size_t count,
     struct later *later = istle_allocate(sizeof *later + count * sizeof later->names[0]);
     *later = (struct later){.define = define, .plugin = context->declared, .count = count};
     for (size_t i = 0; i < count; i++) {
-        later->names[i] = core_intern(context, names[i], strlen(names[i]));
+        later->names[i] = core_own_name(context, names[i]);
         later->names[i]->later = later;
         core_share(context, later->names[i]);
     }

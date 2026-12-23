@@ -1,7 +1,10 @@
+(use sequences)
+(use standard-streams print)
+
 ; format-source, which gives a source in the layout of istle format (ADR-053).
 (print (format-source "(define f\n(function (x)\nx) )"))
 (print (= (format-source (buffer "( f )")) "(f)\n") (= (format-source "") ""))
 (define data (error-data (format-source "(f\n  (g")))
-(print (get data :kind) (get data :message) (get-in data [:context :line]) (get-in data [:context :column]))
+(print (get data :kind) (get data :message) (sequences/get-in data [:context :line]) (sequences/get-in data [:context :column]))
 (print (get (error-data (format-source (buffer 40 255))) :message))
 (format-source 1)

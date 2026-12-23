@@ -1,34 +1,37 @@
+(use standard-streams print)
+(use text)
+
 ; Numbers written as text, and parts of strings and buffers. Positions count bytes.
 (define kind-of
   (function (value)
     (if (error? value) (get (error-data value) :kind) value)))
 
-(print (number "42") (number "-7") (number "0.5") (number "1.5e3") (number "-2e-1"))
-(print (number "-9223372036854775808") (number "9223372036854775807"))
-(print (map (function (text) (kind-of (number text))) ["" "-" " 1" "1 " "+1" "1." ".5" "1e" "0x10" "١" "9223372036854775808" "1e400"]))
-(define data (error-data (number "port")))
+(print (text/number "42") (text/number "-7") (text/number "0.5") (text/number "1.5e3") (text/number "-2e-1"))
+(print (text/number "-9223372036854775808") (text/number "9223372036854775807"))
+(print (map (function (text) (kind-of (text/number text))) ["" "-" " 1" "1 " "+1" "1." ".5" "1e" "0x10" "١" "9223372036854775808" "1e400"]))
+(define data (error-data (text/number "port")))
 (print (get data :message) (get (get data :context) :text))
 
 (print (length "olá") (length "") (empty? "") (empty? "a"))
-(print (list (slice "olá, mundo" 5) (slice "olá, mundo" 0 4) (slice "abc" 3) (slice "abc" 1 1)))
-(print (slice (buffer 0 1 2 255) 1 4))
+(print (list (text/slice "olá, mundo" 5) (text/slice "olá, mundo" 0 4) (text/slice "abc" 3) (text/slice "abc" 1 1)))
+(print (text/slice (buffer 0 1 2 255) 1 4))
 
-(print (position-of "olá olá" "olá") (position-of "olá olá" "olá" 1) (position-of "abc" "x"))
-(print (position-of "abc" "") (position-of "abc" "" 3) (position-of "abc" "c" 3))
-(print (position-of (buffer "a\r\n\r\nb") (buffer "\r\n\r\n")) (position-of "aab" "ab"))
+(print (text/position-of "olá olá" "olá") (text/position-of "olá olá" "olá" 1) (text/position-of "abc" "x"))
+(print (text/position-of "abc" "") (text/position-of "abc" "" 3) (text/position-of "abc" "c" 3))
+(print (text/position-of (buffer "a\r\n\r\nb") (buffer "\r\n\r\n")) (text/position-of "aab" "ab"))
 
-(print (split "a,,b" ",") (split "" ",") (split "a" ",") (split ",a," ","))
-(print (split "um—dois—três" "—") (split "abab" "ab"))
-(print (split (buffer "GET / HTTP/1.1\r\nHost: a\r\n") (buffer "\r\n")))
+(print (text/split "a,,b" ",") (text/split "" ",") (text/split "a" ",") (text/split ",a," ","))
+(print (text/split "um—dois—três" "—") (text/split "abab" "ab"))
+(print (text/split (buffer "GET / HTTP/1.1\r\nHost: a\r\n") (buffer "\r\n")))
 
 ; Reading a whole line, and then a number in it.
 (define line "port=8080")
-(define equals (position-of line "="))
-(print (number (slice line (+ equals 1))))
-(print (kind-of (number (slice line 0 equals))))
+(define equals (text/position-of line "="))
+(print (text/number (text/slice line (+ equals 1))))
+(print (kind-of (text/number (text/slice line 0 equals))))
 
-(print (list (join ["a" "b" "c"] ", ") (join () "-") (join (quote ("só")) "")))
-(print (join [(buffer "ab") (buffer) (buffer "cd")] (buffer "-")) (join [] (buffer)))
-(print (list (text-of 42) (text-of -1.5) (text-of "a") (text-of [1 "b" :c]) (text-of nil)))
-(print (= (number (text-of 9223372036854775807)) 9223372036854775807) (number (text-of 0.1)))
-(print (join (split "a b c" " ") "-"))
+(print (list (text/join ["a" "b" "c"] ", ") (text/join () "-") (text/join (quote ("só")) "")))
+(print (text/join [(buffer "ab") (buffer) (buffer "cd")] (buffer "-")) (text/join [] (buffer)))
+(print (list (text/of 42) (text/of -1.5) (text/of "a") (text/of [1 "b" :c]) (text/of nil)))
+(print (= (text/number (text/of 9223372036854775807)) 9223372036854775807) (text/number (text/of 0.1)))
+(print (text/join (text/split "a b c" " ") "-"))

@@ -399,8 +399,9 @@ istle_status core_check_argument_count(istle_context *context, const char *subje
         (more && count > expected)) {
         return ISTLE_OK;
     }
-    return core_fault(context, "%s%sexpected %s%zu argument%s, got %zu", subject, separator,
-                      more ? "at least " : "", expected, expected == 1 ? "" : "s", count);
+    return core_fault(context, "%.*s%sexpected %s%zu argument%s, got %zu",
+                      (int)strcspn(subject, "."), subject, separator, more ? "at least " : "",
+                      expected, expected == 1 ? "" : "s", count);
 }
 
 istle_status core_check_call(istle_context *context, struct value function,

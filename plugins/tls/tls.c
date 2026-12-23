@@ -408,7 +408,7 @@ static istle_status continue_handshake(istle_context *context, size_t count,
         return ISTLE_FAULT;
     }
     struct tls *tls = data;
-    const char *function = tls->host == NULL ? "tls-server" : "tls-client";
+    const char *function = tls->host == NULL ? "tls/server" : "tls/client";
     for (;;) {
         istle_stream_answer below;
         if (flush(context, tls, &below) != ISTLE_OK) {
@@ -579,29 +579,29 @@ static istle_status tls_client(istle_context *context, size_t count, const istle
     size_t length;
     if (count < 2 || count > 3) {
         return istle_fault(context,
-                           "tls-client: expected a stream, a host and, optionally, options");
+                           "tls/client: expected a stream, a host and, optionally, options");
     }
     if (istle_get_string(context, arguments[1], &host, &length) != ISTLE_OK) {
-        return fault_in(context, "tls-client");
+        return fault_in(context, "tls/client");
     }
     if (length == 0 || strlen(host) != length) {
-        return istle_fault(context, "tls-client: expected the name or the address of a host");
+        return istle_fault(context, "tls/client: expected the name or the address of a host");
     }
-    if (check_options(context, "tls-client", count, 2, arguments) != ISTLE_OK ||
+    if (check_options(context, "tls/client", count, 2, arguments) != ISTLE_OK ||
         (count == 3 &&
-         get_path(context, "tls-client", arguments[2], "trust", &trust) != ISTLE_OK)) {
+         get_path(context, "tls/client", arguments[2], "trust", &trust) != ISTLE_OK)) {
         return ISTLE_FAULT;
     }
     if (trust == NULL) {
         pthread_once(&shared_client_once, create_shared_client);
         if (shared_client == NULL) {
-            return istle_fault(context, "tls-client: out of memory");
+            return istle_fault(context, "tls/client: out of memory");
         }
         return begin(context, shared_client, arguments[0], host, result);
     }
     SSL_CTX *configuration = create_configuration(false);
     if (configuration == NULL) {
-        return istle_fault(context, "tls-client: out of memory");
+        return istle_fault(context, "tls/client: out of memory");
     }
     istle_status status;
     if (SSL_CTX_load_verify_locations(configuration, trust, NULL) != 1) {
@@ -619,19 +619,19 @@ static istle_status tls_server(istle_context *context, size_t count, const istle
     const char *certificate;
     const char *key;
     if (count != 2) {
-        return istle_fault(context, "tls-server: expected a stream and options");
+        return istle_fault(context, "tls/server: expected a stream and options");
     }
-    if (check_options(context, "tls-server", count, 1, arguments) != ISTLE_OK ||
-        get_path(context, "tls-server", arguments[1], "certificate", &certificate) != ISTLE_OK ||
-        get_path(context, "tls-server", arguments[1], "key", &key) != ISTLE_OK) {
+    if (check_options(context, "tls/server", count, 1, arguments) != ISTLE_OK ||
+        get_path(context, "tls/server", arguments[1], "certificate", &certificate) != ISTLE_OK ||
+        get_path(context, "tls/server", arguments[1], "key", &key) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     if (certificate == NULL || key == NULL) {
-        return istle_fault(context, "tls-server: expected the options :certificate and :key");
+        return istle_fault(context, "tls/server: expected the options :certificate and :key");
     }
     SSL_CTX *configuration = create_configuration(true);
     if (configuration == NULL) {
-        return istle_fault(context, "tls-server: out of memory");
+        return istle_fault(context, "tls/server: out of memory");
     }
     istle_status status;
     if (SSL_CTX_use_certificate_chain_file(configuration, certificate) != 1) {
@@ -659,11 +659,11 @@ istle_status istle_tls_init(istle_context *context) {
         istle_function *function;
         const char *documentation;
     } functions[] = {
-        {"tls-client", tls_client,
-         "`(tls-client stream host options)`: speaks TLS as a client over a stream, and gives a "
+        {"client", tls_client,
+         "`(tls/client stream host options)`: speaks TLS as a client over a stream, and gives a "
          "new stream once the certificate of the host is checked. The options are optional."},
-        {"tls-server", tls_server,
-         "`(tls-server stream options)`: speaks TLS as a server over a stream, with the "
+        {"server", tls_server,
+         "`(tls/server stream options)`: speaks TLS as a server over a stream, with the "
          "certificate and the key that the options name, and gives a new stream."},
     };
     if (istle_plugin_declare(context, "tls", ISTLE_ABI_VERSION) != ISTLE_OK) {

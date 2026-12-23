@@ -1,5 +1,6 @@
 #include "istle.h"
 #include "test.h"
+#include "use.h"
 
 #include <string.h>
 
@@ -48,23 +49,26 @@ static const char helpers[] =
     "  (table :name :verbose :type :boolean :short \"v\")]"
     "  :arguments [(table :name :source) (table :name :others :many true :optional true)]))"
     "(define read-full (function (names (rest arguments))"
-    "  (values-of (parse-arguments full arguments) names)))"
+    "  (values-of (command-line/parse-arguments full arguments) names)))"
     "(define option (function (item (rest arguments))"
-    "  (values-of (parse-arguments (table :name \"x\" :options [(put item :name :o)]) arguments)"
+    "  (values-of (command-line/parse-arguments (table :name \"x\" :options [(put item :name :o)]) "
+    "arguments)"
     "    [:o])))"
     "(define argument (function (item (rest arguments))"
-    "  (values-of (parse-arguments (table :name \"x\" :arguments [(put item :name :a)]) arguments)"
+    "  (values-of (command-line/parse-arguments (table :name \"x\" :arguments [(put item :name "
+    ":a)]) arguments)"
     "    [:a])))"
-    "(define describe-option (function (item) (command-help (table :name \"x\" :options [item]))))"
+    "(define describe-option (function (item) (command-line/help (table :name \"x\" :options "
+    "[item]))))"
     "(define describe-arguments (function ((rest items))"
-    "  (command-help (table :name \"x\" :arguments items))))";
+    "  (command-line/help (table :name \"x\" :arguments items))))";
 
 static istle_context *create_context(void) {
     istle_context *context = istle_context_create(NULL);
     CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
-    CHECK(istle_plugin_load(context, istle_sequences_init) == ISTLE_OK);
-    CHECK(istle_plugin_load(context, istle_text_init) == ISTLE_OK);
-    CHECK(istle_plugin_load(context, istle_command_line_init) == ISTLE_OK);
+    CHECK(load_and_use(context, istle_sequences_init, "sequences") == ISTLE_OK);
+    CHECK(load_and_use(context, istle_text_init, "text") == ISTLE_OK);
+    CHECK(load_and_use(context, istle_command_line_init, "command-line") == ISTLE_OK);
     CHECK(istle_evaluate(context, "helpers", helpers, sizeof helpers - 1, NULL) == ISTLE_OK);
     return context;
 }
@@ -75,8 +79,8 @@ static void test_requirements(void) {
     CHECK(istle_plugin_load(context, istle_command_line_init) == ISTLE_FAULT);
     istle_context_destroy(context);
     context = create_context();
-    CHECK(gives(context, "(type-of parse-arguments)", ":function"));
-    CHECK(gives(context, "(type-of command-help)", ":function"));
+    CHECK(gives(context, "(type-of command-line/parse-arguments)", ":function"));
+    CHECK(gives(context, "(type-of command-line/help)", ":function"));
     CHECK(gives(context, "value-of", "t:1:1: undefined name: value-of"));
     istle_context_destroy(context);
 }
@@ -100,7 +104,8 @@ static void test_forms(void) {
     CHECK(gives(context, "(read-full [] \"-r5\")", "\"unknown option -r5\""));
     CHECK(gives(context, "(read-full [] \"-r=5\")", "\"unknown option -r=5\""));
     /* A list of arguments serves too. */
-    CHECK(gives(context, "(get (parse-arguments full (quote (\"a\"))) :source)", "\"a\""));
+    CHECK(gives(context, "(get (command-line/parse-arguments full (quote (\"a\"))) :source)",
+                "\"a\""));
     istle_context_destroy(context);
 }
 
@@ -137,7 +142,7 @@ static void test_missing_and_repeated(void) {
     istle_context *context = create_context();
     CHECK(gives(context, "(read-full [:retries :rate :format :tag :verbose :others :help] \"a\")",
                 "[3 nil nil [] false [] false]"));
-    CHECK(gives(context, "(length (parse-arguments full [\"a\"]))", "8"));
+    CHECK(gives(context, "(length (command-line/parse-arguments full [\"a\"]))", "8"));
     CHECK(gives(context, "(read-full [])", "\"<source> is required\""));
     CHECK(gives(context, "(argument (table :optional true))", "[nil]"));
     CHECK(gives(context, "(argument (table :default \"d\"))", "[\"d\"]"));
@@ -157,13 +162,13 @@ static void test_missing_and_repeated(void) {
 
 static void test_errors(void) {
     istle_context *context = create_context();
-    CHECK(gives(context, "(parse-arguments full [\"--retries\" \"x\"])",
+    CHECK(gives(context, "(command-line/parse-arguments full [\"--retries\" \"x\"])",
                 "(error :invalid-arguments \"--retries needs an integer, not \\\"x\\\"\" (table "
                 ":name :retries))"));
-    CHECK(gives(context, "(parse-arguments full [\"--nope=1\"])",
+    CHECK(gives(context, "(command-line/parse-arguments full [\"--nope=1\"])",
                 "(error :invalid-arguments \"unknown option --nope\" (table :text \"--nope\"))"));
     CHECK(
-        gives(context, "(parse-arguments (table :name \"x\") [\"a\"])",
+        gives(context, "(command-line/parse-arguments (table :name \"x\") [\"a\"])",
               "(error :invalid-arguments \"unexpected argument \\\"a\\\"\" (table :text \"a\"))"));
     /* The first problem is the one that shows. */
     CHECK(gives(context, "(read-full [] \"--one\" \"--two\" \"-r\")", "\"unknown option --one\""));
@@ -174,8 +179,8 @@ static void test_errors(void) {
 
 static void test_help_option(void) {
     istle_context *context = create_context();
-    CHECK(gives(context, "(parse-arguments full [\"--help\"])", "(table :help true)"));
-    CHECK(gives(context, "(parse-arguments full [\"--nope\" \"-h\" \"--retries\"])",
+    CHECK(gives(context, "(command-line/parse-arguments full [\"--help\"])", "(table :help true)"));
+    CHECK(gives(context, "(command-line/parse-arguments full [\"--nope\" \"-h\" \"--retries\"])",
                 "(table :help true)"));
     CHECK(gives(context, "(read-full [:help :source] \"--\" \"--help\")", "[false \"--help\"]"));
     CHECK(gives(context, "(read-full [] \"--retries\" \"--help\")",
@@ -186,14 +191,14 @@ static void test_help_option(void) {
 
 static void test_environment(void) {
     istle_context *context = create_context();
-    CHECK(
-        gives(context,
-              "(define read (function (item value (rest arguments))"
-              "  (values-of (parse-arguments (table :name \"x\" :options [(put (put item :name :o)"
-              "      :variable \"X_O\")]) arguments"
-              "    (function (name) (if (= name \"X_O\") value nil))) [:o])))"
-              "(read (table :type :integer :default 1) \"2\")",
-              "[2]"));
+    CHECK(gives(context,
+                "(define read (function (item value (rest arguments))"
+                "  (values-of (command-line/parse-arguments (table :name \"x\" :options [(put (put "
+                "item :name :o)"
+                "      :variable \"X_O\")]) arguments"
+                "    (function (name) (if (= name \"X_O\") value nil))) [:o])))"
+                "(read (table :type :integer :default 1) \"2\")",
+                "[2]"));
     CHECK(gives(context, "(read (table :type :integer :default 1) \"2\" \"--o\" \"3\")", "[3]"));
     CHECK(gives(context, "(read (table :type :integer :default 1) nil)", "[1]"));
     CHECK(gives(context, "(read (table :type :integer :default 1) \"\")", "[1]"));
@@ -206,11 +211,12 @@ static void test_environment(void) {
                 "\"X_O needs one of a, not \\\"b\\\"\""));
     CHECK(gives(context, "(read (table) (error :invalid-text \"not text\"))", "\"not text\""));
     CHECK(gives(context, "(read (table) 5)",
-                "t:1:66: parse-arguments: the environment gave 5 for X_O, which is not a string"));
+                "t:1:66: command-line/parse-arguments: the environment gave 5 for X_O, which is "
+                "not a string"));
     CHECK(gives(context,
-                "(parse-arguments (table :name \"x\""
+                "(command-line/parse-arguments (table :name \"x\""
                 "  :options [(table :name :o :variable \"X_O\")]) [])",
-                "t:1:1: parse-arguments: the option :o has a :variable, which needs a "
+                "t:1:1: command-line/parse-arguments: the option :o has a :variable, which needs a "
                 "function that reads the environment as the third argument"));
     istle_context_destroy(context);
 }
@@ -218,7 +224,7 @@ static void test_environment(void) {
 static void test_help_text(void) {
     istle_context *context = create_context();
     CHECK(gives(context,
-                "(= (command-help (table :name \"backup\" :description \"Copies a directory.\""
+                "(= (command-line/help (table :name \"backup\" :description \"Copies a directory.\""
                 "  :options [(table :name :retries :type :integer :default 3 :short \"r\""
                 "                   :variable \"RETRIES\" :description \"How many\nto try\")"
                 "            (table :name :format :choices [\"json\" \"text\"] :default \"json\")"
@@ -245,7 +251,7 @@ static void test_help_text(void) {
                 "  -h, --help               Shows this help\")",
                 "true"));
     CHECK(gives(context,
-                "(= (command-help (table :name \"x\")) \"Usage: x [options]\n\n"
+                "(= (command-line/help (table :name \"x\")) \"Usage: x [options]\n\n"
                 "Options:\n  -h, --help  Shows this help\")",
                 "true"));
     istle_context_destroy(context);
@@ -299,56 +305,63 @@ static void test_description_faults(void) {
     for (size_t i = 0; i < sizeof options / sizeof options[0]; i++) {
         char source[256];
         char expected[256];
-        snprintf(source, sizeof source, "(command-help (table :name \"x\" :options [%s]))",
+        snprintf(source, sizeof source, "(command-line/help (table :name \"x\" :options [%s]))",
                  options[i].item);
-        snprintf(expected, sizeof expected, "t:1:1: command-help: %s", options[i].message);
+        snprintf(expected, sizeof expected, "t:1:1: command-line/help: %s", options[i].message);
         CHECK(gives(context, source, expected));
     }
-    CHECK(gives(context, "(command-help 5)",
-                "t:1:1: command-help: a command must be a table, not 5"));
-    CHECK(gives(context, "(command-help (table))",
-                "t:1:1: command-help: the :name of a command must be a string that is not empty, "
-                "not nil"));
-    CHECK(gives(context, "(command-help (table :name \"x\" :option []))",
-                "t:1:1: command-help: a command cannot have :option"));
-    CHECK(gives(context, "(command-help (table :name \"x\" :options 1))",
-                "t:1:1: command-help: the :options of a command must be a sequence, not 1"));
+    CHECK(gives(context, "(command-line/help 5)",
+                "t:1:1: command-line/help: a command must be a table, not 5"));
+    CHECK(gives(
+        context, "(command-line/help (table))",
+        "t:1:1: command-line/help: the :name of a command must be a string that is not empty, "
+        "not nil"));
+    CHECK(gives(context, "(command-line/help (table :name \"x\" :option []))",
+                "t:1:1: command-line/help: a command cannot have :option"));
+    CHECK(gives(context, "(command-line/help (table :name \"x\" :options 1))",
+                "t:1:1: command-line/help: the :options of a command must be a sequence, not 1"));
     CHECK(gives(context,
-                "(command-help (table :name \"x\" :options [(table :name :a)]"
+                "(command-line/help (table :name \"x\" :options [(table :name :a)]"
                 "  :arguments [(table :name :a)]))",
-                "t:1:1: command-help: more than one item has the :name :a"));
+                "t:1:1: command-line/help: more than one item has the :name :a"));
     CHECK(gives(context,
-                "(command-help (table :name \"x\" :options [(table :name :a :short \"a\")"
+                "(command-line/help (table :name \"x\" :options [(table :name :a :short \"a\")"
                 "  (table :name :b :short \"a\")]))",
-                "t:1:1: command-help: more than one item has the :short \"a\""));
+                "t:1:1: command-line/help: more than one item has the :short \"a\""));
+    CHECK(gives(
+        context,
+        "(command-line/help (table :name \"x\" :arguments [(table :name :a :type :boolean)]))",
+        "t:1:1: command-line/help: the argument :a cannot be :boolean, which is only for "
+        "options"));
     CHECK(gives(context,
-                "(command-help (table :name \"x\" :arguments [(table :name :a :type :boolean)]))",
-                "t:1:1: command-help: the argument :a cannot be :boolean, which is only for "
-                "options"));
-    CHECK(gives(context,
-                "(command-help (table :name \"x\" :arguments [(table :name :a :many true)"
+                "(command-line/help (table :name \"x\" :arguments [(table :name :a :many true)"
                 "  (table :name :b)]))",
-                "t:1:1: command-help: only the last argument can have :many"));
-    CHECK(gives(context,
-                "(command-help (table :name \"x\" :arguments [(table :name :a :optional true)"
-                "  (table :name :b)]))",
-                "t:1:1: command-help: the argument :b is required, and comes after one that is "
-                "not"));
+                "t:1:1: command-line/help: only the last argument can have :many"));
+    CHECK(
+        gives(context,
+              "(command-line/help (table :name \"x\" :arguments [(table :name :a :optional true)"
+              "  (table :name :b)]))",
+              "t:1:1: command-line/help: the argument :b is required, and comes after one that is "
+              "not"));
     istle_context_destroy(context);
 }
 
 static void test_call_faults(void) {
     istle_context *context = create_context();
-    CHECK(gives(context, "(parse-arguments full \"a\")",
-                "t:1:1: parse-arguments: the arguments must be a sequence of strings, not \"a\""));
-    CHECK(gives(context, "(parse-arguments full [\"a\" 1])",
-                "t:1:1: parse-arguments: the arguments must be a sequence of strings, not [\"a\" "
+    CHECK(gives(context, "(command-line/parse-arguments full \"a\")",
+                "t:1:1: command-line/parse-arguments: the arguments must be a sequence of strings, "
+                "not \"a\""));
+    CHECK(gives(context, "(command-line/parse-arguments full [\"a\" 1])",
+                "t:1:1: command-line/parse-arguments: the arguments must be a sequence of strings, "
+                "not [\"a\" "
                 "1]"));
-    CHECK(gives(context, "(parse-arguments full [] 5)",
-                "t:1:1: parse-arguments: expected a command, its arguments and perhaps a function "
+    CHECK(gives(context, "(command-line/parse-arguments full [] 5)",
+                "t:1:1: command-line/parse-arguments: expected a command, its arguments and "
+                "perhaps a function "
                 "that reads the environment"));
-    CHECK(gives(context, "(parse-arguments full [] first first)",
-                "t:1:1: parse-arguments: expected a command, its arguments and perhaps a function "
+    CHECK(gives(context, "(command-line/parse-arguments full [] first first)",
+                "t:1:1: command-line/parse-arguments: expected a command, its arguments and "
+                "perhaps a function "
                 "that reads the environment"));
     istle_context_destroy(context);
 }
@@ -358,8 +371,8 @@ static void test_many_arguments(void) {
     istle_context *context = create_context();
     CHECK(gives(context,
                 "(let (texts (map (function (i) (if (= (remainder i 2) 0) \"--tag=a\" \"b\"))"
-                "                 (range 0 20000))"
-                "      result (parse-arguments full texts))"
+                "                 (sequences/range 0 20000))"
+                "      result (command-line/parse-arguments full texts))"
                 "  [(length (get result :tag)) (length (get result :others))])",
                 "[10000 9999]"));
     istle_context_destroy(context);

@@ -1,5 +1,7 @@
 a
 nil
-<standard-error>
-istle:1:1: expected a stream, got an integer
+1
+nil
+<standard-output>
+istle:1:1: cannot write to a closed stream
 exit status 1

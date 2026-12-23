@@ -1,5 +1,6 @@
 #include "istle.h"
 #include "test.h"
+#include "use.h"
 
 #include <string.h>
 
@@ -32,8 +33,8 @@ static bool gives(istle_context *context, const char *source, const char *expect
 static istle_context *create_context(void) {
     istle_context *context = istle_context_create(NULL);
     CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
-    CHECK(istle_plugin_load(context, istle_text_init) == ISTLE_OK);
-    CHECK(istle_plugin_load(context, istle_dates_init) == ISTLE_OK);
+    CHECK(load_and_use(context, istle_text_init, "text") == ISTLE_OK);
+    CHECK(load_and_use(context, istle_dates_init, "dates") == ISTLE_OK);
     return context;
 }
 
@@ -43,7 +44,7 @@ static void test_requirements(void) {
     CHECK(istle_plugin_load(context, istle_dates_init) == ISTLE_FAULT);
     istle_context_destroy(context);
     context = create_context();
-    CHECK(gives(context, "(type-of date-of)", ":function"));
+    CHECK(gives(context, "(type-of dates/of)", ":function"));
     CHECK(gives(context, "floor-quotient", "t:1:1: undefined name: floor-quotient"));
     istle_context_destroy(context);
 }
@@ -51,22 +52,23 @@ static void test_requirements(void) {
 /* Some times and their text, checked against other implementations of the calendar. */
 static void test_known_dates(void) {
     istle_context *context = create_context();
-    CHECK(gives(context, "(date-text 0)", "\"1970-01-01T00:00:00.000Z\""));
-    CHECK(gives(context, "(date-text -1)", "\"1969-12-31T23:59:59.999Z\""));
-    CHECK(gives(context, "(date-text 951782400000)", "\"2000-02-29T00:00:00.000Z\""));
-    CHECK(gives(context, "(date-text -2203891200000)", "\"1900-03-01T00:00:00.000Z\""));
-    CHECK(gives(context, "(date-text 1797422838500 -180)", "\"2026-12-16T09:07:18.500-03:00\""));
-    CHECK(gives(context, "(date-text 1797422838500 345)", "\"2026-12-16T17:52:18.500+05:45\""));
-    CHECK(gives(context, "(date-text -62167219200000)", "\"0000-01-01T00:00:00.000Z\""));
-    CHECK(gives(context, "(date-text 253402300799999)", "\"9999-12-31T23:59:59.999Z\""));
-    CHECK(gives(context, "(date-text -62167219200000 1439)", "\"0000-01-01T23:59:00.000+23:59\""));
-    CHECK(gives(context, "(date-text 253402300799999 -1439)", "\"9999-12-31T00:00:59.999-23:59\""));
+    CHECK(gives(context, "(dates/text 0)", "\"1970-01-01T00:00:00.000Z\""));
+    CHECK(gives(context, "(dates/text -1)", "\"1969-12-31T23:59:59.999Z\""));
+    CHECK(gives(context, "(dates/text 951782400000)", "\"2000-02-29T00:00:00.000Z\""));
+    CHECK(gives(context, "(dates/text -2203891200000)", "\"1900-03-01T00:00:00.000Z\""));
+    CHECK(gives(context, "(dates/text 1797422838500 -180)", "\"2026-12-16T09:07:18.500-03:00\""));
+    CHECK(gives(context, "(dates/text 1797422838500 345)", "\"2026-12-16T17:52:18.500+05:45\""));
+    CHECK(gives(context, "(dates/text -62167219200000)", "\"0000-01-01T00:00:00.000Z\""));
+    CHECK(gives(context, "(dates/text 253402300799999)", "\"9999-12-31T23:59:59.999Z\""));
+    CHECK(gives(context, "(dates/text -62167219200000 1439)", "\"0000-01-01T23:59:00.000+23:59\""));
+    CHECK(
+        gives(context, "(dates/text 253402300799999 -1439)", "\"9999-12-31T00:00:59.999-23:59\""));
     CHECK(gives(context,
-                "(map (function (time) (get (date-of time) :weekday)) "
+                "(map (function (time) (get (dates/of time) :weekday)) "
                 "[0 -86400000 951782400000 -2203891200000 -62167219200000])",
                 "[:thursday :wednesday :tuesday :thursday :saturday]"));
     CHECK(gives(context,
-                "(= (date-of 1797422838500 -180) (table :year 2026 :month 12 :day 16 :hour 9 "
+                "(= (dates/of 1797422838500 -180) (table :year 2026 :month 12 :day 16 :hour 9 "
                 ":minute 7 :second 18 :millisecond 500 :weekday :wednesday :offset -180))",
                 "true"));
     istle_context_destroy(context);
@@ -83,10 +85,10 @@ static void test_round_trips(void) {
         "(loop (time -62162035200000 offset -1439 count 0)"
         "  (if (> time 253402214400000)"
         "    count"
-        "    (let (text (date-text time offset)"
-        "          date (date-of time offset))"
-        "      (if (and (= (time-of text) time) (= (time-of date) time)"
-        "               (= (date-of (time-of text) offset) date))"
+        "    (let (text (dates/text time offset)"
+        "          date (dates/of time offset))"
+        "      (if (and (= (dates/time-of text) time) (= (dates/time-of date) time)"
+        "               (= (dates/of (dates/time-of text) offset) date))"
         "        (again (+ time 63113851999 (* 997 count)) (- (remainder (+ offset 1478) 2879) "
         "1439) (+ count 1))"
         "        [time offset text]))))",
@@ -96,12 +98,13 @@ static void test_round_trips(void) {
 
 static void test_text(void) {
     istle_context *context = create_context();
-    CHECK(gives(context, "(time-of \"2026-12-16T09:07:18.5-03:00\")", "1797422838500"));
-    CHECK(gives(context, "(time-of \"2026-12-16t12:07:18z\")", "1797422838000"));
-    CHECK(gives(context, "(time-of \"2026-12-16T12:07:18.123456789+00:00\")", "1797422838123"));
-    CHECK(gives(context, "(time-of \"2026-12-16T12:07:18-00:00\")", "1797422838000"));
-    CHECK(gives(context, "(time-of \"0000-01-01T00:00:00+23:59\")", "-62167305540000"));
-    CHECK(gives(context, "(time-of \"2024-02-29T00:00:00Z\")", "1709164800000"));
+    CHECK(gives(context, "(dates/time-of \"2026-12-16T09:07:18.5-03:00\")", "1797422838500"));
+    CHECK(gives(context, "(dates/time-of \"2026-12-16t12:07:18z\")", "1797422838000"));
+    CHECK(
+        gives(context, "(dates/time-of \"2026-12-16T12:07:18.123456789+00:00\")", "1797422838123"));
+    CHECK(gives(context, "(dates/time-of \"2026-12-16T12:07:18-00:00\")", "1797422838000"));
+    CHECK(gives(context, "(dates/time-of \"0000-01-01T00:00:00+23:59\")", "-62167305540000"));
+    CHECK(gives(context, "(dates/time-of \"2024-02-29T00:00:00Z\")", "1709164800000"));
     static const char *const not_dates[] = {
         "",
         "2026-12-16",
@@ -123,7 +126,7 @@ static void test_text(void) {
     for (size_t i = 0; i < sizeof not_dates / sizeof not_dates[0]; i++) {
         char source[160];
         char expected[240];
-        snprintf(source, sizeof source, "(time-of \"%s\")", not_dates[i]);
+        snprintf(source, sizeof source, "(dates/time-of \"%s\")", not_dates[i]);
         snprintf(expected, sizeof expected,
                  "(error :invalid-date \"the text is not a date\" (table :text \"%s\"))",
                  not_dates[i]);
@@ -137,7 +140,7 @@ static void test_text(void) {
     for (size_t i = 0; i < sizeof not_existing / sizeof not_existing[0]; i++) {
         char source[160];
         char expected[240];
-        snprintf(source, sizeof source, "(time-of \"%s\")", not_existing[i]);
+        snprintf(source, sizeof source, "(dates/time-of \"%s\")", not_existing[i]);
         snprintf(expected, sizeof expected,
                  "(error :invalid-date \"the date does not exist\" (table :text \"%s\"))",
                  not_existing[i]);
@@ -148,53 +151,53 @@ static void test_text(void) {
 
 static void test_tables(void) {
     istle_context *context = create_context();
-    CHECK(gives(context, "(time-of (table :year 1970 :month 1 :day 1))", "0"));
+    CHECK(gives(context, "(dates/time-of (table :year 1970 :month 1 :day 1))", "0"));
     CHECK(gives(context,
-                "(time-of (table :year 2026 :month 12 :day 16 :hour 9 :minute 7 :second 18 "
+                "(dates/time-of (table :year 2026 :month 12 :day 16 :hour 9 :minute 7 :second 18 "
                 ":millisecond 500 :offset -180 :weekday :sunday))",
                 "1797422838500"));
-    CHECK(gives(context, "(time-of (table :year 2024 :month 2 :day 29))", "1709164800000"));
+    CHECK(gives(context, "(dates/time-of (table :year 2024 :month 2 :day 29))", "1709164800000"));
     istle_context_destroy(context);
 }
 
 /* What the program computed wrong is a fault, which points to the call in the program. */
 static void test_faults(void) {
     istle_context *context = create_context();
-    CHECK(gives(context, "(time-of (table :year 2026 :month 2 :day 29))",
-                "t:1:1: time-of: the day 29 does not "
+    CHECK(gives(context, "(dates/time-of (table :year 2026 :month 2 :day 29))",
+                "t:1:1: dates/time-of: the day 29 does not "
                 "exist in the month 2 of 2026"));
-    CHECK(gives(context, "(time-of (table :year 2026 :month 13 :day 1))",
-                "t:1:1: time-of: the :month must be an "
+    CHECK(gives(context, "(dates/time-of (table :year 2026 :month 13 :day 1))",
+                "t:1:1: dates/time-of: the :month must be an "
                 "integer from 1 to 12, not 13"));
-    CHECK(gives(context, "(time-of (table :month 1 :day 1))",
-                "t:1:1: time-of: the :year must be an "
+    CHECK(gives(context, "(dates/time-of (table :month 1 :day 1))",
+                "t:1:1: dates/time-of: the :year must be an "
                 "integer from 0 to 9999, not nil"));
-    CHECK(gives(context, "(time-of (table :year 2026 :month 1 :day 1 :hour 1.5))",
-                "t:1:1: time-of: the :hour must be an "
+    CHECK(gives(context, "(dates/time-of (table :year 2026 :month 1 :day 1 :hour 1.5))",
+                "t:1:1: dates/time-of: the :hour must be an "
                 "integer from 0 to 23, not 1.5"));
-    CHECK(gives(context, "(time-of (table :year 2026 :month 1 :day 1 :offset 1440))",
-                "t:1:1: time-of: the :offset must be an "
+    CHECK(gives(context, "(dates/time-of (table :year 2026 :month 1 :day 1 :offset 1440))",
+                "t:1:1: dates/time-of: the :offset must be an "
                 "integer from -1439 to 1439, not 1440"));
-    CHECK(gives(context, "(time-of 0)",
-                "t:1:1: time-of: expected a table or a "
+    CHECK(gives(context, "(dates/time-of 0)",
+                "t:1:1: dates/time-of: expected a table or a "
                 "string, not 0"));
-    CHECK(gives(context, "(date-of 0 -1440)",
-                "t:1:1: date-of: the :offset must be an "
+    CHECK(gives(context, "(dates/of 0 -1440)",
+                "t:1:1: dates/of: the :offset must be an "
                 "integer from -1439 to 1439, not -1440"));
-    CHECK(gives(context, "(date-text 0 0 0)",
-                "t:1:1: date-text: expected a time and "
+    CHECK(gives(context, "(dates/text 0 0 0)",
+                "t:1:1: dates/text: expected a time and "
                 "perhaps an offset"));
-    CHECK(gives(context, "(date-of 1.5)",
-                "t:1:1: date-of: expected a time from the "
+    CHECK(gives(context, "(dates/of 1.5)",
+                "t:1:1: dates/of: expected a time from the "
                 "year 0 to 9999, not 1.5"));
-    CHECK(gives(context, "(date-of 9223372036854775807)",
-                "t:1:1: date-of: expected a time from the "
+    CHECK(gives(context, "(dates/of 9223372036854775807)",
+                "t:1:1: dates/of: expected a time from the "
                 "year 0 to 9999, not 9223372036854775807"));
-    CHECK(gives(context, "(date-text -62167219200000 -1)",
-                "t:1:1: date-text: the time "
+    CHECK(gives(context, "(dates/text -62167219200000 -1)",
+                "t:1:1: dates/text: the time "
                 "-62167219200000 at the offset -1 falls outside the years from 0 to 9999"));
-    CHECK(gives(context, "(date-of 253402300800000)",
-                "t:1:1: date-of: the time 253402300800000 "
+    CHECK(gives(context, "(dates/of 253402300800000)",
+                "t:1:1: dates/of: the time 253402300800000 "
                 "at the offset 0 falls outside the years from 0 to 9999"));
     istle_context_destroy(context);
 }

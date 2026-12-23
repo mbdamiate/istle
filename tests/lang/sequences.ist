@@ -1,107 +1,110 @@
+(use sequences)
+(use standard-streams print)
+
 ; Functions on sequences keep the type that they receive.
-(print (sort < [3 1 2]) (sort > (quote (3 1 2))) (sort < []) (sort < ()) (sort < [1]))
-(print (sort < [2 1.5 -1 2.0 0]))
-(print (sort < ["pear" "Zoe" "é" "apple" "" "app"]))
-(print (reverse [1 2 3]) (reverse (quote (1 2 3))) (reverse []) (reverse ()))
-(print (concatenate [1] (quote (2 3)) [] [4]) (concatenate (quote (1)) [2 3]) (concatenate []) (concatenate ()))
-(print (take 2 [1 2 3]) (take 2 (quote (1 2 3))) (take 5 [1]) (take 0 (quote (1))) (take -1 [1]))
-(print (drop 2 [1 2 3]) (drop 2 (quote (1 2 3))) (drop 5 [1]) (drop 0 (quote (1))) (drop -1 [1]))
-(print (range 0 3) (range -2 1) (range 3 3) (range 3 0))
-(print (range 9223372036854775805 9223372036854775807))
+(print (sequences/sort < [3 1 2]) (sequences/sort > (quote (3 1 2))) (sequences/sort < []) (sequences/sort < ()) (sequences/sort < [1]))
+(print (sequences/sort < [2 1.5 -1 2.0 0]))
+(print (sequences/sort < ["pear" "Zoe" "é" "apple" "" "app"]))
+(print (sequences/reverse [1 2 3]) (sequences/reverse (quote (1 2 3))) (sequences/reverse []) (sequences/reverse ()))
+(print (sequences/concatenate [1] (quote (2 3)) [] [4]) (sequences/concatenate (quote (1)) [2 3]) (sequences/concatenate []) (sequences/concatenate ()))
+(print (sequences/take 2 [1 2 3]) (sequences/take 2 (quote (1 2 3))) (sequences/take 5 [1]) (sequences/take 0 (quote (1))) (sequences/take -1 [1]))
+(print (sequences/drop 2 [1 2 3]) (sequences/drop 2 (quote (1 2 3))) (sequences/drop 5 [1]) (sequences/drop 0 (quote (1))) (sequences/drop -1 [1]))
+(print (sequences/range 0 3) (sequences/range -2 1) (sequences/range 3 3) (sequences/range 3 0))
+(print (sequences/range 9223372036854775805 9223372036854775807))
 
 ; Code is data, so what they move is not evaluated.
-(print (reverse (quote ((unquote a) (let (b 1) b)))) (sort (function (a b) (< (length a) (length b))) (quote ((a b) (c)))))
+(print (sequences/reverse (quote ((unquote a) (let (b 1) b)))) (sequences/sort (function (a b) (< (length a) (length b))) (quote ((a b) (c)))))
 
 ; Equal elements keep their order.
 (define by-age (function (a b) (< (get a :age) (get b :age))))
 (define person (function (name age) (table :name name :age age)))
 (print (map (function (one) (get one :name))
-            (sort by-age [(person "Ana" 30) (person "Bia" 20) (person "Cid" 30) (person "Davi" 20)
-                          (person "Eva" 30)])))
+            (sequences/sort by-age [(person "Ana" 30) (person "Bia" 20) (person "Cid" 30) (person "Davi" 20)
+                                    (person "Eva" 30)])))
 
 ; The first error stops the sorting.
 (define compare
   (function (a b) (if (= a 2) (error :two "it is two") (< a b))))
-(print (sort compare [3 2 1]))
-(print (sort compare (quote (3 1))))
+(print (sequences/sort compare [3 2 1]))
+(print (sequences/sort compare (quote (3 1))))
 
 ; Elements can be errors, and are not mistaken for one that the function gives.
 (define failed (error :old "an old error"))
-(print (reverse [1 failed]) (take 1 [failed]) (drop 1 [1 failed]) (concatenate [failed] [1]))
-(print (length (sort (function (a b) false) [failed 1])))
+(print (sequences/reverse [1 failed]) (sequences/take 1 [failed]) (sequences/drop 1 [1 failed]) (sequences/concatenate [failed] [1]))
+(print (length (sequences/sort (function (a b) false) [failed 1])))
 
 ; Long sequences.
-(define many (range 0 20000))
-(print (= many (sort < (reverse many))) (= many (sort < many)))
-(print (length (concatenate many many)) (first (drop 19999 many)) (length (take 15000 many)))
+(define many (sequences/range 0 20000))
+(print (= many (sequences/sort < (sequences/reverse many))) (= many (sequences/sort < many)))
+(print (length (sequences/concatenate many many)) (first (sequences/drop 19999 many)) (length (sequences/take 15000 many)))
 
 ; The function can pause.
 (let (other (start print "other fiber"))
-  (print (sort (function (a b) (pause) (< a b)) [2 1]))
+  (print (sequences/sort (function (a b) (pause) (< a b)) [2 1]))
   (wait other))
 
 ; Totals.
-(print (sum []) (sum [1 2.5]) (sum (list 1 2 3)))
-(print (minimum []) (minimum (list 3 1 2)) (minimum ["b" "a"]))
-(print (maximum ()) (maximum [3 5 1.5]) (maximum (list "a" "c" "b")))
+(print (sequences/sum []) (sequences/sum [1 2.5]) (sequences/sum (list 1 2 3)))
+(print (sequences/minimum []) (sequences/minimum (list 3 1 2)) (sequences/minimum ["b" "a"]))
+(print (sequences/maximum ()) (sequences/maximum [3 5 1.5]) (sequences/maximum (list "a" "c" "b")))
 
 ; Results by key, in the order of the sequence.
 (define parity (function (n) (remainder n 2)))
-(define grouped (group-by parity [5 2 3 4 1]))
+(define grouped (sequences/group-by parity [5 2 3 4 1]))
 (print (length grouped) (get grouped 0) (get grouped 1))
-(print (= grouped (group-by parity (list 5 2 3 4 1))))
-(print (= (count-by parity [5 2 3 4 1]) (table 0 2 1 3)))
-(print (= (reduce-by parity + 10 [5 2 3 4 1]) (table 0 16 1 19)))
-(print (group-by parity []) (count-by parity ()) (reduce-by parity + 0 []))
+(print (= grouped (sequences/group-by parity (list 5 2 3 4 1))))
+(print (= (sequences/count-by parity [5 2 3 4 1]) (table 0 2 1 3)))
+(print (= (sequences/reduce-by parity + 10 [5 2 3 4 1]) (table 0 16 1 19)))
+(print (sequences/group-by parity []) (sequences/count-by parity ()) (sequences/reduce-by parity + 0 []))
 
 ; Keys and results can be nil or false.
-(print (= (count-by first [[nil 1] [false 2] [nil 3]]) (table nil 2 false 1)))
+(print (= (sequences/count-by first [[nil 1] [false 2] [nil 3]]) (table nil 2 false 1)))
 (define next (function (result element) (if (= result nil) false nil)))
-(print (reduce-by parity next nil [1]) (reduce-by parity next nil [1 1])
-       (reduce-by parity next nil [1 1 1]))
+(print (sequences/reduce-by parity next nil [1]) (sequences/reduce-by parity next nil [1 1])
+       (sequences/reduce-by parity next nil [1 1 1]))
 
 ; Batches of any size give what a single one does.
-(define numbers (range 0 50))
+(define numbers (sequences/range 0 50))
 (define in-batches
   (function (action size)
     (loop (left numbers results (table))
       (if (empty? left)
         results
-        (again (drop size left) (action (take size left) results))))))
+        (again (sequences/drop size left) (action (sequences/take size left) results))))))
 (define by-last-digit (function (n) (remainder (* n n) 10)))
 (define check-batches
   (function (action)
     (reduce (function (same size) (and same (= (in-batches action size) (action numbers (table)))))
             true
-            (range 1 52))))
-(print (check-batches (function (batch before) (group-by by-last-digit batch before)))
-       (check-batches (function (batch before) (count-by by-last-digit batch before)))
-       (check-batches (function (batch before) (reduce-by by-last-digit + 0 batch before))))
+            (sequences/range 1 52))))
+(print (check-batches (function (batch before) (sequences/group-by by-last-digit batch before)))
+       (check-batches (function (batch before) (sequences/count-by by-last-digit batch before)))
+       (check-batches (function (batch before) (sequences/reduce-by by-last-digit + 0 batch before))))
 
 ; The results given stay as they were.
-(define counts (count-by parity [1 2 3]))
-(print (= (count-by parity [1] counts) (table 0 1 1 3)) (= counts (table 0 1 1 2)))
+(define counts (sequences/count-by parity [1 2 3]))
+(print (= (sequences/count-by parity [1] counts) (table 0 1 1 3)) (= counts (table 0 1 1 2)))
 
 ; The first error stops everything, whichever function gives it. Elements can be errors.
 (define seen (cell 0))
 (define failing
   (function (n) (do (set-cell seen n) (if (= n 2) (error :two "it is two") n))))
-(print (group-by failing [1 2 3]) (cell-value seen))
-(print (count-by failing [1 2 3]) (cell-value seen))
-(print (reduce-by parity (function (total n) (failing n)) 0 [1 2 3]) (cell-value seen))
-(print (length (get (group-by type-of [failed 1 failed]) :error)))
+(print (sequences/group-by failing [1 2 3]) (cell-value seen))
+(print (sequences/count-by failing [1 2 3]) (cell-value seen))
+(print (sequences/reduce-by parity (function (total n) (failing n)) 0 [1 2 3]) (cell-value seen))
+(print (length (get (sequences/group-by type-of [failed 1 failed]) :error)))
 
 ; The function can pause.
-(print (= (count-by (function (n) (do (pause) (parity n))) [1 2 3]) (table 0 1 1 2)))
+(print (= (sequences/count-by (function (n) (do (pause) (parity n))) [1 2 3]) (table 0 1 1 2)))
 
 ; Sorting by a key keeps the order of equal keys, and the type of the sequence.
 (define people [["Eva" 40] ["Ana" 30] ["Bia" 40] ["Cid" 20]])
 (define age (function ([name age]) age))
-(print (sort-by age < people))
-(print (sort-by age > (list ["Eva" 40] ["Ana" 30])) (sort-by age < []) (sort-by age < ()))
+(print (sequences/sort-by age < people))
+(print (sequences/sort-by age > (list ["Eva" 40] ["Ana" 30])) (sequences/sort-by age < []) (sequences/sort-by age < ()))
 (define calls (cell 0))
 (define counted (function (n) (do (set-cell calls (+ (cell-value calls) 1)) (- 0 n))))
-(print (= (sort-by counted < (range 0 100)) (reverse (range 0 100))) (cell-value calls))
-(print (sort-by type-of (function (a b) false) [failed 1]))
-(print (sort-by failing < [1 2 3]) (cell-value seen))
-(print (sort-by parity (function (a b) failed) [1 2]) (sort-by parity (function (a b) failed) [1]))
+(print (= (sequences/sort-by counted < (sequences/range 0 100)) (sequences/reverse (sequences/range 0 100))) (cell-value calls))
+(print (sequences/sort-by type-of (function (a b) false) [failed 1]))
+(print (sequences/sort-by failing < [1 2 3]) (cell-value seen))
+(print (sequences/sort-by parity (function (a b) failed) [1 2]) (sequences/sort-by parity (function (a b) failed) [1]))

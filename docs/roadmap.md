@@ -79,6 +79,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P66 JSON performance | P62, ADR-070 | **Done (2026-12-22)** |
 | P67 Property tests | P59, ADR-071 | **Done (2026-12-22)** |
 | P68 More networking | P14, P29, ADR-072 | **Done (2026-12-22)** |
+| P70 Names of plugins | P19, ADR-073 | **Done (2026-12-23)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -1505,3 +1506,27 @@ A hundred runs of a property over vectors of integers execute 35 million instruc
 - What the plugin adds to every start is measured by the instructions that it takes.
 
 An empty program executes 47.1 million instructions to start where it executed 46.5, about 1% more, as medians of 100 runs of each on macOS, taken in turns. Twenty thousand writes and reads over TCP take as many as before, 1.20 billion. The names could not wait for their first use (ADR-062), which is only for those written in Istle.
+
+## P70 Names of plugins
+
+**Goal:** names of plugins cannot clash with each other or with those of a program, and each file says which plugins it uses (ADR-073).
+
+**Scope:**
+
+- Names with the prefix of their plugin, such as `text/slice`, and `use` with the name of a plugin, with or without names to bring in.
+- What a program defines under a name of the core or of the prelude is private to it.
+- `print` in the plugin `standard-streams`.
+- ABI 4, with `istle_embedder_load`.
+- `istle check`, `istle lint`, `names-in-source`, the language server and the REPL know plugins and the names that come from them.
+- Every plugin, project, test, benchmark and document written with the new names. The event store has a cell, `disk`, with the functions that change files, since tests can no longer replace them by defining their names again.
+- Left out: *Direct calls to plugins* in *Istle Ideas*.
+
+**Done when:**
+
+- Each rule of ADR-073 has a test, on both evaluators, with the message of its fault.
+- A program that defines `reduce` does not change `sequences/sum`.
+- The examples of the documents run with the new names.
+- `make test`, `make stress`, `make fuzz`, `make tidy` and `make format-check` pass, and `make editors-test` finds nothing new.
+- No program of `make bench` executes over 1% more instructions.
+
+An empty program executes 47.2 million instructions to start where it executed 46.8, 0.9% more, and checking the event store takes 1.8% more. The programs of `make bench` execute the same, within 1%. `make editors-test` still finds only the line of `rename.ist` that P67 describes, now line 55.

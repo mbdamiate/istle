@@ -1,4 +1,7 @@
+(use standard-streams print)
+(use text-patterns)
+
 ; A malformed pattern is a fault, because the program built it.
-(print (get (find-text "a1" :digit) :start))
-(print (find-text "a1" [:one-or-moer :digit]))
+(print (get (text-patterns/find "a1" :digit) :start))
+(print (text-patterns/find "a1" [:one-or-moer :digit]))
 (print "not reached")

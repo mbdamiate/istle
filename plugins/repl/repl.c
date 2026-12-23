@@ -6,9 +6,9 @@
 
 /*
  * The repl plugin: reads expressions, evaluates them and writes the results to the stream
- * standard-output. Faults go to standard-error, and the session goes on. Lines come from the
- * terminal, where they can be edited, or else from the stream standard-input. The streams are
- * global names, which another plugin defines.
+ * standard-streams/output. Faults go to standard-streams/error, and the session goes on. Lines come
+ * from the terminal, where they can be edited, or else from the stream standard-streams/input. The
+ * streams are global names, which another plugin defines.
  *
  * Other fibers run while the REPL waits. Without an event loop, it blocks in a terminal.
  */
@@ -16,9 +16,9 @@
 struct session {
     struct text input;      /* the lines since the last complete input */
     struct text incomplete; /* what the latest of them leaves open */
-    struct text unread;     /* what came from standard-input after the latest line */
+    struct text unread;     /* what came from standard-streams/input after the latest line */
     struct text faults;     /* messages still to write */
-    bool ended;             /* whether standard-input has */
+    bool ended;             /* whether standard-streams/input has */
     char *history;          /* the path of its file, or NULL without one (ADR-051) */
 };
 
@@ -89,7 +89,7 @@ static istle_status report_faults(istle_context *context, struct session *sessio
            istle_type_of(*failure) != ISTLE_ERROR) {
         struct text messages = session->faults;
         session->faults = (struct text){0};
-        status = write_text(context, session, "standard-error", &messages, failure);
+        status = write_text(context, session, "standard-streams/error", &messages, failure);
         istle_free(messages.bytes);
     }
     return status;
@@ -99,7 +99,7 @@ static istle_status report_faults(istle_context *context, struct session *sessio
 
 /* Goes on without the file after a failure, which it reports once. */
 static void leave_history(struct session *session, int error) {
-    static const char start[] = "repl: cannot use the history in ";
+    static const char start[] = "repl/start: cannot use the history in ";
     const char *reason = strerror(error);
     repl_add(&session->faults, start, strlen(start));
     repl_add(&session->faults, session->history, strlen(session->history));
@@ -184,7 +184,7 @@ static istle_status read_line(istle_context *context, struct session *session, s
         char bytes[4096];
         istle_value stream;
         istle_stream_answer answer;
-        if (istle_global_get(context, "standard-input", &stream) != ISTLE_OK ||
+        if (istle_global_get(context, "standard-streams/input", &stream) != ISTLE_OK ||
             istle_stream_read(context, stream, bytes, sizeof bytes, &answer) != ISTLE_OK) {
             return ISTLE_FAULT;
         }
@@ -216,7 +216,8 @@ static istle_status next_line(istle_context *context, struct session *session, s
     }
     if (isatty(STDIN_FILENO)) { /* one too simple for editing */
         struct text text = {.bytes = (char *)prompt, .length = strlen(prompt)};
-        istle_status status = write_text(context, session, "standard-output", &text, failure);
+        istle_status status =
+            write_text(context, session, "standard-streams/output", &text, failure);
         if (status != ISTLE_OK || istle_type_of(*failure) == ISTLE_ERROR) {
             *outcome = LINE_NONE;
             return status;
@@ -265,7 +266,7 @@ static istle_status evaluate(istle_context *context, struct session *session,
     istle_get_string(context, istle_to_text(context, value), &bytes, &length);
     repl_add(&line, bytes, length);
     repl_add(&line, "\n", 1);
-    status = write_text(context, session, "standard-output", &line, failure);
+    status = write_text(context, session, "standard-streams/output", &line, failure);
     istle_free(line.bytes);
     if (status != ISTLE_OK || istle_type_of(*failure) == ISTLE_ERROR) {
         return status;
@@ -297,7 +298,7 @@ static istle_status take_turn(istle_context *context, struct session *session, b
 static istle_status read_options(istle_context *context, istle_value options, char **history,
                                  istle_value *result) {
     if (istle_type_of(options) != ISTLE_TABLE) {
-        return istle_fault(context, "repl: expected the options in a table");
+        return istle_fault(context, "repl/start: expected the options in a table");
     }
     istle_value key;
     istle_value value;
@@ -309,7 +310,7 @@ static istle_status read_options(istle_context *context, istle_value options, ch
         return ISTLE_OK;
     }
     if (istle_type_of(value) != ISTLE_STRING) {
-        return istle_fault(context, "repl: expected the path of :history as a string");
+        return istle_fault(context, "repl/start: expected the path of :history as a string");
     }
     const char *path;
     size_t length;
@@ -332,7 +333,7 @@ static istle_status read_options(istle_context *context, istle_value options, ch
 static istle_status repl(istle_context *context, size_t count, const istle_value *arguments,
                          istle_value *result) {
     if (count > 1) {
-        return istle_fault(context, "repl: expected at most a table of options");
+        return istle_fault(context, "repl/start: expected at most a table of options");
     }
     struct session session = {0};
     istle_status status = ISTLE_OK;
@@ -377,18 +378,20 @@ istle_init istle_repl_init;
 
 istle_status istle_repl_init(istle_context *context) {
     if (istle_plugin_declare(context, "repl", ISTLE_ABI_VERSION) != ISTLE_OK ||
-        istle_function_register(context, "repl", repl) != ISTLE_OK ||
+        istle_function_register(context, "start", repl) != ISTLE_OK ||
         istle_function_register(context, "name-description", name_description) != ISTLE_OK ||
         istle_evaluate(context, NULL, (const char *)source, sizeof source, NULL) != ISTLE_OK ||
-        istle_documentation_set(context, "repl",
-                                "`(repl options)`: reads expressions from `standard-input` and "
-                                "prints their values, until the input ends. The options, a table, "
-                                "are optional: `:history` is the path of a file that keeps the "
-                                "lines typed in a terminal.") != ISTLE_OK) {
+        istle_documentation_set(
+            context, "start",
+            "`(repl/start options)`: reads expressions from `standard-streams/input` and "
+            "prints their values, until the input ends. The options, a table, "
+            "are optional: `:history` is the path of a file that keeps the "
+            "lines typed in a terminal.") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    return istle_documentation_set(context, "name-description",
-                                   "`(name-description symbol documentation)`: how the name is "
-                                   "called and its documentation, or `nil`, as `describe` writes "
-                                   "them.");
+    return istle_documentation_set(
+        context, "name-description",
+        "`(repl/name-description symbol documentation)`: how the name is "
+        "called and its documentation, or `nil`, as `repl/describe` writes "
+        "them.");
 }

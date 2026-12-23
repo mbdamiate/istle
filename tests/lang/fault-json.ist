@@ -1,4 +1,7 @@
+(use json)
+(use standard-streams print)
+
 ; Writing a value that JSON cannot represent is a fault, because the program built it.
-(print (json-of (table :ok 1)))
-(print (json-of (table :handler (function (x) x))))
+(print (json/of (table :ok 1)))
+(print (json/of (table :handler (function (x) x))))
 (print "not reached")

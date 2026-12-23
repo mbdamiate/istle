@@ -1,11 +1,17 @@
-; Redirects that request-http follows.
+; Redirects that http/request follows.
+
+(use files)
+(use http)
+(use networking)
+(use standard-streams print)
+(use text)
 
 (define header (function (request name) (or (get (get request :headers) name) "none")))
 
-(define listener (listen "127.0.0.1" 0 5000))
-(define other (listen "127.0.0.1" 0 5000))
+(define listener (networking/listen "127.0.0.1" 0 5000))
+(define other (networking/listen "127.0.0.1" 0 5000))
 (define base-of
-  (function (listener) (string "http://127.0.0.1:" (text-of (listening-port listener)))))
+  (function (listener) (string "http://127.0.0.1:" (text/of (networking/listening-port listener)))))
 (define base (base-of listener))
 
 (define redirect
@@ -15,9 +21,9 @@
   (function (request)
     (let ((table :path path :query query) request)
       (match path
-        "/to" (let ((table "status" status "location" location) (parse-query query))
+        "/to" (let ((table "status" status "location" location) (http/parse-query query))
                 (if status
-                  (redirect (number status) location)
+                  (redirect (text/number status) location)
                   (table :status 200 :body (string path " " query))))
         "/d/e/f" (redirect 302 query)
         "/loop" (redirect 302 "/loop")
@@ -27,27 +33,27 @@
                                    (string (get request :body)) " " (header request "authorization")
                                    " " (header request "cookie") " " (header request "x-kept") " "
                                    (header request "content-type")))))))
-(define server (start serve-http listener handler))
-(define other-server (start serve-http other handler))
+(define server (start http/serve listener handler))
+(define other-server (start http/serve other handler))
 
 (define show
   (function (response)
     (if (error? response)
       (print (get (error-data response) :kind) (get (error-data response) :message))
       (print (get response :status)
-             (join (split (join (split (get response :url) base) "BASE") (base-of other)) "OTHER")
+             (text/join (text/split (text/join (text/split (get response :url) base) "BASE") (base-of other)) "OTHER")
              (string (get response :body))))))
 
 (define ask
   (function (path options)
-    (show (request-http (reduce (function (request name) (put request name (get options name)))
+    (show (http/request (reduce (function (request name) (put request name (get options name)))
                                 (table :url (string base path) :redirects 3
                                        :headers (table "Authorization" "a" "Cookie" "c" "X-Kept" "k"
                                                        "Content-Type" "t"))
                                 (keys options))))))
 (define to
   (function (status location)
-    (string "/to?" (query-of [["status" (text-of status)] ["location" location]]))))
+    (string "/to?" (http/query-of [["status" (text/of status)] ["location" location]]))))
 
 (print "-- only when the request asks")
 (ask (to 302 "/a") (table :redirects 0))
@@ -65,7 +71,7 @@
 (print "-- where it goes")
 (each (function (location) (ask (to 302 location) (table)))
       [(string base "/x?y=1#part") "/x/./y/../z" "x" "x/../../y" "../../x" "x/." "x/.." "?z" "#part"
-       (string "//127.0.0.1:" (text-of (listening-port listener)) "/two") "/up/..//double"])
+       (string "//127.0.0.1:" (text/of (networking/listening-port listener)) "/two") "/up/..//double"])
 (ask (to 302 (to 302 "/twice")) (table))
 
 (each (function (location) (ask (string "/d/e/f?" location) (table)))
@@ -88,14 +94,14 @@
 (print "-- a stream can be sent only once")
 (define write-file
   (function (path text)
-    (let (file (try (open-file path :write)))
+    (let (file (try (files/open path :write)))
       (try (write-all file (buffer text)))
       (close file))))
 (define file-name "http-redirects.tmp")
 (write-file file-name "from a file")
-(ask (to 307 "/a") (table :method "PUT" :body (open-file file-name :read)))
-(ask (to 303 "/a") (table :method "PUT" :body (open-file file-name :read)))
-(try (delete-file file-name))
+(ask (to 307 "/a") (table :method "PUT" :body (files/open file-name :read)))
+(ask (to 303 "/a") (table :method "PUT" :body (files/open file-name :read)))
+(try (files/delete file-name))
 
 (print "-- options that are not valid")
 (ask "/a" (table :redirects -1))

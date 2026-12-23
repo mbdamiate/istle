@@ -1,4 +1,8 @@
+(use cryptography)
+(use randomness)
+(use standard-streams print)
+
 ; A password is not a key, which is a buffer of 32 bytes.
-(print (length (encrypt (random-buffer 32) "secret")))
-(print (encrypt "correct horse battery staple 1234" "secret"))
+(print (length (cryptography/encrypt (randomness/buffer 32) "secret")))
+(print (cryptography/encrypt "correct horse battery staple 1234" "secret"))
 (print "not reached")

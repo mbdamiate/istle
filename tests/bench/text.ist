@@ -1,6 +1,9 @@
 ; Strings and buffers: joining them, splitting them and reading numbers from them.
 
-(define line (function (i) (string (text-of i) "," (text-of (* i 7)) "\n")))
+(use standard-streams print)
+(use text)
+
+(define line (function (i) (string (text/of i) "," (text/of (* i 7)) "\n")))
 
 (define text
   (loop (i 0 parts (buffer))
@@ -10,6 +13,6 @@
   (reduce (function (total row)
             (if (empty? row)
               total
-              (+ total (length (split row ",")))))
+              (+ total (length (text/split row ",")))))
           0
-          (split text "\n")))
+          (text/split text "\n")))

@@ -1,3 +1,5 @@
+(use standard-streams print)
+
 (define double-all
   (function (items)
     (map (function (x) (* 2 x)) items))) ; a tail call, but still the one at fault

@@ -102,7 +102,7 @@ static istle_status init(istle_context *context) {
 
 static void test_plugin(void) {
     istle_context *context = istle_context_create(NULL);
-    CHECK(istle_plugin_load(context, init) == ISTLE_OK);
+    CHECK(istle_embedder_load(context, init) == ISTLE_OK);
     istle_value result;
     const char *bytes;
     size_t length;
@@ -126,7 +126,7 @@ static void test_plugin(void) {
 
 static void test_nested_evaluation(void) {
     istle_context *context = istle_context_create(NULL);
-    CHECK(istle_plugin_load(context, init) == ISTLE_OK);
+    CHECK(istle_embedder_load(context, init) == ISTLE_OK);
     istle_value result;
     int64_t number = 0;
     CHECK(evaluate(context, "(+ 1 (run \"(+ 1 1)\"))", &result) == ISTLE_OK);
@@ -166,7 +166,7 @@ static istle_status init_bad_name(istle_context *context) {
     if (istle_plugin_declare(context, "bad", ISTLE_ABI_VERSION) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    static const char *const names[] = {"", "two words", "1st", "nil", "a:b", "\xFF", "let"};
+    static const char *const names[] = {"", "two words", "1st", "nil", "a:b", "\xFF", "a/b"};
     for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
         CHECK(istle_function_register(context, names[i], nothing) == ISTLE_FAULT);
     }
@@ -259,7 +259,7 @@ static void test_seeds(void) {
 static void test_rejected_plugins(void) {
     istle_context *context = istle_context_create(NULL);
     CHECK(faulted_with(context, istle_plugin_load(context, init_wrong_abi),
-                       "plugin future was built for ABI 4, but this is ABI 3"));
+                       "plugin future was built for ABI 5, but this is ABI 4"));
     CHECK(faulted_with(context, istle_plugin_load(context, init_undeclared),
                        "plugin did not declare its name and ABI version"));
     CHECK(faulted_with(context, istle_plugin_load(context, init_silent),
@@ -267,7 +267,7 @@ static void test_rejected_plugins(void) {
     CHECK(faulted_with(context, istle_plugin_load(context, init_early_register),
                        "cannot register nothing before istle_plugin_declare"));
     CHECK(faulted_with(context, istle_plugin_load(context, init_bad_name),
-                       "cannot register a function with the name: let"));
+                       "cannot register a function with the name: a/b"));
     istle_context_destroy(context);
 }
 
@@ -349,7 +349,7 @@ static void test_keywords_and_tables(void) {
 
 static void test_errors(void) {
     istle_context *context = istle_context_create(NULL);
-    CHECK(istle_plugin_load(context, init) == ISTLE_OK);
+    CHECK(istle_embedder_load(context, init) == ISTLE_OK);
     istle_value error;
     istle_value data;
     istle_value key;
@@ -402,7 +402,7 @@ static void test_errors(void) {
 
 static void test_incomplete(void) {
     istle_context *context = istle_context_create(NULL);
-    CHECK(istle_plugin_load(context, init) == ISTLE_OK);
+    CHECK(istle_embedder_load(context, init) == ISTLE_OK);
     CHECK(evaluate(context, "(define x 1) (+ x", NULL) == ISTLE_INCOMPLETE);
     CHECK(strcmp(istle_fault_message(context), "t:1:14: list is never closed") == 0);
     CHECK(evaluate(context, "x", NULL) == ISTLE_FAULT); /* nothing was evaluated */
@@ -572,9 +572,9 @@ static void test_frames_without_cycles(void) {
                    "(let (kept box f (function () kept)) (f))"
                    "(loop (i 0 kept box f (function () kept))"
                    "  (if (= i 2) (f) (again (+ i 1) kept (function () kept))))"
-                   "((function (kept) (let (g (function () kept)) (g))) box)"
-                   "(define box nil)",
+                   "((function (kept) (let (g (function () kept)) (g))) box) nil",
                    &result) == ISTLE_OK);
+    CHECK(istle_global_define(context, "box", istle_nil(context)) == ISTLE_OK);
     CHECK(box.released == 1);
     istle_context_destroy(context);
     CHECK(box.released == 1);

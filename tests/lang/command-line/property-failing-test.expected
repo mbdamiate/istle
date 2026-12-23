@@ -1,14 +1,14 @@
 failed: command-line/property-failing-test.ist: only small integers
-  command-line/property-failing-test.ist:5:28: in macro assert: assertion failed: (< number 100): got 100 and 100
-    in function, called at command-line/property-failing-test.ist:5:3
+  command-line/property-failing-test.ist:9:28: in macro assert: assertion failed: (< number 100): got 100 and 100
+    in function, called at command-line/property-failing-test.ist:9:3
   numbers: [100]
   repeat with: --seed 1
 failed: command-line/property-failing-test.ist: in order already
-  command-line/property-failing-test.ist:7:3: in macro assert: assertion failed: (= numbers (sort < numbers)): got [1 0] and [0 1]
+  command-line/property-failing-test.ist:11:3: in macro assert: assertion failed: (= numbers (sequences/sort < numbers)): got [1 0] and [0 1]
   numbers: [1 0]
   repeat with: --seed 1
 failed: command-line/property-failing-test.ist: never repeats
-  command-line/property-failing-test.ist:11:3: in macro assert: assertion failed: (= (length texts) (length (group-by (function (text) text) texts))): got 2 and 1
+  command-line/property-failing-test.ist:15:3: in macro assert: assertion failed: (= (length texts) (length (sequences/group-by (function (text) text) texts))): got 2 and 1
   texts: ["" ""]
   unused-flag: false
   repeat with: --seed 3
@@ -17,68 +17,68 @@ failed: command-line/property-failing-test.ist: gives an error
   value: 11
   repeat with: --seed 3
 failed: command-line/property-failing-test.ist: faults in a fiber
-  command-line/property-failing-test.ist:14:37: in macro assert: assertion failed: (< value 1000): got 1000 and 1000
-    in function, called at command-line/property-failing-test.ist:14:3
+  command-line/property-failing-test.ist:18:43: in macro assert: assertion failed: (< value 1000): got 1000 and 1000
+    in function, called at command-line/property-failing-test.ist:18:3
   value: 1000
   repeat with: --seed 3
 failed: command-line/property-failing-test.ist: small floats
-  command-line/property-failing-test.ist:16:46: in macro assert: assertion failed: (< value 100.5): got 101.0 and 100.5
+  command-line/property-failing-test.ist:20:46: in macro assert: assertion failed: (< value 100.5): got 101.0 and 100.5
   value: 101.0
   repeat with: --seed 3
 failed: command-line/property-failing-test.ist: nested
-  command-line/property-failing-test.ist:18:3: in macro assert: assertion failed: (< (sum (map length rows)) 6): got 6 and 6
+  command-line/property-failing-test.ist:22:3: in macro assert: assertion failed: (< (sequences/sum (map length rows)) 6): got 6 and 6
   rows: [[false false false false] [false false]]
   repeat with: --seed 2
 failed: command-line/property-failing-test.ist: a generator of its own
-  command-line/property-failing-test.ist:21:26: in macro assert: assertion failed: (< (get user :age) 65): got 65 and 65
-    in function, called at command-line/property-failing-test.ist:21:3
+  command-line/property-failing-test.ist:25:26: in macro assert: assertion failed: (< (get user :age) 65): got 65 and 65
+    in function, called at command-line/property-failing-test.ist:25:3
   users: [(table :age 65)]
   repeat with: --seed 1
 failed: command-line/property-failing-test.ist: one input after another
-  command-line/property-failing-test.ist:26:3: in macro assert: assertion failed: (< count 4): got 4 and 4
+  command-line/property-failing-test.ist:30:3: in macro assert: assertion failed: (< count 4): got 4 and 4
   count: 4
   items: [false false false false]
   repeat with: --seed 1
 failed: command-line/property-failing-test.ist: a control character
-  command-line/property-failing-test.ist:27:53: in macro assert: assertion failed: (not (position-of text (string (buffer 0))))
+  command-line/property-failing-test.ist:31:53: in macro assert: assertion failed: (not (text/position-of text (string (buffer 0))))
   text: "\x00"
   repeat with: --seed 7
 failed: command-line/property-failing-test.ist: depends on other runs
-  command-line/property-failing-test.ist:33:3: in macro assert: assertion failed: (< (cell-value runs) 5): got 5 and 5
+  command-line/property-failing-test.ist:37:3: in macro assert: assertion failed: (< (cell-value runs) 5): got 5 and 5
   value: false
   it did not fail again alone: it depends on the runs before it, or on something outside
   repeat with: --seed 1 --runs 5
 failed: command-line/property-failing-test.ist: stops at the limit of time
-  command-line/property-failing-test.ist:37:31: the limit of time was reached
+  command-line/property-failing-test.ist:41:31: the limit of time was reached
   value: 20086
   repeat with: --seed 3
 failed: command-line/property-failing-test.ist: calls a generator in the body
-  command-line/property-failing-test.ist:38:65: any-integer: only what gives the inputs of a property can call a generator
+  command-line/property-failing-test.ist:42:65: any-integer: only what gives the inputs of a property can call a generator
   value: false
   repeat with: --seed 1
 failed: command-line/property-failing-test.ist: forgets to call a generator
-  command-line/property-failing-test.ist:39:1: in macro property: property: what gives value is a function: call it, as in (any-integer)
+  command-line/property-failing-test.ist:43:1: in macro property: property: what gives value is a function: call it, as in (any-integer)
   repeat with: --seed 1
 failed: command-line/property-failing-test.ist: gives an error for an input
-  command-line/property-failing-test.ist:40:1: in macro property: property: what gives value gave (error :broken "it does not work" (table :value 1))
+  command-line/property-failing-test.ist:44:1: in macro property: property: what gives value gave (error :broken "it does not work" (table :value 1))
   repeat with: --seed 1
 failed: command-line/property-failing-test.ist: has limits in the wrong order
-  command-line/property-failing-test.ist:41:51: any-integer: expected an end after the start
+  command-line/property-failing-test.ist:45:51: any-integer: expected an end after the start
   repeat with: --seed 1
 failed: command-line/property-failing-test.ist: has a negative size
-  command-line/property-failing-test.ist:42:41: any-string: a size cannot be negative
+  command-line/property-failing-test.ist:46:41: any-string: a size cannot be negative
   repeat with: --seed 1
 failed: command-line/property-failing-test.ist: has limits that are not integers
-  command-line/property-failing-test.ist:43:54: any-vector: expected no limits, or two integers, the start and the end
+  command-line/property-failing-test.ist:47:54: any-vector: expected no limits, or two integers, the start and the end
   repeat with: --seed 1
 failed: command-line/property-failing-test.ist: has nothing to choose from
-  command-line/property-failing-test.ist:44:48: any-element: expected a list or a vector with something in it
+  command-line/property-failing-test.ist:48:48: any-element: expected a list or a vector with something in it
   repeat with: --seed 1
 failed: command-line/property-failing-test.ist: never ends
-  command-line/property-failing-test.ist:45:32: property: the generators took a million choices without an end
+  command-line/property-failing-test.ist:49:32: property: the generators took a million choices without an end
   repeat with: --seed 1
 failed: command-line/property-failing-test.ist: has a test inside
-  command-line/property-failing-test.ist:46:53: in macro test: test: a test cannot be inside another
+  command-line/property-failing-test.ist:50:53: in macro test: test: a test cannot be inside another
   value: false
   repeat with: --seed 1
 failed: command-line/property-failing-test.ist: fails after the test

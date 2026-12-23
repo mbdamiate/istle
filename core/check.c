@@ -488,8 +488,9 @@ static void record_operands(istle_context *context, const struct node *at, bool 
     if (names_of(context) == NULL) {
         return;
     }
-    struct node *renamed = context->module == NULL ? NULL : core_rename(context, at);
-    const struct node *operands = (renamed == NULL ? at : renamed)->first.as.list->rest;
+    struct node *renamed;
+    core_rename(context, at, &renamed); /* never faults in a check */
+    const struct node *operands = renamed->first.as.list->rest;
     if (skip_path && operands != NULL) {
         operands = operands->rest;
     }
@@ -528,12 +529,13 @@ static struct node *expand(istle_context *context, const struct node *at) {
 }
 
 static void check_form(istle_context *context, const struct node *at, struct references *later) {
-    struct node *renamed = context->module == NULL ? NULL : core_rename(context, at);
+    struct node *renamed;
+    core_rename(context, at, &renamed); /* never faults in a check */
     struct names *names = context->checker->names;
     if (names != NULL) {
-        keep_written_parameters(context, names, (renamed == NULL ? at : renamed)->first);
+        keep_written_parameters(context, names, renamed->first);
     }
-    struct node *expanded = expand(context, renamed == NULL ? at : renamed);
+    struct node *expanded = expand(context, renamed);
     core_release_object(context, renamed);
     if (expanded == NULL) {
         if (names != NULL) {
@@ -640,8 +642,10 @@ void core_check(istle_context *context, struct checker *checker, const char *nam
                 const char *source, size_t length) {
     struct checker *outer_checker = context->checker;
     struct module *outer_module = context->module;
+    struct module program = context->program; /* its uses are not those of the source */
     context->checker = checker;
     context->module = NULL;
+    context->program = (struct module){0};
     const struct symbol *source_name =
         name == NULL ? NULL : core_intern(context, name, strlen(name));
     if (source_name != NULL && exports(context, source_name, source, length)) {
@@ -653,6 +657,8 @@ void core_check(istle_context *context, struct checker *checker, const char *nam
         core_check_source(context, source_name, source, length);
     }
     istle_free(checker->findings);
+    core_module_empty(&context->program);
+    context->program = program;
     context->checker = outer_checker;
     context->module = outer_module;
     core_clear_fault(context);
@@ -796,6 +802,7 @@ static void link_uses(struct names *names) {
     for (size_t i = 0; i < count; i++) {
         const struct name_record *definition = &names->definitions.items[i];
         if (definition->kind == ISTLE_NAME_BUILT_IN) {
+            by_name[named++] = (struct found){.key = definition->symbol, .number = i + 1};
             continue;
         }
         if (definition->kind == ISTLE_NAME_FUNCTION || definition->kind == ISTLE_NAME_MACRO ||
@@ -820,7 +827,10 @@ static void link_uses(struct names *names) {
         if (use.global) {
             struct found name = {.key = follow_aliases(names, use.symbol)};
             const struct found *found = find(by_name, named, name, false);
-            use.definition = found == NULL ? 0 : found->number;
+            /* A built-in is told by its name, unless use gave it another. */
+            bool named_so = found != NULL && name.key == use.symbol &&
+                            names->definitions.items[found->number - 1].kind == ISTLE_NAME_BUILT_IN;
+            use.definition = found == NULL || named_so ? 0 : found->number;
         }
         names->uses.items[kept++] = use;
     }

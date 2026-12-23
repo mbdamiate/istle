@@ -35,7 +35,7 @@ static struct {
 
 /* --- Choices --- */
 
-/* SplitMix64, as the seed of random-generator (ADR-036). */
+/* SplitMix64, as the seed of randomness/generator (ADR-036). */
 static uint64_t next_random(void) {
     uint64_t number = (run.random += 0x9e3779b97f4a7c15u);
     number = (number ^ (number >> 30)) * 0xbf58476d1ce4e5b9u;
@@ -588,6 +588,7 @@ static istle_status start_body(istle_context *context, size_t count, const istle
  * same order, so that none of them stays.
  */
 static const char source[] =
+    "(use text)"
     "(let (register property-code more? any-vector note-input any-table start-body any-of)"
     "  (let (note-all (function (inputs)"
     "                   (loop (left inputs noted [])"
@@ -597,7 +598,7 @@ static const char source[] =
     "                              (append (append noted (first left))"
     "                                      (template"
     "                                        ((unquote note-input)"
-    "                                         (unquote (text-of (first left)))"
+    "                                         (unquote (text/of (first left)))"
     "                                         (unquote (first (rest left)))))))))))"
     "    [(function (name parts)"
     "       (let (inputs (first parts) body (if (empty? parts) parts (rest parts)))"

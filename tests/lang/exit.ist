@@ -1,3 +1,5 @@
+(use standard-streams print)
+
 ; exit ends the program at once with its status.
 (print "before")
 (exit 3)

@@ -1,3 +1,9 @@
+(use files)
+(use sequences)
+(use standard-streams print)
+(use text)
+(use text-patterns)
+
 ; Checks the pages of a site by their HTML alone, without what the generator knows (ADR-069):
 ; istle tests/site-links.ist <directory>. Every href and src leads to a file of the directory or to an
 ; id of a page, no id repeats, and every page is reached from another. tests/projects.sh runs it on
@@ -8,41 +14,41 @@
   (function (name) [" " name "=\"" [:name :value [:zero-or-more [:none-of "\""]]] "\""]))
 (define values-of
   (function (page name)
-    (map (function (found) (get-in found [:parts :value])) (find-all-text page (attribute name)))))
+    (map (function (found) (sequences/get-in found [:parts :value])) (text-patterns/find-all page (attribute name)))))
 
 (define pages
-  (table-from-pairs
+  (sequences/table-from-pairs
     (map (function (name)
-           (let (page (string (try (read-all (try (open-file (string directory "/" name)))))))
+           (let (page (string (try (read-all (try (files/open (string directory "/" name)))))))
              [name (table :ids (values-of page "id")
-                          :links (concatenate (values-of page "href") (values-of page "src")))]))
-         (filter (function (name) (find-text name [".html" :end])) (try (list-directory directory))))))
+                          :links (sequences/concatenate (values-of page "href") (values-of page "src")))]))
+         (filter (function (name) (text-patterns/find name [".html" :end])) (try (files/list-directory directory))))))
 
-(define outside? (function (link) (find-text link [:start [:or "https://" "http://" "mailto:"]])))
+(define outside? (function (link) (text-patterns/find link [:start [:or "https://" "http://" "mailto:"]])))
 
 ; What is wrong with a link of a page, or nil.
 (define problem
   (function (name link)
-    (let ([path fragment] (split link "#")
+    (let ([path fragment] (text/split link "#")
           target (if (= path "") name path))
-      (if (not (file-exists? (string directory "/" target)))
+      (if (not (files/exists? (string directory "/" target)))
         "no such file"
         (if (or (= fragment nil)
-                (has? (count-by (function (id) id) (get-in pages [target :ids])) fragment))
+                (has? (sequences/count-by (function (id) id) (sequences/get-in pages [target :ids])) fragment))
           nil
           "no such id")))))
 
 (define problems
   (reduce
     (function (found [name (table :ids ids :links links)])
-      (concatenate
+      (sequences/concatenate
         found
         (map (function ([id unused-count]) (string name ": repeated id: " id))
-             (filter (function ([unused-id count]) (> count 1)) (pairs (count-by (function (id) id) ids))))
+             (filter (function ([unused-id count]) (> count 1)) (sequences/pairs (sequences/count-by (function (id) id) ids))))
         (map (function (link) (string name ": " (problem name link) ": " link))
              (filter (function (link) (and (not (outside? link)) (problem name link))) links))))
     []
-    (pairs pages)))
+    (sequences/pairs pages)))
 
 (each print problems)
 (print (length pages) "pages checked," (length problems) "problems")

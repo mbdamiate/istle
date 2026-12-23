@@ -1,5 +1,7 @@
 ; A loop with integer and float arithmetic, and no allocation of collections.
 
+(use standard-streams print)
+
 (print
   (loop (i 0 total 0 average 0.0)
     (if (= i 1000000)

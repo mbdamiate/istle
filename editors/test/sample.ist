@@ -1,4 +1,5 @@
 ; Each kind of token, for the colors of the editors: "strings" and 12 in a comment have none.
+(use standard-streams print)
 (use "greetings" greet) ; a comment after code
 (export area sum-to)
 

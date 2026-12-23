@@ -1,5 +1,6 @@
 #include "istle.h"
 #include "test.h"
+#include "use.h"
 
 #include <string.h>
 
@@ -189,21 +190,21 @@ static const char definitions[] =
     "          (again (- left 1) next longer parts)))))))"
     "(define text (grow (buffer \"The quick brown fox. \") 13))"
     "(define squeeze (function (bytes format options)"
-    "  (let (below (memory (buffer)) writer (compressed-writer below format options))"
+    "  (let (below (memory (buffer)) writer (compression/writer below format options))"
     "    (do (write-all writer bytes) (close writer) (memory-bytes below)))))"
     "(define expand-all (function (bytes format)"
-    "  (read-all (compressed-reader (memory bytes) format))))";
+    "  (read-all (compression/reader (memory bytes) format))))";
 
 static istle_context *create_context(bool with_event_loop) {
     istle_context *context = istle_context_create(NULL);
     if (with_event_loop) {
         CHECK(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK);
     }
-    CHECK(istle_plugin_load(context, istle_text_init) == ISTLE_OK);
+    CHECK(load_and_use(context, istle_text_init, "text") == ISTLE_OK);
     CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
-    CHECK(istle_plugin_load(context, istle_sequences_init) == ISTLE_OK);
-    CHECK(istle_plugin_load(context, istle_compression_init) == ISTLE_OK);
-    CHECK(istle_plugin_load(context, memory_init) == ISTLE_OK);
+    CHECK(load_and_use(context, istle_sequences_init, "sequences") == ISTLE_OK);
+    CHECK(load_and_use(context, istle_compression_init, "compression") == ISTLE_OK);
+    CHECK(istle_embedder_load(context, memory_init) == ISTLE_OK);
     CHECK(istle_evaluate(context, "t", definitions, strlen(definitions), NULL) == ISTLE_OK);
     return context;
 }
@@ -212,44 +213,52 @@ static istle_context *create_context(bool with_event_loop) {
 
 static void test_faults(void) {
     static const char *const cases[][2] = {
-        {"(compress (buffer))", "compress: expected a buffer, a format and maybe options"},
-        {"(decompress (buffer) :gzip (table) 1)",
-         "decompress: expected a buffer, a format and maybe options"},
-        {"(compressed-writer 1)",
-         "compressed-writer: expected a stream, a format and maybe options"},
-        {"(compressed-reader)", "compressed-reader: expected a stream, a format and maybe options"},
-        {"(compress \"text\" :gzip)", "compress: expected a buffer, got a string"},
-        {"(compress (buffer) :zip)", "compress: the format is :gzip or :zstd"},
-        {"(compress (buffer) \"gzip\")", "compress: the format is :gzip or :zstd"},
-        {"(compress (buffer) :gzip 6)", "compress: the options are a table"},
-        {"(compress (buffer) :gzip (table :size-limit 1))", "compress: the only option is :level"},
-        {"(compress (buffer) :gzip (table 1 2))", "compress: the only option is :level"},
-        {"(decompress (buffer) :gzip (table :level 1))",
-         "decompress: the only option is :size-limit"},
-        {"(compress (buffer) :gzip (table :level 0))",
-         "compress: the :level of :gzip is an integer from 1 to 9"},
-        {"(compress (buffer) :gzip (table :level 10))",
-         "compress: the :level of :gzip is an integer from 1 to 9"},
-        {"(compress (buffer) :zstd (table :level 20))",
-         "compress: the :level of :zstd is an integer from 1 to 19"},
-        {"(compress (buffer) :zstd (table :level 4294967299))",
-         "compress: the :level of :zstd is an integer from 1 to 19"},
-        {"(compress (buffer) :zstd (table :level 1.5))",
-         "compress: the :level of :zstd is an integer from 1 to 19"},
-        {"(decompress (buffer) :gzip (table :size-limit -1))",
-         "decompress: the :size-limit is an integer of bytes, from zero on"},
-        {"(compressed-reader (memory (buffer)) :gzip (table :size-limit nil))",
-         "compressed-reader: the :size-limit is an integer of bytes, from zero on"},
-        {"(compressed-writer 1 :gzip)", "compressed-writer: expected a stream, got an integer"},
-        {"(compressed-reader (buffer) :zstd)",
-         "compressed-reader: expected a stream, got a buffer"},
-        {"(let (m (memory (buffer))) (do (close m) (compressed-writer m :gzip)))",
-         "compressed-writer: cannot write to a closed stream"},
-        {"(let (m (memory (buffer))) (do (close m) (compressed-reader m :gzip)))",
-         "compressed-reader: cannot read from a closed stream"},
-        {"(compressed-writer (compressed-reader (memory (buffer)) :gzip) :gzip)",
-         "compressed-writer: cannot write to the stream compressed-reader"},
-        {"(read (compressed-writer (memory (buffer)) :gzip))",
+        {"(compression/compress (buffer))",
+         "compression/compress: expected a buffer, a format and maybe options"},
+        {"(compression/decompress (buffer) :gzip (table) 1)",
+         "compression/decompress: expected a buffer, a format and maybe options"},
+        {"(compression/writer 1)",
+         "compression/writer: expected a stream, a format and maybe options"},
+        {"(compression/reader)",
+         "compression/reader: expected a stream, a format and maybe options"},
+        {"(compression/compress \"text\" :gzip)",
+         "compression/compress: expected a buffer, got a string"},
+        {"(compression/compress (buffer) :zip)",
+         "compression/compress: the format is :gzip or :zstd"},
+        {"(compression/compress (buffer) \"gzip\")",
+         "compression/compress: the format is :gzip or :zstd"},
+        {"(compression/compress (buffer) :gzip 6)",
+         "compression/compress: the options are a table"},
+        {"(compression/compress (buffer) :gzip (table :size-limit 1))",
+         "compression/compress: the only option is :level"},
+        {"(compression/compress (buffer) :gzip (table 1 2))",
+         "compression/compress: the only option is :level"},
+        {"(compression/decompress (buffer) :gzip (table :level 1))",
+         "compression/decompress: the only option is :size-limit"},
+        {"(compression/compress (buffer) :gzip (table :level 0))",
+         "compression/compress: the :level of :gzip is an integer from 1 to 9"},
+        {"(compression/compress (buffer) :gzip (table :level 10))",
+         "compression/compress: the :level of :gzip is an integer from 1 to 9"},
+        {"(compression/compress (buffer) :zstd (table :level 20))",
+         "compression/compress: the :level of :zstd is an integer from 1 to 19"},
+        {"(compression/compress (buffer) :zstd (table :level 4294967299))",
+         "compression/compress: the :level of :zstd is an integer from 1 to 19"},
+        {"(compression/compress (buffer) :zstd (table :level 1.5))",
+         "compression/compress: the :level of :zstd is an integer from 1 to 19"},
+        {"(compression/decompress (buffer) :gzip (table :size-limit -1))",
+         "compression/decompress: the :size-limit is an integer of bytes, from zero on"},
+        {"(compression/reader (memory (buffer)) :gzip (table :size-limit nil))",
+         "compression/reader: the :size-limit is an integer of bytes, from zero on"},
+        {"(compression/writer 1 :gzip)", "compression/writer: expected a stream, got an integer"},
+        {"(compression/reader (buffer) :zstd)",
+         "compression/reader: expected a stream, got a buffer"},
+        {"(let (m (memory (buffer))) (do (close m) (compression/writer m :gzip)))",
+         "compression/writer: cannot write to a closed stream"},
+        {"(let (m (memory (buffer))) (do (close m) (compression/reader m :gzip)))",
+         "compression/reader: cannot read from a closed stream"},
+        {"(compression/writer (compression/reader (memory (buffer)) :gzip) :gzip)",
+         "compression/writer: cannot write to the stream compressed-reader"},
+        {"(read (compression/writer (memory (buffer)) :gzip))",
          "t:1:1: cannot read from the stream compressed-writer"},
     };
     istle_context *context = create_context(false);
@@ -274,27 +283,31 @@ static void test_round_trips(bool with_event_loop) {
                 "(define samples [(buffer) (buffer 0) (buffer \"short\") text (noise 3000)"
                 "  (grow (noise 3000) 6) (buffer text (noise 1000) text)])"
                 "(define right? (function (bytes format options) (let ("
-                "    whole (compress bytes format options) piece (squeeze bytes format options))"
-                "  (and (= (decompress whole format) bytes) (= (decompress piece format) bytes)"
+                "    whole (compression/compress bytes format options) piece (squeeze bytes format "
+                "options))"
+                "  (and (= (compression/decompress whole format) bytes) (= (compression/decompress "
+                "piece format) bytes)"
                 "    (= (expand-all whole format) bytes) (= (expand-all piece format) bytes)))))"
                 "(both-formats (function (format)"
                 "  (map (function (bytes) (right? bytes format (table))) samples)))",
                 "[[true true true true true true true] [true true true true true true true]]"));
-    CHECK(gives(context,
-                "(map (function (level) (right? text :gzip (table :level level))) (range 1 10))",
-                "[true true true true true true true true true]"));
+    CHECK(gives(
+        context,
+        "(map (function (level) (right? text :gzip (table :level level))) (sequences/range 1 10))",
+        "[true true true true true true true true true]"));
     CHECK(gives(context,
                 "(map (function (level) (right? text :zstd (table :level level))) [1 2 9 15 19])",
                 "[true true true true true]"));
-    CHECK(gives(context,
-                "(both-formats (function (format) (let (size (function (level)"
-                "    (length (compress (grow (noise 3000) 3) format (table :level level)))))"
-                "  (and (> (size 1) 1000) (<= (size 9) (size 1)) "
-                "    (= (compress text format) (compress text format (table :level "
-                "      (if (= format :gzip) 6 3))))))))",
-                "[true true]"));
+    CHECK(gives(
+        context,
+        "(both-formats (function (format) (let (size (function (level)"
+        "    (length (compression/compress (grow (noise 3000) 3) format (table :level level)))))"
+        "  (and (> (size 1) 1000) (<= (size 9) (size 1)) "
+        "    (= (compression/compress text format) (compression/compress text format (table :level "
+        "      (if (= format :gzip) 6 3))))))))",
+        "[true true]"));
     /* No time, no name and always the same system, so the same bytes give the same result. */
-    CHECK(gives(context, "(slice (compress (buffer \"a\") :gzip) 0 10)",
+    CHECK(gives(context, "(text/slice (compression/compress (buffer \"a\") :gzip) 0 10)",
                 "(buffer 31 139 8 0 0 0 0 0 0 3)"));
     istle_context_destroy(context);
 }
@@ -306,38 +319,45 @@ static void test_without_event_loop(void) { test_round_trips(false); }
 /* Data cut short anywhere is an error, and a changed byte gives an error or the same data. */
 static void test_damaged(void) {
     istle_context *context = create_context(false);
-    CHECK(gives(context,
-                "(define original (buffer \"some text, some more text\"))"
-                "(both-formats (function (format) (let (bytes (compress original format))"
-                "  (= (length bytes) (length (filter (function (count)"
-                "      (let (part (slice bytes 0 count) message (string \"cannot decompress \""
-                "          (if (= format :gzip) \"gzip\" \"zstd\") \": it ends too early\"))"
-                "        (and (= (message-of (decompress part format)) message)"
-                "          (= (message-of (expand-all part format)) message))))"
-                "    (range 0 (length bytes))))))))",
-                "[true true]"));
-    CHECK(gives(context,
-                "(both-formats (function (format) (let (bytes (compress original format))"
-                "  (filter (function (place) (let (result (decompress (buffer (slice bytes 0 place)"
-                "        (remainder (+ (get bytes place) 1) 256) (slice bytes (+ place 1))) "
-                "format))"
-                "      (not (or (= (kind-of result) :invalid-compressed-data)"
-                "        (= result original)))))"
-                "    (range 0 (length bytes))))))",
-                "[[] []]"));
-    CHECK(gives(context, "(decompress (buffer) :gzip)",
+    CHECK(
+        gives(context,
+              "(define original (buffer \"some text, some more text\"))"
+              "(both-formats (function (format) (let (bytes (compression/compress original format))"
+              "  (= (length bytes) (length (filter (function (count)"
+              "      (let (part (text/slice bytes 0 count) message (string \"cannot decompress \""
+              "          (if (= format :gzip) \"gzip\" \"zstd\") \": it ends too early\"))"
+              "        (and (= (message-of (compression/decompress part format)) message)"
+              "          (= (message-of (expand-all part format)) message))))"
+              "    (sequences/range 0 (length bytes))))))))",
+              "[true true]"));
+    CHECK(
+        gives(context,
+              "(both-formats (function (format) (let (bytes (compression/compress original format))"
+              "  (filter (function (place) (let (result (compression/decompress (buffer "
+              "(text/slice bytes 0 place)"
+              "        (remainder (+ (get bytes place) 1) 256) (text/slice bytes (+ place 1))) "
+              "format))"
+              "      (not (or (= (kind-of result) :invalid-compressed-data)"
+              "        (= result original)))))"
+              "    (sequences/range 0 (length bytes))))))",
+              "[[] []]"));
+    CHECK(gives(context, "(compression/decompress (buffer) :gzip)",
                 "(error :invalid-compressed-data \"cannot decompress gzip: it ends too early\" "
                 "(table :format :gzip))"));
-    CHECK(gives(context, "(decompress (compress original :zstd) :gzip)",
+    CHECK(gives(context, "(compression/decompress (compression/compress original :zstd) :gzip)",
                 "(error :invalid-compressed-data \"cannot decompress gzip: incorrect header "
                 "check\" (table :format :gzip))"));
-    CHECK(gives(context, "(kind-of (decompress (compress original :gzip) :zstd))",
+    CHECK(gives(context,
+                "(kind-of (compression/decompress (compression/compress original :gzip) :zstd))",
                 ":invalid-compressed-data"));
     /* A format older than the first stable one, and data that needs 256 MiB. */
-    CHECK(gives(context, "(message-of (decompress (buffer 39 181 47 253 0 0 0 0 0) :zstd))",
+    CHECK(gives(context,
+                "(message-of (compression/decompress (buffer 39 181 47 253 0 0 0 0 0) :zstd))",
                 "\"cannot decompress zstd: Unknown frame descriptor\""));
-    CHECK(gives(context, "(kind-of (decompress (buffer 40 181 47 253 0 144 1 0 0 0 0 0 0) :zstd))",
-                ":invalid-compressed-data"));
+    CHECK(
+        gives(context,
+              "(kind-of (compression/decompress (buffer 40 181 47 253 0 144 1 0 0 0 0 0 0) :zstd))",
+              ":invalid-compressed-data"));
     istle_context_destroy(context);
 }
 
@@ -346,9 +366,9 @@ static void test_damaged_stream(void) {
     istle_context *context = create_context(false);
     CHECK(gives(context,
                 "(both-formats (function (format) (let ("
-                "    bytes (compress (grow (noise 3000) 6) format)"
-                "    reader (compressed-reader"
-                "      (memory (slice bytes 0 (- (length bytes) 1))) format)"
+                "    bytes (compression/compress (grow (noise 3000) 6) format)"
+                "    reader (compression/reader"
+                "      (memory (text/slice bytes 0 (- (length bytes) 1))) format)"
                 "    first-part (read reader)"
                 "    last-part (loop (part first-part) (if (= (type-of part) :buffer)"
                 "      (again (read reader)) part)))"
@@ -361,26 +381,30 @@ static void test_damaged_stream(void) {
 
 static void test_members(void) {
     istle_context *context = create_context(false);
-    CHECK(gives(context,
-                "(both-formats (function (format) (let ("
-                "    a (compress (buffer \"a\") format) none (compress (buffer) format)"
-                "    b (compress (buffer \"b\") format) all (buffer none a none b none)"
-                "    junk (buffer all \"junk\") zeros (buffer all 0 0 0 0))"
-                "  [(string (decompress all format)) (string (expand-all all format))"
-                "    (kind-of (decompress junk format)) (kind-of (expand-all junk format))"
-                "    (kind-of (decompress zeros format)) (kind-of (decompress (buffer all a "
-                "      (slice b 0 9)) format))])))",
-                "[[\"ab\" \"ab\" :invalid-compressed-data :invalid-compressed-data "
-                ":invalid-compressed-data :invalid-compressed-data] "
-                "[\"ab\" \"ab\" :invalid-compressed-data :invalid-compressed-data "
-                ":invalid-compressed-data :invalid-compressed-data]]"));
+    CHECK(gives(
+        context,
+        "(both-formats (function (format) (let ("
+        "    a (compression/compress (buffer \"a\") format) none (compression/compress (buffer) "
+        "format)"
+        "    b (compression/compress (buffer \"b\") format) all (buffer none a none b none)"
+        "    junk (buffer all \"junk\") zeros (buffer all 0 0 0 0))"
+        "  [(string (compression/decompress all format)) (string (expand-all all format))"
+        "    (kind-of (compression/decompress junk format)) (kind-of (expand-all junk format))"
+        "    (kind-of (compression/decompress zeros format)) (kind-of (compression/decompress "
+        "(buffer all a "
+        "      (text/slice b 0 9)) format))])))",
+        "[[\"ab\" \"ab\" :invalid-compressed-data :invalid-compressed-data "
+        ":invalid-compressed-data :invalid-compressed-data] "
+        "[\"ab\" \"ab\" :invalid-compressed-data :invalid-compressed-data "
+        ":invalid-compressed-data :invalid-compressed-data]]"));
     /* Frames of zstd that hold something else, which are left out. */
-    CHECK(gives(context,
-                "(define skip (buffer 80 42 77 24 3 0 0 0 1 2 3))"
-                "(define a (compress (buffer \"a\") :zstd))"
-                "[(decompress (buffer skip a skip) :zstd) (expand-all (buffer skip a) :zstd)"
-                "  (decompress skip :zstd)]",
-                "[(buffer \"a\") (buffer \"a\") (buffer)]"));
+    CHECK(gives(
+        context,
+        "(define skip (buffer 80 42 77 24 3 0 0 0 1 2 3))"
+        "(define a (compression/compress (buffer \"a\") :zstd))"
+        "[(compression/decompress (buffer skip a skip) :zstd) (expand-all (buffer skip a) :zstd)"
+        "  (compression/decompress skip :zstd)]",
+        "[(buffer \"a\") (buffer \"a\") (buffer)]"));
     istle_context_destroy(context);
 }
 
@@ -388,31 +412,36 @@ static void test_size_limit(void) {
     istle_context *context = create_context(false);
     CHECK(gives(context,
                 "(define size (length text))"
-                "(both-formats (function (format) (let (bytes (compress text format)"
+                "(both-formats (function (format) (let (bytes (compression/compress text format)"
                 "    limited (function (limit) (let (options (table :size-limit limit))"
-                "      [(kind-of (decompress bytes format options))"
+                "      [(kind-of (compression/decompress bytes format options))"
                 "        (kind-of (read-all"
-                "          (compressed-reader (memory bytes) format options)))])))"
+                "          (compression/reader (memory bytes) format options)))])))"
                 "  [(= (limited size) [text text]) (limited (- size 1)) (limited 0)"
-                "    (decompress (compress (buffer) format) format (table :size-limit 0))])))",
+                "    (compression/decompress (compression/compress (buffer) format) format (table "
+                ":size-limit 0))])))",
                 "[[true [:decompressed-too-large :decompressed-too-large] "
                 "[:decompressed-too-large :decompressed-too-large] (buffer)] "
                 "[true [:decompressed-too-large :decompressed-too-large] "
                 "[:decompressed-too-large :decompressed-too-large] (buffer)]]"));
-    CHECK(gives(context, "(decompress (compress text :gzip) :gzip (table :size-limit 5))",
-                "(error :decompressed-too-large \"the decompressed data has more than 5 bytes\" "
-                "(table :size-limit 5))"));
+    CHECK(gives(
+        context,
+        "(compression/decompress (compression/compress text :gzip) :gzip (table :size-limit 5))",
+        "(error :decompressed-too-large \"the decompressed data has more than 5 bytes\" "
+        "(table :size-limit 5))"));
     /* Without an option: 64 MiB for a buffer, and as many as there are for a stream. */
-    CHECK(gives(context,
-                "(define zeros (grow (buffer 0 0 0 0 0 0 0 0) 20))"
-                "(both-formats (function (format) (let (part (compress zeros format)"
-                "    most (grow part 3) more (buffer most (compress (buffer 0) format)))"
-                "  [(length (decompress most format)) (kind-of (decompress more format))"
-                "    (let (reader (compressed-reader (memory more) format))"
-                "      (loop (count 0) (let (bytes (read reader))"
-                "        (if (= bytes nil) count (again (+ count (length bytes)))))))])))",
-                "[[67108864 :decompressed-too-large 67108865] "
-                "[67108864 :decompressed-too-large 67108865]]"));
+    CHECK(
+        gives(context,
+              "(define zeros (grow (buffer 0 0 0 0 0 0 0 0) 20))"
+              "(both-formats (function (format) (let (part (compression/compress zeros format)"
+              "    most (grow part 3) more (buffer most (compression/compress (buffer 0) format)))"
+              "  [(length (compression/decompress most format)) (kind-of (compression/decompress "
+              "more format))"
+              "    (let (reader (compression/reader (memory more) format))"
+              "      (loop (count 0) (let (bytes (read reader))"
+              "        (if (= bytes nil) count (again (+ count (length bytes)))))))])))",
+              "[[67108864 :decompressed-too-large 67108865] "
+              "[67108864 :decompressed-too-large 67108865]]"));
     istle_context_destroy(context);
 }
 
@@ -420,23 +449,24 @@ static void test_closing(void) {
     istle_context *context = create_context(false);
     CHECK(gives(context,
                 "(both-formats (function (format) (let (below (memory (buffer))"
-                "    writer (compressed-writer below format))"
+                "    writer (compression/writer below format))"
                 "  [(close writer) (close writer) (memory-closings below)"
-                "    (decompress (memory-bytes below) format)])))",
+                "    (compression/decompress (memory-bytes below) format)])))",
                 "[[nil nil 1 (buffer)] [nil nil 1 (buffer)]]"));
     /* Without closing, the data is cut short. */
     CHECK(gives(context,
                 "(both-formats (function (format) (let (below (memory (buffer))"
-                "    written (write-all (compressed-writer below format) text))"
+                "    written (write-all (compression/writer below format) text))"
                 "  [written (memory-closings below)"
-                "    (kind-of (decompress (memory-bytes below) format))])))",
+                "    (kind-of (compression/decompress (memory-bytes below) format))])))",
                 "[[nil 0 :invalid-compressed-data] [nil 0 :invalid-compressed-data]]"));
-    CHECK(gives(context,
-                "(both-formats (function (format) (let (below (memory (compress text format))"
-                "    reader (compressed-reader below format))"
-                "  [(type-of (read reader)) (close reader) (close reader)"
-                "    (memory-closings below)])))",
-                "[[:buffer nil nil 1] [:buffer nil nil 1]]"));
+    CHECK(gives(
+        context,
+        "(both-formats (function (format) (let (below (memory (compression/compress text format))"
+        "    reader (compression/reader below format))"
+        "  [(type-of (read reader)) (close reader) (close reader)"
+        "    (memory-closings below)])))",
+        "[[:buffer nil nil 1] [:buffer nil nil 1]]"));
     istle_context_destroy(context);
 }
 
@@ -445,49 +475,50 @@ static void test_failures_below(void) {
     istle_context *context = create_context(false);
     CHECK(gives(context,
                 "(both-formats (function (format) (let (below (memory (buffer) 0)"
-                "    writer (compressed-writer below format)"
+                "    writer (compression/writer below format)"
                 "    written (write-all writer (buffer \"a\")))"
                 "  [written (kind-of (close writer)) (close writer) (memory-closings below)])))",
                 "[[nil :memory-failed nil 1] [nil :memory-failed nil 1]]"));
     CHECK(gives(context,
                 "(both-formats (function (format) (let (below (memory (buffer) 1000)"
-                "    writer (compressed-writer below format))"
+                "    writer (compression/writer below format))"
                 "  [(kind-of (write-all writer (noise 200000)))"
                 "    (kind-of (write writer (buffer \"a\"))) (kind-of (close writer))"
                 "    (memory-closings below)])))",
                 "[[:memory-failed :memory-failed :memory-failed 1] "
                 "[:memory-failed :memory-failed :memory-failed 1]]"));
-    CHECK(gives(context,
-                "(both-formats (function (format) (let (below (memory (compress text format) 9)"
-                "    reader (compressed-reader below format))"
-                "  [(kind-of (read-all reader)) (close reader) (memory-closings below)])))",
-                "[[:memory-failed nil 1] [:memory-failed nil 1]]"));
+    CHECK(gives(
+        context,
+        "(both-formats (function (format) (let (below (memory (compression/compress text format) 9)"
+        "    reader (compression/reader below format))"
+        "  [(kind-of (read-all reader)) (close reader) (memory-closings below)])))",
+        "[[:memory-failed nil 1] [:memory-failed nil 1]]"));
     istle_context_destroy(context);
 }
 
 /* A large buffer, and an input of members that hold nothing, let the other fibers run. */
 static void test_turns(void) {
     istle_context *context = create_context(true);
-    CHECK(
-        gives(context,
-              "(define large (grow text 4))"
-              "(define turns-during (function (action) (let (turns (cell 0)"
-              "    other (start (function () (loop () (do"
-              "      (set-cell turns (+ (cell-value turns) 1)) (pause) (again)))))"
-              "    result (action))"
-              "  (do (cancel other) (when (error? result) (fault \"it failed\"))"
-              "    (cell-value turns)))))"
-              "(both-formats (function (format) (let (packed (compress large format)"
-              "    nothing (grow (compress (buffer) format) 15))"
-              "  (map (function (action) (> (turns-during action) 3))"
-              "    [(function () (compress large format)) (function () (decompress packed format))"
-              "      (function () (decompress nothing format))"
-              "      (function () (read-all (compressed-reader (memory nothing) format)))]))))",
-              "[[true true true true] [true true true true]]"));
+    CHECK(gives(context,
+                "(define large (grow text 4))"
+                "(define turns-during (function (action) (let (turns (cell 0)"
+                "    other (start (function () (loop () (do"
+                "      (set-cell turns (+ (cell-value turns) 1)) (pause) (again)))))"
+                "    result (action))"
+                "  (do (cancel other) (when (error? result) (fault \"it failed\"))"
+                "    (cell-value turns)))))"
+                "(both-formats (function (format) (let (packed (compression/compress large format)"
+                "    nothing (grow (compression/compress (buffer) format) 15))"
+                "  (map (function (action) (> (turns-during action) 3))"
+                "    [(function () (compression/compress large format)) (function () "
+                "(compression/decompress packed format))"
+                "      (function () (compression/decompress nothing format))"
+                "      (function () (read-all (compression/reader (memory nothing) format)))]))))",
+                "[[true true true true] [true true true true]]"));
     /* A fiber that is cancelled in the middle leaves nothing behind. */
     CHECK(gives(context,
                 "(both-formats (function (format) (let ("
-                "    fiber (start (function () (compress large format))) turn (pause))"
+                "    fiber (start (function () (compression/compress large format))) turn (pause))"
                 "  (do (cancel fiber) (error? (wait fiber))))))",
                 "[true true]"));
     istle_context_destroy(context);
@@ -498,14 +529,17 @@ static bool reaches(istle_limit limit, int64_t value, const char *source) {
     istle_value result;
     istle_limit reached;
     static const char setup[] = "(define packed (both-formats (function (format)"
-                                "  (compress (grow text 3) format))))";
+                                "  (compression/compress (grow text 3) format))))";
     CHECK(istle_evaluate(context, "t", setup, sizeof setup - 1, NULL) == ISTLE_OK);
     CHECK(istle_limit_set(context, limit, value) == ISTLE_OK);
     bool faults = istle_evaluate(context, "t", source, strlen(source), &result) == ISTLE_FAULT &&
                   istle_limit_reached(context, &reached) && reached == limit;
     /* The context goes on once it has no limit. */
     CHECK(istle_limit_set(context, limit, 0) == ISTLE_OK);
-    CHECK(gives(context, "(string (decompress (compress (buffer \"a\") :zstd) :zstd))", "\"a\""));
+    CHECK(
+        gives(context,
+              "(string (compression/decompress (compression/compress (buffer \"a\") :zstd) :zstd))",
+              "\"a\""));
     istle_context_destroy(context);
     return faults;
 }
@@ -513,33 +547,35 @@ static bool reaches(istle_limit limit, int64_t value, const char *source) {
 static void test_limits(void) {
     enum { MEGABYTE = 1 << 20 };
     static const char *const long_ones[] = {
-        "(compress text :gzip)",
-        "(compress text :zstd)",
-        "(decompress (get packed 0) :gzip)",
-        "(decompress (get packed 1) :zstd)",
+        "(compression/compress text :gzip)",
+        "(compression/compress text :zstd)",
+        "(compression/decompress (get packed 0) :gzip)",
+        "(compression/decompress (get packed 1) :zstd)",
         "(squeeze text :gzip (table))",
-        "(read-all (compressed-reader (memory (get packed 1)) :zstd))",
+        "(read-all (compression/reader (memory (get packed 1)) :zstd))",
     };
     for (size_t i = 0; i < sizeof long_ones / sizeof long_ones[0]; i++) {
         CHECK(reaches(ISTLE_LIMIT_STEPS, 2000, long_ones[i]));
     }
     CHECK(reaches(ISTLE_LIMIT_MEMORY, 2 * MEGABYTE,
-                  "(compress (buffer) :zstd (table :level 19)) "
-                  "(compress text :zstd (table :level 19))"));
+                  "(compression/compress (buffer) :zstd (table :level 19)) "
+                  "(compression/compress text :zstd (table :level 19))"));
     CHECK(reaches(ISTLE_LIMIT_MEMORY, 8 * MEGABYTE,
-                  "(compressed-writer (memory (buffer)) :gzip)"
-                  "(write (compressed-writer (memory (buffer)) :zstd (table :level 19)) text)"));
-    CHECK(reaches(ISTLE_LIMIT_MEMORY, 2 * MEGABYTE, "(decompress (get packed 0) :gzip)"));
+                  "(compression/writer (memory (buffer)) :gzip)"
+                  "(write (compression/writer (memory (buffer)) :zstd (table :level 19)) text)"));
+    CHECK(
+        reaches(ISTLE_LIMIT_MEMORY, 2 * MEGABYTE, "(compression/decompress (get packed 0) :gzip)"));
     /* A frame that says it needs 128 MiB, the most that is accepted. */
     CHECK(reaches(ISTLE_LIMIT_MEMORY, 8 * MEGABYTE,
-                  "(decompress (buffer 40 181 47 253 0 136 1 0 0 0 0 0 0) :zstd)"));
+                  "(compression/decompress (buffer 40 181 47 253 0 136 1 0 0 0 0 0 0) :zstd)"));
 }
 
 /* Whichever allocation goes beyond the limit, the fault is that of memory and nothing is lost. */
 static void test_every_allocation(void) {
-    static const char source[] = "[(compress (buffer \"a\") :gzip) (compress (buffer \"a\") :zstd)"
-                                 "  (string (decompress packed :gzip))]";
-    static const char setup[] = "(define packed (compress (buffer \"a\") :gzip))";
+    static const char source[] =
+        "[(compression/compress (buffer \"a\") :gzip) (compression/compress (buffer \"a\") :zstd)"
+        "  (string (compression/decompress packed :gzip))]";
+    static const char setup[] = "(define packed (compression/compress (buffer \"a\") :gzip))";
     istle_context *context = create_context(false);
     istle_limit limit;
     int refused = 0;
@@ -553,7 +589,7 @@ static void test_every_allocation(void) {
         }
     }
     CHECK(refused > 10);
-    CHECK(gives(context, "(string (decompress packed :gzip))", "\"a\""));
+    CHECK(gives(context, "(string (compression/decompress packed :gzip))", "\"a\""));
     istle_context_destroy(context);
 }
 

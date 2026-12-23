@@ -1,5 +1,6 @@
 #include "istle.h"
 #include "test.h"
+#include "use.h"
 
 #include <string.h>
 
@@ -64,7 +65,7 @@ static void test_left_out(void) {
 static void test_assert(void) {
     istle_context *context = istle_context_create(NULL);
     CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
-    CHECK(istle_plugin_load(context, istle_text_init) == ISTLE_OK);
+    CHECK(load_and_use(context, istle_text_init, "text") == ISTLE_OK);
     CHECK(gives(context, "t", "[(assert true) (assert 0) (assert (= 1 1) (first 1))]",
                 "[nil nil nil]"));
     CHECK(gives(context, "t", "(assert (= 1\n 2))",

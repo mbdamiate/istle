@@ -1,2 +1,2 @@
-command-line/passing-test.ist:8:2: undefined name: test
+command-line/passing-test.ist:10:2: undefined name: test
 exit status 1

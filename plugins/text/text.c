@@ -170,7 +170,7 @@ static istle_status invalid_number(istle_context *context, istle_value text, con
 static istle_status number(istle_context *context, size_t count, const istle_value *arguments,
                            istle_value *result) {
     if (count != 1 || istle_type_of(arguments[0]) != ISTLE_STRING) {
-        return fault(context, "number", "expected a string");
+        return fault(context, "text/number", "expected a string");
     }
     const char *bytes;
     size_t length;
@@ -202,21 +202,21 @@ static istle_status number(istle_context *context, size_t count, const istle_val
 static istle_status slice(istle_context *context, size_t count, const istle_value *arguments,
                           istle_value *result) {
     if (count != 2 && count != 3) {
-        return fault(context, "slice", "expected a text, a start and perhaps an end");
+        return fault(context, "text/slice", "expected a text, a start and perhaps an end");
     }
     struct text text = {0};
     size_t start = 0;
     size_t end = 0;
-    if (get_text(context, "slice", arguments[0], ISTLE_NIL, &text) != ISTLE_OK ||
-        get_position(context, "slice", arguments[1], &text, &start) != ISTLE_OK) {
+    if (get_text(context, "text/slice", arguments[0], ISTLE_NIL, &text) != ISTLE_OK ||
+        get_position(context, "text/slice", arguments[1], &text, &start) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     end = text.length;
-    if (count == 3 && get_position(context, "slice", arguments[2], &text, &end) != ISTLE_OK) {
+    if (count == 3 && get_position(context, "text/slice", arguments[2], &text, &end) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     if (end < start) {
-        return fault(context, "slice", "expected an end at or after the start");
+        return fault(context, "text/slice", "expected an end at or after the start");
     }
     return make_text(context, text.type, text.bytes + start, end - start, result);
 }
@@ -246,15 +246,15 @@ static bool find(const struct text *text, size_t start, const struct text *piece
 static istle_status position_of(istle_context *context, size_t count, const istle_value *arguments,
                                 istle_value *result) {
     if (count != 2 && count != 3) {
-        return fault(context, "position-of", "expected a text, a piece and perhaps a start");
+        return fault(context, "text/position-of", "expected a text, a piece and perhaps a start");
     }
     struct text text;
     struct text piece;
     size_t start = 0;
-    if (get_text(context, "position-of", arguments[0], ISTLE_NIL, &text) != ISTLE_OK ||
-        get_text(context, "position-of", arguments[1], text.type, &piece) != ISTLE_OK ||
+    if (get_text(context, "text/position-of", arguments[0], ISTLE_NIL, &text) != ISTLE_OK ||
+        get_text(context, "text/position-of", arguments[1], text.type, &piece) != ISTLE_OK ||
         (count == 3 &&
-         get_position(context, "position-of", arguments[2], &text, &start) != ISTLE_OK)) {
+         get_position(context, "text/position-of", arguments[2], &text, &start) != ISTLE_OK)) {
         return ISTLE_FAULT;
     }
     size_t found;
@@ -267,16 +267,16 @@ static istle_status position_of(istle_context *context, size_t count, const istl
 static istle_status split(istle_context *context, size_t count, const istle_value *arguments,
                           istle_value *result) {
     if (count != 2) {
-        return fault(context, "split", "expected a text and a separator");
+        return fault(context, "text/split", "expected a text and a separator");
     }
     struct text text;
     struct text separator;
-    if (get_text(context, "split", arguments[0], ISTLE_NIL, &text) != ISTLE_OK ||
-        get_text(context, "split", arguments[1], text.type, &separator) != ISTLE_OK) {
+    if (get_text(context, "text/split", arguments[0], ISTLE_NIL, &text) != ISTLE_OK ||
+        get_text(context, "text/split", arguments[1], text.type, &separator) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     if (separator.length == 0) {
-        return fault(context, "split", "expected a separator that is not empty");
+        return fault(context, "text/split", "expected a separator that is not empty");
     }
     size_t capacity = 8;
     size_t parts = 0;
@@ -312,14 +312,14 @@ static istle_status split(istle_context *context, size_t count, const istle_valu
 static istle_status join(istle_context *context, size_t count, const istle_value *arguments,
                          istle_value *result) {
     if (count != 2) {
-        return fault(context, "join", "expected a list or a vector of pieces and a separator");
+        return fault(context, "text/join", "expected a list or a vector of pieces and a separator");
     }
     istle_type type = istle_type_of(arguments[0]);
     if (type != ISTLE_LIST && type != ISTLE_VECTOR) {
-        return fault(context, "join", "expected a list or a vector of pieces");
+        return fault(context, "text/join", "expected a list or a vector of pieces");
     }
     struct text separator;
-    if (get_text(context, "join", arguments[1], ISTLE_NIL, &separator) != ISTLE_OK) {
+    if (get_text(context, "text/join", arguments[1], ISTLE_NIL, &separator) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     size_t piece_count;
@@ -335,9 +335,9 @@ static istle_status join(istle_context *context, size_t count, const istle_value
     istle_status status = ISTLE_OK;
     for (size_t i = 0; i < piece_count && status == ISTLE_OK; i++) {
         if (istle_type_of(pieces[i]) != separator.type) {
-            status = fault(context, "join", problem);
+            status = fault(context, "text/join", problem);
         } else {
-            status = get_text(context, "join", pieces[i], separator.type, &texts[i]);
+            status = get_text(context, "text/join", pieces[i], separator.type, &texts[i]);
             length += texts[i].length + (i > 0 ? separator.length : 0);
         }
     }
@@ -388,12 +388,12 @@ static istle_status change_case(istle_context *context, const char *name, size_t
 
 static istle_status upper_case(istle_context *context, size_t count, const istle_value *arguments,
                                istle_value *result) {
-    return change_case(context, "upper-case", count, arguments, 'a', 'z', 'A' - 'a', result);
+    return change_case(context, "text/upper-case", count, arguments, 'a', 'z', 'A' - 'a', result);
 }
 
 static istle_status lower_case(istle_context *context, size_t count, const istle_value *arguments,
                                istle_value *result) {
-    return change_case(context, "lower-case", count, arguments, 'A', 'Z', 'a' - 'A', result);
+    return change_case(context, "text/lower-case", count, arguments, 'A', 'Z', 'a' - 'A', result);
 }
 
 static bool is_white_space(char byte) {
@@ -404,10 +404,10 @@ static bool is_white_space(char byte) {
 static istle_status trim(istle_context *context, size_t count, const istle_value *arguments,
                          istle_value *result) {
     if (count != 1) {
-        return fault(context, "trim", "expected a string or a buffer");
+        return fault(context, "text/trim", "expected a string or a buffer");
     }
     struct text text = {0};
-    if (get_text(context, "trim", arguments[0], ISTLE_NIL, &text) != ISTLE_OK) {
+    if (get_text(context, "text/trim", arguments[0], ISTLE_NIL, &text) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     size_t start = 0;
@@ -428,18 +428,18 @@ static istle_status trim(istle_context *context, size_t count, const istle_value
 static istle_status replace(istle_context *context, size_t count, const istle_value *arguments,
                             istle_value *result) {
     if (count != 3) {
-        return fault(context, "replace", "expected a text, a piece and a replacement");
+        return fault(context, "text/replace", "expected a text, a piece and a replacement");
     }
     struct text text = {0};
     struct text piece = {0};
     struct text replacement = {0};
-    if (get_text(context, "replace", arguments[0], ISTLE_NIL, &text) != ISTLE_OK ||
-        get_text(context, "replace", arguments[1], text.type, &piece) != ISTLE_OK ||
-        get_text(context, "replace", arguments[2], text.type, &replacement) != ISTLE_OK) {
+    if (get_text(context, "text/replace", arguments[0], ISTLE_NIL, &text) != ISTLE_OK ||
+        get_text(context, "text/replace", arguments[1], text.type, &piece) != ISTLE_OK ||
+        get_text(context, "text/replace", arguments[2], text.type, &replacement) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     if (piece.length == 0) {
-        return fault(context, "replace", "expected a piece that is not empty");
+        return fault(context, "text/replace", "expected a piece that is not empty");
     }
     size_t capacity = text.length + 1; /* never of size zero */
     size_t length = 0;
@@ -476,12 +476,12 @@ static istle_status replace(istle_context *context, size_t count, const istle_va
     return status;
 }
 
-/* --- text-of --- */
+/* --- text/of --- */
 
 static istle_status text_of(istle_context *context, size_t count, const istle_value *arguments,
                             istle_value *result) {
     if (count != 1) {
-        return fault(context, "text-of", "expected one value");
+        return fault(context, "text/of", "expected one value");
     }
     *result = istle_type_of(arguments[0]) == ISTLE_STRING ? arguments[0]
                                                           : istle_to_text(context, arguments[0]);
@@ -497,30 +497,35 @@ istle_status istle_text_init(istle_context *context) {
         const char *documentation;
     } functions[] = {
         {"number", number,
-         "`(number text)`: the integer or the float that a string writes, or an error."},
+         "`(text/number text)`: the integer or the float that a string writes, or an error."},
         {"slice", slice,
-         "`(slice text start end)`: the part of a string or a buffer from the start up to the end, "
+         "`(text/slice text start end)`: the part of a string or a buffer from the start up to the "
+         "end, "
          "without the end. The end is optional."},
         {"position-of", position_of,
-         "`(position-of text piece start)`: the position in bytes of the first piece, from the "
+         "`(text/position-of text piece start)`: the position in bytes of the first piece, from "
+         "the "
          "start on, or `nil` if there is none. The start is optional."},
         {"split", split,
-         "`(split text separator)`: a vector with the parts of a string or a buffer between the "
+         "`(text/split text separator)`: a vector with the parts of a string or a buffer between "
+         "the "
          "separators."},
         {"join", join,
-         "`(join pieces separator)`: the strings or the buffers of a sequence, one after the "
+         "`(text/join pieces separator)`: the strings or the buffers of a sequence, one after the "
          "other, with the separator between them."},
-        {"text-of", text_of,
-         "`(text-of value)`: a string with the value written as `print` writes it."},
+        {"of", text_of,
+         "`(text/of value)`: a string with the value written as `print-to` writes it."},
         {"upper-case", upper_case,
-         "`(upper-case text)`: a string or a buffer with its ASCII letters in upper case."},
+         "`(text/upper-case text)`: a string or a buffer with its ASCII letters in upper case."},
         {"lower-case", lower_case,
-         "`(lower-case text)`: a string or a buffer with its ASCII letters in lower case."},
+         "`(text/lower-case text)`: a string or a buffer with its ASCII letters in lower case."},
         {"trim", trim,
-         "`(trim text)`: a string or a buffer without the ASCII white space at its start and at "
+         "`(text/trim text)`: a string or a buffer without the ASCII white space at its start and "
+         "at "
          "its end."},
         {"replace", replace,
-         "`(replace text piece replacement)`: a string or a buffer with every piece replaced."},
+         "`(text/replace text piece replacement)`: a string or a buffer with every piece "
+         "replaced."},
     };
     if (istle_plugin_declare(context, "text", ISTLE_ABI_VERSION) != ISTLE_OK) {
         return ISTLE_FAULT;

@@ -1,10 +1,13 @@
 ; Colors for code in Istle, as editors/ gives them, in HTML (ADR-069).
 (export color-istle)
+(use sequences)
+(use text)
+(use text-patterns)
 (use "markdown" escape-html)
 
 ; The special forms, then the macros of the prelude. tests/editors_test.c checks these names.
 (define special
-  (table-from-pairs
+  (sequences/table-from-pairs
     (map (function (name) [name true])
          ["define" "function" "let" "loop" "match" "again" "if" "do" "quote" "try" "macro" "template"
           "unquote" "unquote-splicing" "use" "export" "documentation"
@@ -32,7 +35,7 @@
   (function (word)
     (if (has? constants word)
       (colored "constant" word)
-      (if (match-text word number-pattern) (colored "number" word) (escape-html word)))))
+      (if (text-patterns/match word number-pattern) (colored "number" word) (escape-html word)))))
 
 (define color-piece
   (function ((table :parts parts))
@@ -53,9 +56,9 @@
   (function (text)
     (let ([written end]
           (reduce (function ([written end] found)
-                    [(append (append written (escape-html (slice text end (get found :start))))
+                    [(append (append written (escape-html (text/slice text end (get found :start))))
                              (color-piece found))
                      (get found :end)])
                   [[] 0]
-                  (find-all-text text piece)))
-      (join (append written (escape-html (slice text end))) ""))))
+                  (text-patterns/find-all text piece)))
+      (text/join (append written (escape-html (text/slice text end))) ""))))

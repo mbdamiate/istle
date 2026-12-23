@@ -169,7 +169,7 @@ istle_context *cli_create_context(istle_init *last_plugin, istle_status *status)
         *status = istle_plugin_load(context, plugins[i]);
     }
     if (*status == ISTLE_OK) {
-        *status = istle_plugin_load(context, last_plugin);
+        *status = istle_embedder_load(context, last_plugin);
     }
     return context;
 }
@@ -253,8 +253,16 @@ static char *history_path(void) {
     return path;
 }
 
-/* Starts the REPL, whose code has the path of the history as a string of the language. */
+/*
+ * Starts the REPL, whose code has the path of the history as a string of the language. What is
+ * typed belongs to the same program, so it can write print and describe without a prefix.
+ */
 static istle_status start_repl(istle_context *context) {
+    static const char uses[] = "(use standard-streams print)\n(use repl describe)";
+    static const char start[] = "(repl/start)";
+    if (istle_evaluate(context, "istle", uses, sizeof uses - 1, NULL) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
     char *path = history_path();
     istle_value value = NULL;
     if (path != NULL && istle_string(context, path, strlen(path), &value) != ISTLE_OK) {
@@ -263,16 +271,16 @@ static istle_status start_repl(istle_context *context) {
     }
     istle_free(path);
     if (value == NULL) {
-        return istle_evaluate(context, "istle", "(repl)", strlen("(repl)"), NULL);
+        return istle_evaluate(context, "istle", start, sizeof start - 1, NULL);
     }
     const char *text;
     size_t length;
     if (istle_get_string(context, istle_to_text(context, value), &text, &length) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    size_t size = length + sizeof "(repl (table :history ))";
+    size_t size = length + sizeof "(repl/start (table :history ))";
     char *source = istle_allocate(size);
-    snprintf(source, size, "(repl (table :history %s))", text);
+    snprintf(source, size, "(repl/start (table :history %s))", text);
     istle_status status = istle_evaluate(context, "istle", source, size - 1, NULL);
     istle_free(source);
     return status;

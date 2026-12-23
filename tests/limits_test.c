@@ -1,5 +1,6 @@
 #include "istle.h"
 #include "test.h"
+#include "use.h"
 
 #include <string.h>
 
@@ -32,6 +33,9 @@ static istle_init *const pure[] = {istle_text_init, istle_prelude_init, istle_se
                                    istle_json_init, istle_binary_init,  istle_text_patterns_init,
                                    istle_dates_init};
 
+static const char uses[] = "(use text) (use sequences) (use json) (use binary) "
+                           "(use text-patterns) (use dates)";
+
 enum { PURE = sizeof pure / sizeof pure[0], MEGABYTE = 1 << 20 };
 
 static istle_context *create(void) {
@@ -39,6 +43,7 @@ static istle_context *create(void) {
     for (size_t i = 0; i < PURE; i++) {
         CHECK(istle_plugin_load(context, pure[i]) == ISTLE_OK);
     }
+    CHECK(istle_evaluate(context, "use", uses, sizeof uses - 1, NULL) == ISTLE_OK);
     return context;
 }
 
@@ -140,13 +145,13 @@ static void test_memory(void) {
     static const char *const growing[] = {
         "(loop (all []) (again (append all 1)))",
         "(loop (all (list)) (again (prepend 1 all)))",
-        "(loop (all [] i 0) (again (append all (table i (text-of [i]))) (+ i 1)))",
+        "(loop (all [] i 0) (again (append all (table i (text/of [i]))) (+ i 1)))",
         "(loop (all (table) i 0) (again (put all i i) (+ i 1)))",
         "(loop (all (buffer 1)) (again (buffer all all)))",
         "(loop (all \"a\") (again (string all all)))",
-        "(loop (all \"a\") (again (join [all all all all] all)))",
-        "(loop (all \"aa\") (again (replace all \"a\" \"aaaa\")))",
-        "(loop (all [1]) (again [all (text-of all)]))",
+        "(loop (all \"a\") (again (text/join [all all all all] all)))",
+        "(loop (all \"aa\") (again (text/replace all \"a\" \"aaaa\")))",
+        "(loop (all [1]) (again [all (text/of all)]))",
         "(define deep (function (n) (+ 1 (deep n)))) (deep 1)",
         "(define all (cell [])) (loop () (do (set-cell all (append (cell-value all) 1)) (again)))",
         "(define many (channel 1000000000)) (loop () (do (send many 1) (again)))",
@@ -189,11 +194,11 @@ static void test_large_requests(void) {
     source[sizeof source - 3] = ']';
     source[sizeof source - 2] = ' ';
     istle_context *context = create();
-    CHECK(istle_plugin_load(context, istle_randomness_init) == ISTLE_OK);
+    CHECK(load_and_use(context, istle_randomness_init, "randomness") == ISTLE_OK);
     CHECK(istle_limit_set(context, ISTLE_LIMIT_MEMORY, 2 * MEGABYTE) == ISTLE_OK);
     CHECK(stops(context, source, ISTLE_LIMIT_MEMORY));
-    CHECK(stops(context, "(random-buffer 9000000000000000000)", ISTLE_LIMIT_MEMORY));
-    CHECK(works(context, "(random-buffer 1000)"));
+    CHECK(stops(context, "(randomness/buffer 9000000000000000000)", ISTLE_LIMIT_MEMORY));
+    CHECK(works(context, "(randomness/buffer 1000)"));
     istle_context_destroy(context);
 }
 
@@ -204,21 +209,21 @@ static void test_large_requests(void) {
 
 static void test_shared_values(void) {
     static const char *const walks[] = {
-        "(text-of shared)",
-        "(json-of shared)",
-        "(print shared)",
-        "(string \"\" (text-of shared))",
+        "(text/of shared)",
+        "(json/of shared)",
+        "(show shared)",
+        "(string \"\" (text/of shared))",
         "(= shared other)",
         "(put (table) shared 1)",
         "(get (table 1 2) shared)",
-        "(error :kind (text-of shared))",
+        "(error :kind (text/of shared))",
         "(define expanded (macro () shared-list)) (expanded)",
         "shared-error",
     };
     for (size_t i = 0; i < sizeof walks / sizeof walks[0]; i++) {
         for (int by_memory = 0; by_memory < 2; by_memory++) {
             istle_context *context = create();
-            CHECK(works(context, "(define print (function (x) (do (text-of x) nil)))"
+            CHECK(works(context, "(define show (function (x) (do (text/of x) nil)))"
                                  "(define shared " SHARED ") (define other " SHARED ")"
                                  "(define shared-list (loop (value (quote (+ 1 1)) i 0)"
                                  "  (if (= i 100) value"
@@ -260,9 +265,10 @@ static void test_text_for_the_embedder(void) {
 /* --- Time --- */
 
 static int64_t now(istle_context *context) {
+    static const char source[] = "(use clock) (clock/running-time)";
     istle_value value;
     int64_t time = -1;
-    CHECK(istle_evaluate(context, "t", "(running-time)", 14, &value) == ISTLE_OK &&
+    CHECK(istle_evaluate(context, "t", source, sizeof source - 1, &value) == ISTLE_OK &&
           istle_get_integer(context, value, &time) == ISTLE_OK);
     return time;
 }
@@ -270,11 +276,11 @@ static int64_t now(istle_context *context) {
 static void test_time(void) {
     static const char *const waits[] = {
         "(loop () (again))",
-        "(sleep 60000)",
-        "(wait (start (function () (sleep 60000))))",
+        "(clock/sleep 60000)",
+        "(wait (start (function () (clock/sleep 60000))))",
         "(receive (channel) 60000)",
-        "(start (function () (loop () (do (sleep 1) (again))))) (sleep 60000)",
-        "(start (function () (sleep 60000))) (loop () (do (pause) (again)))",
+        "(start (function () (loop () (do (clock/sleep 1) (again))))) (clock/sleep 60000)",
+        "(start (function () (clock/sleep 60000))) (loop () (do (pause) (again)))",
     };
     istle_context *context = create();
     istle_limit limit;
@@ -286,7 +292,7 @@ static void test_time(void) {
     for (size_t i = 0; i < sizeof waits / sizeof waits[0]; i++) {
         context = create();
         CHECK(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK);
-        CHECK(istle_plugin_load(context, istle_clock_init) == ISTLE_OK);
+        CHECK(load_and_use(context, istle_clock_init, "clock") == ISTLE_OK);
         int64_t start = now(context);
         CHECK(istle_limit_set(context, ISTLE_LIMIT_TIME, 30) == ISTLE_OK);
         CHECK(stops(context, waits[i], ISTLE_LIMIT_TIME));
@@ -296,7 +302,7 @@ static void test_time(void) {
         int64_t passed = now(context) - start;
         CHECK(passed >= 30 && passed < 30000); /* not before, and long before the end */
         CHECK(istle_limit_set(context, ISTLE_LIMIT_TIME, INT64_MAX) == ISTLE_OK);
-        CHECK(works(context, "(sleep 1)"));
+        CHECK(works(context, "(clock/sleep 1)"));
         istle_context_destroy(context);
     }
 }
@@ -306,8 +312,8 @@ static void test_time_of_run(void) {
     istle_context *context = create();
     istle_limit limit = ISTLE_LIMIT_MEMORY;
     CHECK(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK);
-    CHECK(istle_plugin_load(context, istle_clock_init) == ISTLE_OK);
-    CHECK(works(context, "(start (function () (sleep 60000)))"));
+    CHECK(load_and_use(context, istle_clock_init, "clock") == ISTLE_OK);
+    CHECK(works(context, "(start (function () (clock/sleep 60000)))"));
     CHECK(istle_limit_set(context, ISTLE_LIMIT_TIME, 10) == ISTLE_OK);
     CHECK(istle_run(context) == ISTLE_FAULT);
     CHECK(istle_limit_reached(context, &limit) && limit == ISTLE_LIMIT_TIME);
@@ -354,7 +360,7 @@ static istle_status spend_init(istle_context *context) {
 
 static void test_plugins(void) {
     istle_context *context = create();
-    CHECK(istle_plugin_load(context, spend_init) == ISTLE_OK);
+    CHECK(istle_embedder_load(context, spend_init) == ISTLE_OK);
     CHECK(works(context, "(spend 9000000000000000000 9000000000000000000)"));
     CHECK(istle_limit_set(context, ISTLE_LIMIT_MEMORY, MEGABYTE) == ISTLE_OK);
     CHECK(istle_limit_set(context, ISTLE_LIMIT_STEPS, 1000) == ISTLE_OK);
@@ -418,11 +424,16 @@ static void test_sandbox(void) {
         istle_networking_init,       istle_system_init,       istle_randomness_init,
         istle_standard_streams_init, istle_cryptography_init, istle_sqlite_init};
     static const char *const missing[] = {
-        "(read-file \"/etc/hosts\")", "(connect \"localhost\" 80)",
-        "(run-process [\"ls\"])",     "(current-time)",
-        "(random-buffer 8)",          "(environment-variable \"HOME\")",
-        "(print standard-output)",    "(sleep 1)",
-        "(hash-password \"x\")",      "(open-database :memory)",
+        "(read-file \"/etc/hosts\")",
+        "(networking/connect \"localhost\" 80)",
+        "(run-process [\"ls\"])",
+        "(clock/current-time)",
+        "(randomness/buffer 8)",
+        "(system/environment-variable \"HOME\")",
+        "(standard-streams/print 1)",
+        "(clock/sleep 1)",
+        "(cryptography/hash-password \"x\")",
+        "(sqlite/open-database :memory)",
     };
     istle_context *sandbox = create();
     struct names inside = {NULL, 0};
@@ -446,9 +457,11 @@ static void test_sandbox(void) {
     for (size_t i = 0; i < sizeof missing / sizeof missing[0]; i++) {
         CHECK(evaluate(sandbox, missing[i]) == ISTLE_FAULT);
     }
+    CHECK(evaluate(sandbox, "(use files)") == ISTLE_FAULT);
+    CHECK(strstr(istle_fault_message(sandbox), "there is no plugin files") != NULL);
     CHECK(evaluate(sandbox, "(use \"module\" name)") == ISTLE_FAULT);
     CHECK(strstr(istle_fault_message(sandbox), "no module reader") != NULL);
-    CHECK(works(sandbox, "(json-of (map (function (x) (* x x)) [1 2 3]))"));
+    CHECK(works(sandbox, "(json/of (map (function (x) (* x x)) [1 2 3]))"));
     istle_context_destroy(sandbox);
 }
 

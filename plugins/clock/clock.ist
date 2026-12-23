@@ -5,13 +5,13 @@
 ; at least a millisecond, so other fibers always run in between, and the times that pass while the
 ; action runs are skipped.
 
-(let (check-arguments every)
+(let (check-arguments clock/every)
   (function (milliseconds action)
     (do
       (check-arguments milliseconds action)
-      (let (start (running-time))
+      (let (start (clock/running-time))
         (loop (left milliseconds)
           (do
-            (sleep left)
+            (clock/sleep left)
             (try (action))
-            (again (- milliseconds (remainder (- (running-time) start) milliseconds)))))))))
+            (again (- milliseconds (remainder (- (clock/running-time) start) milliseconds)))))))))

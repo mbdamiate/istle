@@ -1,3 +1,5 @@
+(use standard-streams print)
+
 ; A function reports an error by returning it.
 (define divide-exactly
   (function (a b quotient)

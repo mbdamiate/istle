@@ -74,9 +74,9 @@ P41 added functions that give a result for each key, written in Istle. On Decemb
 | Part | 200,000 elements | 2,000,000 elements | Per element |
 | --- | --- | --- | --- |
 | `reduce` alone, without keys | 33 ms | 340 ms | 0.17 µs |
-| `reduce-by` | 83 ms | 833 ms | 0.42 µs |
-| `group-by` | 105 ms | 1,251 ms | 0.5 to 0.6 µs |
-| Adding up each group of `group-by` | 52 ms | 553 ms | 0.3 µs |
+| `sequences/reduce-by` | 83 ms | 833 ms | 0.42 µs |
+| `sequences/group-by` | 105 ms | 1,251 ms | 0.5 to 0.6 µs |
+| Adding up each group of `sequences/group-by` | 52 ms | 553 ms | 0.3 µs |
 
 Reading an event from an event store takes 5 to 6 µs, more than ten times as long as adding it to a total. Writing these functions in C would need a way for plugins to call functions of Istle, which the API does not have (ADR-010).
 
@@ -91,7 +91,7 @@ P58 made the plugins written in Istle wait until a program uses them (ADR-062). 
 | One that uses the prelude and `sequences` | 74.2 million | 51.2 million |
 | One that uses `dates` | 74.4 million | 52.6 million |
 | One that uses `http` | 74.0 million | 60.2 million |
-| 200 calls of `evaluate-isolated` with `(+ 1 2)` | 1,854 million | 150 million |
+| 200 calls of `isolation/evaluate` with `(+ 1 2)` | 1,854 million | 150 million |
 | `istle test` with 200 tests of one `assert` | 10,059 million | 5,005 million |
 
 - `hello.ist` takes 5.3 ms of processor instead of 8.2 ms, the median of 200 runs that alternated the versions, and 1.3 MB of memory instead of 3.2 MB. Isolated code takes 0.07 ms for each call instead of 1 ms, and each test 2.6 ms instead of 5.7 ms, start included.

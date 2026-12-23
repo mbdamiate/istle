@@ -76,6 +76,7 @@ A line that goes on in a list or in a quote needs the indentation of the item, o
 | `escape-html` | `(escape-html text)`: the text as HTML shows it, in an attribute too |
 
 ```lisp
+(use standard-streams print)
 (use "static-site-generator/markdown" read-markdown html-of change-inlines)
 
 (define document (read-markdown "# Fibers\n\nThey *take turns*, see `pause` & <others>."))
@@ -123,14 +124,16 @@ Inlines are a vector of strings, which are plain text, and of `[:strong inlines]
 `static-site-generator.ist` exports `generate-site`, which the program calls. Its `:layout` is a function that gives the HTML of a whole page:
 
 ```lisp
+(use files)
+(use standard-streams print)
 (use "static-site-generator/static-site-generator" generate-site)
 (use "static-site-generator/markdown" escape-html)
 
 (define write-text
   (function (path text)
-    (write-all (try (open-file path :write)) (buffer text))))
+    (write-all (try (files/open path :write)) (buffer text))))
 
-(try (create-directory "documents"))
+(try (files/create-directory "documents"))
 (try (write-text "documents/start.md" "# Start\n\nSee [the end](end.md)."))
 
 (define layout
@@ -141,7 +144,7 @@ Inlines are a vector of strings, which are plain text, and of `[:strong inlines]
 
 (print (get result :written))
 (print (map (function (link) (get link :address)) (get result :broken)))
-(print (string (try (read-all (try (open-file "site/start.html"))))))
+(print (string (try (read-all (try (files/open "site/start.html"))))))
 ```
 
 ```output

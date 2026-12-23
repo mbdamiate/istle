@@ -261,18 +261,18 @@ static istle_status open_file(istle_context *context, size_t count, const istle_
     const char *path;
     const char *mode = "read";
     if (count < 1 || count > 2) {
-        return istle_fault(context, "open-file: expected a path and, optionally, a mode");
+        return istle_fault(context, "files/open: expected a path and, optionally, a mode");
     }
-    if (get_path(context, "open-file", arguments[0], &path) != ISTLE_OK) {
+    if (get_path(context, "files/open", arguments[0], &path) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     if (count == 2 && istle_get_keyword(context, arguments[1], &mode) != ISTLE_OK) {
-        return fault_in(context, "open-file");
+        return fault_in(context, "files/open");
     }
     int flags = mode_flags(mode);
     if (flags < 0) {
         return istle_fault(
-            context, "open-file: expected the mode :read, :write, :append, :create or :update");
+            context, "files/open: expected the mode :read, :write, :append, :create or :update");
     }
     if (path == NULL) {
         return invalid_path(context, arguments[0], result);
@@ -359,11 +359,12 @@ static istle_status read_at(istle_context *context, size_t count, const istle_va
     int64_t position = 0;
     int64_t wanted = 0;
     if (count != 3) {
-        return istle_fault(context, "read-at: expected a file, a position and a count of bytes");
+        return istle_fault(context,
+                           "files/read-at: expected a file, a position and a count of bytes");
     }
-    if (get_open_file(context, "read-at", arguments[0], TO_READ, &file) != ISTLE_OK ||
-        get_natural(context, "read-at", "position", arguments[1], &position) != ISTLE_OK ||
-        get_natural(context, "read-at", "count", arguments[2], &wanted) != ISTLE_OK) {
+    if (get_open_file(context, "files/read-at", arguments[0], TO_READ, &file) != ISTLE_OK ||
+        get_natural(context, "files/read-at", "position", arguments[1], &position) != ISTLE_OK ||
+        get_natural(context, "files/read-at", "count", arguments[2], &wanted) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     size_t capacity = wanted < FIRST_CAPACITY ? (size_t)wanted : FIRST_CAPACITY;
@@ -409,17 +410,18 @@ static istle_status write_at(istle_context *context, size_t count, const istle_v
     const char *bytes = NULL;
     size_t length = 0;
     if (count != 3) {
-        return istle_fault(context, "write-at: expected a file, a position and a buffer");
+        return istle_fault(context, "files/write-at: expected a file, a position and a buffer");
     }
-    if (get_open_file(context, "write-at", arguments[0], TO_WRITE, &file) != ISTLE_OK ||
-        get_natural(context, "write-at", "position", arguments[1], &position) != ISTLE_OK) {
+    if (get_open_file(context, "files/write-at", arguments[0], TO_WRITE, &file) != ISTLE_OK ||
+        get_natural(context, "files/write-at", "position", arguments[1], &position) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     if (istle_get_buffer(context, arguments[2], &bytes, &length) != ISTLE_OK) {
-        return fault_in(context, "write-at");
+        return fault_in(context, "files/write-at");
     }
     if ((file->flags & O_APPEND) != 0) {
-        return istle_fault(context, "write-at: a file open with :append only grows at its end");
+        return istle_fault(context,
+                           "files/write-at: a file open with :append only grows at its end");
     }
     if ((int64_t)length > INT64_MAX - position) {
         return file_error(context, "write-failed", "write", file->path, strerror(EFBIG), result);
@@ -445,10 +447,10 @@ static istle_status resize_file(istle_context *context, size_t count, const istl
     struct file *file = NULL;
     int64_t size = 0;
     if (count != 2) {
-        return istle_fault(context, "resize-file: expected a file and a size");
+        return istle_fault(context, "files/resize: expected a file and a size");
     }
-    if (get_open_file(context, "resize-file", arguments[0], TO_WRITE, &file) != ISTLE_OK ||
-        get_natural(context, "resize-file", "size", arguments[1], &size) != ISTLE_OK) {
+    if (get_open_file(context, "files/resize", arguments[0], TO_WRITE, &file) != ISTLE_OK ||
+        get_natural(context, "files/resize", "size", arguments[1], &size) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     int outcome;
@@ -465,9 +467,9 @@ static istle_status lock_file(istle_context *context, size_t count, const istle_
                               istle_value *result) {
     struct file *file = NULL;
     if (count != 1) {
-        return istle_fault(context, "lock-file: expected a file");
+        return istle_fault(context, "files/lock: expected a file");
     }
-    if (get_open_file(context, "lock-file", arguments[0], ANY_PURPOSE, &file) != ISTLE_OK) {
+    if (get_open_file(context, "files/lock", arguments[0], ANY_PURPOSE, &file) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     int outcome;
@@ -497,7 +499,7 @@ static istle_status await_trip(istle_context *context, size_t count, const istle
                                istle_value *result) {
     struct file *file = NULL;
     int64_t needed = 0;
-    if (get_file(context, "persist-file", arguments[0], &file) != ISTLE_OK ||
+    if (get_file(context, "files/persist", arguments[0], &file) != ISTLE_OK ||
         istle_get_integer(context, arguments[1], &needed) != ISTLE_OK ||
         end_trip(context, file) != ISTLE_OK) {
         return ISTLE_FAULT;
@@ -509,7 +511,7 @@ static istle_status await_trip(istle_context *context, size_t count, const istle
         return persist_error(context, file->path, file->persist_failure, result);
     }
     if (file->descriptor < 0) {
-        return istle_fault(context, "persist-file: the file is closed");
+        return istle_fault(context, "files/persist: the file is closed");
     }
     if (file->trip == NULL) {
         int copy = fcntl(file->descriptor, F_DUPFD_CLOEXEC, 0); /* the file may close meanwhile */
@@ -527,9 +529,9 @@ static istle_status persist_file(istle_context *context, size_t count, const ist
                                  istle_value *result) {
     struct file *file = NULL;
     if (count != 1) {
-        return istle_fault(context, "persist-file: expected a file");
+        return istle_fault(context, "files/persist: expected a file");
     }
-    if (get_open_file(context, "persist-file", arguments[0], ANY_PURPOSE, &file) != ISTLE_OK) {
+    if (get_open_file(context, "files/persist", arguments[0], ANY_PURPOSE, &file) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     /* A trip that started already may have missed the latest writes. */
@@ -572,9 +574,9 @@ static istle_status delete_file(istle_context *context, size_t count, const istl
                                 istle_value *result) {
     const char *path;
     if (count != 1) {
-        return istle_fault(context, "delete-file: expected a path");
+        return istle_fault(context, "files/delete: expected a path");
     }
-    if (get_path(context, "delete-file", arguments[0], &path) != ISTLE_OK) {
+    if (get_path(context, "files/delete", arguments[0], &path) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     if (path == NULL) {
@@ -596,9 +598,9 @@ static istle_status file_exists(istle_context *context, size_t count, const istl
                                 istle_value *result) {
     const char *path;
     if (count != 1) {
-        return istle_fault(context, "file-exists?: expected a path");
+        return istle_fault(context, "files/exists?: expected a path");
     }
-    if (get_path(context, "file-exists?", arguments[0], &path) != ISTLE_OK) {
+    if (get_path(context, "files/exists?", arguments[0], &path) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     struct stat status;
@@ -637,7 +639,7 @@ static int compare_names(const void *a, const void *b) {
 static istle_status list_directory(istle_context *context, size_t count,
                                    const istle_value *arguments, istle_value *result) {
     const char *path = NULL;
-    if (one_path(context, "list-directory", count, arguments, &path, result) != ISTLE_OK) {
+    if (one_path(context, "files/list-directory", count, arguments, &path, result) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     if (path == NULL) {
@@ -691,7 +693,7 @@ static istle_status list_directory(istle_context *context, size_t count,
 static istle_status persist_directory(istle_context *context, size_t count,
                                       const istle_value *arguments, istle_value *result) {
     const char *path = NULL;
-    if (one_path(context, "persist-directory", count, arguments, &path, result) != ISTLE_OK) {
+    if (one_path(context, "files/persist-directory", count, arguments, &path, result) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     if (path == NULL) {
@@ -716,7 +718,7 @@ static istle_status persist_directory(istle_context *context, size_t count,
 static istle_status create_directory(istle_context *context, size_t count,
                                      const istle_value *arguments, istle_value *result) {
     const char *path = NULL;
-    if (one_path(context, "create-directory", count, arguments, &path, result) != ISTLE_OK) {
+    if (one_path(context, "files/create-directory", count, arguments, &path, result) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     if (path == NULL) {
@@ -731,7 +733,7 @@ static istle_status create_directory(istle_context *context, size_t count,
 static istle_status delete_directory(istle_context *context, size_t count,
                                      const istle_value *arguments, istle_value *result) {
     const char *path = NULL;
-    if (one_path(context, "delete-directory", count, arguments, &path, result) != ISTLE_OK) {
+    if (one_path(context, "files/delete-directory", count, arguments, &path, result) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     if (path == NULL) {
@@ -751,10 +753,10 @@ static istle_status rename_file(istle_context *context, size_t count, const istl
     const char *from;
     const char *to;
     if (count != 2) {
-        return istle_fault(context, "rename-file: expected two paths");
+        return istle_fault(context, "files/rename: expected two paths");
     }
-    if (get_path(context, "rename-file", arguments[0], &from) != ISTLE_OK ||
-        get_path(context, "rename-file", arguments[1], &to) != ISTLE_OK) {
+    if (get_path(context, "files/rename", arguments[0], &from) != ISTLE_OK ||
+        get_path(context, "files/rename", arguments[1], &to) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     if (from == NULL || to == NULL) {
@@ -779,7 +781,7 @@ static int64_t modified_time(const struct stat *status) {
 static istle_status file_details(istle_context *context, size_t count, const istle_value *arguments,
                                  istle_value *result) {
     const char *path = NULL;
-    if (one_path(context, "file-details", count, arguments, &path, result) != ISTLE_OK) {
+    if (one_path(context, "files/details", count, arguments, &path, result) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     if (path == NULL) {
@@ -813,42 +815,46 @@ istle_status istle_files_init(istle_context *context) {
         istle_function *function;
         const char *documentation;
     } functions[] = {
-        {"open-file", open_file,
-         "`(open-file path mode)`: opens a file as a stream. The mode is `:read`, the default, "
+        {"open", open_file,
+         "`(files/open path mode)`: opens a file as a stream. The mode is `:read`, the default, "
          "`:write`, `:append`, `:create` or `:update`."},
-        {"delete-file", delete_file, "`(delete-file path)`: deletes a file, and gives `nil`."},
-        {"file-exists?", file_exists,
-         "`(file-exists? path)`: whether there is a file at the path."},
+        {"delete", delete_file, "`(files/delete path)`: deletes a file, and gives `nil`."},
+        {"exists?", file_exists, "`(files/exists? path)`: whether there is a file at the path."},
         {"list-directory", list_directory,
-         "`(list-directory path)`: a vector with the names in a directory, sorted by their bytes."},
+         "`(files/list-directory path)`: a vector with the names in a directory, sorted by their "
+         "bytes."},
         {"create-directory", create_directory,
-         "`(create-directory path)`: creates a directory, whose parent must exist, and gives "
+         "`(files/create-directory path)`: creates a directory, whose parent must exist, and gives "
          "`nil`."},
         {"delete-directory", delete_directory,
-         "`(delete-directory path)`: deletes an empty directory, and gives `nil`."},
-        {"rename-file", rename_file,
-         "`(rename-file from to)`: gives a file or a directory another path, replacing a file that "
+         "`(files/delete-directory path)`: deletes an empty directory, and gives `nil`."},
+        {"rename", rename_file,
+         "`(files/rename from to)`: gives a file or a directory another path, replacing a file "
+         "that "
          "is there, and gives `nil`."},
-        {"file-details", file_details,
-         "`(file-details path)`: a table with the `:kind`, the `:size` in bytes and the time when "
+        {"details", file_details,
+         "`(files/details path)`: a table with the `:kind`, the `:size` in bytes and the time when "
          "a file was last `:modified`."},
         {"read-at", read_at,
-         "`(read-at file position count)`: a buffer with up to as many bytes as the count, from a "
+         "`(files/read-at file position count)`: a buffer with up to as many bytes as the count, "
+         "from a "
          "position on. Gives `nil` when there are none."},
         {"write-at", write_at,
-         "`(write-at file position buffer)`: writes the whole buffer at a position, and gives "
+         "`(files/write-at file position buffer)`: writes the whole buffer at a position, and "
+         "gives "
          "`nil`."},
-        {"resize-file", resize_file,
-         "`(resize-file file size)`: cuts a file to a size in bytes, or fills it with zeros up to "
+        {"resize", resize_file,
+         "`(files/resize file size)`: cuts a file to a size in bytes, or fills it with zeros up to "
          "it, and gives `nil`."},
-        {"lock-file", lock_file,
-         "`(lock-file file)`: takes the lock of a file, which only one open file can have at a "
+        {"lock", lock_file,
+         "`(files/lock file)`: takes the lock of a file, which only one open file can have at a "
          "time, and gives `nil`."},
-        {"persist-file", persist_file,
-         "`(persist-file file)`: pauses until everything written to the file is on the disk, and "
+        {"persist", persist_file,
+         "`(files/persist file)`: pauses until everything written to the file is on the disk, and "
          "gives `nil`."},
         {"persist-directory", persist_directory,
-         "`(persist-directory path)`: pauses until the names in a directory are on the disk, and "
+         "`(files/persist-directory path)`: pauses until the names in a directory are on the disk, "
+         "and "
          "gives `nil`."},
     };
     if (istle_plugin_declare(context, "files", ISTLE_ABI_VERSION) != ISTLE_OK) {

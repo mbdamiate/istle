@@ -5,20 +5,47 @@
 ; Writing to a file never pauses the fiber, and waiting for the disk does. So append-events checks
 ; the version, writes and updates the index with no other fiber in between, and only then waits.
 
+(use binary)
+(use clock)
+(use files)
+(use sequences)
+(use text)
+
 (export open-store close-store append-events read-history read-events follow-events verify-store
-  delete-events)
+  delete-events disk)
+
+; --- The disk ---
+
+(define disk
+  "A cell with the functions that change files, for tests that make the disk wait or fail."
+  (cell (table :open files/open
+               :write-at files/write-at
+               :persist files/persist
+               :persist-directory files/persist-directory
+               :rename files/rename
+               :delete files/delete)))
+
+(define open-file
+  (function (path (rest mode))
+    ((get (cell-value disk) :open) path (if (empty? mode) :read (first mode)))))
+(define write-at
+  (function (file position bytes) ((get (cell-value disk) :write-at) file position bytes)))
+(define persist-file (function (file) ((get (cell-value disk) :persist) file)))
+(define persist-directory (function (path) ((get (cell-value disk) :persist-directory) path)))
+(define rename-file (function (from to) ((get (cell-value disk) :rename) from to)))
+(define delete-file (function (path) ((get (cell-value disk) :delete) path)))
 
 ; --- The log on disk ---
 
 ; A segment of the log is a file named after the position of its first event.
 (define log-name
   (function (start)
-    (let (digits (text-of start))
-      (string (slice "00000000000000000000" (length digits)) digits ".log"))))
+    (let (digits (text/of start))
+      (string (text/slice "00000000000000000000" (length digits)) digits ".log"))))
 
 (define log-path (function (directory start) (string directory "/" (log-name start))))
 (define index-path-of
-  (function (path) (string (slice path 0 (- (length path) 4)) ".index")))
+  (function (path) (string (text/slice path 0 (- (length path) 4)) ".index")))
 
 (define format-version 1)
 (define default-segment-size 16777216)
@@ -26,13 +53,13 @@
 (define header-start [:name [:buffer 8] :format :unsigned-32 :first-position :unsigned-64])
 (define header [:start [:buffer 20] :checksum :unsigned-32])
 (define header-name (buffer "ISTLELOG"))
-(define header-size (binary-size header))
+(define header-size (binary/size header))
 
 ; Every record starts with these bytes, which never appear in UTF-8, so that a search for the next
 ; record after a damaged one is quick. The checksum covers the size and the body.
 (define marker (buffer 245 "IST"))
 (define frame [:marker [:buffer 4] :checksum :unsigned-32 :length :unsigned-32])
-(define frame-size (binary-size frame))
+(define frame-size (binary/size frame))
 (define covered-start 8)
 
 ; A record holds the events of one call of append-events, so all of them are there or none is.
@@ -51,19 +78,19 @@
 
 (define header-bytes
   (function (first-position)
-    (let (start (binary-of header-start
+    (let (start (binary/of header-start
                            (table :name header-name
                                   :format format-version
                                   :first-position first-position)))
-      (binary-of header (table :start start :checksum (checksum start))))))
+      (binary/of header (table :start start :checksum (binary/checksum start))))))
 
 (define record-bytes
   (function (body)
-    (let (bytes (binary-of body-format body)
-          size (binary-of [:length :unsigned-32] (table :length (length bytes))))
-      (buffer (binary-of frame (table :marker marker
+    (let (bytes (binary/of body-format body)
+          size (binary/of [:length :unsigned-32] (table :length (length bytes))))
+      (buffer (binary/of frame (table :marker marker
                                       :length (length bytes)
-                                      :checksum (checksum bytes (checksum size))))
+                                      :checksum (binary/checksum bytes (binary/checksum size))))
               bytes))))
 
 ; --- The index on disk ---
@@ -83,8 +110,8 @@
    :histories :unsigned-32
    :entries-size :unsigned-64
    :entries-checksum :unsigned-32])
-(define index-header [:start [:buffer (binary-size index-start)] :checksum :unsigned-32])
-(define index-header-size (binary-size index-header))
+(define index-header [:start [:buffer (binary/size index-start)] :checksum :unsigned-32])
+(define index-header-size (binary/size index-header))
 
 ; The events of a history in the segment: how many it had before, and how many it has there.
 (define index-entry
@@ -109,8 +136,8 @@
    :histories :unsigned-32
    :entries-size :unsigned-64
    :entries-checksum :unsigned-32])
-(define start-header [:fields [:buffer (binary-size start-fields)] :checksum :unsigned-32])
-(define start-header-size (binary-size start-header))
+(define start-header [:fields [:buffer (binary/size start-fields)] :checksum :unsigned-32])
+(define start-header-size (binary/size start-header))
 
 (define start-entry
   [:history-length :unsigned-16
@@ -145,14 +172,14 @@
   (function (file size place)
     (if (> place (- size frame-size))
       nil
-      (let (head (parse-binary frame (or (try (read-at file place frame-size)) (buffer)))
+      (let (head (binary/parse frame (or (try (files/read-at file place frame-size)) (buffer)))
             next (if (error? head) 0 (+ place frame-size (get head :length))))
         (if (or (error? head) (not (= (get head :marker) marker)) (> next size))
           nil
-          (let (bytes (try (read-at file (+ place covered-start) (- next place covered-start))))
-            (if (or (not bytes) (not (= (checksum bytes) (get head :checksum))))
+          (let (bytes (try (files/read-at file (+ place covered-start) (- next place covered-start))))
+            (if (or (not bytes) (not (= (binary/checksum bytes) (get head :checksum))))
               nil
-              (let (body (parse-binary body-format bytes 4))
+              (let (body (binary/parse body-format bytes 4))
                 (if (error? body) nil (put body :next next))))))))))
 
 (define search-size 1048576)
@@ -161,8 +188,8 @@
 (define record-after?
   (function (file size place)
     (loop (from (+ place 1))
-      (let (bytes (try (read-at file from search-size))
-            found (if bytes (position-of bytes marker) nil))
+      (let (bytes (try (files/read-at file from search-size))
+            found (if bytes (text/position-of bytes marker) nil))
         (if found
           (if (try (record-at file size (+ from found)))
             true
@@ -177,11 +204,11 @@
 
 (define read-header
   (function (file)
-    (let (bytes (or (try (read-at file 0 header-size)) (buffer))
-          value (parse-binary header bytes))
-      (if (or (error? value) (not (= (checksum (get value :start)) (get value :checksum))))
+    (let (bytes (or (try (files/read-at file 0 header-size)) (buffer))
+          value (binary/parse header bytes))
+      (if (or (error? value) (not (= (binary/checksum (get value :start)) (get value :checksum))))
         nil
-        (parse-binary header-start (get value :start))))))
+        (binary/parse header-start (get value :start))))))
 
 (define check-header
   (function (path file start)
@@ -355,11 +382,11 @@
       (if (>= from (length values))
         [place sum]
         (let (to (smaller (+ from chunk-size) (length values))
-              bytes (binary-of [:values [:repeat (- to from) type]]
+              bytes (binary/of [:values [:repeat (- to from) type]]
                                (table :values (part-of values from to))))
           (try (write-at file place bytes))
           (try (step))
-          (again to (+ place (length bytes)) (checksum bytes sum)))))))
+          (again to (+ place (length bytes)) (binary/checksum bytes sum)))))))
 
 (define entries-of
   (function (segment step)
@@ -400,7 +427,7 @@
           [by-history-start] (try (write-values file places-start places :unsigned-64 step))
           by-history (try (places-by-history segment entries step))
           unused-end (try (write-values file by-history-start by-history :unsigned-64 step))
-          start (binary-of index-start
+          start (binary/of index-start
                            (table :name index-name
                                   :format index-version
                                   :first-position (get segment :start)
@@ -409,8 +436,8 @@
                                   :histories (length entries)
                                   :entries-size (- places-start index-header-size)
                                   :entries-checksum entries-checksum)))
-      (try (write-at file 0 (binary-of index-header
-                                       (table :start start :checksum (checksum start)))))
+      (try (write-at file 0 (binary/of index-header
+                                       (table :start start :checksum (binary/checksum start)))))
       (try (close file))
       (set-state segment :places-start places-start))))
 
@@ -422,29 +449,29 @@
   (function (segment log-size)
     (let (path (index-path-of (get segment :path))
           file (try (open-file path))
-          bytes (or (try (read-at file 0 index-header-size)) (buffer))
+          bytes (or (try (files/read-at file 0 index-header-size)) (buffer))
           (table :start start :checksum start-checksum)
-          (try (parse-binary index-header bytes)))
-      (if (not (= (checksum start) start-checksum))
+          (try (binary/parse index-header bytes)))
+      (if (not (= (binary/checksum start) start-checksum))
         not-whole
         (let ((table :name name :format version :first-position first-position
                      :log-size indexed-size :count count :histories histories
                      :entries-size entries-size
                      :entries-checksum entries-checksum)
-              (try (parse-binary index-start start))
+              (try (binary/parse index-start start))
               places-start (+ index-header-size entries-size)
               size (+ places-start (* 16 count)))
           (if (not (and (= name index-name)
                         (= version index-version)
                         (= first-position (get segment :start))
                         (= indexed-size log-size)
-                        (= (get (try (file-details path)) :size) size)))
+                        (= (get (try (files/details path)) :size) size)))
             not-whole
-            (let (bytes (or (try (read-at file index-header-size entries-size)) (buffer)))
-              (if (not (= (checksum bytes) entries-checksum))
+            (let (bytes (or (try (files/read-at file index-header-size entries-size)) (buffer)))
+              (if (not (= (binary/checksum bytes) entries-checksum))
                 not-whole
                 (let ((table :entries entries)
-                      (try (parse-binary
+                      (try (binary/parse
                              [:entries [:repeat histories [:record index-entry]]] bytes)))
                   (set-state segment :end log-size)
                   (set-state segment :count count)
@@ -515,16 +542,16 @@
       (function (start) start)
       (map
         (function (name)
-          (let (start (number (first (split name "."))))
+          (let (start (text/number (first (text/split name "."))))
             (if (and (= (type-of start) :integer) (= name (log-name start))) start nil)))
-        (try (list-directory directory))))))
+        (try (files/list-directory directory))))))
 
 ; The names of a new log reach the disk before its header does, so a log with a header has both.
 (define create-log
   (function (directory file start)
     (when (= start 1) (try (persist-directory (string directory "/.."))))
     (try (persist-directory directory))
-    (try (resize-file file 0))
+    (try (files/resize file 0))
     (try (write-at file 0 (header-bytes start)))
     (persist-file file)))
 
@@ -553,12 +580,12 @@
                           (if (empty? starts) nil (first starts)))))
       (loop ()
         (let (found (try (first-start)))
-          (if (and (not found) (file-exists? (start-path directory)))
+          (if (and (not found) (files/exists? (start-path directory)))
             (damaged (start-path directory) 0)
             (let (start (or found 1)
                   path (log-path directory start)
                   file (if found (open-file path :update) (open-log path))
-                  locked (if (error? file) file (lock-file file)))
+                  locked (if (error? file) file (files/lock file)))
               (if (= (try (first-start)) start)
                 (do (try locked) [start file])
                 (again)))))))))
@@ -568,34 +595,34 @@
 (define read-start
   (function (directory)
     (let (path (start-path directory))
-      (if (not (file-exists? path))
+      (if (not (files/exists? path))
         [0 (table)]
         (let (file (try (open-file path))
-              header (parse-binary start-header
-                                   (or (try (read-at file 0 start-header-size)) (buffer))))
+              header (binary/parse start-header
+                                   (or (try (files/read-at file 0 start-header-size)) (buffer))))
           (if (or (error? header)
-                  (not (= (checksum (get header :fields)) (get header :checksum))))
+                  (not (= (binary/checksum (get header :fields)) (get header :checksum))))
             (damaged path 0)
             (let ((table :name name :format version :position position :histories histories
                          :entries-size entries-size
                          :entries-checksum entries-checksum)
-                  (try (parse-binary start-fields (get header :fields))))
+                  (try (binary/parse start-fields (get header :fields))))
               (if (not (= name start-name))
                 (damaged path 0)
                 (if (not (= version start-version))
                   (error :unknown-format "the start of the log has a format of another version"
                          (table :path path :format version))
-                  (let (size (get (try (file-details path)) :size)
-                        bytes (or (try (read-at file start-header-size entries-size)) (buffer)))
+                  (let (size (get (try (files/details path)) :size)
+                        bytes (or (try (files/read-at file start-header-size entries-size)) (buffer)))
                     (if (not (and (= size (+ start-header-size entries-size))
-                                  (= (checksum bytes) entries-checksum)))
+                                  (= (binary/checksum bytes) entries-checksum)))
                       (damaged path start-header-size)
                       [position
                        (reduce
                          (function (pieces (table :history name :version version))
                            (put pieces name [[-1 0 version nil]]))
                          (table)
-                         (get (try (parse-binary
+                         (get (try (binary/parse
                                      [:entries [:repeat histories [:record start-entry]]] bytes))
                               :entries))])))))))))))
 
@@ -624,7 +651,7 @@
 (define open-closed-segment
   (function (segment number next histories)
     (let (path (get segment :path)
-          size (get (try (file-details path)) :size)
+          size (get (try (files/details path)) :size)
           entries (read-index segment size)
           indexed (if (error? entries) entries (add-pieces histories number entries no-pause)))
       (when (error? indexed)
@@ -656,8 +683,8 @@
   (function (directory file start histories)
     (let (path (log-path directory start)
           segment (make-segment path start file)
-          size (get (try (file-details path)) :size))
-      (if (file-exists? (index-path-of path))
+          size (get (try (files/details path)) :size))
+      (if (files/exists? (index-path-of path))
         ; Only a closed segment has an index, so the one after it is missing.
         (damaged path size)
         (if (and (<= size header-size) (not (try (read-header file))))
@@ -668,7 +695,7 @@
                 end (get found :end))
             (when (< end size)
               (when (try (record-after? file size end)) (try (damaged path end)))
-              (try (resize-file file end)))
+              (try (files/resize file end)))
             ; A program that ended without a loss of power may leave records that never reached
             ; the disk.
             (try (persist-file file))
@@ -692,7 +719,7 @@
   (function (path (rest options))
     (unless (= (type-of path) :string) (fault "expected the path of the store, a string"))
     (let (segment-size (segment-size-of options))
-      (try (or-existing (create-directory path)))
+      (try (or-existing (files/create-directory path)))
       (let ([locked-start lock] (try (lock-first-log path))
             [deleted histories] (try (read-start path))
             first-start (+ deleted 1)
@@ -704,7 +731,7 @@
         (let (first-log (if (= locked-start first-start)
                           lock
                           (try (open-file (log-path path first-start) :update))))
-          (unless (= locked-start first-start) (try (lock-file first-log)))
+          (unless (= locked-start first-start) (try (files/lock first-log)))
           (let ([closed histories] (try (open-closed path starts histories))
                 start (last-of starts)
                 file (if (= start first-start)
@@ -824,12 +851,12 @@
           count (length events)
           bytes (record-bytes (table :position (+ (get segment :start) (state segment :count))
                                      :version (+ version 1)
-                                     :time (current-time)
+                                     :time (clock/current-time)
                                      :history history
                                      :events events))
           outcome (write-at file end bytes))
       (if (error? outcome)
-        (let (cut (resize-file file end))
+        (let (cut (files/resize file end))
           (when (error? cut)
             (set-state store :problem cut)
             (announce store))
@@ -912,8 +939,8 @@
       (let (file (try (open-file (index-path-of (get segment :path))))
             before (if history (+ (state segment :count) offset) 0)
             place (+ (state segment :places-start) (* 8 (+ before from)))
-            bytes (or (try (read-at file place (* 8 (- to from)))) (buffer)))
-        (get (try (parse-binary [:values [:repeat (- to from) :unsigned-64]] bytes)) :values)))))
+            bytes (or (try (files/read-at file place (* 8 (- to from)))) (buffer)))
+        (get (try (binary/parse [:values [:repeat (- to from) :unsigned-64]] bytes)) :values)))))
 
 ; Adds the events at some places to a vector, where the first one has a version, when there is a
 ; history, or else a position. Gives the first place that does not have its event instead. The
@@ -1114,15 +1141,15 @@
           file (try (open-file new-path :write))
           [end entries-checksum]
           (try (write-values file start-header-size entries [:record start-entry] step))
-          fields (binary-of start-fields
+          fields (binary/of start-fields
                             (table :name start-name
                                    :format start-version
                                    :position position
                                    :histories (length entries)
                                    :entries-size (- end start-header-size)
                                    :entries-checksum entries-checksum)))
-      (try (write-at file 0 (binary-of start-header
-                                       (table :fields fields :checksum (checksum fields)))))
+      (try (write-at file 0 (binary/of start-header
+                                       (table :fields fields :checksum (binary/checksum fields)))))
       (try (persist-file file))
       (try (close file))
       (try (rename-file new-path path))
@@ -1135,7 +1162,7 @@
     (let (segment (get (state store :segments) count)
           histories (try (without-segments (state store :histories) count pause))
           file (or (state segment :file) (try (open-file (get segment :path)))))
-      (try (lock-file file))
+      (try (files/lock file))
       (try (write-start (get store :directory) (- (get segment :start) 1) histories pause))
       (update-state store :segments
                     (function (segments) (part-of segments count (length segments))))
@@ -1157,7 +1184,7 @@
     (let (segments (state store :segments))
       (loop (count 0)
         (if (and (< (+ count 1) (length segments))
-                 (<= (- (get-in segments [(+ count 1) :start]) 1) position))
+                 (<= (- (sequences/get-in segments [(+ count 1) :start]) 1) position))
           (again (+ count 1))
           count)))))
 

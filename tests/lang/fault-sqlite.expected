@@ -1,4 +1,4 @@
 [(table "name" "Ana")]
-fault-sqlite.ist:4:20: query-database: expected a single statement
-  in find, called at fault-sqlite.ist:7:8
+fault-sqlite.ist:7:20: sqlite/query-database: expected a single statement
+  in find, called at fault-sqlite.ist:10:8
 exit status 1

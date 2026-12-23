@@ -1,3 +1,5 @@
+(use standard-streams print)
+
 (define unless
   (macro (condition (rest body))
     (template

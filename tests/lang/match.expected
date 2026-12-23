@@ -39,4 +39,20 @@ result
 2.0 :zero true
 [1 3]
 9
-[:error 1] [:where [3] [2]] [4 3] :other
+2
+[:large 2.5]
+:float
+3
+2
+:small
+:small
+[:vector 2 1]
+[:list 2 1]
+[:a []]
+:vector
+[:row 7]
+:table
+[:failed :lost]
+:resource
+:function
+[:error 1] [:where [3] [2]] [4 3] :other [:type 5]

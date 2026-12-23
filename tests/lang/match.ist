@@ -74,6 +74,27 @@
       other (error :invalid-form "expected a call with two arguments"))))
 (print (swap (- 1 10)))
 
+; A pattern by type fits values of that type, or of any of several, and holds any other pattern.
+(define by-type
+  (function (value)
+    (match value
+      (type :integer number) (+ number 1)
+      (where (type :float number) (> number 1)) [:large number]
+      (type (or :string :buffer) text) (length text)
+      (type (or :nil :boolean)) :small
+      (type :vector [a b]) [:vector b a]
+      [a b] [:list b a]
+      [(type :keyword name) (rest others)] [name others]
+      (table :id (type :integer id) :name (type :string)) [:row id]
+      (type :error (error kind)) [:failed kind]
+      (type :resource) :resource
+      other (type-of other))))
+(each (function (value) (print (by-type value)))
+      [1 2.5 0.5 "abc" (buffer "ab") nil false [1 2] (quote (1 2)) [:a] [1]
+       (table :id 7 :name "n") (table :id 7 :name nil) (error :lost "text")
+       standard-streams/output first])
+
 ; A module can define names equal to the words of patterns.
 (use "modules/matching" shape-of)
-(print (shape-of (error :b "text")) (shape-of [2 3]) (shape-of (table :kind 4)) (shape-of [1]))
+(print (shape-of (error :b "text")) (shape-of [2 3]) (shape-of (table :kind 4)) (shape-of [1])
+       (shape-of 5))

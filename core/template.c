@@ -68,6 +68,11 @@ static istle_status add_pattern(struct filling *filling, struct value pattern) {
         pattern = pattern.as.list->rest->first;
         is_table = core_is_table_pattern(pattern);
     }
+    if (core_is_type_pattern(pattern)) {
+        const struct node *types = pattern.as.list->rest;
+        bool has_pattern = types != NULL && types->rest != NULL;
+        return has_pattern ? add_pattern(filling, types->rest->first) : ISTLE_OK;
+    }
     bool has_word = is_table || core_is_error_pattern(pattern);
     if (!has_word && pattern.type != ISTLE_VECTOR) {
         add_name(filling, pattern);

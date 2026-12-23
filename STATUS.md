@@ -1,8 +1,8 @@
 # Status
 
-**Current phase:** none in progress. P53 Cryptography, P54 More from HTTP, P55 Text patterns, P56 SQLite, P57 Command line, P58 Faster start, P59 More from tests, P60 Compression, P61 WebSockets, P62 Instructions that do more, P63 References and rename, P64 Terminal, P65 Static site generator, P66 JSON performance, P67 Property tests, P68 More networking and P70 Names of plugins are done. P69 Web framework has a number but no branch and no draft in the Roadmap yet; when it starts, it follows the names of ADR-073.
+**Current phase:** none in progress. P53 Cryptography, P54 More from HTTP, P55 Text patterns, P56 SQLite, P57 Command line, P58 Faster start, P59 More from tests, P60 Compression, P61 WebSockets, P62 Instructions that do more, P63 References and rename, P64 Terminal, P65 Static site generator, P66 JSON performance, P67 Property tests, P68 More networking, P70 Names of plugins and P72 Patterns by type in match are done. P69 Web framework has a number but no branch and no draft in the Roadmap yet; when it starts, it follows the names of ADR-073.
 
-**Next step:** draft the next phase with the user, chosen from *Istle Ideas*.
+**Next step:** P73 HTTP uploads and connections and P74 Colors by meaning are in progress, each on its own branch. P71 and ADR-074 stay unused. After them, draft the next phase with the user, chosen from *Istle Ideas*.
 
 **Pending decisions:** none
 

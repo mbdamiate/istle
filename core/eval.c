@@ -234,10 +234,15 @@ void core_push(struct fiber *fiber, enum work work, enum place place, const stru
 
 void core_pop(struct fiber *fiber) {
     struct activation activation = fiber->activations[--fiber->activation_count];
-    core_release_object(fiber->context, activation.scope);
-    core_release_object(fiber->context, activation.running);
+    bool stacked = activation.code != NULL && activation.code->stacked;
+    if (activation.running == NULL) { /* a function keeps its code */
+        core_release_object(fiber->context, activation.code);
+    }
+    if (!stacked) { /* otherwise the values of the fiber hold the function, and it its scope */
+        core_release_object(fiber->context, activation.scope);
+        core_release_object(fiber->context, activation.running);
+    }
     core_release_object(fiber->context, activation.loop_scope);
-    core_release_object(fiber->context, activation.code);
 }
 
 void core_prepare_expression(struct fiber *fiber, const struct node *at) {

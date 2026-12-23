@@ -5,9 +5,10 @@
 #include <string.h>
 
 /*
- * The combined instructions (ADR-066): that the compiler makes them, that they give what the calls
- * that they stand for give, and that whatever is not the usual case goes through those calls. The
- * tests run on the tree walker too, which has none of them.
+ * The names on the stack (ADR-078): which code has them, and that it gives what code with frames
+ * gives. The combined instructions (ADR-066): that the compiler makes them, that they give what the
+ * calls that they stand for give, and that whatever is not the usual case goes through those calls.
+ * The tests run on the tree walker too, which has neither.
  */
 
 static istle_status evaluate(istle_context *context, const char *source, istle_value *result) {
@@ -33,6 +34,11 @@ static bool gives(const char *source, const char *expected) {
     return same;
 }
 
+static bool on_tree_walker(void) {
+    const char *evaluator = getenv("ISTLE_EVALUATOR");
+    return evaluator != NULL && strcmp(evaluator, "tree") == 0;
+}
+
 /* How many of these instructions the code of the function that the source gives has. */
 static int count(const char *source, enum instruction_operation operation) {
     istle_context *context = istle_context_create(NULL);
@@ -48,8 +54,7 @@ static int count(const char *source, enum instruction_operation operation) {
 }
 
 static void test_combining(void) {
-    const char *evaluator = getenv("ISTLE_EVALUATOR");
-    if (evaluator != NULL && strcmp(evaluator, "tree") == 0) {
+    if (on_tree_walker()) {
         return; /* it has no bytecode */
     }
     static const char *const names[] = {"+", "-", "*", "/", "remainder", "<", "="};
@@ -268,6 +273,160 @@ static void test_steps(void) {
     }
 }
 
+/* Only a function made inside another could keep its names, so only that one has frames. */
+static void test_names_on_the_stack(void) {
+    if (on_tree_walker()) {
+        return;
+    }
+    CHECK(count("(function (a) a)", OPERATION_STACK_MOVE) == 1);
+    CHECK(count("(function (a) [a a])", OPERATION_STACK_LOCAL) == 1);
+    CHECK(count("(function (a) (let (b a) (loop (c b) (again c))))", OPERATION_BIND) == 0);
+    CHECK(count("(function (a) (loop (c a) (again c)))", OPERATION_STACK_AGAIN) == 1);
+    CHECK(count("(function (a) (first (let (b a) b)))", OPERATION_STACK_UNSCOPE) == 1);
+    /* The name of the function around is in a frame, and its own is not. */
+    CHECK(count("((function (a) (function (b) [a b])) 1)", OPERATION_LOCAL) == 1);
+    CHECK(count("((function (a) (function (b) [a b])) 1)", OPERATION_STACK_MOVE) == 1);
+    /* This one makes a function. */
+    CHECK(count("(function (a) (function () a))", OPERATION_STACK_LOCAL) == 0);
+    CHECK(count("(function (a) (let (b a) (function () b)))", OPERATION_BIND) == 1);
+}
+
+static void test_scopes(void) {
+    /* Names bound while other values wait on the stack. */
+    CHECK(gives("((function (a) [a (let (b (+ a 1) c [a b]) [c b a]) (let (d 9) d) a]) 1)",
+                "[1 [[1 2] 2 1] 9 1]"));
+    CHECK(gives("[0 (let (a 1) (+ a (let (b 2 a 5) (+ a b)))) (let (a 3) a)]", "[0 8 3]"));
+    CHECK(gives("((function (a) (let (a [a a] a [a]) a)) 1)", "[[1 1]]"));
+    CHECK(gives("((function () (do (let () 1) (let (a 2) a) (let (b 3) b))))", "3"));
+    /* Loops inside others, and again from inside a let. */
+    CHECK(gives("((function (n) (loop (i 0 all []) (if (= i n) all"
+                " (let (inner (loop (j 0 sum i) (if (= j 3) sum (again (+ j 1) (+ sum j)))))"
+                " (again (+ i 1) (append all [i inner])))))) 3)",
+                "[[0 3] [1 4] [2 5]]"));
+    CHECK(gives("((function (n) (+ 100 (loop (i 0 last 0) (if (< i n)"
+                " (let (a (* i 2) b (+ a 1)) (again (+ i 1) b)) last)))) 4)",
+                "107"));
+    CHECK(gives("((function (a b) (loop (c a d b i 0) (if (= i 3) [c d] (again d c (+ i 1)))))"
+                " :x :y)",
+                "[:y :x]"));
+    CHECK(gives("((function (n) (loop () (if (= n 1) :end (again)))) 1)", ":end"));
+    /* A let that is wrong in one branch leaves the names after the if where they were. */
+    CHECK(gives("((function (a) (let (b (if a :right (let (x 1 3 4) x)) c 2) [b c a])) true)",
+                "[:right 2 true]"));
+    CHECK(gives("((function (a) (let (b (if a (let (x 1 y 2 3 4) x) :right) c 2) [b c a])) false)",
+                "[:right 2 false]"));
+    CHECK(gives("((function (a) [(if a 1 (loop (x 1 3 4) x)) (let (c 2) c)]) true)", "[1 2]"));
+}
+
+/* Functions that others make keep the names they saw, which later turns and calls do not change. */
+static void test_closures(void) {
+    CHECK(gives("(define make (function (a) (function (b) (let (c (+ a b)) [a b c]))))"
+                "(define one (make 1)) (define two (make 2)) [(one 5) (two 6) (one 7)]",
+                "[[1 5 6] [2 6 8] [1 7 8]]"));
+    CHECK(gives("(define all (loop (i 0 all []) (if (= i 3) all"
+                " (again (+ i 1) (append all (function () i))))))"
+                "[((get all 0)) ((get all 1)) ((get all 2))]",
+                "[0 1 2]"));
+    CHECK(gives("((((function (a) (let (b 2) (function (c) (let (d 4) (function (e)"
+                " (let (f 6) [a b c d e f])))))) 1) 3) 5)",
+                "[1 2 3 4 5 6]"));
+    /* A function that ends while it still runs: the name goes to another. */
+    CHECK(gives("(define go (channel)) (define ready (channel))"
+                "(define f (function (a) (let (b (do (send ready 1) (receive go))) [a b])))"
+                "(define fiber (start (function () (f 1))))"
+                "(receive ready) (define f nil) (send go 2) (wait fiber)",
+                "[1 2]"));
+}
+
+static void test_calls(void) {
+    /* A rest parameter, with and without others, on the stack and in a frame. */
+    CHECK(gives("(define f (function (a (rest b)) [a b])) [(f 1) (f 1 2) (f 1 2 3)]",
+                "[[1 ()] [1 (2)] [1 (2 3)]]"));
+    CHECK(gives("(define f (function (a (rest b)) ((function () [a b])))) [(f 1) (f 1 2 3)]",
+                "[[1 ()] [1 (2 3)]]"));
+    CHECK(gives("(define f (function ((rest a)) a)) [(f) (f 1 2)]", "[() (1 2)]"));
+    CHECK(gives("(define m (macro (a (rest b)) (template (quote [(unquote a) (unquote b)]))))"
+                "[(m 1) (m x y (z 1))]",
+                "[[1 ()] [x (y (z 1))]]"));
+    /* Tail calls between functions with names on the stack and in frames, of other sizes. */
+    CHECK(gives("(define small (function (n) (if (= n 0) :small (large (- n 1) n [n]))))"
+                "(define large (function (n a b) (let (c [a b]) (if (= n 0) c (framed n c)))))"
+                "(define framed (function (n a) (let (f (function () n)) (small (- (f) 1)))))"
+                "[(small 100000) (small 100001) (small 99999)]",
+                "[:small [1 [1]] [1 [1]]]"));
+    CHECK(gives("(define f (function (n (rest a)) (if (= n 0) a (f (- n 1) n a)))) (f 2)",
+                "(1 (2 ()))"));
+    /* An error that leaves from under names and values. */
+    CHECK(gives("(define f (function (a) (let (b 1) [a (try (error :wrong \"a\"))])))"
+                "(let (c (f 5)) [(error? c) 7])",
+                "[true 7]"));
+    /* The stack grows under calls in progress. */
+    CHECK(gives("(define f (function (n a) (if (= n 0) 0 (let (b [n]) (+ (f (- n 1) b)"
+                " (length a) (length b)))))) (f 5000 [])",
+                "9999"));
+}
+
+/* Pauses in the middle of calls, whose names stay on the stack of each fiber. */
+static void test_pauses(void) {
+    CHECK(gives("(define line (channel))"
+                "(define add (function (n) (loop (i 0 sum 0) (if (= i n) sum"
+                " (let (value (receive line)) (again (+ i 1) (+ sum value)))))))"
+                "(define give (function (from to) (if (< from to)"
+                " (do (send line from) (give (+ from 1) to)) :given)))"
+                "(define a (start add 10)) (define b (start add 10)) (define c (start give 0 20))"
+                "[(+ (wait a) (wait b)) (wait c)]",
+                "[190 :given]"));
+    /* One that is cancelled there gives everything back, which ending the context checks. */
+    CHECK(gives("(define line (channel))"
+                "(define f (function (a) (let (b [a]) [b (let (c [b]) [c (receive line)])])))"
+                "(define fiber (start f [1])) (define other (start (function () 1)))"
+                "(wait other) (cancel fiber) :cancelled",
+                ":cancelled"));
+}
+
+/* The places and the callers of a fault, under names, values and tail calls. */
+static void test_places(void) {
+    CHECK(gives("(define f (function (a)\n (let (b 1)\n  [b (first a)])))\n"
+                "(define g (function (a)\n (loop (i 0)\n  (+ i (f a)))))\n(g 5)",
+                "t:3:6: first: expected a list or a vector, got an integer\n"
+                "  in f, called at t:6:8\n  in g, called at t:7:1"));
+    CHECK(gives("(define f (function (a)\n (first a)))\n(define g (function (a)\n (f a)))\n(g 5)",
+                "t:2:2: first: expected a list or a vector, got an integer\n"
+                "  in f, called at t:4:2"));
+    CHECK(gives("(define f (function (a) a))\n((function (b) (+ b (f b b))) 1)",
+                "t:2:21: f: expected 1 argument, got 2\n  in function, called at t:2:1"));
+    CHECK(gives("((function (a)\n (let (b 2 3 4) b)) 1)", "t:2:2: expected a name, got an integer\n"
+                                                          "  in function, called at t:1:1"));
+}
+
+static void test_limits(void) {
+    static const char *const forever[] = {
+        "(define f (function (a) (let (b a) (f b)))) (f 1)",
+        "((function (a) (loop (b a) (again b))) 1)",
+        "(define f (function (a) (+ 1 (f a)))) (f 1)",
+    };
+    for (size_t i = 0; i < sizeof forever / sizeof forever[0]; i++) {
+        istle_context *context = istle_context_create(NULL);
+        istle_value result;
+        istle_limit_set(context, ISTLE_LIMIT_STEPS, 1000);
+        CHECK(evaluate(context, forever[i], &result) == ISTLE_FAULT);
+        CHECK(strstr(istle_fault_message(context), "the limit of steps was reached") != NULL);
+        istle_context_destroy(context);
+    }
+    /* What waits on the stack counts, in calls that never return. */
+    istle_context *context = istle_context_create(NULL);
+    istle_value result;
+    istle_limit_set(context, ISTLE_LIMIT_NESTING, 1000000);
+    istle_limit_set(context, ISTLE_LIMIT_MEMORY, (int64_t)4 * 1024 * 1024);
+    CHECK(evaluate(context, forever[2], &result) == ISTLE_FAULT);
+    CHECK(strstr(istle_fault_message(context), "the limit of memory was reached") != NULL);
+    istle_limit_set(context, ISTLE_LIMIT_NESTING, 50);
+    istle_limit_set(context, ISTLE_LIMIT_MEMORY, 0);
+    CHECK(evaluate(context, "(f 1)", &result) == ISTLE_FAULT);
+    CHECK(strstr(istle_fault_message(context), "evaluation is nested too deeply") != NULL);
+    istle_context_destroy(context);
+}
+
 int main(void) {
     RUN(test_combining);
     RUN(test_same_as_calls);
@@ -276,5 +435,12 @@ int main(void) {
     RUN(test_other_values_of_names);
     RUN(test_names_changed_by_arguments);
     RUN(test_steps);
+    RUN(test_names_on_the_stack);
+    RUN(test_scopes);
+    RUN(test_closures);
+    RUN(test_calls);
+    RUN(test_pauses);
+    RUN(test_places);
+    RUN(test_limits);
     return test_report("machine");
 }

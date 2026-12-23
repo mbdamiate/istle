@@ -463,7 +463,7 @@ A timer could have been a stream that ends at a certain time, with no new functi
 
 **Context.** Networking is the first I/O that waits without a stream to wait for: connecting, accepting connections and looking up the name of a host. The other side can also be slow, or disappear at any moment, and the operating system has its own ways to say so: a signal when writing, and a function that blocks while it looks a name up.
 
-**Decision.** The `networking` plugin offers TCP, for clients and servers. UDP, TLS and Unix sockets are left out.
+**Decision.** The `networking` plugin offers TCP, for clients and servers. UDP, TLS and Unix sockets are left out. ADR-072 adds datagrams and Unix sockets.
 
 - **Connections.** `connect` and `accept` give a stream that reads and writes.
 - **Listeners.** `listen` gives a resource that accepts connections. It is a stream that can only be closed, so `close` works on it and the ABI needs nothing new.
@@ -1800,6 +1800,35 @@ Making the values smaller, instead of the choices, would give inputs that the ge
 - Changing how a generator uses its choices changes what a seed gives. Seeds are for repeating a failure now, not for keeping: the input goes into a test of its own.
 - The names of the generators are taken in files of tests, though a file can define them again.
 - A macro cannot keep functions of its own, so `property` calls `property-code`, a global that programs have no use for, as `register-test` is.
+
+## ADR-072 — More networking: datagrams, Unix sockets and the addresses of a host
+
+**Status:** Accepted
+
+**Context.** ADR-022 left out UDP and Unix sockets. A datagram is not a piece of a stream: it has a sender and a largest size, and it can be lost. A Unix socket of the stream kind is the same as a connection of TCP once it is made, but it has a file, with permissions, that stays on the disk when its program is killed. macOS and Linux also differ in ways that a program should not see.
+
+**Decision.** The `networking` plugin gets seven functions, and `core/`, the event loop and `include/istle.h` do not change.
+
+- **Datagram sockets.** `(open-datagram-socket host port)` gives a resource, not a stream that reads: `read-all` and `write-all` would lose the limits between datagrams and who sent each one. As a listener, it is a stream that can only be closed. `(send-datagram socket bytes host port)` sends, and `(receive-datagram socket limit)` gives a table with `:bytes`, `:address` and `:port`, or `nil` once the socket is closed. The limit follows the rules of `receive` (ADR-039).
+- **Connected ones.** `(connect-datagram-socket host port)` only talks to one address, so the system drops what others send, and tells when nothing receives there. A client of DNS needs the first.
+- **Addresses.** `send-datagram` takes them only as numbers. A name would take a thread for each datagram (ADR-022), and could give another address each time. `(host-addresses host)` looks a name up once, with the lookup that `connect` already had.
+- **IPv4 over IPv6.** A socket at `"::"` receives both, and addresses of IPv4 look the same as in any other socket, so an answer can go back to the `:address` that came.
+- **Sizes.** Up to 65,507 bytes over IPv4 and 65,527 over IPv6 on every system, though macOS takes 9,216 unless asked for more; what is larger gives an error of the kind `:too-large`. Receiving has room for the largest, so no datagram is cut.
+- **Unix sockets.** `(connect-unix path limit)` and `(listen-unix path options)` give the connections and listeners of TCP, so `accept`, `close-writing`, TLS (ADR-029) and `serve-http` (ADR-028) work over them. They are functions of their own because a path in place of a host would leave the port without a meaning. `remote-address` gives a table with the `:path`, and an empty one for a client without a path, as most are.
+- **The file.** The listener deletes it when it closes or is released, if it is still the one that it made. A path that is taken gives `:address-in-use`, and nothing is ever deleted to make room. A program can find out whether somebody listens by connecting, but on macOS a server that is alive and has no room refuses as a file left behind does, so doing it by itself could take the path of a live server.
+- **Permissions.** Only the owner can connect, unless the option `:access` is `:group` or `:everyone`. They are set between `bind` and `listen`, when nobody can connect yet, whatever the process gives to new files.
+- **Waiting without a descriptor.** Two waits have no end that the system tells: that of a full queue of the network, and on Linux that of a listener without room. The fiber tries again after 1 and 10 milliseconds.
+
+A plugin of its own for Unix sockets would let an embedder give one without the other, but the types of connection and listener would then have to be shared between plugins.
+
+**Consequences.**
+
+- A program that needs a datagram to arrive has to ask for an answer and send it again.
+- An embedder that already gives `networking` to code now also gives the services of the machine that listen at paths, and files of sockets, without the `files` plugin. *Istle Embedding* says so.
+- A server that was killed, even with Control and C, leaves its file, and the program has to delete it before listening again.
+- A handler of `serve-http` receives `nil` as the `:address` and the `:port` of a client over a Unix socket.
+- A socket that receives datagrams faster than its fiber takes them loses the rest without a sign.
+- Broadcast, multicast, datagrams over Unix sockets, which macOS limits to 2,048 bytes and cannot wait for, names without a file, which only Linux has and which have no permissions, and other records of DNS are left out.
 
 ## Open questions
 

@@ -1,0 +1,8 @@
+<datagram-socket> true
+["you said one" "you said two" "you said "]
+:address-in-use
+:invalid-address
+["127.0.0.1"]
+nil the server stopped nil
+datagrams.ist:37:1: send-datagram: the socket is closed
+exit status 1

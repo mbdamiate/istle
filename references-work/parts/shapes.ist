@@ -1,0 +1,3 @@
+(export area)
+(define pi 3)
+(define area (function (r) (* pi r r)))

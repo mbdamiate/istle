@@ -246,7 +246,7 @@ Reading and writing CSV, TOML and YAML, as JSON is (ADR-026), for files of confi
 
 ### More networking
 
-DNS queries, UDP and Unix sockets, which the `networking` plugin does not have.
+What P68 left out (ADR-072): broadcast and multicast, datagrams over Unix sockets, names of Unix sockets without a file, on Linux, handing descriptors to other processes, and `request-http` and `open-websocket` over a Unix socket. Asking DNS for other records than addresses, such as MX and TXT, can be a module in Istle over datagrams.
 
 ### Identifiers and fast hashes
 
@@ -562,7 +562,7 @@ A REPL of calculations that converts between units.
 
 ### A caching DNS server
 
-A server that answers DNS queries and keeps the answers. It depends on more networking.
+A server that answers DNS queries and keeps the answers. It can be written over the datagrams of ADR-072.
 
 ### A diff tool
 

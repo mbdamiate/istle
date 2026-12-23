@@ -2,6 +2,7 @@
 (use files)
 (use randomness)
 (use sequences)
+(use system)
 (use text)
 (use text-patterns)
 (use "static-site-generator" generate-site)
@@ -16,17 +17,10 @@
 (define kind (function (value) (if (error? value) (get (error-data value) :kind) :no-error)))
 (define path-in (function (value) (sequences/get-in (error-data value) [:context :path])))
 
-; Deletes a directory of a test with everything inside.
-(define delete-all
+(define directory-of
   (function (path)
-    (do
-      (try (each (function (name)
-                   (let (inside (string path "/" name))
-                     (if (= (get (try (files/details inside)) :kind) :directory)
-                       (delete-all inside)
-                       (files/delete inside))))
-                 (try (files/list-directory path))))
-      (files/delete-directory path))))
+    (let (parts (text/split path "/"))
+      (text/join (sequences/take (- (length parts) 1) parts) "/"))))
 
 ; Calls the action with a new directory, whose in/ has the files, a vector of [path text]. The site of
 ; the tests goes to out/.
@@ -34,13 +28,11 @@
   (function (files action)
     (let (root (string "static-site-generator-" (text/of (randomness/integer 0 1000000000000))))
       (try (files/create-directory root))
-      (after-test (function () (delete-all root)))
+      (after-test (function () (files/delete-tree root)))
       (try (files/create-directory (string root "/in")))
       (try (each (function ([path text])
-                   (let (parts (text/split path "/"))
-                     (if (= (length parts) 2)
-                       (when (error? (files/details (string root "/in/" (first parts))))
-                         (try (files/create-directory (string root "/in/" (first parts))))))
+                   (do
+                     (try (files/create-directories (string root "/in/" (directory-of path))))
                      (write-file (string root "/in/" path) text)))
                  files))
       (action root))))
@@ -132,6 +124,35 @@
                                    :layout (function (page) (string (get page :title) ":" (get page :content))))))
         (assert (= (text-at (string root "/out/style.css")) "body {}"))
         (assert (= (text-at (string root "/out/a.html")) "A:<h1 id=\"a\">A</h1>\n"))))))
+
+; --- Symbolic links ---
+
+(define make-symbolic-link
+  (function (target path)
+    (let (child (try (system/start-process "ln" ["-s" target path])))
+      (assert (= (system/wait-process (get child :process)) 0)))))
+
+(test "reads symbolic links to files, and leaves out those to directories, which could go in circles"
+  (with-files [["a.md" "# A"] ["guide/b.md" "# B"] ["note.txt" "text"]]
+    (function (root)
+      (do
+        (make-symbolic-link "." (string root "/in/circle"))
+        (make-symbolic-link "../guide" (string root "/in/guide/circle"))
+        (make-symbolic-link "guide" (string root "/in/other"))
+        (make-symbolic-link "a.md" (string root "/in/c.md"))
+        (make-symbolic-link "../note.txt" (string root "/in/guide/note.txt"))
+        (assert (= (get (try (generate root (table))) :written)
+                   ["a.html" "c.html" "guide/b.html" "guide/note.txt" "index.html" "note.txt" "style.css"]))
+        (assert (= (text-at (string root "/out/guide/note.txt")) "text"))))))
+
+(test "does not write through a symbolic link that leads nowhere"
+  (with-files [["a.md" "# A"]]
+    (function (root)
+      (do
+        (try (files/create-directory (string root "/out")))
+        (make-symbolic-link "../outside" (string root "/out/a.html"))
+        (assert (= (kind (generate root (table))) :not-written-here))
+        (assert (not (files/exists? (string root "/outside"))))))))
 
 ; --- What was there ---
 

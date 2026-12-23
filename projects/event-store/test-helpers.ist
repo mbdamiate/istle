@@ -1,5 +1,5 @@
 ; What the tests of the event store share.
-(export log-of store-path with-path with-store event texts kind size-of delete-store read-log-bytes
+(export log-of store-path with-path with-store event texts kind size-of read-log-bytes
   write-log-bytes read-bytes write-bytes names-ending)
 (use files)
 (use randomness)
@@ -32,20 +32,13 @@
          (filter (function (name) (= (get (text/split name ".") 1) ending))
                  (try (files/list-directory path))))))
 
-(define delete-store
-  (function (path)
-    (do
-      (try (each (function (name) (files/delete (string path "/" name)))
-                 (try (files/list-directory path))))
-      (files/delete-directory path))))
-
 ; Gives what the action gives for the path of a new store, which it closes. The store is deleted after
 ; the test, even when it faults.
 (define with-path
   (function (action)
     (let (path (store-path))
       (do
-        (after-test (function () (when (not (error? (files/details path))) (delete-store path))))
+        (after-test (function () (when (not (error? (files/details path))) (files/delete-tree path))))
         (action path)))))
 
 ; The same for the store itself, already open, which this closes.

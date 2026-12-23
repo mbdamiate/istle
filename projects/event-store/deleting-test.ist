@@ -6,7 +6,7 @@
   open-store close-store append-events read-history read-events follow-events verify-store
   delete-events disk)
 (use "test-helpers"
-  store-path with-path delete-store event texts kind read-bytes write-bytes names-ending)
+  store-path with-path event texts kind read-bytes write-bytes names-ending)
 
 ; Nothing here needs the disk to be reached, so each trip only lets other fibers run, unless it is
 ; told to wait. It can also stop a deletion at any of its steps, as a loss of power would.
@@ -372,5 +372,5 @@
   "expected an integer from 0 on, the last position to delete"
   (let (path (store-path)
         store (try (open-small path)))
-    (try (delete-store path))
+    (try (files/delete-tree path))
     (delete-events store -1)))

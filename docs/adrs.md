@@ -1964,6 +1964,36 @@ Keeping connections by default, in a state that nobody sees, would be faster for
 - Compressing holds the other fibers back for each 64 KiB at most, as in `compression`.
 - Left out: parts that are streams when sending, compressing bodies that are streams, which needs a way to push out what was written (ADR-064), and compressed requests.
 
+## ADR-080 — Trees of directories: deleting by descriptors, and symbolic links as themselves
+
+**Status:** Accepted
+
+**Context.** Deleting a directory with what it has inside was left to programs, which walked it with `files/list-directory` and `files/details`. Those follow symbolic links, so the version in the tests of the static site generator deleted files outside its tree through one, and no function told that a path was a symbolic link. Checking first would not be enough: another program can put a symbolic link in the place of a directory between the check and the deletion, which is how programs that delete temporary files have been led to delete others.
+
+**Decision.** Two functions and an option in the `files` plugin.
+
+- **Creating.** `(files/create-directories path)` creates a directory and those above it that are missing. One that is already there is no error, unlike in `files/create-directory`, since the program only asks that it exists.
+- **Deleting.** `(files/delete-tree path)` is a function, not an option of `files/delete-directory`, so that whoever reads the code sees that everything goes.
+- **By descriptors.** Each entry is deleted or opened by its name in a directory that is already open, with `unlinkat`, and with `openat` and `O_NOFOLLOW`, never by a path. Going back up is through `..`, after checking that it is the directory that the deletion came from, by its device and number. So a symbolic link leads nowhere, whenever it is put there, and three descriptors are enough for any depth.
+- **The root.** A symbolic link, or a file, as the path gives `:not-directory`, also with `/` after it. The kind is new, for these two functions, since the others give `:not-found` there, which programs read as something already deleted. The directories above the root can be symbolic links, as in any path.
+- **Refused paths.** Empty, `/`, and those that end in `.` or `..`, whose directory a reader of the code cannot see.
+- **Other file systems.** The deletion stops at a directory of another one, before going into it. A disk mounted in the tree could not be deleted anyway, and would only lose what it has.
+- **Failures.** The first one stops the deletion, with the path of what failed. An entry that is no longer there is no failure. Names that are not UTF-8 are deleted too. A path with one cannot be a string, so the error has that of the closest directory above.
+- **The other fibers.** The deletion runs in the thread of the program, for 5 ms at a time, and takes a step of ADR-055 for each entry. When its fiber is cancelled, it deletes nothing more.
+- **Symbolic links.** `(files/details path :itself)` describes one, as `:symbolic-link`. Without the option nothing changes, since programs count on following them.
+- **The static site generator** no longer goes into symbolic links to directories, which could lead it in circles, and still reads those to files, as `istle test` does. It counts one that leads nowhere, where a page would go, as a file that it did not write.
+- **API.** Neither `core/` nor `include/istle.h` changes, and the ABI stays at 4.
+
+A thread would not hold back the other fibers at all, but it would go on deleting after its fiber is cancelled, and outside of the limits. Going on after a failure, as `rm` does, would leave less behind, but needs a list of errors for a result that is a failure anyway. A descriptor kept for each level would make `..` unnecessary, and a deep tree would run out of them.
+
+**Consequences.**
+
+- A directory that another program moves out of the tree while the deletion is inside it still loses what it has. No call of the system prevents that. The deletion then stops, as it cannot go back up.
+- A directory of the same file system mounted inside the tree, which Linux calls a bind mount, looks like any other, and what it has is deleted.
+- A single call of the system still holds back the other fibers, as in the rest of the plugin (ADR-037).
+- A site whose documents were gathered with symbolic links to directories loses those pages.
+- Creating and reading symbolic links wait in *Istle Ideas*.
+
 ## Open questions
 
 - [ ] The language's name. Decided: Istle, after a plant fibre (a nod to cooperative fibers); source files use the .ist extension and C symbols the istle_ prefix.

@@ -1332,6 +1332,55 @@ static void test_durable_log(void) {
 }
 
 /*
+ * A process that keeps exchanging a directory of the tree and a symbolic link to one outside, while
+ * the tree is deleted again and again. Whatever each deletion says, what is outside stays.
+ */
+static void test_changing_trees(void) {
+    enum { FILES = 200 };
+    CHECK(mkdir("outside", 0777) == 0);
+    for (int i = 0; i < FILES; i++) {
+        char path[64];
+        snprintf(path, sizeof path, "outside/%d", i);
+        CHECK(close(open(path, O_WRONLY | O_CREAT, 0666)) == 0);
+    }
+    pid_t child = fork();
+    if (child == 0) {
+        alarm(300); /* it ends even if nobody stops it */
+        for (;;) {
+            if (symlink("../outside", "link") == 0 || access("tree", F_OK) == 0) {
+                rename("tree/a", "aside");
+                rename("link", "tree/a");
+                rename("tree/a", "link");
+                rename("aside", "tree/a");
+            }
+        }
+    }
+    CHECK(child > 0);
+    istle_context *context = start();
+    CHECK(gives(context,
+                "(define touch (function (path)"
+                "  (let (file (files/open path :write)) (unless (error? file) (close file)))))"
+                "(define round (function (unused-round)"
+                "  (let (created (files/create-directories \"tree/a\")"
+                "        touched"
+                "  (map (function (i) (touch (string \"tree/a/new-\" (text/of i))))"
+                "       (sequences/range 0 20))"
+                "        deleted [(files/delete-tree \"tree\") (files/delete-tree \"aside\")])"
+                "    nil)))"
+                "(map round (sequences/range 0 300))"
+                "(define old? (function (name) (not (= (text/position-of name \"new-\") 0))))"
+                "(length (filter old? (files/list-directory \"outside\")))",
+                "200"));
+    CHECK(kill(child, SIGKILL) == 0 && waitpid(child, NULL, 0) == child);
+    CHECK(gives(context,
+                "(define left [(files/delete-tree \"tree\") (files/delete-tree \"aside\")"
+                "  (files/delete-tree \"outside\") (files/delete \"link\")])"
+                "(files/list-directory \".\")",
+                "[]"));
+    istle_context_destroy(context);
+}
+
+/*
  * A thousand fibers that share a connection, each with transactions of its own, a third of which
  * are undone and another third cancelled, while others read through connections of their own.
  */
@@ -1539,6 +1588,7 @@ int main(void) {
     RUN_SHOWING_TIME(test_tls);
     RUN_SHOWING_TIME(test_processes);
     RUN_SHOWING_TIME(test_durable_log);
+    RUN_SHOWING_TIME(test_changing_trees);
     RUN_SHOWING_TIME(test_databases);
     RUN_SHOWING_TIME(test_compression);
     RUN_SHOWING_TIME(test_terminal);

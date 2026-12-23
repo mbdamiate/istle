@@ -1,6 +1,7 @@
 #define _DEFAULT_SOURCE  /* glibc hides parts of POSIX from -std=c11 */
 #define _DARWIN_C_SOURCE /* and macOS hides O_CLOEXEC */
 
+#include "deletion.h"
 #include "istle.h"
 #include "sync.h"
 
@@ -12,11 +13,12 @@
 #include <string.h>
 #include <sys/file.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 /*
  * The files plugin: files as streams and at any position, waiting until they reach the disk,
- * locking, deleting, renaming and describing them, and directories.
+ * locking, deleting, renaming and describing them, directories and trees of them.
  *
  * Descriptors are opened as non-blocking, which matters for named pipes and devices. The operating
  * system ignores that for regular files, so a slow disk holds back the other fibers.
@@ -748,6 +750,146 @@ static istle_status delete_directory(istle_context *context, size_t count,
     return ISTLE_OK;
 }
 
+/* --- Trees of directories --- */
+
+/*
+ * Creates a directory, unless there is one. Gives 0 or errno, which is ENOTDIR when something else
+ * is in the way.
+ */
+static int ensure_directory(const char *path) {
+    if (mkdir(path, 0777) == 0) {
+        return 0;
+    }
+    int failure = errno; /* it can be another one than EEXIST for a directory that is there */
+    struct stat status;
+    if (stat(path, &status) == 0) {
+        return S_ISDIR(status.st_mode) ? 0 : ENOTDIR;
+    }
+    /* A symbolic link that leads nowhere is in the way too. */
+    return failure == EEXIST && lstat(path, &status) == 0 ? ENOTDIR : failure;
+}
+
+static istle_status tree_error(istle_context *context, int failure, const char *otherwise,
+                               const char *action, const char *path, const char *reason,
+                               istle_value *result) {
+    const char *kind = failure == ENOTDIR ? "not-directory" : error_kind(failure, otherwise);
+    return file_error(context, kind, action, path, reason, result);
+}
+
+static istle_status create_directories(istle_context *context, size_t count,
+                                       const istle_value *arguments, istle_value *result) {
+    const char *path = NULL;
+    if (one_path(context, "files/create-directories", count, arguments, &path, result) !=
+        ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    if (path == NULL) {
+        return ISTLE_OK; /* the result is the error */
+    }
+    size_t length = strlen(path);
+    if (length == 0) {
+        errno = ENOENT;
+        return system_error(context, "create-failed", "create", path, result);
+    }
+    char *part = istle_allocate(length + 1);
+    memcpy(part, path, length + 1);
+    istle_status status = ISTLE_OK;
+    int failure = 0;
+    for (size_t i = 1; i <= length && status == ISTLE_OK && failure == 0; i++) {
+        if ((path[i] == '/' || path[i] == '\0') && path[i - 1] != '/') {
+            part[i] = '\0';
+            status = istle_limit_spend(context, 1, 0);
+            failure = status == ISTLE_OK ? ensure_directory(part) : 0;
+            if (failure == 0) {
+                part[i] = path[i];
+            }
+        }
+    }
+    if (failure != 0) {
+        status = tree_error(context, failure, "create-failed", "create", part, strerror(failure),
+                            result);
+    }
+    istle_free(part);
+    return status;
+}
+
+static void release_deletion(void *data) { deletion_release(data); }
+
+static const istle_resource_type deletion_type = {.name = "deletion", .release = release_deletion};
+
+/*
+ * The path of what could not be deleted, as a string, whose names are not always UTF-8. Then it is
+ * that of the closest directory above whose path is. The tree has a path that is, as it came from a
+ * string.
+ */
+static char *failed_path(istle_context *context, const struct deletion *deletion) {
+    const char *failed = deletion_failed_path(deletion);
+    size_t length = strlen(failed);
+    istle_value text;
+    while (length > 0 && istle_string(context, failed, length, &text) != ISTLE_OK) {
+        do {
+            length--;
+        } while (length > 0 && failed[length] != '/');
+    }
+    char *path = istle_allocate(length + 1);
+    memcpy(path, failed, length);
+    path[length] = '\0';
+    return path;
+}
+
+static int64_t milliseconds_now(void) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+}
+
+/* Deletes for a few milliseconds, and then lets the other fibers run. */
+static istle_status go_on_deleting(istle_context *context, size_t count,
+                                   const istle_value *arguments, istle_value *result) {
+    enum { TURN = 5 };
+    void *data = NULL;
+    if (istle_get_resource(context, arguments[0], &deletion_type, &data) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    struct deletion *deletion = data;
+    int64_t start = milliseconds_now();
+    do {
+        if (istle_limit_spend(context, 1, 0) != ISTLE_OK) {
+            return ISTLE_FAULT;
+        }
+        if (!deletion_step(deletion)) {
+            int failure = deletion_failure(deletion);
+            if (failure == 0) {
+                return ISTLE_OK;
+            }
+            char *path = failed_path(context, deletion);
+            istle_status status = tree_error(context, failure, "delete-failed", "delete", path,
+                                             deletion_reason(deletion), result);
+            istle_free(path);
+            return status;
+        }
+    } while (milliseconds_now() - start < TURN);
+    istle_wait turn = {.descriptor = -1};
+    return istle_pause(context, &turn, go_on_deleting, count, arguments);
+}
+
+static istle_status delete_tree(istle_context *context, size_t count, const istle_value *arguments,
+                                istle_value *result) {
+    const char *path = NULL;
+    if (one_path(context, "files/delete-tree", count, arguments, &path, result) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    if (path == NULL) {
+        return ISTLE_OK; /* the result is the error */
+    }
+    if (!deletion_allows(path)) {
+        return file_error(context, "invalid-path", "delete", path,
+                          "the path of a tree cannot be empty or /, nor end in . or ..", result);
+    }
+    istle_value handle = istle_resource(context, &deletion_type, deletion_start(path));
+    return go_on_deleting(context, 1, &handle, result);
+}
+
 static istle_status rename_file(istle_context *context, size_t count, const istle_value *arguments,
                                 istle_value *result) {
     const char *from;
@@ -781,18 +923,29 @@ static int64_t modified_time(const struct stat *status) {
 static istle_status file_details(istle_context *context, size_t count, const istle_value *arguments,
                                  istle_value *result) {
     const char *path = NULL;
-    if (one_path(context, "files/details", count, arguments, &path, result) != ISTLE_OK) {
+    const char *option = NULL;
+    if (count < 1 || count > 2) {
+        return istle_fault(context, "files/details: expected a path and, optionally, :itself");
+    }
+    if (one_path(context, "files/details", 1, arguments, &path, result) != ISTLE_OK) {
         return ISTLE_FAULT;
+    }
+    if (count == 2 && istle_get_keyword(context, arguments[1], &option) != ISTLE_OK) {
+        return fault_in(context, "files/details");
+    }
+    if (option != NULL && strcmp(option, "itself") != 0) {
+        return istle_fault(context, "files/details: expected the option :itself");
     }
     if (path == NULL) {
         return ISTLE_OK; /* the result is the error */
     }
     struct stat status;
-    if (stat(path, &status) != 0) {
+    if ((option == NULL ? stat(path, &status) : lstat(path, &status)) != 0) {
         return system_error(context, "details-failed", "describe", path, result);
     }
     const char *kind = S_ISREG(status.st_mode)   ? "file"
                        : S_ISDIR(status.st_mode) ? "directory"
+                       : S_ISLNK(status.st_mode) ? "symbolic-link"
                                                  : "other";
     istle_value pairs[6];
     if (istle_keyword(context, "kind", &pairs[0]) != ISTLE_OK ||
@@ -828,13 +981,21 @@ istle_status istle_files_init(istle_context *context) {
          "`nil`."},
         {"delete-directory", delete_directory,
          "`(files/delete-directory path)`: deletes an empty directory, and gives `nil`."},
+        {"create-directories", create_directories,
+         "`(files/create-directories path)`: creates a directory and those above it that are "
+         "missing, and gives `nil`, also when it is already there."},
+        {"delete-tree", delete_tree,
+         "`(files/delete-tree path)`: deletes a directory with everything inside, without "
+         "following symbolic links, and gives `nil`."},
         {"rename", rename_file,
          "`(files/rename from to)`: gives a file or a directory another path, replacing a file "
          "that "
          "is there, and gives `nil`."},
         {"details", file_details,
          "`(files/details path)`: a table with the `:kind`, the `:size` in bytes and the time when "
-         "a file was last `:modified`."},
+         "a file was last `:modified`. With `:itself` after the path, a symbolic link is "
+         "described, "
+         "and not what it points to."},
         {"read-at", read_at,
          "`(files/read-at file position count)`: a buffer with up to as many bytes as the count, "
          "from a "

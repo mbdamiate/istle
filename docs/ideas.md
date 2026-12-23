@@ -308,7 +308,7 @@ A search path, names of modules with a prefix or another name, exporting again a
 
 ### More from files
 
-Permissions, owners, the times of a file other than its last change, locks that several programs share and waiting for a lock, which P10, P22 and P30 left out.
+Permissions, owners, the times of a file other than its last change, locks that several programs share and waiting for a lock, which P10, P22 and P30 left out. Creating symbolic links and reading where they lead, copying trees, watching files and temporary files, which P77 left out (ADR-080).
 
 ### More from binary data
 
@@ -320,7 +320,7 @@ Reading a large file through `mmap`, as a buffer that the system fills when it i
 
 ### More from processes
 
-Changing the environment of the process, creating parent directories, deleting whole trees, links, sending signals and a terminal for a child, which P22 left out (ADR-030).
+Changing the environment of the process, sending signals and a terminal for a child, which P22 left out (ADR-030).
 
 ### More from HTTP
 

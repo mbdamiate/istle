@@ -142,7 +142,7 @@ A function that shows the objects alive by type, and what the pools hold (ADR-03
 
 ### Snapshots
 
-Saving the state of a context and resuming it later, so that a program with a large prelude starts at once. P58 left it out (ADR-062): the plugins in Istle are now evaluated only when a program uses them, so a snapshot, or compiled code inside the executable, would help only the programs that do. Using `http` still takes 14 million instructions, on top of the 46 million of a start.
+Saving the state of a context and resuming it later, so that a program with a large prelude starts at once. P58 left it out (ADR-062): the plugins in Istle are now evaluated only when a program uses them, so a snapshot, or compiled code inside the executable, would help only the programs that do. Using `http` still takes 14 million instructions, on top of the 20 million of a start on macOS.
 
 ### Starting plugins only when they are used
 

@@ -82,6 +82,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P70 Names of plugins | P19, ADR-073 | **Done (2026-12-23)** |
 | P72 Patterns by type in match | P39, ADR-075 | **Done (2026-12-23)** |
 | P73 HTTP uploads and connections | P54, P60, ADR-076 | **Done (2026-12-23)** |
+| P75 Cheaper calls | P62, ADR-078 | **Done (2026-12-23)** |
 | P76 OpenSSL when it is used | P53, P58, P61, ADR-079 | **Done (2026-12-23)** |
 | P77 File trees and links | P30, P65, ADR-080 | **Done (2026-12-23)** |
 
@@ -1581,6 +1582,27 @@ An empty program executes 47.2 million instructions to start where it executed 4
 - A request without the additions, and an empty program, execute at most 1% more instructions.
 
 A request and its answer, with the client and the server in the same program, execute 768,000 instructions where they executed 881,000, since names of headers are now checked with a table of bytes. With `:connections` they execute 503,000. Over TLS they take 79.7 million, and 0.56 million over a connection that is used again. For a response of 7.3 KB, 801,000 become 1.17 million when it is compressed with zstd, 1.29 million with gzip, and 1.30 million when the client also decompresses it. An empty program executes 47.2 million instructions to start where it executed 47.0, 0.3% more. These are medians on macOS, with the versions taken in turns.
+
+## P75 Cheaper calls
+
+**Goal:** calls of functions written in Istle execute fewer instructions of the processor, and programs behave exactly as before (ADR-078).
+
+**Scope:**
+
+- The names of a function that makes no other function, and of a top-level form like that, stay on the stack of the fiber, without a frame. The others keep their frames.
+- A call in progress no longer counts a reference to its code, sets only the fields that the machine reads, and checks the number of its arguments with one comparison.
+- What few calls need is out of the loop of the machine.
+- `include/istle.h` does not change, and the ABI stays at 4.
+- Left out: frames with only the names that a function keeps, allocating frames faster, calls of functions of plugins, *Inferring types* and *Faster dispatch*, in *Istle Ideas*.
+
+**Done when:**
+
+- `calls.ist` executes at least 25% fewer instructions, `grouping.ist` 15% and `event-store.ist` 8%.
+- No other program of `make bench`, nor the start of an empty program, executes over 1% more.
+- Tests on both evaluators cover functions that keep names, fibers that pause and are cancelled inside a call, faults and their places, tail calls between functions with and without frames, rest parameters, nested `let` and `loop`, and limits.
+- `make test`, `make stress`, `make fuzz`, `make tidy` and `make format-check` pass.
+
+`calls.ist` executes 29% fewer instructions, `grouping.ist` 19% and `event-store.ist` 11%, and no program executes over 1% more. *Istle Benchmarks* has the numbers.
 
 ## P76 OpenSSL when it is used
 

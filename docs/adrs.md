@@ -719,7 +719,7 @@ The evaluator could instead cache the position in each node of the code, but cod
 
 **Consequences.**
 
-- A call and a turn of a `loop` allocate one frame, whatever the number of names, and a global name costs no walk through local frames. A `let` still allocates a frame for each name.
+- A call and a turn of a `loop` allocate one frame, whatever the number of names, unless ADR-078 keeps the names on the stack, and a global name costs no walk through local frames. A `let` still allocates a frame for each name.
 - Each top-level form is copied once before it runs; code written in a REPL or read from a module is resolved the same way.
 - The resolved copy is a first step that bytecode could replace (ADR-016), as it already decides where each name lives.
 - The C stack is used by resolution as by expansion, with the same limit of nesting.
@@ -1963,6 +1963,32 @@ Keeping connections by default, in a state that nobody sees, would be faster for
 - The `http` plugin now takes random bytes from the operating system, for boundaries.
 - Compressing holds the other fibers back for each 64 KiB at most, as in `compression`.
 - Left out: parts that are streams when sending, compressing bodies that are streams, which needs a way to push out what was written (ADR-064), and compressed requests.
+
+## ADR-078 — Names on the stack: frames only for functions that make others
+
+**Status:** Accepted
+
+**Context.** After ADR-066, most of the time of code that calls functions is the call itself (*Istle Benchmarks*). Each call moves its arguments from the stack of the fiber to a frame of names (ADR-032), which it allocates and frees, and each name of a `let` takes one more frame. A frame is only needed after the call when a function made inside it keeps it. In the programs measured, about 96% or more of the calls in Istle are of functions that make none.
+
+**Decision.**
+
+- **Which code.** The compiler puts the names of a code on the stack of the fiber when no `function` or `macro` is inside it. That holds for functions, macros and top-level forms, and is decided once for each. Any other code keeps the frames of ADR-032 for all its names.
+- **Where they are.** The function and its arguments stay where the call left them. The value of a `let` or of the start of a `loop` stays where it was calculated, and that place, which the compiler knows, is its slot. `again` moves the next values down to the slots of its loop. Four instructions do this: two read a name, one of them at its last use (ADR-034), one leaves names, and one is `again`.
+- **Names from around the function** are still found in the frames that it keeps.
+- **References.** The function on the stack keeps its code and its scope, so a call counts neither. In a call with frames, the function keeps the code as well.
+- **Pauses and faults.** The stack belongs to the fiber, so a pause leaves the names there, and a fault or cancelling the fiber drops them with its other values. Positions and callers come from the activations, as before.
+- **Tail calls** (ADR-012) drop the names of the call that ends and move the new function and its arguments to their place, between code of either kind.
+- **Rare work stays out of the loop of the machine:** calls with frames, and the end of a fiber. In the loop, it takes registers from the instructions that run often, and prototypes changed by up to 5% with it.
+- **Kept as they are.** The tree walker keeps its frames and stays the oracle (ADR-033). `istle check` reads the bytecode with frames (ADR-047).
+
+Frames with only the names that a function keeps, and the others on the stack, would reach the 4% or fewer that are left, but each name would have two possible places. Allocating frames without leaving the machine saved 12% in `calls.ist` by itself, and nothing that matters once the frames are gone.
+
+**Consequences.**
+
+- Nothing visible changes but one thing: a limit of memory (ADR-055) can stop a program a little earlier or later, as names count in the stack of the fiber and not in frames. The limits of steps and nesting stop it at the same place.
+- Adding a `function` inside a function makes its calls more expensive, as they were before.
+- The compiler has to know how many values are on the stack at each point, also after an expression that always faults. A mistake there would read another name, and the oracle and the fuzzer look for it.
+- An instruction that reads or binds names exists in two forms, for the stack and for frames.
 
 ## ADR-079 — OpenSSL when it is used: opened at the first use, not linked
 

@@ -722,7 +722,12 @@ static void test_repl(void) {
 int main(int argc, char **argv) {
     program = argv[0];
     if (argc > 3) {
-        return run_shell(atoi(argv[2]), argv + 3);
+        /*
+         * Without looking for leaks: to look, the sanitizer stops the process with a signal, and
+         * the hangup of a terminal that closes at that moment sends SIGCONT, which undoes it for
+         * good.
+         */
+        _exit(run_shell(atoi(argv[2]), argv + 3));
     }
     const char *slash = strrchr(program, '/');
     snprintf(executable, sizeof executable, "%.*sistle",

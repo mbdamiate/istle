@@ -443,6 +443,77 @@ static void test_abandoned_connections(void) {
     CHECK(count_descriptors() <= before + KEPT);
 }
 
+/*
+ * Many clients of one datagram socket at once, each with a socket of its own. A datagram may be
+ * lost, even here, so whoever gets no answer asks again.
+ */
+static void test_datagrams(void) {
+    int before = count_descriptors();
+    istle_context *context = start();
+    CHECK(gives(
+        context,
+        "(define server (open-datagram-socket \"127.0.0.1\" 0))"
+        "(define port (listening-port server))"
+        "(define serve (function () (let (got (try (receive-datagram server)))"
+        "  (if got (do (try (send-datagram server (get got :bytes) (get got :address)"
+        "                                  (get got :port))) (serve)) :closed))))"
+        "(define server-fiber (start serve))"
+        "(define ask (function (socket bytes)"
+        "  (do (try (send-datagram socket bytes))"
+        "    (let (got (receive-datagram socket 1000))"
+        "      (if (error? got) (ask socket bytes)"
+        "        (if (= (get got :bytes) bytes) nil (ask socket bytes)))))))"
+        "(define client (function ()"
+        "  (let (socket (try (connect-datagram-socket \"127.0.0.1\" port)))"
+        "    (loop (n 50) (if (= n 0) (close socket)"
+        "      (do (try (ask socket (random-buffer (random-integer 0 2000)))) (again (- n 1))))))))"
+        "(define clients (map (function (n) (start client)) (range 0 100)))"
+        "(define results (map (function (client) (wait client)) clients))"
+        "(close server)"
+        "[(filter (function (result) result) results) (wait server-fiber)]",
+        "[[] :closed]"));
+    CHECK(istle_run(context) == ISTLE_OK);
+    istle_context_destroy(context);
+    CHECK(count_descriptors() == before);
+}
+
+/* The same load as for TCP, over a Unix socket. On macOS, a listener without room refuses. */
+static void test_unix_sockets(void) {
+    int before = count_descriptors();
+    istle_context *context = start();
+    CHECK(
+        gives(context,
+              "(define path \"stress.socket\")"
+              "(define listener (listen-unix path))"
+              "(define echo (function (connection)"
+              "  (let (bytes (try (read connection)))"
+              "    (if bytes (do (try (write-all connection bytes)) (echo connection)) nil))))"
+              "(define serve (function ()"
+              "  (let (connection (try (accept listener)))"
+              "    (if connection (do (start echo connection) (serve)) :closed))))"
+              "(define server (start serve))"
+              "(define reach (function ()"
+              "  (let (connection (connect-unix path))"
+              "    (match connection"
+              "      (error :connection-refused) (do (sleep 1) (reach))"
+              "      other connection))))"
+              "(define talk (function (connection n)"
+              "  (if (= n 0) (close connection)"
+              "    (let (sent (random-buffer 100))"
+              "      (do (try (write-all connection sent))"
+              "        (if (= sent (try (read connection))) (talk connection (- n 1)) :wrong))))))"
+              "(define client (function (n) (if (= n 0) nil"
+              "  (do (try (talk (try (reach)) 5)) (client (- n 1))))))"
+              "(define clients (map (function (n) (start client 20)) (range 0 300)))"
+              "(define results (map (function (client) (wait client)) clients))"
+              "(close listener)"
+              "[(filter (function (result) result) results) (wait server) (file-exists? path)]",
+              "[[] :closed false]"));
+    CHECK(istle_run(context) == ISTLE_OK);
+    istle_context_destroy(context);
+    CHECK(count_descriptors() == before);
+}
+
 /* --- Channels --- */
 
 /* Values pass through a long chain of fibers, each one adding 1, with and without room. */
@@ -1338,6 +1409,8 @@ int main(void) {
     RUN_SHOWING_TIME(test_binary_records);
     RUN_SHOWING_TIME(test_connections);
     RUN_SHOWING_TIME(test_large_connections);
+    RUN_SHOWING_TIME(test_datagrams);
+    RUN_SHOWING_TIME(test_unix_sockets);
     RUN_SHOWING_TIME(test_channel_chain);
     RUN_SHOWING_TIME(test_channel_crowd);
     RUN_SHOWING_TIME(test_channel_limits);

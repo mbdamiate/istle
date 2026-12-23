@@ -76,6 +76,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P63 References and rename | P44, ADR-067 | **Done (2026-12-22)** |
 | P64 Terminal | P61, ADR-068 | **Done (2026-12-22)** |
 | P65 Static site generator | P57, ADR-069 | **Done (2026-12-22)** |
+| P68 More networking | P14, P29, ADR-072 | **Done (2026-12-22)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -1433,3 +1434,27 @@ An empty program executes 46.8 million instructions to start where it executed 4
 - `make test` and `make format-check` pass, with `istle check` and `istle lint` clean on the project.
 
 Reading `docs/adrs.md`, of 189 KB, and writing its HTML takes 1.80 billion instructions, about 0.1 s, of which 0.05 are the start of `istle`. Twice the text takes 3.56 and four times 7.11. Thirty-four hostile texts, such as thousands of brackets, of marks never closed or of rows without cells, also take at most twice as much for twice the size. The whole site of `docs/` takes 5.9 billion, about 0.4 s, and 14 MB of memory.
+
+## P68 More networking
+
+**Goal:** programs send and receive UDP datagrams and talk over Unix sockets, with fibers that wait as they do for TCP (ADR-072).
+
+**Scope,** all in the `networking` plugin:
+
+- `open-datagram-socket`, `connect-datagram-socket`, `send-datagram` and `receive-datagram`. `listening-port` and `close` also work on their sockets.
+- `connect-unix` and `listen-unix`, with the connections and the listeners of TCP, so TLS and `serve-http` work over them as they are.
+- `host-addresses`, which gives the addresses of a name.
+- *Istle Reference* and *Istle Embedding* describe them.
+- `core/`, the `event-loop` plugin and `include/istle.h` do not change, and the ABI stays at 3.
+- Left out: *More networking* in *Istle Ideas*.
+
+**Done when:**
+
+- Each function has tests on both evaluators, on macOS and Linux: waiting, cancelling, closing, IPv4 and IPv6, datagrams at the limits of size, and paths that are too long, taken or left behind.
+- Tests stay inside the machine, with no fixed ports.
+- The tests of TCP pass unchanged.
+- The fuzzer sends random datagrams to random addresses, and gives random paths.
+- `make test`, `make stress`, `make fuzz`, `make tidy` and `make format-check` pass.
+- What the plugin adds to every start is measured by the instructions that it takes.
+
+An empty program executes 47.1 million instructions to start where it executed 46.5, about 1% more, as medians of 100 runs of each on macOS, taken in turns. Twenty thousand writes and reads over TCP take as many as before, 1.20 billion. The names could not wait for their first use (ADR-062), which is only for those written in Istle.

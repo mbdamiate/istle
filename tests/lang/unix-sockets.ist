@@ -1,0 +1,33 @@
+; What works over a connection of TCP works over a Unix socket: TLS and a server of HTTP.
+(define path (string "socket-" (text-of (random-integer 0 1000000000000))))
+
+(define listener (try (listen-unix path (table :limit 60000))))
+(print listener (file-exists? path))
+
+(print "-- HTTP")
+(define server
+  (start serve-http listener
+         (function (request)
+           (table :status 200
+                  :body (string (get request :method) " " (get request :path) " from "
+                                (text-of (get request :address)) "\n")))))
+(define ask
+  (function (connection)
+    (do
+      (try (write-all connection
+                      (buffer "GET /hello HTTP/1.1\r\nHost: here\r\nConnection: close\r\n\r\n")))
+      (let (answer (string (try (read-all connection))))
+        (print (slice answer 0 15))
+        (print (slice answer (+ (position-of answer "\r\n\r\n") 4)))
+        (close connection)))))
+(ask (try (connect-unix path 60000)))
+(print (close listener) (wait server) (file-exists? path))
+
+(print "-- HTTP over TLS")
+(define listener (try (listen-unix path (table :limit 60000))))
+(define server
+  (start serve-http listener (function (request) (table :status 200 :body "secret\n"))
+         (table :tls (table :certificate "../tls/server.pem" :key "../tls/server-key.pem"))))
+(ask (try (tls-client (try (connect-unix path 60000)) "localhost"
+                      (table :trust "../tls/authority.pem"))))
+(print (close listener) (wait server) (file-exists? path))

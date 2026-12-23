@@ -119,7 +119,7 @@ A context reaches only what the plugins loaded in it reach, and there is no othe
 | `clock` | The date, the running time, and waiting for as long as code asks |
 | `standard-streams` | The standard input, output and error of the process |
 | `files` | Every file and directory that the process can read, write or delete |
-| `networking` | Every address that the process can connect to, and listening on its ports |
+| `networking` | Every address that the process can connect to or send datagrams to, listening on its ports, and every Unix socket that the process can open, which includes services of the machine such as that of Docker. It also creates the files of the Unix sockets where it listens, wherever the process can, and deletes those that it created |
 | `tls` | The certificates and the files of certificates and keys that code names |
 | `http` | What the streams of `networking` and `tls` reach, which it needs |
 | `websockets` | What `http` reaches, which it needs, and random bytes of the operating system |

@@ -832,14 +832,15 @@ The `clock` plugin adds these functions. They count time in milliseconds, as int
 
 ## Networking
 
-The `networking` plugin adds these functions, for connections over TCP.
+The `networking` plugin adds these functions, for connections over TCP. *Unix sockets* and *Datagrams*, below, have the others.
 
 | Name | Meaning |
 | --- | --- |
 | `connect` | `(connect host port limit)`: connects to a server, and gives the connection, a stream that reads and writes |
 | `listen` | `(listen host port limit)`: starts to receive connections at an address of this machine, and gives a listener |
 | `accept` | `(accept listener)`: the next connection, for which it pauses the fiber; `nil` once the listener is closed |
-| `listening-port` | `(listening-port listener)`: the port where a listener receives connections |
+| `listening-port` | `(listening-port listener)`: the port where a listener receives connections, or a datagram socket its datagrams |
+| `host-addresses` | `(host-addresses host)`: a vector with the addresses of a host, as numbers, each once |
 | `remote-address` | `(remote-address connection)`: a table with the `:address`, as numbers, and the `:port` of the other side |
 | `close-writing` | `(close-writing connection)`: ends the writing side of a connection, so that the other side reads the end, and gives `nil`. Reading goes on |
 
@@ -868,6 +869,7 @@ This server sends back what it receives. Each connection has a fiber of its own:
 - `listen` on `"127.0.0.1"` receives connections only from this machine, and on `"::"` from any other.
 - The limit, in milliseconds, is optional, and without it there is none. `connect` takes at most this long, and then each wait to read from the connection or to write to it does too. For `listen`, it is the limit of the connections that it accepts. `accept` itself waits for as long as it takes.
 - Connecting, accepting and looking up a name pause only their own fiber.
+- `host-addresses` gives the addresses in the order in which `connect` tries them, and gives an address as it is. Its errors have the `:host` in their context, and are of the kind `:not-found`, or `:lookup-failed` for anything else.
 - `read` gives `nil` when the other side has closed the connection.
 - `close` on a listener stops it, and the connections that it accepted go on. A connection or a listener is closed when nothing refers to it anymore.
 - Closing a connection before reading all that the other side sent can make it lose the end of what was written to it.
@@ -888,6 +890,102 @@ This server sends back what it receives. Each connection has a fiber of its own:
 
 - A connection is written `<connection>`, and a listener `<listener>`.
 - `remote-address` works on a connection that is already closed, and gives what it was when the connection was made.
+
+### Unix sockets
+
+Programs of the same machine can connect at the path of a file, in place of a host and a port. ADR-072 in *Istle ADRs* explains the choices of this section and of the next.
+
+| Name | Meaning |
+| --- | --- |
+| `connect-unix` | `(connect-unix path limit)`: connects to a server at a path, and gives the connection, a stream that reads and writes. The limit is optional |
+| `listen-unix` | `(listen-unix path options)`: creates the file of a socket at a path, starts to receive connections there, and gives a listener. The options are optional |
+
+```lisp
+(define listener (try (listen-unix "greetings.socket")))
+(define server
+  (start (function ()
+           (let (connection (try (accept listener))
+                 name (string (try (read-all connection))))
+             (try (write-all connection (buffer "hello, " name)))
+             (close connection)))))
+
+(define client (try (connect-unix "greetings.socket")))
+(try (write-all client (buffer "Ada")))
+(try (close-writing client))
+(print (string (try (read-all client))))
+(try (wait server))
+(close listener)
+(print (file-exists? "greetings.socket"))
+```
+
+```output
+hello, Ada
+false
+```
+
+- The connection and the listener are those of TCP, so `accept`, `close-writing`, `tls-client`, `tls-server` and `serve-http` work on them. `request-http` and `open-websocket` take a URL, which has no place for a path. `listening-port` is a fault.
+- The options are a table with `:limit`, the limit of the connections as in `listen`, and `:access`, who can connect: `:owner`, only the user of the process, which it is without the option, `:group`, also its group, or `:everyone`. The permissions of the directories on the way count too.
+- `close` on the listener deletes the file, and so does the end of the program. A listener never deletes a file that is not the one it created.
+- A program that is killed, even with Control and C, leaves the file. The path then gives an error of the kind `:address-in-use`, as it does while another server uses it, and nobody can connect there. A program that knows that no other server runs can call `delete-file` before it listens.
+- `remote-address` gives a table with the `:path` of the other side, which is empty for a client without a path, as almost every one is. The requests of `serve-http` then have `nil` as their `:address` and `:port`.
+- A path has at most 103 bytes on macOS and 107 on Linux.
+- The errors have the `:path` in their context, and the kinds of the table above, with these differences: `:not-found` is for a path that does not exist, `:connection-refused` for a file that no server uses anymore, and `:invalid-path` for a path that is empty, too long or has a null byte.
+- When a listener has no room for more connections, `connect-unix` waits on Linux, and gives `:connection-refused` on macOS.
+
+### Datagrams
+
+A datagram is a buffer that travels by itself, over UDP. It arrives whole or not at all, and nothing says that it was lost. It can also arrive twice, or after a later one.
+
+| Name | Meaning |
+| --- | --- |
+| `open-datagram-socket` | `(open-datagram-socket host port)`: a socket that receives datagrams at an address of this machine, and sends them to any other |
+| `connect-datagram-socket` | `(connect-datagram-socket host port)`: a socket that sends datagrams to a single address, and receives only those that come from it |
+| `send-datagram` | `(send-datagram socket bytes host port)`: sends the buffer as one datagram, and gives `nil`. A connected socket takes no host and no port |
+| `receive-datagram` | `(receive-datagram socket limit)`: pauses until there is a datagram, and gives a table with its `:bytes`, and the `:address` and the `:port` of who sent it; `nil` once the socket is closed. The limit, in milliseconds, is optional |
+
+This server answers each datagram, and the client asks again when no answer comes:
+
+```lisp
+(define socket (try (open-datagram-socket "127.0.0.1" 0)))
+
+(define serve
+  (function ()
+    (let (got (try (receive-datagram socket)))
+      (when got
+        (try (send-datagram socket (buffer "hello, " (get got :bytes))
+                            (get got :address) (get got :port)))
+        (serve)))))
+
+(define ask
+  (function (client text)
+    (let (unused-sent (try (send-datagram client (buffer text))))
+      (match (receive-datagram client 1000)
+        (error :timed-out) (ask client text)
+        (table :bytes bytes) (string bytes)
+        failure failure))))
+
+(define server (start serve))
+(define client (try (connect-datagram-socket "127.0.0.1" (listening-port socket))))
+(print (try (ask client "Ada")))
+(close socket)
+(print (wait server))
+```
+
+```output
+hello, Ada
+nil
+```
+
+- The host and the port of `open-datagram-socket` are as in `listen`: 0 takes any port that is free, which `listening-port` tells, and `"::"` receives from any other machine, over IPv4 too. `connect-datagram-socket` takes the first address of a name, without knowing whether anything receives there.
+- `send-datagram` takes an address only as numbers, such as the `:address` of a datagram that came, and gives an error of the kind `:invalid-address` for a name. `host-addresses` finds the addresses of one. A socket opened at an address of IPv4 cannot send to one of IPv6.
+- A datagram has up to 65,507 bytes over IPv4 and 65,527 over IPv6; a larger one gives an error of the kind `:too-large`. Beyond about 1,200 bytes, the network may divide it, and losing one part loses it all. One without bytes is a datagram like the others.
+- With a limit, `receive-datagram` gives an error of the kind `:timed-out` once it runs out, and with 0 it only tries, without pausing. A negative one is a fault.
+- When nothing receives at the address of a connected socket, its next `send-datagram` or `receive-datagram` may give an error of the kind `:connection-refused`. The socket still works. Any other socket never knows.
+- The system keeps the datagrams that nobody received yet, and loses those that come once there is no room. A loop that always finds another one waiting does not let other fibers run, unless it calls `pause`.
+- Anybody can write any address as that of the sender of a datagram, so an answer much larger than its question can be used to flood somebody else.
+- The other errors have the kinds of the table above, with `:open-failed`, `:connect-failed`, `:send-failed` and `:receive-failed` for anything else.
+- `close` ends the socket, and every fiber that waits for a datagram gets `nil`. Sending then is a fault. A socket is written `<datagram-socket>`, and is closed when nothing refers to it anymore.
+- Broadcast and multicast do not work.
 
 ## Randomness
 

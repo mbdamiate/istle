@@ -160,12 +160,24 @@ Anything that can be read, written or closed in terms of **buffers**. Every form
 _Avoid_: Port, file handle
 
 **Connection**:
-A **stream** to another program, over the network, that both reads and writes.
+A **stream** to another program, over the network or over a **Unix socket**, that both reads and writes.
 _Avoid_: Socket, session, link
 
 **Listener**:
-A **resource** that receives **connections** at a port of this machine, for a program to accept.
+A **resource** that receives **connections** at a port of this machine, or at the path of a **Unix socket**, for a program to accept.
 _Avoid_: Server, server socket, acceptor
+
+**Unix socket**:
+A way for programs of the same machine to connect, at the path of a file in place of a host and a port.
+_Avoid_: Local socket, domain socket, named pipe
+
+**Datagram**:
+A **buffer** sent by itself over UDP, which arrives whole, more than once or never, and possibly after a later one.
+_Avoid_: Packet, message, frame
+
+**Datagram socket**:
+A **resource** that sends and receives **datagrams**. It is no **connection**, even when it is connected, which only limits it to one address.
+_Avoid_: UDP connection, UDP stream
 
 **Handler**:
 A function that an HTTP server calls with each request, as a **table**, and that gives the response, as another one.

@@ -1,0 +1,11 @@
+<listener> true
+-- HTTP
+HTTP/1.1 200 OK
+GET /hello from nil
+
+nil nil false
+-- HTTP over TLS
+HTTP/1.1 200 OK
+secret
+
+nil nil false

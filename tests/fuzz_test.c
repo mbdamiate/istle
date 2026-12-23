@@ -2365,6 +2365,72 @@ static void run_http_response(void) {
     istle_context_destroy(context);
 }
 
+/* --- Datagrams and Unix sockets --- */
+
+/*
+ * A datagram of random bytes, of any size around the limits, to a host of random pieces: it arrives
+ * whole from the port that sent it, or gives an error. A path of random pieces never faults either;
+ * none of them leads to a directory that exists.
+ */
+static void run_datagram(void) {
+    static const char *const hosts[] = {"127.0.0.1", "::1",      "::ffff:", "::",       "0",
+                                        "1.",        "%lo0",     "fe80::",  ":",        " ",
+                                        "ffff",      "\xc3\xa9", "\x01",    "localhost"};
+    static const size_t sizes[] = {0, 1, 1472, 9216, 65507, 65508, 65527, 65528, 70000};
+    static char bytes[70000];
+    enum { PIECES = sizeof hosts / sizeof hosts[0] };
+    istle_context *context = create_http_context();
+    char host[128];
+    char path[256];
+    istle_value host_value;
+    istle_value path_value;
+    size_t size = below(2) ? sizes[below(sizeof sizes / sizeof sizes[0])] : below(2000);
+    for (size_t i = 0; i < size; i += 1 + below(64)) {
+        bytes[i] = (char)below(256);
+    }
+    size_t length = below(2) ? 0 : join_pieces(hosts, PIECES, host, sizeof host - 1);
+    if (length == 0) {
+        const char *local = hosts[below(2)];
+        length = strlen(local);
+        memcpy(host, local, length);
+    } else if (below(8) == 0) {
+        host[length++] = '\0';
+    }
+    static const char prefix[] = "build/no-such-directory/";
+    size_t path_length = below(2) ? 0 : sizeof prefix - 1;
+    memcpy(path, prefix, path_length);
+    if (path_length > 0) {
+        path_length += join_pieces(hosts, PIECES, path + path_length, sizeof path - path_length);
+    }
+    require(istle_string(context, host, length, &host_value) == ISTLE_OK &&
+                istle_string(context, path, path_length, &path_value) == ISTLE_OK &&
+                istle_global_define(context, "host", host_value) == ISTLE_OK &&
+                istle_global_define(context, "path", path_value) == ISTLE_OK &&
+                istle_global_define(context, "bytes", istle_buffer(context, bytes, size)) ==
+                    ISTLE_OK,
+            "cannot define");
+    static const char source[] =
+        "(let (four (open-datagram-socket \"127.0.0.1\" 0)"
+        "      six (open-datagram-socket \"::1\" 0)"
+        "      send-to (function (from to)"
+        "                (if (or (error? from) (error? to))"
+        "                  :valid"
+        "                  (let (sent (send-datagram from bytes host (listening-port to))"
+        "                        got (if (error? sent) nil (receive-datagram to 0)))"
+        "                    (if (or (error? sent) (error? got) (= (get got :bytes) bytes))"
+        "                      :valid"
+        "                      :invalid))))"
+        "      outcomes [(send-to four four) (send-to six six)])"
+        "  (if (and (= outcomes [:valid :valid])"
+        "           (error? (listen-unix path))"
+        "           (error? (connect-unix path 1)))"
+        "    :valid"
+        "    :invalid))";
+    require(strcmp(keyword_of(context, source, host, length), "valid") == 0,
+            "a datagram changed on its way, or a path that cannot be used was");
+    istle_context_destroy(context);
+}
+
 /* --- WebSockets --- */
 
 /* A frame with random bytes, masked if it is of a client. Gives its length. */
@@ -3187,6 +3253,7 @@ static void run_seed(uint64_t seed, bool verbose) {
         run_cryptography();
         run_compression();
         run_http();
+        run_datagram();
         run_http_response();
         run_urls();
         run_websocket();

@@ -400,7 +400,7 @@
   (let (state (opened "(use \"names-other\" shared-name)\n(define sum-all (function (summand) (+ summand su)))\n(print su)"))
     (assert (= (labels state 1 49) ["summand" "sum-all" "sum"]))
     (assert (= (labels state 2 9) ["sum-all" "sum"]))
-    (assert (= (labels state 2 8) ["shared-name" "sum-all" "same-bytes?" "send" "send-message" "serve-http" "set-cell"
+    (assert (= (labels state 2 8) ["shared-name" "sum-all" "same-bytes?" "send" "send-datagram" "send-message" "serve-http" "set-cell"
                                    "shuffle" "sleep" "slice" "sort" "sort-by" "source-files" "split" "standard-error" "standard-input"
                                    "standard-output" "start" "start-process" "stop-process" "string"
                                    "styled-text" "sum"]))))

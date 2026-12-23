@@ -643,7 +643,7 @@ static istle_status use_plugin(istle_context *context, const struct node *operan
     for (const struct node *node = operands->rest; node != NULL; node = node->rest) {
         const struct symbol *short_name = node->first.as.symbol;
         char *whole = istle_allocate(prefix + 1 + short_name->length + 1);
-        memcpy(whole, name, prefix);
+        memcpy(whole, name, prefix + 1);
         whole[prefix] = '/';
         memcpy(whole + prefix + 1, short_name->name, short_name->length + 1);
         const struct symbol *symbol = core_intern(context, whole, prefix + 1 + short_name->length);

@@ -262,8 +262,9 @@ static void collect(istle_context *context, istle_finding finding, const char *m
     (void)context;
     (void)data;
     size_t used = strlen(found);
-    snprintf(found + used, sizeof found - used, "%s%c %s", used == 0 ? "" : "\n",
-             finding == ISTLE_WARNING ? 'W' : 'P', fault_line(message));
+    int written = snprintf(found + used, sizeof found - used, "%s%c %s", used == 0 ? "" : "\n",
+                           finding == ISTLE_WARNING ? 'W' : 'P', fault_line(message));
+    CHECK(written >= 0 && (size_t)written < sizeof found - used);
 }
 
 static bool finds(const char *source, const char *problems, const char *warnings) {

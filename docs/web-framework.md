@@ -208,7 +208,7 @@ A middleware around `handler-of` sees a request before it is checked for coming 
 - **Every text is escaped,** in attributes too. Only `[:raw text]` goes as it is, so never put in it what comes from outside.
 - **Addresses,** in attributes such as `href`, `src` and `action`, are relative or of `http`, `https` or `mailto`. An attribute with any other, such as `javascript:` or `data:`, is left out. Nothing checks which site an address leads to.
 - **Code** cannot be made safe by escaping it. An attribute that starts with `on`, `style` and `srcdoc` are faults, and so is anything but `[:raw text]` inside `script` or `style`. Put scripts and styles in files of their own, and give data to them in attributes such as `:data-user`.
-- A value that is not HTML, such as a table, gives an error of the kind `:invalid-html`. A name that is not one of HTML, or something inside `br`, is a fault, since only the program can write it. So are elements more than about 20,000 levels deep, which matters if visitors can make them grow, as answers to answers do. Data from JSON has no keywords, so it never becomes an element nor an attribute.
+- A value that is not HTML, such as a table, gives an error of the kind `:invalid-html`. A name that is not one of HTML, or something inside `br`, is a fault, since only the program can write it. So are elements more than about 15,000 levels deep, which matters if visitors can make them grow, as answers to answers do. Data from JSON has no keywords, so it never becomes an element nor an attribute.
 
 ## Forms and redirects
 

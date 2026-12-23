@@ -635,6 +635,22 @@ static bool reaches_depth(void) {
            memmem(transcript.bytes, transcript.length, limit, sizeof limit - 1) != NULL;
 }
 
+/*
+ * The tree walker defines the names of the plugins at once, which takes numbers of unique names, so
+ * a program that shows one of them, such as `x.2`, shows another number on each.
+ */
+static bool shows_unique_name(void) {
+    for (size_t i = 1; i + 1 < transcript.length; i++) {
+        unsigned char before = (unsigned char)transcript.bytes[i - 1];
+        unsigned char after = (unsigned char)transcript.bytes[i + 1];
+        if (transcript.bytes[i] == '.' && before > ' ' && !(before >= '0' && before <= '9') &&
+            after >= '0' && after <= '9') {
+            return true;
+        }
+    }
+    return false;
+}
+
 static void check_report(istle_context *context, istle_finding finding, const char *message,
                          void *data) {
     (void)context;
@@ -779,10 +795,10 @@ static void run_program(const struct string *source) {
     char *machine = istle_allocate(transcript.length + 1);
     size_t machine_length = transcript.length;
     memcpy(machine, transcript.bytes, transcript.length);
-    bool limited = reaches_depth();
+    bool incomparable = reaches_depth() || shows_unique_name();
     state = start;
     run_on(source, true, steps, bytes);
-    if (bytes == 0 && !limited && !reaches_depth() &&
+    if (bytes == 0 && !incomparable && !reaches_depth() && !shows_unique_name() &&
         (machine_length != transcript.length ||
          memcmp(machine, transcript.bytes, machine_length) != 0)) {
         fprintf(stderr, "fuzz: on the machine:\n%.*s\nfuzz: on the tree walker:\n%.*s\n",

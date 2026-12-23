@@ -245,20 +245,11 @@ istle_status istle_keyword(istle_context *context, const char *name, istle_value
 }
 
 istle_value istle_vector(istle_context *context, size_t count, const istle_value *elements) {
-    struct vector *vector = core_vector_new(context);
-    for (size_t i = 0; i < count; i++) {
-        vector = core_vector_append(context, vector, core_retain(elements[i]->value));
-    }
-    return core_handle(context, core_vector(vector));
+    return core_handle(context, core_vector(core_vector_from(context, count, elements)));
 }
 
 istle_value istle_table(istle_context *context, size_t pair_count, const istle_value *pairs) {
-    struct table *table = core_table_new(context);
-    for (size_t i = 0; i < pair_count; i++) {
-        table = core_table_put(context, table, core_retain(pairs[2 * i]->value),
-                               core_retain(pairs[2 * i + 1]->value));
-    }
-    return core_handle(context, core_table(table));
+    return core_handle(context, core_table(core_table_from(context, pair_count, pairs)));
 }
 
 static istle_status expect_type(istle_context *context, istle_value value, istle_type type) {
@@ -327,9 +318,11 @@ istle_status istle_get_elements(istle_context *context, istle_value sequence, si
         return core_fault(context, "expected a list or a vector, got %s",
                           core_type_name(sequence->value.type));
     }
-    size_t capacity = 0;
+    /* A vector knows its length, unlike a list. */
+    bool is_vector = sequence->value.type == ISTLE_VECTOR;
+    size_t capacity = is_vector ? sequence->value.as.vector->length : 0;
     *count = 0;
-    *elements = NULL;
+    *elements = capacity == 0 ? NULL : istle_allocate(capacity * sizeof **elements);
     struct cursor cursor = core_cursor(sequence->value);
     struct value element;
     while (core_cursor_next(&cursor, &element)) {
@@ -344,19 +337,15 @@ istle_status istle_get_pairs(istle_context *context, istle_value table, size_t *
     if (expect_type(context, table, ISTLE_TABLE) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    size_t capacity = 0;
     size_t count = 0;
-    *pair_count = 0;
-    *pairs = NULL;
+    *pair_count = table->value.as.table->length;
+    *pairs = *pair_count == 0 ? NULL : istle_allocate(2 * *pair_count * sizeof **pairs);
     struct table_cursor cursor = core_table_cursor(table->value.as.table);
     struct pair pair;
-    while (core_table_next(&cursor, &pair)) {
-        *pairs = core_make_room(*pairs, count, &capacity, sizeof **pairs);
+    while (count < 2 * *pair_count && core_table_next(&cursor, &pair)) {
         (*pairs)[count++] = core_handle(context, core_retain(*pair.key));
-        *pairs = core_make_room(*pairs, count, &capacity, sizeof **pairs);
         (*pairs)[count++] = core_handle(context, core_retain(*pair.value));
     }
-    *pair_count = count / 2;
     return ISTLE_OK;
 }
 

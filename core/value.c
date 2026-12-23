@@ -23,6 +23,7 @@ struct string *core_string_new(istle_context *context, size_t length) {
 struct string *core_string_shorten(istle_context *context, struct string *string, size_t length) {
     size_t size = sizeof *string + string->length + 1;
     string = core_resize_object(context, string, size, sizeof *string + length + 1);
+    string->object.hashed = false; /* the bytes are not the same any more */
     string->length = length;
     string->bytes = string->own_bytes;
     string->bytes[length] = '\0';
@@ -107,7 +108,7 @@ static void drop(void *pointer, void *list) {
     struct object *object = pointer;
     struct object **dead = list;
     if (object != NULL && --object->references == 0) {
-        object->next_dead = *dead;
+        object->as.next_dead = *dead;
         *dead = object;
     }
 }
@@ -118,7 +119,7 @@ void core_release_last(istle_context *context, void *pointer) {
     drop(pointer, &dead);
     while (dead != NULL) {
         struct object *object = dead;
-        dead = object->next_dead;
+        dead = object->as.next_dead;
         size_t size = 0; /* of the memory of a pooled object */
         switch ((enum object_kind)object->kind) {
         case OBJECT_STRING: {
@@ -437,6 +438,23 @@ static void append_buffer(struct text *text, const struct string *buffer) {
     append_words(text, ")");
 }
 
+/* Enough for any number. */
+#define NUMBER_TEXT_SIZE CORE_FLOAT_TEXT_SIZE
+_Static_assert(CORE_INTEGER_TEXT_SIZE <= NUMBER_TEXT_SIZE, "integers are shorter than floats");
+
+static bool is_number(struct value value) {
+    return value.type == ISTLE_INTEGER || value.type == ISTLE_FLOAT;
+}
+
+/* Writes the text of a number, and gives its length. */
+static size_t format_number(struct value number, char text[NUMBER_TEXT_SIZE]) {
+    if (number.type == ISTLE_INTEGER) {
+        return (size_t)core_format_integer(number.as.integer, text);
+    }
+    core_format_float(number.as.floating, text);
+    return strlen(text);
+}
+
 static void append_atom(struct text *text, struct value value) {
     switch (value.type) {
     case ISTLE_NIL:
@@ -445,16 +463,10 @@ static void append_atom(struct text *text, struct value value) {
     case ISTLE_BOOLEAN:
         append_words(text, value.as.boolean ? "true" : "false");
         break;
-    case ISTLE_INTEGER: {
-        char digits[CORE_INTEGER_TEXT_SIZE];
-        core_format_integer(value.as.integer, digits);
-        append_words(text, digits);
-        break;
-    }
+    case ISTLE_INTEGER:
     case ISTLE_FLOAT: {
-        char digits[CORE_FLOAT_TEXT_SIZE];
-        core_format_float(value.as.floating, digits);
-        append_words(text, digits);
+        char digits[NUMBER_TEXT_SIZE];
+        append(text, digits, format_number(value, digits));
         break;
     }
     case ISTLE_STRING:
@@ -540,6 +552,13 @@ static void append_collection(struct text *text, struct value collection) {
 }
 
 struct value core_to_text(istle_context *context, struct value value) {
+    if (is_number(value)) { /* short, so it needs no memory that grows */
+        char digits[NUMBER_TEXT_SIZE];
+        size_t length = format_number(value, digits);
+        struct string *number = core_string_new(context, length);
+        memcpy(number->bytes, digits, length);
+        return core_string(number);
+    }
     struct text text = {.context = context};
     if (core_has_elements(value)) {
         append_collection(&text, value);
@@ -607,6 +626,10 @@ size_t core_utf8_prefix(const char *bytes, size_t length) {
                 offset += sizeof word;
                 continue;
             }
+        }
+        if ((unsigned char)bytes[offset] < 0x80) {
+            offset++;
+            continue;
         }
         size_t size = utf8_sequence((const unsigned char *)bytes + offset, length - offset);
         if (size == 0) {

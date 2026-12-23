@@ -30,8 +30,9 @@ static bool equal_outside(struct value a, struct value b) {
         return a.as.floating == b.as.floating;
     case ISTLE_STRING:
     case ISTLE_BUFFER:
-        return a.as.string->length == b.as.string->length &&
-               memcmp(a.as.string->bytes, b.as.string->bytes, a.as.string->length) == 0;
+        return a.as.string == b.as.string ||
+               (a.as.string->length == b.as.string->length &&
+                memcmp(a.as.string->bytes, b.as.string->bytes, a.as.string->length) == 0);
     case ISTLE_SYMBOL:
     case ISTLE_KEYWORD:
         return a.as.symbol == b.as.symbol;
@@ -195,17 +196,32 @@ static uint64_t sip_finish(struct sip *sip, uint64_t last) {
     return sip->a ^ sip->b ^ sip->c ^ sip->d;
 }
 
-/* Up to eight bytes, the first one being the lowest. */
-static uint64_t load_word(const unsigned char *bytes, size_t count) {
-    uint64_t word = 0;
-    for (size_t i = 0; i < count; i++) {
-        word |= (uint64_t)bytes[i] << (8 * i);
+/* Four and eight bytes, the first one being the lowest. Compilers make each a single load. */
+static uint64_t load_four(const unsigned char *bytes) {
+    return (uint64_t)bytes[0] | (uint64_t)bytes[1] << 8 | (uint64_t)bytes[2] << 16 |
+           (uint64_t)bytes[3] << 24;
+}
+
+static uint64_t load_eight(const unsigned char *bytes) {
+    return load_four(bytes) | load_four(bytes + 4) << 32;
+}
+
+/* The same for fewer than eight bytes. Those read twice fall in the same place. */
+static uint64_t load_few(const unsigned char *bytes, size_t count) {
+    if (count >= 4) {
+        return load_four(bytes) | load_four(bytes + count - 4) << (8 * (count - 4));
     }
-    return word;
+    if (count == 0) {
+        return 0;
+    }
+    size_t middle = count / 2;
+    size_t last = count - 1;
+    return (uint64_t)bytes[0] | (uint64_t)bytes[middle] << (8 * middle) |
+           (uint64_t)bytes[last] << (8 * last);
 }
 
 struct hash_seed core_hash_seed(const unsigned char bytes[ISTLE_SEED_SIZE]) {
-    return (struct hash_seed){.first = load_word(bytes, 8), .second = load_word(bytes + 8, 8)};
+    return (struct hash_seed){.first = load_eight(bytes), .second = load_eight(bytes + 8)};
 }
 
 uint64_t core_hash_bytes(const struct hash_seed *seed, const char *bytes, size_t length) {
@@ -213,9 +229,9 @@ uint64_t core_hash_bytes(const struct hash_seed *seed, const char *bytes, size_t
     struct sip sip = sip_start(seed);
     size_t left = length;
     for (; left >= 8; left -= 8, next += 8) {
-        sip_add(&sip, load_word(next, 8));
+        sip_add(&sip, load_eight(next));
     }
-    return sip_finish(&sip, (uint64_t)length << 56 | load_word(next, left));
+    return sip_finish(&sip, (uint64_t)length << 56 | load_few(next, left));
 }
 
 static uint32_t fold(uint64_t hash) { return (uint32_t)(hash ^ hash >> 32); }
@@ -243,6 +259,15 @@ static uint32_t mix(uint32_t hash) {
 /* Values of different types are never equal, so the type starts the hash. */
 static uint32_t start_hash(istle_type type) { return mix((uint32_t)type + 1); }
 
+/* A string or a buffer never changes, so it keeps the hash of its bytes (ADR-070). */
+static uint32_t hash_string(const struct hash_seed *seed, struct string *string) {
+    if (!string->object.hashed) {
+        string->object.as.hash = fold(core_hash_bytes(seed, string->bytes, string->length));
+        string->object.hashed = true;
+    }
+    return string->object.as.hash;
+}
+
 static uint32_t hash_simple(const struct hash_seed *seed, struct value value) {
     uint32_t hash = 0;
     switch (value.type) {
@@ -261,7 +286,7 @@ static uint32_t hash_simple(const struct hash_seed *seed, struct value value) {
     }
     case ISTLE_STRING:
     case ISTLE_BUFFER:
-        hash = fold(core_hash_bytes(seed, value.as.string->bytes, value.as.string->length));
+        hash = hash_string(seed, value.as.string);
         break;
     case ISTLE_SYMBOL:
     case ISTLE_KEYWORD:
@@ -313,6 +338,9 @@ static uint32_t finish_hash(const struct hashing *hashing) {
 
 uint32_t core_hash(istle_context *context, struct value value) {
     const struct hash_seed *seed = &context->seed;
+    if (!core_has_elements(value)) {
+        return hash_simple(seed, value); /* the usual case */
+    }
     struct hashing *nested = NULL; /* from the outermost collection inwards */
     size_t count = 0;
     size_t capacity = 0;

@@ -159,6 +159,26 @@ struct vector *core_vector_append(istle_context *context, struct vector *vector,
     return vector;
 }
 
+struct vector *core_vector_from(istle_context *context, size_t count, const istle_value *elements) {
+    struct vector *vector = core_vector_new(context);
+    if (count == 0 || count > MASK + 1) {
+        for (size_t i = 0; i < count; i++) {
+            vector = core_vector_append(context, vector, core_retain(elements[i]->value));
+        }
+        return vector;
+    }
+    /* A single leaf, made at once with the size that it would grow to. */
+    struct vector_node *leaf = core_allocate_object(context, size_for((uint32_t)count));
+    *leaf = (struct vector_node){
+        .object = core_object(OBJECT_VECTOR_NODE), .leaf = true, .count = (uint32_t)count};
+    for (size_t i = 0; i < count; i++) {
+        leaf->slots[i].item = core_retain(elements[i]->value);
+    }
+    vector->root = leaf;
+    vector->length = count;
+    return vector;
+}
+
 struct vector *core_vector_put(istle_context *context, struct vector *vector, size_t index,
                                struct value item) {
     vector = own_vector(context, vector);

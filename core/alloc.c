@@ -78,7 +78,9 @@ void *core_allocate_object(istle_context *context, size_t size) {
     }
     SHOW(pooled, room);
     pool->first = pooled->next;
-    pool->count--;
+    if (pool->count-- > CORE_POOL_LIMIT) {
+        context->pool_extra -= room;
+    }
     return pooled;
 }
 
@@ -104,9 +106,12 @@ void core_free_object(istle_context *context, void *memory, size_t size) {
         return;
     }
     struct pool *pool = &context->pools[(room - 1) / CORE_POOL_STEP];
-    if (pool->count == CORE_POOL_LIMIT) {
-        istle_free(memory);
-        return;
+    if (pool->count >= CORE_POOL_LIMIT) {
+        if (room > CORE_POOL_EXTRA - context->pool_extra) {
+            istle_free(memory);
+            return;
+        }
+        context->pool_extra += room;
     }
     struct pooled *pooled = memory;
     pooled->next = pool->first;
@@ -126,4 +131,5 @@ void core_pools_destroy(istle_context *context) {
         }
         pool->count = 0;
     }
+    context->pool_extra = 0;
 }

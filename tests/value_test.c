@@ -134,6 +134,50 @@ static void test_shared_buffers(void) {
     core_release_object(context, start);
 }
 
+/* The bytes in the pools beyond the limit of each one, counted one by one. */
+static size_t extra_in_pools(const istle_context *owner) {
+    size_t extra = 0;
+    for (size_t i = 0; i < CORE_POOL_COUNT; i++) {
+        size_t count = 0;
+        for (const struct pooled *pooled = owner->pools[i].first; pooled != NULL;
+             pooled = pooled->next) {
+            count++;
+        }
+        CHECK(count == owner->pools[i].count);
+        extra += count > CORE_POOL_LIMIT ? (count - CORE_POOL_LIMIT) * (i + 1) * CORE_POOL_STEP : 0;
+    }
+    return extra;
+}
+
+/* After a peak, the pools keep what they may and no more, and give it to what comes next. */
+static void test_pools(void) {
+    istle_context *owner = istle_context_create(NULL);
+    static const size_t sizes[] = {48, 200, 640, 641};
+    enum { SIZES = sizeof sizes / sizeof sizes[0], MANY = 8000 };
+    static void *objects[SIZES][MANY];
+    int64_t in_use = core_memory_in_use(owner);
+    for (int turn = 0; turn < 2; turn++) {
+        for (size_t i = 0; i < SIZES; i++) {
+            for (size_t j = 0; j < MANY; j++) {
+                objects[i][j] = core_allocate_object(owner, sizes[i]);
+            }
+        }
+        CHECK(owner->pool_extra == 0 && extra_in_pools(owner) == 0);
+        /* What is in the pools does not count as memory of the context (ADR-055). */
+        CHECK(core_memory_in_use(owner) > in_use + (int64_t)MANY * (48 + 200 + 640 + 641));
+        for (size_t i = 0; i < SIZES; i++) {
+            for (size_t j = 0; j < MANY; j++) {
+                core_free_object(owner, objects[i][j], sizes[i]);
+            }
+        }
+        CHECK(core_memory_in_use(owner) == in_use);
+        CHECK(owner->pool_extra == extra_in_pools(owner));
+        /* The rest of them did not fit. */
+        CHECK(owner->pool_extra <= CORE_POOL_EXTRA && owner->pool_extra > CORE_POOL_EXTRA * 0.8);
+    }
+    istle_context_destroy(owner);
+}
+
 static void test_scopes(void) {
     istle_context *scoped = istle_context_create(NULL);
     struct value text = string("kept"); /* of another context, which lives on */
@@ -160,6 +204,7 @@ int main(void) {
     RUN(test_utf8_prefix);
     RUN(test_symbols);
     RUN(test_shared_buffers);
+    RUN(test_pools);
     RUN(test_scopes);
     istle_context_destroy(context);
     return test_report("value");

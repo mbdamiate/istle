@@ -21,49 +21,121 @@ static istle_status fault(istle_context *context, const char *name, const char *
     return istle_fault(context, message);
 }
 
+/*
+ * What grows at the end while a document is read or written starts in memory on the C stack, so
+ * that a small document allocates nothing for it.
+ */
+enum { FIRST_BYTES = 1024, FIRST_VALUES = 64, FIRST_ENTRIES = 32 };
+
+/* Makes room for more items after the ones in use, and gives where the items are now. */
+static void *grow(void *items, bool *allocated, size_t count, size_t more, size_t *capacity,
+                  size_t item_size) {
+    while (*capacity - count < more) {
+        *capacity *= 2;
+    }
+    void *grown = istle_reallocate(*allocated ? items : NULL, *capacity * item_size);
+    if (!*allocated && count > 0) {
+        memcpy(grown, items, count * item_size);
+    }
+    *allocated = true;
+    return grown;
+}
+
 /* Bytes that grow at the end. */
 struct bytes {
     char *bytes;
     size_t length;
     size_t capacity;
+    bool allocated;
 };
 
-static void add_bytes(struct bytes *bytes, const char *more, size_t length) {
+static inline void make_room(struct bytes *bytes, size_t more) {
+    if (bytes->capacity - bytes->length < more) {
+        bytes->bytes =
+            grow(bytes->bytes, &bytes->allocated, bytes->length, more, &bytes->capacity, 1);
+    }
+}
+
+static inline void add_bytes(struct bytes *bytes, const char *more, size_t length) {
     if (length == 0) { /* memcpy needs pointers that are not null, even for no bytes */
         return;
     }
-    if (bytes->capacity - bytes->length < length) {
-        size_t capacity = bytes->capacity == 0 ? 64 : bytes->capacity;
-        while (capacity - bytes->length < length) {
-            capacity *= 2;
-        }
-        bytes->bytes = istle_reallocate(bytes->bytes, capacity);
-        bytes->capacity = capacity;
-    }
+    make_room(bytes, length);
     memcpy(bytes->bytes + bytes->length, more, length);
     bytes->length += length;
 }
 
-static void add_byte(struct bytes *bytes, char byte) { add_bytes(bytes, &byte, 1); }
+static inline void add_byte(struct bytes *bytes, char byte) {
+    make_room(bytes, 1);
+    bytes->bytes[bytes->length++] = byte;
+}
 
 /* Values that grow at the end. */
 struct values {
     istle_value *items;
     size_t count;
     size_t capacity;
+    bool allocated;
 };
 
 static void add_value(struct values *values, istle_value value) {
     if (values->count == values->capacity) {
-        values->capacity = values->capacity == 0 ? 8 : values->capacity * 2;
-        values->items = istle_reallocate(values->items, values->capacity * sizeof *values->items);
+        values->items = grow(values->items, &values->allocated, values->count, 1, &values->capacity,
+                             sizeof *values->items);
     }
     values->items[values->count++] = value;
+}
+
+/* Eight bytes, the first one being the lowest. Compilers make it a single load. */
+static inline uint64_t load_word(const char *bytes) {
+    const unsigned char *data = (const unsigned char *)bytes;
+    return (uint64_t)data[0] | (uint64_t)data[1] << 8 | (uint64_t)data[2] << 16 |
+           (uint64_t)data[3] << 24 | (uint64_t)data[4] << 32 | (uint64_t)data[5] << 40 |
+           (uint64_t)data[6] << 48 | (uint64_t)data[7] << 56;
+}
+
+/*
+ * How many bytes come before the first quote, backslash or control character, or all of them.
+ *
+ * It looks at eight at a time. Taking one from a byte that is zero borrows, which sets its highest
+ * bit, and so does taking 0x20 from a control character. A borrow can also mark the bytes above the
+ * first one found, but never those below it.
+ */
+static inline size_t plain_length(const char *bytes, size_t length) {
+    const uint64_t ones = UINT64_C(0x0101010101010101);
+    size_t i = 0;
+    for (; length - i >= 8; i += 8) {
+        uint64_t word = load_word(bytes + i);
+        uint64_t quote = word ^ ones * '"';
+        uint64_t backslash = word ^ ones * '\\';
+        uint64_t found = ((word - ones * 0x20) & ~word) | ((quote - ones) & ~quote) |
+                         ((backslash - ones) & ~backslash);
+        found &= ones << 7;
+        if (found != 0) {
+            return i + (size_t)__builtin_ctzll(found) / 8;
+        }
+    }
+    while (i < length && bytes[i] != '"' && bytes[i] != '\\' && (unsigned char)bytes[i] >= 0x20) {
+        i++;
+    }
+    return i;
 }
 
 /* --- Reading --- */
 
 typedef enum { PARSED, INVALID, FAILED } outcome;
+
+/*
+ * A key read before, whose string is used again when the same bytes come as a key. Arrays of
+ * objects repeat theirs. Each key has one place where it can be, and the last one there stays.
+ */
+struct known_key {
+    const char *bytes; /* in the document */
+    size_t length;     /* 0 when there is none */
+    istle_value string;
+};
+
+enum { KNOWN_KEYS = 32 };
 
 struct parser {
     istle_context *context;
@@ -71,9 +143,11 @@ struct parser {
     size_t length;
     size_t offset;
     size_t depth;
-    struct bytes scratch; /* the bytes of the string being read */
-    const char *problem;  /* what makes the JSON invalid */
-    size_t position;      /* and where */
+    struct bytes scratch; /* the bytes of the string being read, when it has escapes */
+    struct values values; /* of the arrays and objects being read, the outermost first */
+    struct known_key keys[KNOWN_KEYS];
+    const char *problem; /* what makes the JSON invalid */
+    size_t position;     /* and where */
 };
 
 static outcome invalid(struct parser *parser, size_t position, const char *problem) {
@@ -161,11 +235,15 @@ static outcome parse_word(struct parser *parser, const char *word, istle_value v
     return PARSED;
 }
 
+/* However many digits, a number with these always fits in 64 bits. */
+enum { MOST_DIGITS = 18 };
+
 static bool is_digit(char byte) { return byte >= '0' && byte <= '9'; }
 
-static size_t skip_digits(const struct parser *parser, size_t offset) {
+/* Moves past digits, which it adds at the end of a number. With too many, the number is wrong. */
+static size_t read_digits(const struct parser *parser, size_t offset, uint64_t *number) {
     while (offset < parser->length && is_digit(parser->bytes[offset])) {
-        offset++;
+        *number = *number * 10 + (uint64_t)(parser->bytes[offset++] - '0');
     }
     return offset;
 }
@@ -210,13 +288,29 @@ static bool to_float(const char *bytes, size_t length, double *result) {
     return isfinite(*result);
 }
 
+/*
+ * The usual float: up to 18 digits that make an integer below 2^53, without an exponent. The
+ * integer and the power of ten are exact, so dividing them rounds as reading the text does.
+ */
+static bool to_short_float(uint64_t digits, size_t count, size_t decimals, double *result) {
+    static const double powers_of_ten[] = {1e0,  1e1,  1e2,  1e3,  1e4,  1e5,  1e6,  1e7,  1e8, 1e9,
+                                           1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18};
+    if (count > MOST_DIGITS || digits > UINT64_C(1) << 53) {
+        return false;
+    }
+    *result = (double)digits / powers_of_ten[decimals];
+    return true;
+}
+
 static outcome parse_number(struct parser *parser, istle_value *result) {
     size_t start = parser->offset;
     size_t offset = start;
-    bool is_float = false;
-    if (parser->bytes[offset] == '-') {
-        offset++;
-    }
+    bool negative = parser->bytes[offset] == '-';
+    offset += negative ? 1 : 0;
+    size_t first = offset;
+    uint64_t digits = 0; /* without the point */
+    size_t decimals = 0;
+    bool has_exponent = false;
     if (offset == parser->length || !is_digit(parser->bytes[offset])) {
         return invalid(parser, offset, "expected a digit");
     }
@@ -226,39 +320,45 @@ static outcome parse_number(struct parser *parser, istle_value *result) {
             return invalid(parser, offset, "a number cannot start with 0");
         }
     } else {
-        offset = skip_digits(parser, offset);
+        offset = read_digits(parser, offset, &digits);
     }
+    size_t count = offset - first;
     if (offset < parser->length && parser->bytes[offset] == '.') {
-        is_float = true;
-        size_t digits = offset + 1;
-        offset = skip_digits(parser, digits);
-        if (offset == digits) {
+        size_t start_of_decimals = offset + 1;
+        offset = read_digits(parser, start_of_decimals, &digits);
+        decimals = offset - start_of_decimals;
+        if (decimals == 0) {
             return invalid(parser, offset, "expected a digit");
         }
     }
     if (offset < parser->length && (parser->bytes[offset] == 'e' || parser->bytes[offset] == 'E')) {
-        is_float = true;
+        has_exponent = true;
         offset++;
         if (offset < parser->length &&
             (parser->bytes[offset] == '+' || parser->bytes[offset] == '-')) {
             offset++;
         }
-        size_t digits = offset;
-        offset = skip_digits(parser, digits);
-        if (offset == digits) {
+        size_t start_of_exponent = offset;
+        uint64_t exponent = 0; /* only the text is read */
+        offset = read_digits(parser, start_of_exponent, &exponent);
+        if (offset == start_of_exponent) {
             return invalid(parser, offset, "expected a digit");
         }
     }
     parser->offset = offset;
-    if (is_float) {
+    if (decimals > 0 || has_exponent) {
         double number;
-        if (!to_float(parser->bytes + start, offset - start, &number)) {
+        if (!has_exponent && to_short_float(digits, count + decimals, decimals, &number)) {
+            number = negative ? -number : number;
+        } else if (!to_float(parser->bytes + start, offset - start, &number)) {
             return invalid(parser, start, "the number does not fit in a float");
         }
         return istle_float(parser->context, number, result) == ISTLE_OK ? PARSED : FAILED;
     }
     int64_t number;
-    if (!to_integer(parser->bytes + start, offset - start, &number)) {
+    if (count <= MOST_DIGITS) {
+        number = negative ? -(int64_t)digits : (int64_t)digits;
+    } else if (!to_integer(parser->bytes + start, offset - start, &number)) {
         return invalid(parser, start, "the number does not fit in 64 bits");
     }
     *result = istle_integer(parser->context, number);
@@ -357,11 +457,8 @@ static outcome parse_text(struct parser *parser) {
     parser->scratch.length = 0;
     parser->offset++;
     for (;;) {
-        size_t run = parser->offset;
-        while (run < parser->length && parser->bytes[run] != '"' && parser->bytes[run] != '\\' &&
-               (unsigned char)parser->bytes[run] >= 0x20) {
-            run++;
-        }
+        size_t run = parser->offset +
+                     plain_length(parser->bytes + parser->offset, parser->length - parser->offset);
         add_bytes(&parser->scratch, parser->bytes + parser->offset, run - parser->offset);
         parser->offset = run;
         if (run == parser->length) {
@@ -381,15 +478,65 @@ static outcome parse_text(struct parser *parser) {
     }
 }
 
+/* The length of a string without escapes whose first byte is at the offset. */
+static bool find_plain_text(const struct parser *parser, size_t offset, size_t *length) {
+    *length = plain_length(parser->bytes + offset, parser->length - offset);
+    return offset + *length < parser->length && parser->bytes[offset + *length] == '"';
+}
+
+static outcome make_string(const struct parser *parser, const char *bytes, size_t length,
+                           istle_value *result) {
+    return istle_string(parser->context, bytes, length, result) == ISTLE_OK ? PARSED : FAILED;
+}
+
+/* Reads a string whose quote is at the offset. */
 static outcome parse_string(struct parser *parser, istle_value *result) {
+    size_t start = parser->offset + 1;
+    size_t length;
+    if (find_plain_text(parser, start, &length)) { /* straight from the document */
+        parser->offset = start + length + 1;
+        return make_string(parser, parser->bytes + start, length, result);
+    }
     outcome text = parse_text(parser);
     if (text != PARSED) {
         return text;
     }
-    const char *bytes = parser->scratch.length == 0 ? "" : parser->scratch.bytes;
-    return istle_string(parser->context, bytes, parser->scratch.length, result) == ISTLE_OK
-               ? PARSED
-               : FAILED;
+    return make_string(parser, parser->scratch.bytes, parser->scratch.length, result);
+}
+
+static bool same_bytes(const char *a, const char *b, size_t length) {
+    size_t i = 0;
+    for (; length - i >= 8; i += 8) {
+        if (load_word(a + i) != load_word(b + i)) {
+            return false;
+        }
+    }
+    while (i < length && a[i] == b[i]) {
+        i++;
+    }
+    return i == length;
+}
+
+static outcome parse_key(struct parser *parser, istle_value *result) {
+    size_t start = parser->offset + 1;
+    size_t length;
+    if (!find_plain_text(parser, start, &length) || length == 0) {
+        return parse_string(parser, result);
+    }
+    const char *bytes = parser->bytes + start;
+    size_t place =
+        length * 7 + (unsigned char)bytes[0] + 3 * (size_t)(unsigned char)bytes[length - 1];
+    struct known_key *known = &parser->keys[place % KNOWN_KEYS];
+    parser->offset = start + length + 1;
+    if (known->length == length && same_bytes(known->bytes, bytes, length)) {
+        *result = known->string;
+        return PARSED;
+    }
+    outcome state = make_string(parser, bytes, length, result);
+    if (state == PARSED) {
+        *known = (struct known_key){.bytes = bytes, .length = length, .string = *result};
+    }
+    return state;
 }
 
 /* Enters an array or an object, whose bracket is at the offset. */
@@ -404,13 +551,14 @@ static outcome enter(struct parser *parser) {
 
 static outcome parse_array(struct parser *parser, istle_value *result) {
     outcome state = enter(parser);
-    struct values elements = {0};
+    struct values *values = &parser->values;
+    size_t first = values->count;
     if (state == PARSED && !next_is(parser, ']')) {
         do {
             istle_value element;
             state = parse_value(parser, &element);
             if (state == PARSED) {
-                add_value(&elements, element);
+                add_value(values, element);
             }
         } while (state == PARSED && next_is(parser, ','));
         if (state == PARSED && !next_is(parser, ']')) {
@@ -418,51 +566,53 @@ static outcome parse_array(struct parser *parser, istle_value *result) {
         }
     }
     if (state == PARSED) {
-        *result = istle_vector(parser->context, elements.count, elements.items);
+        *result = istle_vector(parser->context, values->count - first, values->items + first);
+        values->count = first;
         parser->depth--;
     }
-    istle_free(elements.items);
     return state;
 }
 
-static outcome parse_pair(struct parser *parser, struct values *pairs) {
+/* Reads a key and its value, and adds both to the values. */
+static outcome parse_pair(struct parser *parser) {
     skip_spaces(parser);
     if (parser->offset == parser->length || parser->bytes[parser->offset] != '"') {
         return invalid(parser, parser->offset, "expected a string as the key");
     }
     istle_value key;
     istle_value value;
-    outcome state = parse_string(parser, &key);
+    outcome state = parse_key(parser, &key);
     if (state != PARSED) {
         return state;
     }
     if (!next_is(parser, ':')) {
         return invalid(parser, parser->offset, "expected : after the key");
     }
+    add_value(&parser->values, key); /* before those that the value has inside */
     state = parse_value(parser, &value);
     if (state == PARSED) {
-        add_value(pairs, key);
-        add_value(pairs, value);
+        add_value(&parser->values, value);
     }
     return state;
 }
 
 static outcome parse_object(struct parser *parser, istle_value *result) {
     outcome state = enter(parser);
-    struct values pairs = {0};
+    struct values *values = &parser->values;
+    size_t first = values->count;
     if (state == PARSED && !next_is(parser, '}')) {
         do {
-            state = parse_pair(parser, &pairs);
+            state = parse_pair(parser);
         } while (state == PARSED && next_is(parser, ','));
         if (state == PARSED && !next_is(parser, '}')) {
             state = invalid(parser, parser->offset, "expected , or } in an object");
         }
     }
     if (state == PARSED) {
-        *result = istle_table(parser->context, pairs.count / 2, pairs.items);
+        *result = istle_table(parser->context, (values->count - first) / 2, values->items + first);
+        values->count = first;
         parser->depth--;
     }
-    istle_free(pairs.items);
     return state;
 }
 
@@ -509,7 +659,11 @@ static istle_status invalid_json(istle_context *context, const char *problem, si
 static istle_status parse_json(istle_context *context, size_t count, const istle_value *arguments,
                                istle_value *result) {
     istle_type type = count == 1 ? istle_type_of(arguments[0]) : ISTLE_NIL;
-    struct parser parser = {.context = context};
+    char first_bytes[FIRST_BYTES];
+    istle_value first_values[FIRST_VALUES];
+    struct parser parser = {.context = context,
+                            .scratch = {.bytes = first_bytes, .capacity = FIRST_BYTES},
+                            .values = {.items = first_values, .capacity = FIRST_VALUES}};
     if (type == ISTLE_STRING) {
         if (istle_get_string(context, arguments[0], &parser.bytes, &parser.length) != ISTLE_OK) {
             return ISTLE_FAULT;
@@ -531,7 +685,12 @@ static istle_status parse_json(istle_context *context, size_t count, const istle
     if (state == PARSED && parser.offset < parser.length) {
         state = invalid(&parser, parser.offset, "expected nothing after the value");
     }
-    istle_free(parser.scratch.bytes);
+    if (parser.scratch.allocated) {
+        istle_free(parser.scratch.bytes);
+    }
+    if (parser.values.allocated) {
+        istle_free(parser.values.items);
+    }
     if (state == FAILED) {
         return ISTLE_FAULT;
     }
@@ -548,11 +707,9 @@ static void write_text(struct bytes *output, const char *bytes, size_t length) {
     static const char hexadecimal_digits[] = "0123456789abcdef";
     add_byte(output, '"');
     size_t start = 0;
-    for (size_t i = 0; i < length; i++) {
+    for (size_t i = plain_length(bytes, length); i < length;
+         i = start + plain_length(bytes + start, length - start)) {
         unsigned char byte = (unsigned char)bytes[i];
-        if (byte >= 0x20 && byte != '"' && byte != '\\') {
-            continue;
-        }
         add_bytes(output, bytes + start, i - start);
         start = i + 1;
         const char *short_form = byte == '"'    ? "\\\""
@@ -619,15 +776,39 @@ static bool get_name(istle_context *context, istle_value value, const char **byt
     return false;
 }
 
+/* A pair of a table being written. */
 struct entry {
-    const char *bytes;
+    const char *bytes; /* of the key */
     size_t length;
+    uint64_t prefix;
     istle_value value;
 };
+
+struct writer {
+    istle_context *context;
+    struct bytes output;
+    struct entry *entries; /* of the tables being written, the outermost first */
+    size_t entry_count;
+    size_t entry_capacity;
+    bool entries_allocated;
+};
+
+/* The first eight bytes as a number, which has their order. Missing ones count as zero. */
+static uint64_t prefix_of(const char *bytes, size_t length) {
+    uint64_t prefix = 0;
+    for (size_t i = 0; i < 8; i++) {
+        prefix = prefix << 8 | (i < length ? (unsigned char)bytes[i] : 0);
+    }
+    return prefix;
+}
 
 static int compare_entries(const void *a, const void *b) {
     const struct entry *first = a;
     const struct entry *second = b;
+    /* NOLINTNEXTLINE(clang-analyzer-core.UndefinedBinaryOperatorResult): add_entries set them */
+    if (first->prefix != second->prefix) {
+        return first->prefix < second->prefix ? -1 : 1;
+    }
     size_t shorter = first->length < second->length ? first->length : second->length;
     int order = memcmp(first->bytes, second->bytes, shorter);
     if (order != 0) {
@@ -636,77 +817,119 @@ static int compare_entries(const void *a, const void *b) {
     return (first->length > second->length) - (first->length < second->length);
 }
 
-static istle_status write_value(istle_context *context, istle_value value, size_t depth,
-                                struct bytes *output);
+static void sort_entries(struct entry *entries, size_t count) {
+    enum { FEW = 16 };
+    if (count > FEW) {
+        qsort(entries, count, sizeof *entries, compare_entries);
+        return;
+    }
+    for (size_t i = 1; i < count; i++) {
+        struct entry entry = entries[i];
+        size_t place = i;
+        for (; place > 0 && compare_entries(&entry, &entries[place - 1]) < 0; place--) {
+            entries[place] = entries[place - 1];
+        }
+        entries[place] = entry;
+    }
+}
 
-static istle_status write_elements(istle_context *context, istle_value sequence, size_t depth,
-                                   struct bytes *output) {
+static istle_status write_value(struct writer *writer, istle_value value, size_t depth);
+
+static istle_status write_elements(struct writer *writer, istle_value sequence, size_t depth) {
     size_t count;
     istle_value *elements;
-    if (istle_get_elements(context, sequence, &count, &elements) != ISTLE_OK) {
+    if (istle_get_elements(writer->context, sequence, &count, &elements) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     istle_status status = ISTLE_OK;
-    add_byte(output, '[');
+    add_byte(&writer->output, '[');
     for (size_t i = 0; i < count && status == ISTLE_OK; i++) {
         if (i > 0) {
-            add_byte(output, ',');
+            add_byte(&writer->output, ',');
         }
-        status = write_value(context, elements[i], depth + 1, output);
+        status = write_value(writer, elements[i], depth + 1);
     }
-    add_byte(output, ']');
+    add_byte(&writer->output, ']');
     istle_free(elements);
     return status;
 }
 
-static istle_status write_pairs(istle_context *context, istle_value table, size_t depth,
-                                struct bytes *output) {
+/* Adds the pairs of a table to the entries of the writer, sorted by their keys. */
+static istle_status add_entries(struct writer *writer, size_t count, const istle_value *pairs) {
+    if (writer->entry_capacity - writer->entry_count < count) {
+        writer->entries = grow(writer->entries, &writer->entries_allocated, writer->entry_count,
+                               count, &writer->entry_capacity, sizeof *writer->entries);
+    }
+    struct entry *entries = writer->entries + writer->entry_count;
+    for (size_t i = 0; i < count; i++) {
+        struct entry *entry = &entries[i];
+        entry->value = pairs[2 * i + 1];
+        if (!get_name(writer->context, pairs[2 * i], &entry->bytes, &entry->length)) {
+            return cannot_write(writer->context, "as a key; keys must be strings or keywords",
+                                istle_type_of(pairs[2 * i]));
+        }
+        entry->prefix = prefix_of(entry->bytes, entry->length);
+    }
+    sort_entries(entries, count);
+    writer->entry_count += count;
+    return ISTLE_OK;
+}
+
+static istle_status write_pairs(struct writer *writer, istle_value table, size_t depth) {
     size_t count;
     istle_value *pairs;
-    if (istle_get_pairs(context, table, &count, &pairs) != ISTLE_OK) {
+    if (istle_get_pairs(writer->context, table, &count, &pairs) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    istle_status status = ISTLE_OK;
-    struct entry *entries = istle_allocate((count + 1) * sizeof *entries); /* never of size zero */
+    size_t first = writer->entry_count;
+    istle_status status = add_entries(writer, count, pairs);
+    add_byte(&writer->output, '{');
     for (size_t i = 0; i < count && status == ISTLE_OK; i++) {
-        entries[i].value = pairs[2 * i + 1];
-        if (!get_name(context, pairs[2 * i], &entries[i].bytes, &entries[i].length)) {
-            status = cannot_write(context, "as a key; keys must be strings or keywords",
-                                  istle_type_of(pairs[2 * i]));
-        }
-    }
-    if (status == ISTLE_OK) {
-        qsort(entries, count, sizeof *entries, compare_entries);
-        add_byte(output, '{');
-    }
-    for (size_t i = 0; i < count && status == ISTLE_OK; i++) {
-        if (i > 0 && compare_entries(&entries[i - 1], &entries[i]) == 0) {
+        /* A copy, since writing the value can move the entries. */
+        struct entry entry = writer->entries[first + i];
+        if (i > 0 && compare_entries(&writer->entries[first + i - 1], &entry) == 0) {
             char problem[120];
             snprintf(problem, sizeof problem, "the key \"%.*s\" is both a keyword and a string",
-                     entries[i].length > 60 ? 60 : (int)entries[i].length, entries[i].bytes);
-            status = fault(context, "json-of", problem);
+                     entry.length > 60 ? 60 : (int)entry.length, entry.bytes);
+            status = fault(writer->context, "json-of", problem);
             break;
         }
         if (i > 0) {
-            add_byte(output, ',');
+            add_byte(&writer->output, ',');
         }
-        write_text(output, entries[i].bytes, entries[i].length);
-        add_byte(output, ':');
-        status = write_value(context, entries[i].value, depth + 1, output);
+        write_text(&writer->output, entry.bytes, entry.length);
+        add_byte(&writer->output, ':');
+        status = write_value(writer, entry.value, depth + 1);
     }
-    add_byte(output, '}');
-    istle_free(entries);
+    add_byte(&writer->output, '}');
+    writer->entry_count = first;
     istle_free(pairs);
     return status;
 }
 
-static istle_status write_value(istle_context *context, istle_value value, size_t depth,
-                                struct bytes *output) {
+static void write_integer(struct bytes *output, int64_t integer) {
+    char text[20]; /* the most negative one takes all of it */
+    size_t first = sizeof text;
+    /* The magnitude, without overflow for the most negative integer. */
+    uint64_t magnitude = integer < 0 ? 0 - (uint64_t)integer : (uint64_t)integer;
+    do {
+        text[--first] = (char)('0' + magnitude % 10);
+        magnitude /= 10;
+    } while (magnitude != 0);
+    if (integer < 0) {
+        text[--first] = '-';
+    }
+    add_bytes(output, text + first, sizeof text - first);
+}
+
+static istle_status write_value(struct writer *writer, istle_value value, size_t depth) {
+    istle_context *context = writer->context;
+    struct bytes *output = &writer->output;
     istle_type type = istle_type_of(value);
     const char *bytes;
     size_t length;
     /* A small value can be long as JSON, when it has the same parts many times. */
-    if (istle_limit_spend(context, 1, output->capacity) != ISTLE_OK) {
+    if (istle_limit_spend(context, 1, output->allocated ? output->capacity : 0) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     switch (type) {
@@ -721,9 +944,16 @@ static istle_status write_value(istle_context *context, istle_value value, size_
         add_bytes(output, truth ? "true" : "false", truth ? 4 : 5);
         return ISTLE_OK;
     }
-    case ISTLE_INTEGER:
+    case ISTLE_INTEGER: {
+        int64_t integer;
+        if (istle_get_integer(context, value, &integer) != ISTLE_OK) {
+            return ISTLE_FAULT;
+        }
+        write_integer(output, integer);
+        return ISTLE_OK;
+    }
     case ISTLE_FLOAT:
-        /* Floats are written in their shortest form, always with . or e, as in source code. */
+        /* In its shortest form, always with . or e, as in source code. */
         if (istle_get_string(context, istle_to_text(context, value), &bytes, &length) != ISTLE_OK) {
             return ISTLE_FAULT;
         }
@@ -742,8 +972,8 @@ static istle_status write_value(istle_context *context, istle_value value, size_
         if (depth == MAXIMUM_DEPTH) {
             return fault(context, "json-of", "arrays and objects nest deeper than 512 levels");
         }
-        return type == ISTLE_TABLE ? write_pairs(context, value, depth, output)
-                                   : write_elements(context, value, depth, output);
+        return type == ISTLE_TABLE ? write_pairs(writer, value, depth)
+                                   : write_elements(writer, value, depth);
     default:
         return cannot_write(context, "as JSON", type);
     }
@@ -754,12 +984,22 @@ static istle_status json_of(istle_context *context, size_t count, const istle_va
     if (count != 1) {
         return fault(context, "json-of", "expected one value");
     }
-    struct bytes output = {0};
-    istle_status status = write_value(context, arguments[0], 0, &output);
+    char first_bytes[FIRST_BYTES];
+    struct entry first_entries[FIRST_ENTRIES];
+    struct writer writer = {.context = context,
+                            .output = {.bytes = first_bytes, .capacity = FIRST_BYTES},
+                            .entries = first_entries,
+                            .entry_capacity = FIRST_ENTRIES};
+    istle_status status = write_value(&writer, arguments[0], 0);
     if (status == ISTLE_OK) {
-        status = istle_string(context, output.bytes, output.length, result);
+        status = istle_string(context, writer.output.bytes, writer.output.length, result);
     }
-    istle_free(output.bytes);
+    if (writer.output.allocated) {
+        istle_free(writer.output.bytes);
+    }
+    if (writer.entries_allocated) {
+        istle_free(writer.entries);
+    }
     return status;
 }
 

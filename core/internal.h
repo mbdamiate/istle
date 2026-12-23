@@ -31,9 +31,13 @@ enum object_kind {
 
 /* Starts every reference-counted heap object. */
 struct object {
-    struct object *next_dead; /* used only while releasing */
+    union {
+        struct object *next_dead; /* used only while releasing */
+        uint32_t hash;            /* of the bytes of a string or a buffer, when hashed */
+    } as;
     uint32_t references;
     uint8_t kind;
+    bool hashed;
 };
 
 /*
@@ -535,11 +539,14 @@ struct module {
 
 /*
  * Pools of small objects of the core (ADR-034): one for each size, in steps of CORE_POOL_STEP
- * bytes, each a list of freed objects of at least that size.
+ * bytes, each a list of freed objects of at least that size. Each keeps up to CORE_POOL_LIMIT of
+ * them, and all together up to CORE_POOL_EXTRA more bytes, for what comes and goes in large numbers
+ * (ADR-070).
  */
 #define CORE_POOL_STEP 16
-#define CORE_POOL_COUNT 16 /* up to 256 bytes */
+#define CORE_POOL_COUNT 40 /* up to 640 bytes, so that the nodes of vectors fit */
 #define CORE_POOL_LIMIT 256
+#define CORE_POOL_EXTRA ((size_t)8 * 1024 * 1024)
 
 struct pooled {
     struct pooled *next;
@@ -640,6 +647,7 @@ struct istle_context {
 
     struct state_link *states; /* every cell and channel that still exists */
     struct pool pools[CORE_POOL_COUNT];
+    size_t pool_extra; /* the bytes in the pools beyond the limit of each one */
 
     istle_module_reader *module_reader; /* NULL when there is none */
     void *module_reader_data;
@@ -843,6 +851,10 @@ size_t core_utf8_prefix(const char *bytes, size_t length);
  */
 struct vector *core_vector_new(istle_context *context);
 struct vector *core_vector_append(istle_context *context, struct vector *vector, struct value item);
+
+/* A vector of the values of these handles, which it retains. */
+struct vector *core_vector_from(istle_context *context, size_t count, const istle_value *elements);
+
 struct vector *core_vector_put(istle_context *context, struct vector *vector, size_t index,
                                struct value item);
 
@@ -864,6 +876,10 @@ const struct value *core_vector_next(struct vector_cursor *cursor); /* NULL at t
 
 /* table.c: updates work like those of vectors, except that core_table_remove only reads the key. */
 struct table *core_table_new(istle_context *context);
+
+/* A table of these pairs, each key before its value, as putting them one by one would make. */
+struct table *core_table_from(istle_context *context, size_t count, const istle_value *pairs);
+
 struct table *core_table_put(istle_context *context, struct table *table, struct value key,
                              struct value value);
 struct table *core_table_remove(istle_context *context, struct table *table, struct value key);

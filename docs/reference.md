@@ -180,6 +180,8 @@ Where `let`, `loop`, `function` and `macro` take a name, they also take a patter
 | `(table :key x)`, `(table)` | A table with these keys, and perhaps others |
 | `(error kind message data)` | An error; the message and the data can be left out |
 | `(or 4 6 9)` | A value equal to one of these, which cannot be names or other patterns |
+| `(type :integer pattern)` | A value of this type that also fits the pattern inside, often a name, which can be left out |
+| `(type (or :string :buffer) pattern)` | A value of any of these types |
 | `(where pattern condition)` | What the pattern inside fits, if the condition counts as true |
 
 ```lisp
@@ -205,14 +207,38 @@ Where `let`, `loop`, `function` and `macro` take a name, they also take a patter
 nil (error :unknown-shape "not a shape: [:box 3]")
 ```
 
+A pattern by type chooses by what `type-of` gives, and can be wherever another pattern can:
+
+```lisp
+(use standard-streams print)
+
+(define describe
+  (function (value)
+    (match value
+      (where (type :integer number) (< number 0)) [:negative number]
+      (type (or :integer :float) number) [:number number]
+      (type (or :string :buffer) bytes) [:size (length bytes)]
+      (type :list [name (rest arguments)]) [:call name arguments]
+      [(type :keyword name) value] [:pair name value]
+      (type (or :nil :boolean)) :small
+      other (type-of other))))
+
+(print (map describe [-1 2.5 "abc" (quote (add 1 2)) [:a 1] [1 2] nil]))
+```
+
+```output
+[[:negative -1] [:number 2.5] [:size 3] [:call add (1 2)] [:pair :a 1] :vector :small]
+```
+
 - The value is evaluated once, and only the chosen result is. The result is in tail position, so it can be an `again`. For several expressions, use `do`.
 - A value that fits no pattern is a fault: `match: no pattern for [:line 3]`. A name as the last pattern accepts everything else.
 - A name always accepts the value and never compares it with what the name already stands for. For that, use `where`: `(where x (= x limit))`. A name alone before the last pattern is a fault, since nothing would reach the ones after it.
 - Patterns are stricter here than in `let`: `[x y]` does not fit three elements, and `(table :key x)` does not fit a table without the key, though a key whose value is `nil` counts.
-- Patterns can be inside vectors, tables and errors. `where` can only be around the whole pattern, and its condition sees the names inside it.
+- Patterns can be inside vectors, tables, errors and types. `where` can only be around the whole pattern, and its condition sees the names inside it.
 - In an error without data, the data is `nil`. A name fits errors too, so put the patterns of errors before it, or use `(match (try value) ...)`.
 - An integer and a float are never equal: `1` does not fit `1.0`.
-- `error`, `or` and `where` are words of the patterns of `match` only. ADR-045 in *Istle ADRs* explains the rest.
+- The types are those that `type-of` gives, written in the pattern and never taken from a name. No word stands for several of them, such as numbers: `(or :integer :float)` does. One that does not exist is a fault when the `match` runs, whatever the value: `pattern: no type is called :number`. `istle check` finds it before.
+- `error`, `or`, `type` and `where` are words of the patterns of `match` only. ADR-045 and ADR-075 in *Istle ADRs* explain the rest.
 
 ## Core functions
 

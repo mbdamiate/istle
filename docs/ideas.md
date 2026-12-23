@@ -8,7 +8,11 @@ An idea that another document already describes is only pointed to here.
 
 ### More from pattern matching
 
-Names and patterns inside `or`, patterns for each type, symbols as fixed values, a warning about shapes that a `match` leaves out, and finding the pattern without trying each one in order, which P39 left out (ADR-045).
+Names and patterns inside `or`, symbols as fixed values, a warning about shapes that a `match` leaves out, and finding the pattern without trying each one in order, which P39 left out (ADR-045).
+
+### Patterns by type in the code that exists
+
+Reviewing the prelude, the plugins written in Istle, `projects/` and the examples in the documents, to use the patterns by type of `match` where they make the code clearer than `type-of` with `if` or `where`. It depends on P72 (ADR-075).
 
 ### Contracts
 

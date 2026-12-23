@@ -266,6 +266,12 @@ const char *core_type_name(istle_type type) {
     return "an unknown value";
 }
 
+const char *core_type_word(istle_type type) {
+    const char *name = core_type_name(type);
+    const char *article_end = strchr(name, ' ');
+    return article_end == NULL ? name : article_end + 1;
+}
+
 bool core_is_sequence(struct value value) {
     return value.type == ISTLE_LIST || value.type == ISTLE_VECTOR;
 }

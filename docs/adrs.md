@@ -1050,7 +1050,7 @@ A word of its own for tables, as in `(fields status body)`, would be shorter whe
 
 ## ADR-045 — Choosing by shape: `match`
 
-**Status:** Accepted
+**Status:** Accepted. ADR-075 adds patterns by type
 
 **Context.** Code that receives values of several shapes chose between them with nested `if`, `type-of`, `error?` and `get`, and only then named the parts. The patterns of ADR-044 name parts but choose nothing: a part that is missing is `nil`, and a value of another type is a fault.
 
@@ -1888,6 +1888,32 @@ Bringing in the names without a prefix by default would keep the calls short, bu
 - Isolated code (ADR-056) declares its plugins too, besides receiving them in `:plugins`.
 - A name such as `text/slice` always has the same value, which leaves room for *Direct calls to plugins*, in *Istle Ideas*.
 - An empty program executes 47.2 million instructions to start where it executed 46.8, and a program that calls plugins as many as before.
+
+## ADR-075 — Patterns by type in `match`
+
+**Status:** Accepted
+
+**Context.** The patterns of ADR-045 choose by the shape of a value and by fixed values, but not by its type. Code that takes a string or a buffer, or a list or a vector, wrote chains of `if` with `type-of`, a `match` on the type that could not name parts, or a `where` that asked for the type of a name. A keyword in a pattern is already a fixed value, so a type needs a word around it.
+
+**Decision.** `(type :integer pattern)` fits a value of that type that also fits the pattern inside, most often a name.
+
+- **Types.** They are the keywords that `type-of` gives, all of them, written in the pattern. An expression or a name cannot stand for one.
+- **Several types.** `(type (or :string :buffer) text)`, with the `or` that patterns already have. No word stands for a group of types, such as numbers.
+- **The pattern inside.** Any pattern of `match`, as in `(type :vector [a b])`, which no list fits. Without one, as in `(type :nil)`, the pattern only asks for the type.
+- **Nesting.** It can be wherever another pattern can: in a vector, as the value of a key, in an error or in another pattern by type. `where` still goes only around the whole pattern.
+- **Mistakes.** A type that does not exist is a fault when the form runs, as other mistakes in patterns, even if another pattern would fit. `istle check` finds it before.
+- **Only in `match`.** `let`, `loop`, `function` and `macro` choose nothing, so there it would only check arguments, which `assert` does.
+
+Macro expansion takes it out as it does the others: the function that compares the value with the pattern also asks for the type, and a name inside stands for the value itself, with nothing more to run. The machine, the compiler and `include/istle.h` do not change.
+
+The name of the type as the word, as in `(integer number)`, would be shorter, but `(table ...)` and `(error ...)` already mean something else. `of-type` says no more than `type`. The name before the type would put the short part after a pattern that can be long. Types one after the other, as in `(type :string :buffer text)`, would leave in doubt whether the last keyword is a type or the pattern inside. Names and patterns inside `or` stay in *Istle Ideas*: several types need none.
+
+**Consequences.**
+
+- `type` is one more word of the patterns of `match`, even where a program gives that name to something else. It was a fault there before, so no program changes.
+- A pattern by type can come before others, as `match` never takes it for one that accepts everything, even with every type in it.
+- A new type of the runtime is known to these patterns as soon as `type-of` gives it.
+- Choosing by type with a pattern executes about half of the instructions that `where` with `type-of` does, and fewer than a chain of `if`.
 
 ## ADR-076 — HTTP uploads and connections: connections kept, forms with files and compressed responses
 

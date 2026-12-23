@@ -220,6 +220,94 @@ static void test_faults_in_match(void) {
                 "t:1:145: in macro m: pattern is nested too deeply"));
 }
 
+static void test_match_by_type(void) {
+    /* The names go straight to the parts, as in the pattern inside. */
+    CHECK(gives("(expand (quote (match v (type :integer n) n [(type :list [a])] a)))",
+                "(let (whole.1 v) (if (fits.pattern whole.1 (quote (type :integer n))) "
+                "(let (n whole.1) n) (if (fits.pattern whole.1 (quote [(type :list [a])])) "
+                "(let (whole.2 (take.element whole.1 0) a (take.element whole.2 0)) a) "
+                "(no.match whole.1))))"));
+    CHECK(gives("(expand (quote (match v (type :nil) 1 (type (or :list :table) (type :list)) 2)))",
+                "(let (whole.1 v) (if (fits.pattern whole.1 (quote (type :nil))) 1 "
+                "(if (fits.pattern whole.1 (quote (type (or :list :table) (type :list)))) 2 "
+                "(no.match whole.1))))"));
+    CHECK(gives("(match [1 \"a\"] (type :list) 1 (type :vector [(type :string)]) 2 "
+                "(type :vector [n (type :string s)]) [s n])",
+                "[\"a\" 1]"));
+    /* It never accepts every value, so other patterns can come after it. */
+    CHECK(gives("(match 1.0 (type :integer n) n (type :float n) [n])", "[1.0]"));
+    CHECK(gives("(match 1.0 (type (or :integer :string)) 1)", "t:1:1: match: no pattern for 1.0"));
+    /* In templates, its names are unique, and its word and its types keep their meaning. */
+    CHECK(gives("(define m (macro (v body) (template (match (unquote v) (type :integer n) "
+                "[n (unquote body)] [(type (or :string :nil)) (type :list [n])] n "
+                "(where (type :string n) (= n \"a\")) [n n (unquote body)])))) "
+                "(let (n 8) [(m 1 n) (m \"a\" n) (m [nil (list 7)] n)])",
+                "[[1 8] [\"a\" \"a\" 8] 7]"));
+    CHECK(gives("(define m (macro (v types) (template (let (type 1 or 2) (match (unquote v) "
+                "(type (or :list :table) or) [type or] (type (unquote types) type) [or type]))))) "
+                "[(m (table) :nil) (m 5 (or :float :integer))]",
+                "[[1 (table)] [2 5]]"));
+    CHECK(gives("(define m (macro (v (rest parts)) (template (match (unquote v) "
+                "(type (unquote-splicing parts)) 1 other 2)))) [(m 5 :integer) (m 5 :list a)]",
+                "[1 2]"));
+    /* The names of types are those of type-of. */
+    CHECK(gives("(define name (function (v) (match v (type :nil) :nil (type :boolean) :boolean "
+                "(type :integer) :integer (type :float) :float (type :string) :string "
+                "(type :buffer) :buffer (type :symbol) :symbol (type :keyword) :keyword "
+                "(type :list) :list (type :vector) :vector (type :table) :table "
+                "(type :error) :error (type :function) :function (type :fiber) :fiber "
+                "(type :cell) :cell (type :channel) :channel))) "
+                "[(name nil) (name true) (name 1) (name 1.0) (name \"\") (name (buffer)) "
+                "(name (quote a)) (name :a) (name ()) (name []) (name (table)) "
+                "(name (error :a \"\")) (name first) (name (start list)) (name (cell 1)) "
+                "(name (channel 1))]",
+                "[:nil :boolean :integer :float :string :buffer :symbol :keyword :list :vector "
+                ":table :error :function :fiber :cell :channel]"));
+    /* What expand gives can call the function that compares with anything. */
+    CHECK(
+        gives("(define call (macro ((rest arguments)) (prepend (first (get (get (expand (quote "
+              "(match v 1 1))) 2) 1)) arguments))) [(call 1 (quote (type))) "
+              "(call 1 (quote (type 1))) (call 1 (quote (type ()))) (call 1 (quote (type (or 1)))) "
+              "(call 1 (quote (type (or :list :integer) a)))]",
+              "[false false false false true]"));
+}
+
+static void test_faults_in_types(void) {
+    CHECK(gives("(match 1 (type) 2)", "t:1:10: pattern: expected (type :integer pattern), where "
+                                      "the last one is optional"));
+    CHECK(gives("(match 1 (type :integer a b) 2)", "t:1:10: pattern: expected (type :integer "
+                                                   "pattern), where the last one is optional"));
+    CHECK(gives("(match 1 (type integer n) 2)",
+                "t:1:10: pattern: expected a type, such as :integer, got a symbol"));
+    CHECK(gives("(match 1 (type (:integer) n) 2)",
+                "t:1:10: pattern: expected a type, such as :integer, got a list"));
+    CHECK(gives("(match 1 (type (or) n) 2)", "t:1:10: pattern: or expected at least one type"));
+    CHECK(gives("(match 1 (type (or :integer 1) n) 2)",
+                "t:1:10: pattern: expected a type, such as :integer, got an integer"));
+    /* A type that does not exist is a fault even when another pattern would fit. */
+    CHECK(gives("(match 1 1 2 (type :number n) n)", "t:1:14: pattern: no type is called :number"));
+    CHECK(gives("(match 1 (type (or :integer :sequence) n) n)",
+                "t:1:10: pattern: no type is called :sequence"));
+    CHECK(gives("(if false (match 1 (type :number n) n) 2)", "2"));
+    CHECK(gives("(match 1 [a (type :integer a)] 2)", "t:1:10: pattern: repeated name: a"));
+    CHECK(gives("(match 1 (type :integer if) 2)",
+                "t:1:10: if is a special form and cannot be redefined"));
+    CHECK(gives("(match 1 (type :integer (where a a)) 2)",
+                "t:1:10: pattern: expected (where pattern condition), which cannot be inside "
+                "another pattern"));
+    CHECK(gives("(match 1 (or (type :integer)) 2)",
+                "t:1:10: pattern: or expected only fixed values, such as numbers, strings and "
+                "keywords, got a list"));
+    /* Only match has it. */
+    CHECK(gives("(let ((type :integer n) 1) n)", "t:1:1: expected a name, got a list"));
+    CHECK(gives("(let ([(type :integer n)] [1]) n)", "t:1:1: expected a name, got a list"));
+    CHECK(gives("(function ((type :integer n)) n)", "t:1:1: expected a name, got a list"));
+    CHECK(gives("(define deep (function (n form) (if (= n 0) form (deep (- n 1) (list (quote type) "
+                ":list form))))) (define m (macro () (template (match 1 (unquote (deep 100000 1)) "
+                "2)))) (m)",
+                "t:1:170: in macro m: pattern is nested too deeply"));
+}
+
 static void test_templates(void) {
     CHECK(gives("(template a)", "a"));
     CHECK(gives("(template (a (unquote (+ 1 2)) [b (unquote 4)] ()))", "(a 3 [b 4] ())"));
@@ -369,6 +457,8 @@ int main(void) {
     RUN(test_faults_in_patterns);
     RUN(test_match);
     RUN(test_faults_in_match);
+    RUN(test_match_by_type);
+    RUN(test_faults_in_types);
     RUN(test_templates);
     RUN(test_unique_names);
     RUN(test_positions);

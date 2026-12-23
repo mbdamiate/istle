@@ -448,6 +448,28 @@ In `match`, a pattern asks for the exact shape: `[:box width height]` does not f
 29 30 31 nil
 ```
 
+Some values have no shape of their own to tell them apart, only a type. `(type :integer number)` fits any integer and names it, and `(or ...)` takes several types here too:
+
+```lisp
+(use standard-streams print)
+
+(define size-of
+  (function (value)
+    (match value
+      (type (or :integer :float) number) number
+      (type :string text) (length text)
+      (table :size (type :integer size)) size
+      other nil)))
+
+(print (size-of 2.5) (size-of "four") (size-of (table :size 7)) (size-of (table :size "big")))
+```
+
+```output
+2.5 4 7 nil
+```
+
+The types are the keywords that `type-of` gives.
+
 ## Part 2: Thinking in functions
 
 ### 8. What changes

@@ -997,9 +997,7 @@ static istle_status type_of(istle_context *context, size_t count, const istle_va
     if (core_check_count(context, "type-of", count, 1) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    const char *name = core_type_name(arguments[0]->value.type);
-    const char *article_end = strchr(name, ' ');
-    return istle_keyword(context, article_end == NULL ? name : article_end + 1, result);
+    return istle_keyword(context, core_type_word(arguments[0]->value.type), result);
 }
 
 /* --- Macros --- */

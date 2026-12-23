@@ -78,6 +78,13 @@ static void test_clean(void) {
                  ""));
 }
 
+/* ADR-075 */
+static void test_types_in_patterns(void) {
+    CHECK(checks("(define f (function (v) (match v (type (or :nil :list) n) n other other)))", ""));
+    CHECK(checks("(define f (function (v) (match v 1 2 (type :number n) n other other)))",
+                 "P main.ist:1:38: pattern: no type is called :number"));
+}
+
 /* ADR-050 */
 static void test_documentation(void) {
     CHECK(checks("(define f \"Adds.\" (function (x) (+ x 1))) (f 2) (documentation f)", ""));
@@ -460,6 +467,14 @@ static void test_places_in_patterns(void) {
                                                  "use < main.ist:1:20 -> none\n"
                                                  "use n main.ist:1:22 -> n:1:17\n"
                                                  "use n main.ist:1:28 -> n:1:17"));
+    /* Those of a pattern by type, whole or inside another. */
+    CHECK(names("(match 1 (type :integer n) n)", "local n main.ist:1:25 to 1:28\n"
+                                                 "use n main.ist:1:28 -> n:1:25"));
+    CHECK(names("(match [1] [(type :list [a])] a (table :k (type (or :nil :list) b)) b)",
+                "local a main.ist:1:26 to 1:31\n"
+                "local b main.ist:1:65 to 1:69\n"
+                "use a main.ist:1:31 -> a:1:26\n"
+                "use b main.ist:1:69 -> b:1:65"));
 }
 
 static void test_names_through_macros(void) {
@@ -671,6 +686,7 @@ static void test_global_names(void) {
 
 int main(void) {
     RUN(test_clean);
+    RUN(test_types_in_patterns);
     RUN(test_documentation);
     RUN(test_reading);
     RUN(test_forms);

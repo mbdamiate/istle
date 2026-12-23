@@ -3,11 +3,13 @@
 (define error (function (a) [a]))
 (define where 2)
 (define table 3)
+(define type :type)
 (define shape-of
   (function (value)
     (match value
       (error (or :a :b)) [:error or]
       (where [a (rest others)] (= a where)) [:where others (error a)]
       (table :kind kind) [kind table]
+      (type (or :integer :float) number) [type number]
       other :other)))
 (export shape-of)

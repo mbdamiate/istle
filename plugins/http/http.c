@@ -1,4 +1,6 @@
+#include "connections.h"
 #include "istle.h"
+#include "multipart.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -7,7 +9,7 @@
  * The http plugin: evaluates http.ist, whose bytes the Makefile puts in http_source.inc (ADR-028),
  * over the parts below in C (ADR-058): the stream of a body that arrives, since only C can make
  * streams, that of a connection that left HTTP (ADR-065), and percent-encoding, which goes byte by
- * byte.
+ * byte. connections.c keeps the connections of a client, and multipart.c reads forms (ADR-076).
  *
  * The source gives a vector with the functions of the plugin, which only this file defines, so that
  * the functions they use stay out of the global names.
@@ -43,6 +45,8 @@ enum failure { FAILURE_INVALID, FAILURE_TOO_LARGE, FAILURE_INCOMPLETE };
 struct body {
     istle_value connection; /* pinned */
     bool owned;             /* whether closing the body closes the connection: that of a client */
+    istle_value kept_in;    /* pinned: the connections that it goes back to, or NULL */
+    istle_value key;        /* pinned: the key that it has there, or NULL */
     bool chunked;
     enum step step;
     enum failure failure; /* once the step is the one of a failure */
@@ -290,14 +294,26 @@ static istle_status write_upgraded(istle_context *context, void *data, const cha
     return istle_stream_write(context, body->connection, bytes, length, answer);
 }
 
+/*
+ * A connection whose response was read to its end, with nothing after it, can serve another
+ * request. Any other one closes with its body.
+ */
 static istle_status close_body(istle_context *context, void *data, istle_stream_answer *answer) {
     const struct body *body = data;
-    return body->owned ? istle_stream_close(context, body->connection, answer) : ISTLE_OK;
+    bool kept = false;
+    if (body->kept_in != NULL && body->step == STEP_DONE && body->start == body->end &&
+        http_keep_connection(context, body->kept_in, body->key, body->connection, &kept) !=
+            ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    return body->owned && !kept ? istle_stream_close(context, body->connection, answer) : ISTLE_OK;
 }
 
 static void release_body(void *data) {
     struct body *body = data;
     istle_unpin(body->connection);
+    istle_unpin(body->kept_in);
+    istle_unpin(body->key);
     istle_free(body->received);
     istle_free(body);
 }
@@ -316,10 +332,11 @@ static const istle_resource_type upgraded_type = {
     .name = "upgraded-connection", .release = release_body, .stream = &upgraded_operations};
 
 /*
- * (open-body connection received framing limit owned): a stream with the body that comes next in
- * the connection, after the bytes received. The framing is its size, :chunked, :end when it goes on
- * until the connection ends, or :upgraded for the connection itself, as another protocol uses it.
- * The limit is nil when there is none.
+ * (open-body connection received framing limit owned kept-in key): a stream with the body that
+ * comes next in the connection, after the bytes received. The framing is its size, :chunked, :end
+ * when it goes on until the connection ends, or :upgraded for the connection itself, as another
+ * protocol uses it. The limit is nil when there is none. Closing an owned body that was read to its
+ * end keeps the connection in kept-in, under the key, unless they are nil.
  */
 static istle_status open_body(istle_context *context, size_t count, const istle_value *arguments,
                               istle_value *result) {
@@ -329,8 +346,8 @@ static istle_status open_body(istle_context *context, size_t count, const istle_
     int64_t size = 0;
     int64_t limit = INT64_MAX;
     bool owned;
-    if (count != 5) {
-        return istle_fault(context, "open-body: expected 5 arguments");
+    if (count != 7) {
+        return istle_fault(context, "open-body: expected 7 arguments");
     }
     if (istle_get_buffer(context, arguments[1], &received, &length) != ISTLE_OK ||
         (istle_type_of(arguments[2]) == ISTLE_KEYWORD
@@ -348,6 +365,10 @@ static istle_status open_body(istle_context *context, size_t count, const istle_
                           .allowed = limit < 0 ? 0 : limit,
                           .end = length,
                           .capacity = length};
+    if (istle_type_of(arguments[5]) != ISTLE_NIL) {
+        body->kept_in = istle_pin(context, arguments[5]);
+        body->key = istle_pin(context, arguments[6]);
+    }
     if (length > 0) {
         body->received = istle_allocate(length);
         memcpy(body->received, received, length);
@@ -493,48 +514,70 @@ static const unsigned char source[] = {
 
 istle_init istle_http_init;
 
-/* Defined when one of them is first used (ADR-062). */
-static const char *const names[] = {"serve",       "request",     "parse-url-path", "url-path-of",
-                                    "parse-query", "query-pairs", "query-of"};
+/* The names of the plugin, what they are for, and a function in C that the source finds under them.
+ */
+static const struct {
+    const char *name;
+    istle_function *part;
+    const char *text;
+} functions[] = {
+    {"serve", open_body,
+     "Answers the requests of each connection that the listener accepts, with the table that the "
+     "handler gives for each one, until the listener is closed."},
+    {"request", body_outcome,
+     "Sends a request, described by a table with its `:url`, and gives the response as a table."},
+    {"connections", http_create_connections,
+     "Connections that requests with them as `:connections` leave open for the next ones, until "
+     "`close`."},
+    {"parse-multipart", http_open_parts,
+     "A vector with the parts of a request that is a form with files, each one a table with its "
+     "`:name` and its `:body`."},
+    {"receive-parts", http_next_part,
+     "Calls the action with each part of a request that is a form with files, whose `:body` is a "
+     "stream, and gives a vector with the results."},
+    {"multipart-of", http_random_boundary,
+     "The `:headers` and the `:body` of a request that sends these parts as a form with files."},
+    {"parse-url-path", percent_decode,
+     "A vector with the parts of the path of a URL, decoded: `[\"a b\" \"c\"]` for "
+     "`\"/a%20b/c\"`."},
+    {"url-path-of", percent_encode,
+     "The path of a URL with these parts, encoded: `\"/a%20b/c\"` for `[\"a b\" \"c\"]`."},
+    {"parse-query", http_take_connection,
+     "A table with the names and the values of a query or a form, decoded. When a name repeats, "
+     "the last value stays."},
+    {"query-pairs", http_read_first,
+     "A vector with each name and value of a query or a form, decoded, in order."},
+    {"query-of", http_parse_parameters,
+     "The text of a query, encoded, from a table or from pairs of names and values."},
+};
 
-enum { NAME_COUNT = sizeof names / sizeof names[0] };
+enum { NAME_COUNT = sizeof functions / sizeof functions[0] };
 
 /*
- * The source receives the four functions above under names of the plugin, which its own functions
- * then take. It has no name, so that faults point to the program that uses the plugin.
+ * The source receives the functions above under names of the plugin, which its own functions then
+ * take. It has no name, so that faults point to the program that uses the plugin.
  */
 static istle_status define_names(istle_context *context) {
-    static const char *const texts[] = {
-        "Answers the requests of each connection that the listener accepts, with the table that "
-        "the handler gives for each one, until the listener is closed.",
-        "Sends a request, described by a table with its `:url`, and gives the response as a table.",
-        "A vector with the parts of the path of a URL, decoded: `[\"a b\" \"c\"]` for "
-        "`\"/a%20b/c\"`.",
-        "The path of a URL with these parts, encoded: `\"/a%20b/c\"` for `[\"a b\" \"c\"]`.",
-        "A table with the names and the values of a query or a form, decoded. When a name repeats, "
-        "the last value stays.",
-        "A vector with each name and value of a query or a form, decoded, in order.",
-        "The text of a query, encoded, from a table or from pairs of names and values.",
-    };
     istle_value result;
     size_t count;
-    istle_value *functions = NULL;
-    if (istle_function_register(context, "serve", open_body) != ISTLE_OK ||
-        istle_function_register(context, "request", body_outcome) != ISTLE_OK ||
-        istle_function_register(context, "parse-url-path", percent_decode) != ISTLE_OK ||
-        istle_function_register(context, "url-path-of", percent_encode) != ISTLE_OK ||
-        istle_evaluate(context, NULL, (const char *)source, sizeof source, &result) != ISTLE_OK ||
-        istle_get_elements(context, result, &count, &functions) != ISTLE_OK) {
+    istle_value *values = NULL;
+    for (size_t i = 0; i < NAME_COUNT; i++) {
+        if (istle_function_register(context, functions[i].name, functions[i].part) != ISTLE_OK) {
+            return ISTLE_FAULT;
+        }
+    }
+    if (istle_evaluate(context, NULL, (const char *)source, sizeof source, &result) != ISTLE_OK ||
+        istle_get_elements(context, result, &count, &values) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     istle_status status = ISTLE_OK;
     for (size_t i = 0; i < count && i < NAME_COUNT && status == ISTLE_OK; i++) {
-        status = istle_global_define(context, names[i], functions[i]);
+        status = istle_global_define(context, functions[i].name, values[i]);
         if (status == ISTLE_OK) {
-            status = istle_documentation_set(context, names[i], texts[i]);
+            status = istle_documentation_set(context, functions[i].name, functions[i].text);
         }
     }
-    istle_free(functions);
+    istle_free(values);
     return status;
 }
 
@@ -544,6 +587,11 @@ istle_status istle_http_init(istle_context *context) {
         istle_plugin_require(context, "networking") != ISTLE_OK ||
         istle_plugin_require(context, "text") != ISTLE_OK) {
         return ISTLE_FAULT;
+    }
+    /* Defined when one of them is first used (ADR-062). */
+    const char *names[NAME_COUNT];
+    for (size_t i = 0; i < NAME_COUNT; i++) {
+        names[i] = functions[i].name;
     }
     return istle_names_define_later(context, NAME_COUNT, names, define_names);
 }

@@ -1,0 +1,11 @@
+(use http)
+(use networking)
+(use standard-streams print)
+(use text)
+
+; Whether to compress a response is true or false, and anything else is a defect of the handler.
+(define listener (networking/listen "127.0.0.1" 0))
+(define server (start http/serve listener (function (request) (table :status 200 :compress :gzip))))
+(define response
+  (http/request (table :url (string "http://127.0.0.1:" (text/of (networking/listening-port listener))))))
+(print "not reached")

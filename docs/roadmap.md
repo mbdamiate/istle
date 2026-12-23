@@ -81,6 +81,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P68 More networking | P14, P29, ADR-072 | **Done (2026-12-22)** |
 | P70 Names of plugins | P19, ADR-073 | **Done (2026-12-23)** |
 | P72 Patterns by type in match | P39, ADR-075 | **Done (2026-12-23)** |
+| P73 HTTP uploads and connections | P54, P60, ADR-076 | **Done (2026-12-23)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -1554,3 +1555,27 @@ An empty program executes 47.2 million instructions to start where it executed 4
 - No program of `make bench` executes over 1% more instructions, and the start of an empty program is measured.
 
 An empty program executes 47.2 million instructions to start where it executed 47.0, 0.4% more, as the smallest of five runs of each on macOS, taken in turns. The programs of `make bench` execute the same, within 1%. In a loop that chooses between an integer and a string, the new pattern executes 48% fewer instructions than `where` with `type-of`, and 28% fewer than a chain of `if`. `make editors-test` still finds only the line of `rename.ist` that P67 describes.
+
+## P73 HTTP uploads and connections
+
+**Goal:** programs receive and send forms with files, use the connections of a client again and exchange compressed responses (ADR-076).
+
+**Scope,** all in the `http` plugin:
+
+- `http/connections`, and `:connections` in requests, which keep connections for the next ones and send again what was lost, when that is safe.
+- `http/parse-multipart`, `http/receive-parts` and `http/multipart-of`, for `multipart/form-data`, with limits, and the answers 400 and 413 for forms that are not accepted.
+- `:compress` in responses and `:decompress` in requests, over the `compression` plugin, which `http` does not require.
+- *Istle Reference* and *Istle Embedding* describe them.
+- `core/` and `include/istle.h` do not change, and the ABI stays at 4.
+- Left out: what *More from HTTP* in *Istle Ideas* lists.
+
+**Done when:**
+
+- Each rule of ADR-076 has a test on both evaluators, with malformed and hostile input, limits, servers that close idle connections, and TLS.
+- The tests of HTTP and of WebSockets that were there pass unchanged.
+- Thousands of requests share a few connections and leave nothing open, and a file of 300 MB in a form goes through a context limited to 32 MiB.
+- The fuzzer reads random forms, whole and in pieces, with the same result, and random responses over connections that are used again.
+- `make test`, `make stress`, `make fuzz`, `make tidy` and `make format-check` pass.
+- A request without the additions, and an empty program, execute at most 1% more instructions.
+
+A request and its answer, with the client and the server in the same program, execute 768,000 instructions where they executed 881,000, since names of headers are now checked with a table of bytes. With `:connections` they execute 503,000. Over TLS they take 79.7 million, and 0.56 million over a connection that is used again. For a response of 7.3 KB, 801,000 become 1.17 million when it is compressed with zstd, 1.29 million with gzip, and 1.30 million when the client also decompresses it. An empty program executes 47.2 million instructions to start where it executed 47.0, 0.3% more. These are medians on macOS, with the versions taken in turns.

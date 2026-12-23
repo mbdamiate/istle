@@ -1,0 +1,207 @@
+; Connections of a client that wait to be used again (ADR-076). Each server below counts those that it
+; accepts.
+
+(use clock)
+(use http)
+(use networking)
+(use sequences)
+(use standard-streams print)
+(use text)
+
+(define kind-of (function (value) (if (error? value) (get (error-data value) :kind) value)))
+(define url-of
+  (function (listener path)
+    (string "http://127.0.0.1:" (text/of (networking/listening-port listener)) path)))
+
+; A server that gives each connection the next of these scripts, a vector of what it answers to each
+; read, and then closes it. An integer waits that many milliseconds, and :hold leaves the connection
+; open until the client closes it. The cell collects the first line of each request.
+(define play
+  (function (listener scripts seen)
+    (start (function ()
+             (loop (scripts scripts)
+               (if (empty? scripts)
+                 (close listener)
+                 (let (connection (try (networking/accept listener)))
+                   (when connection
+                     (start play-one connection (first scripts) seen)
+                     (again (rest scripts))))))))))
+(define play-one
+  (function (connection script seen)
+    (loop (steps script)
+      (if (empty? steps)
+        (let (unused-closed (close connection)) nil)
+        (let (step (first steps))
+          (if (= (type-of step) :integer)
+            (do (clock/sleep step) (again (rest steps)))
+            (if (= step :hold)
+              (let (unused-end (read connection)) (again (rest steps)))
+              (let (request (read connection))
+                (if (or (error? request) (not request))
+                  (again [])
+                  (do
+                    (set-cell seen (append (cell-value seen)
+                                           (first (text/split (string request) " HTTP"))))
+                    (let (unused-written (if (empty? step) nil (write-all connection (buffer step))))
+                      (again (rest steps)))))))))))))
+(define with-server
+  (function (scripts action)
+    (let (listener (try (networking/listen "127.0.0.1" 0))
+          seen (cell [])
+          unused-server (play listener scripts seen)
+          pool (http/connections)
+          result (action (url-of listener "/") pool))
+      (close pool)
+      (close listener)
+      (print result (cell-value seen)))))
+(define ok "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+(define ask
+  (function (url pool (rest options))
+    (let (response (http/request (reduce (function (request [name value]) (put request name value))
+                                         (table :url url :connections pool)
+                                         options)))
+      (if (error? response) (kind-of response) (string (get response :body))))))
+
+(print "-- a real server sees one connection, and one for each request without the option")
+(define ports (cell []))
+(define listener (networking/listen "127.0.0.1" 0 5000))
+(define server
+  (start http/serve listener
+         (function (request)
+           (do
+             (set-cell ports (append (cell-value ports) (get request :port)))
+             (match (get request :path)
+               "/echo" (table :status 200 :body (get request :body))
+               "/empty" (table :status 204)
+               "/away" (table :status 302 :headers (table "location" "/after"))
+               other (table :status 200 :body (string other)))))))
+(define count-ports
+  (function ()
+    (let (count (length (keys (reduce (function (seen port) (put seen port true)) (table)
+                                      (cell-value ports)))))
+      (set-cell ports [])
+      count)))
+(define pool (http/connections))
+(print pool)
+(print (ask (url-of listener "/a") pool)
+       (ask (url-of listener "/echo") pool [:method "POST"] [:body "posted"])
+       (ask (url-of listener "/empty") pool)
+       (ask (url-of listener "/head") pool [:method "HEAD"])
+       (ask (url-of listener "/away") pool [:redirects 2])
+       (ask (url-of listener "/last") pool))
+(print (count-ports))
+(print (ask (url-of listener "/a") nil) (ask (url-of listener "/b") nil) (count-ports))
+
+(print "-- another limit is another connection")
+(print (ask (url-of listener "/a") pool [:limit 1000]) (ask (url-of listener "/a") pool [:limit 2000])
+       (ask (url-of listener "/a") pool [:limit 1000]) (count-ports))
+
+(print "-- requests at the same time have a connection each, which all serve again")
+(define together
+  (function () (map wait (map (function (i) (start ask (url-of listener "/a") pool)) (sequences/range 0 5)))))
+(print (length (together)) (count-ports))
+(print (length (together)) (count-ports))
+
+(print "-- a stream read to its end keeps the connection, and one that was not closes it")
+(define fresh (http/connections))
+(define read-some
+  (function (action)
+    (let (response (try (http/request (table :url (url-of listener "/abc") :stream true :connections fresh)))
+          got (action (get response :body)))
+      (close (get response :body))
+      (if got (string got) got))))
+(print (read-some read-all) (read-some read-all) (count-ports))
+(print (read-some (function (body) nil)) (read-some read-all) (count-ports))
+(close fresh)
+
+(print "-- the most that wait, and for how long")
+(define few (http/connections (table :count-limit 1)))
+(define pair
+  (function (pool)
+    (map wait (map (function (path) (start ask (url-of listener path) pool)) ["/1" "/2"]))))
+(print (pair few) (pair few) (count-ports))
+(close few)
+(define none (http/connections (table :count-limit 0)))
+(print (ask (url-of listener "/a") none) (ask (url-of listener "/a") none) (count-ports))
+(close none)
+(define brief (http/connections (table :idle-limit 30)))
+(print (ask (url-of listener "/a") brief) (ask (url-of listener "/a") brief) (count-ports))
+(clock/sleep 60)
+(print (ask (url-of listener "/a") brief) (count-ports))
+(close brief)
+
+(close pool)
+(close pool)
+
+(print "-- a response that ends after its connections were closed")
+(define late (http/connections))
+(let (response (http/request (table :url (url-of listener "/late") :stream true :connections late)))
+  (close late)
+  (print (string (read-all (get response :body))))
+  (close (get response :body)))
+(close listener)
+(print (wait server))
+
+(print "-- a server that closed the connection while it waited")
+(with-server [[ok] [ok]]
+  (function (url pool) (let (a (ask url pool)) (clock/sleep 20) [a (ask url pool [:method "POST"])])))
+(print "-- one that says so, that is on HTTP/1.0, or that ends the body by closing")
+(with-server [["HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 1\r\n\r\na" :hold]
+              ["HTTP/1.0 200 OK\r\nContent-Length: 1\r\n\r\nb" :hold]
+              ["HTTP/1.1 200 OK\r\n\r\nc"]
+              [ok]]
+  (function (url pool) (map (function (i) (ask url pool)) [1 2 3 4])))
+(print "-- bytes that nobody asked for, with the response or after it")
+(with-server [["HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\naHTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nbad" :hold]
+              ["HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\nb" :hold]]
+  (function (url pool) [(ask url pool) (ask url pool)]))
+
+(print "-- lost with the request already sent: again once, unless it may count twice")
+(with-server [[ok ""] [ok]] (function (url pool) [(ask url pool) (ask url pool)]))
+(with-server [[ok ""] [""]] (function (url pool) [(ask url pool) (ask url pool [:method "PUT"] [:body "x"])]))
+(with-server [[ok ""] [ok]] (function (url pool) [(ask url pool) (ask url pool [:method "POST"])]))
+(with-server [[ok "HTTP/1.1"] [ok]] (function (url pool) [(ask url pool) (ask url pool)]))
+(print "-- never over a connection that is new")
+(with-server [[""] [ok]] (function (url pool) (ask url pool)))
+
+(print "-- a slow answer is not a lost one, and has the whole limit")
+(with-server [[ok "" :hold] [ok]]
+  (function (url pool) [(ask url pool [:limit 60]) (ask url pool [:limit 60])]))
+(define slow-body
+  (function (milliseconds)
+    (let (listener (networking/listen "127.0.0.1" 0)
+          connecting (start networking/connect "127.0.0.1" (networking/listening-port listener))
+          stream (networking/accept listener)
+          writing (wait connecting)
+          unused-sending (start (function ()
+                                  (do
+                                    (write-all writing (buffer "x"))
+                                    (clock/sleep milliseconds)
+                                    (close writing)))))
+      (close listener)
+      stream)))
+(define pool-with-limit (http/connections))
+(define patient (networking/listen "127.0.0.1" 0))
+(define patient-server
+  (start http/serve patient (function (request) (do (clock/sleep 60) (table :status 200 :body "slow")))))
+(print (ask (url-of patient "/") pool-with-limit [:limit 150])
+       (ask (url-of patient "/") pool-with-limit [:limit 150] [:method "PUT"] [:body (slow-body 250)]))
+(close pool-with-limit)
+(close patient)
+(print (wait patient-server))
+
+(print "-- leaving HTTP takes a connection of its own")
+(with-server [[ok :hold] ["HTTP/1.1 101 Switching Protocols\r\nUpgrade: x\r\n\r\nhello"]]
+  (function (url pool)
+    (let (first-answer (ask url pool)
+          response (http/request (table :url url :connections pool :upgrade "x"))
+          got (string (read-all (get response :body))))
+      (close (get response :body))
+      [first-answer (get response :status) got])))
+
+(print "-- a program ends with connections that still wait")
+(define left (networking/listen "127.0.0.1" 0 100))
+(start http/serve left (function (request) (table :status 200 :body "bye")))
+(define kept (http/connections))
+(print (ask (url-of left "/") kept))
+(close left)

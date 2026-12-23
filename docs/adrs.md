@@ -621,7 +621,7 @@ A server that gives the program each connection, or a stream for each body, woul
 - A client that sends a request in several pieces holds a fiber, not a thread, while the server waits for it.
 - The functions of the plugin are slower than in C, and they use global names such as `split` and `read-all`, so a program that gives those another value changes the plugin too.
 - A client opens a connection for each request.
-- ADR-029 adds TLS. ADR-058 adds bodies as streams, a limit for the client, redirects and decoding paths and queries. ADR-065 adds `Upgrade`.
+- ADR-029 adds TLS. ADR-058 adds bodies as streams, a limit for the client, redirects and decoding paths and queries. ADR-065 adds `Upgrade`. ADR-076 adds connections that clients use again, multipart bodies and compression.
 
 ## ADR-029 — TLS: OpenSSL, in a plugin of streams over streams
 
@@ -1418,7 +1418,7 @@ Reading and dropping what a handler left of a body would keep the connection, bu
 - A server that receives streams closes more connections, one for each body that is not read. A client that is still sending then may lose the response.
 - The client reads the response only after it sent the request, so a server that sends back a large body as it comes waits forever for such a client, or until a limit of time.
 - A part of a path can be `..` or have a `/`, and a program that uses it in the name of a file has to check it.
-- Saying the size of a stream, so that it goes with `Content-Length`, is left out, as are a pool of connections, `Upgrade`, multipart bodies, ranges, proxies and compression. ADR-065 adds `Upgrade`.
+- Saying the size of a stream, so that it goes with `Content-Length`, is left out, as are a pool of connections, `Upgrade`, multipart bodies, ranges, proxies and compression. ADR-065 adds `Upgrade`, and ADR-076 connections that are used again, multipart bodies and compression.
 
 ## ADR-059 — Text patterns: data in words, and a search that never goes back
 
@@ -1596,7 +1596,7 @@ Threads, as those of SQLite (ADR-060), would keep every piece away from the othe
 - A writer that is never closed leaves its data cut short, since letting go of a stream cannot write.
 - What was written stays in the writer until there is enough of it. A log that has to be readable at any moment needs a way to push it out, which is left out.
 - A piece at the highest levels of zstd can hold the other fibers for tens of milliseconds.
-- Left out: pushing out what was written, dictionaries, deflate without gzip, the levels of zstd from 20 on, and compression in HTTP.
+- Left out: pushing out what was written, dictionaries, deflate without gzip, the levels of zstd from 20 on, and compression in HTTP, which ADR-076 adds.
 
 ## ADR-065 — WebSockets: a plugin over an Upgrade of HTTP
 
@@ -1914,6 +1914,55 @@ The name of the type as the word, as in `(integer number)`, would be shorter, bu
 - A pattern by type can come before others, as `match` never takes it for one that accepts everything, even with every type in it.
 - A new type of the runtime is known to these patterns as soon as `type-of` gives it.
 - Choosing by type with a pattern executes about half of the instructions that `where` with `type-of` does, and fewer than a chain of `if`.
+
+## ADR-076 — HTTP uploads and connections: connections kept, forms with files and compressed responses
+
+**Status:** Accepted
+
+**Context.** The client of the `http` plugin (ADR-028, ADR-058) opens a connection for each request. Over TLS, the handshake then costs over a hundred times what the request does. A form with files, which every browser sends as `multipart/form-data`, had to be taken apart by each program, and a mistake there is a hole in its security. Responses went as they were, although text compresses to a tenth and `compression` was already there (ADR-064).
+
+**Decision.** Three additions to the plugin, each of which a program asks for. What `http/serve` and `http/request` did without them stays the same.
+
+*Connections.*
+
+- **A value holds them.** `(http/connections options)` gives a value that goes in the `:connections` of requests, and `close` closes those that wait. A request with a closed one is a fault, as with a stream.
+- **What makes two requests share one:** the scheme, the host, the port, `:trust` and `:limit`, since a connection keeps those that it was opened with. A request with `:upgrade` always opens its own.
+- **When it is kept:** once the body of the response is closed after it was read to its end, unless the server is on HTTP/1.0, asked to close it, ended the body by closing or sent more than the response.
+- **How long:** `:idle-limit`, 30 seconds unless given, and `:count-limit`, 32 in all unless given, where a new one takes the place of the oldest. No fiber watches them, so they never keep a program from ending, and those that expired close when the value is next used.
+- **Before using one again,** the plugin looks whether it has something to read. A server has nothing to say before a request, so its end, an error or any byte means that it cannot serve.
+- **Sending again.** A server can still close it while the request is on its way. When a connection that was used before ends without a byte of the answer, the request goes once more, over a new connection, if its method is `GET`, `HEAD`, `OPTIONS`, `PUT` or `DELETE`, which count once however many times they arrive, and its body is not a stream. Any other gives the error to the program, as the server may have done what it asked. A limit of time that runs out is never a reason to send again.
+
+*Forms with files.*
+
+- **Reading.** `(http/parse-multipart request options)` gives a vector of parts with `:name`, `:headers`, `:body` and maybe `:file-name`. `(http/receive-parts request action options)` calls the action with each part, whose `:body` is a stream until it returns, skips what it did not read, and gives the results. Both take a whole body or a stream.
+- **Limits.** 100 parts unless `:count-limit` says otherwise, 8 KiB for the headers of each, and `:part-limit` for its body, without one unless given, since `:body-limit` already covers the whole.
+- **Strict.** Only `multipart/form-data`, with a boundary of up to 70 bytes. A part without a name, a parameter that repeats, a header that is not valid or a body without its last delimiter is `:invalid-multipart`. Two programs that read the same form in two ways are how files get past a check.
+- **Names** are as the client wrote them. Between quotes, a backslash means itself, as in what browsers send, and `filename*` is ignored, as RFC 7578 asks.
+- **In a server,** a handler that gives `:invalid-multipart` answers with 400, and one that gives `:too-many-parts` or `:part-too-large` with 413, as they are failures of the client. Other errors are still 500.
+- **Writing.** `(http/multipart-of parts)` takes the same parts, with whole bodies, and gives a table with the `:headers` and the `:body` of a request. The boundary has 128 random bits, so whoever chooses the contents of a part cannot write it there. Quotes and line breaks in names go as browsers write them, so a name cannot add a header.
+
+*Compressed responses.*
+
+- **The handler asks,** with `:compress true` in a response. Over TLS, the size of a compressed response that mixes a secret with text from outside reveals the secret little by little (the attack called BREACH), and only the handler knows when it does. An option for the whole server would hide that choice.
+- **When it happens:** if the client accepts zstd or gzip, the body is whole and has at least 1 KiB, the status is not 206, there is no `content-encoding` yet, and the result is smaller. Between formats that the client likes the same, zstd goes first. The levels are 3 for zstd and 1 for gzip, whose level 6 takes almost twice the instructions for 2% less.
+- **Headers.** Each response that asked has `vary: accept-encoding`, and a strong `etag` becomes a weak one, since the bytes are others.
+- **The client asks,** with `:decompress true`. The response comes without `content-encoding` and `content-length`, `:body-limit` holds for the bytes that arrive and for those that come out, and the errors are those of `compression`. A format that the plugin does not know stays as it came.
+- **`compression` is not required.** As with `tls`, a program that embeds HTTP alone does not carry zlib and zstd, and asking for either of these without it is a fault.
+
+*The parts in C.* The connections that wait and the reader of parts are in C, since only C can make streams. Neither `core/` nor `include/istle.h` changes, and the ABI stays at 4.
+
+Keeping connections by default, in a state that nobody sees, would be faster for programs that do not ask, but would change when each server sees a connection close, and leave nothing to close them with. A limit for each origin would not hold for a program that visits thousands of them. Always compressing by the type of the content would need a list of types, and would leave the secrets to chance.
+
+**Consequences.**
+
+- With `:connections`, a request that is not repeatable can fail because the server closed the connection at that moment, which a new connection would not. It is rare, as the connection is checked first.
+- A program that stops making requests can leave up to 32 connections open until it closes the value or lets go of it.
+- A redirect whose body has something closes its connection, since the plugin does not read it.
+- A `:file-name` can be `../` or empty, and a program that uses it as the name of a file has to check it.
+- A form that is sent has to fit in memory.
+- The `http` plugin now takes random bytes from the operating system, for boundaries.
+- Compressing holds the other fibers back for each 64 KiB at most, as in `compression`.
+- Left out: parts that are streams when sending, compressing bodies that are streams, which needs a way to push out what was written (ADR-064), and compressed requests.
 
 ## Open questions
 

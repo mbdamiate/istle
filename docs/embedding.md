@@ -123,7 +123,7 @@ A context reaches only what the plugins loaded in it reach, and there is no othe
 | `files` | Every file and directory that the process can read, write or delete |
 | `networking` | Every address that the process can connect to or send datagrams to, listening on its ports, and every Unix socket that the process can open, which includes services of the machine such as that of Docker. It also creates the files of the Unix sockets where it listens, wherever the process can, and deletes those that it created |
 | `tls` | The certificates and the files of certificates and keys that code names |
-| `http` | What the streams of `networking` and `tls` reach, which it needs |
+| `http` | What the streams of `networking` and `tls` reach, and random bytes of the operating system. It needs `networking`, and uses `tls` and `compression` only if they are loaded: without them, a URL of `https://`, or asking to compress or to decompress, is a fault |
 | `websockets` | What `http` reaches, which it needs, and random bytes of the operating system |
 | `sqlite` | Every file that the process can read or write, as a database, since SQL can also open others, and threads |
 | `system` | Starting any program and stopping those that it started, and the variables of the environment |

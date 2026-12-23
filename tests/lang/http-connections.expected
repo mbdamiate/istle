@@ -1,0 +1,42 @@
+-- a real server sees one connection, and one for each request without the option
+<http-connections>
+/a posted   /after /last
+1
+/a /b 2
+-- another limit is another connection
+/a /a /a 2
+-- requests at the same time have a connection each, which all serve again
+5 5
+5 5
+-- a stream read to its end keeps the connection, and one that was not closes it
+/abc /abc 1
+nil /abc 2
+-- the most that wait, and for how long
+["/1" "/2"] ["/1" "/2"] 3
+/a /a 2
+/a /a 1
+/a 1
+-- a response that ends after its connections were closed
+/late
+nil
+-- a server that closed the connection while it waited
+["ok" "ok"] ["GET /" "POST /"]
+-- one that says so, that is on HTTP/1.0, or that ends the body by closing
+["a" "b" "c" "ok"] ["GET /" "GET /" "GET /" "GET /"]
+-- bytes that nobody asked for, with the response or after it
+["a" "b"] ["GET /" "GET /"]
+-- lost with the request already sent: again once, unless it may count twice
+["ok" "ok"] ["GET /" "GET /" "GET /"]
+["ok" :invalid-http] ["GET /" "PUT /" "PUT /"]
+["ok" :invalid-http] ["GET /" "POST /"]
+["ok" :invalid-http] ["GET /" "GET /"]
+-- never over a connection that is new
+:invalid-http ["GET /"]
+-- a slow answer is not a lost one, and has the whole limit
+["ok" :timed-out] ["GET /" "GET /"]
+slow slow
+nil
+-- leaving HTTP takes a connection of its own
+["ok" 101 "hello"] ["GET /" "GET /"]
+-- a program ends with connections that still wait
+bye

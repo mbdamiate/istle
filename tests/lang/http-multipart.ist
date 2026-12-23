@@ -1,0 +1,170 @@
+; Forms with files, multipart/form-data, read and written (ADR-076).
+
+(use clock)
+(use http)
+(use networking)
+(use sequences)
+(use standard-streams print)
+(use text)
+
+(define kind-of (function (value) (if (error? value) (get (error-data value) :kind) value)))
+(define message-of (function (value) (get (error-data value) :message)))
+(define form
+  (function (body) (table :headers (table "content-type" "multipart/form-data; boundary=b") :body body)))
+(define show
+  (function (parts)
+    (if (error? parts)
+      (print (kind-of parts) (message-of parts))
+      (print (map (function (part)
+                    [(get part :name) (get part :file-name) (get part :headers)
+                     (if (= (type-of (get part :body)) :buffer) (string (get part :body)) (get part :body))])
+                  parts)))))
+
+; A stream that gives the pieces one by one, with a pause between them.
+(define sources (networking/listen "127.0.0.1" 0))
+(define stream-of
+  (function (pieces)
+    (let (connecting (start networking/connect "127.0.0.1" (networking/listening-port sources))
+          reading (try (networking/accept sources))
+          writing (try (wait connecting))
+          unused-sending (start (function ()
+                                  (do
+                                    (each (function (piece)
+                                            (let (unused-sent (write-all writing (buffer piece)))
+                                              (clock/sleep 1)))
+                                          pieces)
+                                    (close writing)))))
+      reading)))
+; Each byte of a text by itself.
+(define bytes-of
+  (function (text) (let (all (buffer text)) (map (function (i) (buffer (get all i))) (sequences/range 0 (length all))))))
+
+(define part (function (disposition body) (string "--b\r\nContent-Disposition: " disposition "\r\n\r\n" body "\r\n")))
+
+(print "-- what is written reads back the same")
+(define parts
+  [(table :name "title" :body "a photo")
+   (table :name "photo" :file-name "a b.png" :headers (table "content-type" "image/png")
+          :body (buffer 0 255 13 10 "--" 13 10 "--x" 13))
+   (table :name "empty" :body "")])
+(define written (http/multipart-of parts))
+(define back (http/parse-multipart written))
+(print (map (function (part) [(get part :name) (get part :file-name) (get part :headers)]) back))
+(print (= (map (function (part) (get part :body)) back) (map (function (part) (buffer (get part :body))) parts)))
+(print (http/parse-multipart (http/multipart-of [])))
+(print (length (get (get written :headers) "content-type"))
+       (= (get (http/multipart-of []) :body) (get (http/multipart-of []) :body)))
+(show (http/parse-multipart
+        (http/multipart-of [(table :name "a\"\r\nb\\" :file-name "é%22;=.txt" :body "x")])))
+
+(print "-- what other programs write")
+(show (http/parse-multipart
+        (table :headers (table "content-type" "Multipart/Form-Data; charset=x; Boundary=\"a b\"")
+               :body (string "before\r\n--a b  \t\r\nCONTENT-disposition: Form-Data ; NAME=plain ;filename=\"\"\r\n"
+                             "X-Y: 1\r\nx-y: 2\r\n\r\n1\r\n--a c\r\n--a b--after"))))
+(show (http/parse-multipart (form (string (part "form-data; name=\"a;b=c\"; filename=\"C:\\d\\e.txt\"" "1")
+                                          (part "form-data; name=\"../x\"; filename*=UTF-8''y" "\r\r\n\r\n--\r\n--a")
+                                          "--b--"))))
+
+(print "-- piece by piece")
+(define whole (string "x\r\n" (part "form-data; name=\"a\"" "1\r\n--") (part "form-data; name=\"b\"" "") "--b--\r\nend"))
+(show (http/parse-multipart (form (stream-of (bytes-of whole)))))
+
+(print "-- malformed")
+(each (function (body) (show (http/parse-multipart (form body))))
+      ["" "x" "--b" "--b\r\n" "--b--" "--bx\r\n" "--b\r\n\r\nx\r\n--b--" "--b\r\nx\r\n\r\ny\r\n--b--"
+       (part "form-data; name=\"a\"" "1") (string (part "form-data; name=\"a\"" "1") "--")
+       (string (part "form-data; name=\"a\"" "1") "--b")
+       (string (part "form-data; name=\"a\"" "1") "--b-")
+       (string (part "form-data; name=\"a\"; name=\"c\"" "1") "--b--")
+       (string (part "form-data; name=\"a" "1") "--b--")
+       (string (part "form-data; name=\"a\\\"b\"" "1") "--b--")
+       (string (part "form-data; name" "1") "--b--")
+       (string (part "form-data; name=" "1") "--b--")
+       (string (part "form-data; name=\"a\"\r\nContent-Disposition: form-data; name=\"a\"" "1") "--b--")
+       (string (part "attachment; name=\"a\"" "1") "--b--")
+       (buffer "--b\r\nContent-Disposition: form-data; name=\"" 255 "\"\r\n\r\n1\r\n--b--")
+       (part (text/join (map (function (i) "0123456789") (sequences/range 0 900)) "") "1")
+       (string "--b" (text/join (map (function (i) "          ") (sequences/range 0 900)) ""))])
+(each (function (type) (show (http/parse-multipart (table :headers (table "content-type" type) :body "--b--"))))
+      ["text/plain" "multipart/form-data" "multipart/form-data; boundary=" "multipart/mixed; boundary=b"
+       "multipart/form-data; boundary=\"\""
+       (string "multipart/form-data; boundary=" (text/join (map (function (i) "0123456789") (sequences/range 0 8)) ""))])
+(show (http/parse-multipart (table)))
+
+(print "-- limits")
+(define many (function (count) (string (text/join (map (function (i) (part "form-data; name=\"a\"" "123")) (sequences/range 0 count)) "") "--b--")))
+(print (length (http/parse-multipart (form (many 100)))) (kind-of (http/parse-multipart (form (many 101)))))
+(show (http/parse-multipart (form (many 3)) (table :count-limit 2)))
+(print (length (http/parse-multipart (form (many 3)) (table :count-limit 3 :part-limit 3))))
+(show (http/parse-multipart (form (many 3)) (table :part-limit 2)))
+(show (http/receive-parts (form (many 3)) (function (part) nil) (table :part-limit 2)))
+
+(print "-- parts as streams")
+(define large (text/join (map (function (i) "0123456789\r\n") (sequences/range 0 30000)) ""))
+(define mixed (http/multipart-of [(table :name "a" :body "one") (table :name "b" :body large) (table :name "c" :body "three")]))
+(define measure
+  (function (part)
+    (loop (total 0)
+      (let (bytes (try (read (get part :body))))
+        (if bytes (again (+ total (length bytes))) [(get part :name) total])))))
+(print (http/receive-parts mixed measure))
+(print (http/receive-parts (put mixed :body (stream-of [(get mixed :body)])) measure))
+(print "what is not read is skipped, and an error ends it")
+(print (http/receive-parts (put mixed :body (stream-of [(get mixed :body)]))
+                           (function (part) (if (= (get part :name) "b") (length (read (get part :body))) :skipped))))
+(define names (cell []))
+(print (http/receive-parts mixed
+                           (function (part)
+                             (do
+                               (set-cell names (append (cell-value names) (get part :name)))
+                               (if (= (get part :name) "b") (error :enough "enough") nil))))
+       (cell-value names))
+(print "an error that the action drops comes back")
+(show (http/receive-parts (form (string (part "form-data; name=\"a\"" "1"))) (function (part) (kind-of (read-all (get part :body))))))
+
+(print "-- in a server")
+(define ask
+  (function (listener request)
+    (let (response (try (http/request (put request :url (string "http://127.0.0.1:" (text/of (networking/listening-port listener)))))))
+      [(get response :status) (string (get response :body))])))
+; A form of this many bytes, most of them after its last part.
+(define exact-form
+  (function (size)
+    (let (start (string (part "form-data; name=\"a\"" "1") "--b--"))
+      (string start (text/slice large 0 (- size (length start)))))))
+(define sizes (function (parts) (text/of (map (function (part) [(get part :name) (length (get part :body))]) parts))))
+(define serve
+  (function (handler options action)
+    (let (listener (networking/listen "127.0.0.1" 0 5000)
+          server (start http/serve listener handler options))
+      (action listener)
+      (close listener)
+      (print (wait server)))))
+(define posted (put mixed :method "POST"))
+(serve (function (request) (table :status 200 :body (sizes (try (http/parse-multipart request (table :count-limit 3))))))
+       (table)
+       (function (listener)
+         (print (ask listener posted))
+         (print (ask listener (put (form "--b") :method "POST")))
+         (print (ask listener (put (form (many 4)) :method "POST")))
+         (print (ask listener (table)))))
+(serve (function (request) (table :status 200 :body (text/of (try (http/receive-parts request measure (table :part-limit 400000))))))
+       (table :stream true :body-limit 500000)
+       (function (listener)
+         (let (pool (http/connections)
+               request (put posted :connections pool))
+           (print (ask listener request))
+           (print "the connection goes on after a form that was read whole")
+           (print (ask listener request))
+           (close pool))
+         (print (ask listener (put (form "--b") :method "POST")))))
+(print "-- limits of a server, with what is too large already read")
+(serve (function (request) (table :status 200 :body (text/of (try (http/receive-parts request measure (table :part-limit 5))))))
+       (table :stream true :body-limit 200)
+       (function (listener)
+         (print (ask listener (put (http/multipart-of [(table :name "a" :body "12345")]) :method "POST")))
+         (print (ask listener (put (http/multipart-of [(table :name "a" :body "123456")]) :method "POST")))
+         (print (ask listener (put (form (exact-form 200)) :method "POST")))
+         (print (ask listener (put (form (exact-form 201)) :method "POST")))))
+(close sources)

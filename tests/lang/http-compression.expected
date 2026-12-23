@@ -1,0 +1,60 @@
+-- what the client accepts
+/ nil -> 200 nil accept-encoding nil false true true
+/  -> 200 nil accept-encoding nil false true true
+/ gzip -> 200 gzip accept-encoding nil true true true
+/ zstd -> 200 zstd accept-encoding nil true true true
+/ gzip, zstd -> 200 zstd accept-encoding nil true true true
+/ GZIP;q=1.0 , zstd;q=0.5 -> 200 gzip accept-encoding nil true true true
+/ gzip;q=0.5, zstd;Q=0.5 -> 200 zstd accept-encoding nil true true true
+/ br, deflate -> 200 nil accept-encoding nil false true true
+/ * -> 200 zstd accept-encoding nil true true true
+/ *;q=0 -> 200 nil accept-encoding nil false true true
+/ zstd;q=0, * -> 200 gzip accept-encoding nil true true true
+/ gzip;q=0 -> 200 nil accept-encoding nil false true true
+/ gzip;q=x -> 200 nil accept-encoding nil false true true
+/ gzip;q=2 -> 200 nil accept-encoding nil false true true
+/ gzip;q=-1 -> 200 nil accept-encoding nil false true true
+/ gzip;q -> 200 nil accept-encoding nil false true true
+/ gzip; -> 200 gzip accept-encoding nil true true true
+/ ,,;,gzip -> 200 gzip accept-encoding nil true true true
+/ identity -> 200 nil accept-encoding nil false true true
+/ x-gzip -> 200 nil accept-encoding nil false true true
+-- what is never compressed, and what it says
+/plain gzip -> 200 nil nil nil false true true
+/unasked gzip -> 200 nil nil nil false true true
+/short gzip -> 200 nil accept-encoding nil false false true
+/enough gzip -> 200 gzip accept-encoding nil true false true
+/noise gzip -> 200 nil accept-encoding nil false false true
+/none gzip -> 204 nil accept-encoding nil false false false
+/range gzip -> 206 nil accept-encoding nil false true true
+/encoded gzip -> 200 identity accept-encoding nil false true true
+/vary gzip -> 200 gzip origin, accept-encoding W/"one" true true true
+/varied gzip -> 200 gzip Accept-Encoding, origin W/"one" true true true
+/any gzip -> 200 gzip * nil true true true
+/stream gzip -> 200 nil accept-encoding nil false true false
+/vary br -> 200 nil origin, accept-encoding "one" false true true
+-- HEAD says the same as GET
+true 0
+-- the client opens what it asked for
+true nil nil W/"one"
+true
+0 0 1690
+:invalid-request
+-- with a limit for what comes out
+:decompressed-too-large 1690
+:body-too-large
+:decompressed-too-large
+nil
+-- servers that do as they like
+true
+nil small
+true
+br as it came
+true
+gzip, gzip as it came
+true
+gzip 
+true
+:invalid-compressed-data
+true
+:invalid-compressed-data

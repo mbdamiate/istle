@@ -1749,12 +1749,16 @@ The options are a table:
 
 ## HTTP
 
-The `http` plugin adds these functions, written in Istle over `networking` and `text`. ADR-028 in *Istle ADRs* explains their choices.
+The `http` plugin adds these functions, written in Istle over `networking` and `text`. ADR-028, ADR-058 and ADR-076 in *Istle ADRs* explain their choices.
 
 | Name | Meaning |
 | --- | --- |
 | `http/serve` | `(http/serve listener handler options)`: answers the requests of each connection that the listener accepts, with the table that the handler gives for each one, until the listener is closed; then gives `nil`. The options are optional |
 | `http/request` | `(http/request request)`: sends a request, described by a table, and gives the response as a table |
+| `http/connections` | `(http/connections options)`: connections that requests with them as `:connections` leave open for the next ones, until `close`. The options are optional |
+| `http/parse-multipart` | `(http/parse-multipart request options)`: a vector with the parts of a request that is a form with files. The options are optional |
+| `http/receive-parts` | `(http/receive-parts request action options)`: calls the action with each part of a request that is a form with files, whose `:body` is a stream, and gives a vector with the results. The options are optional |
+| `http/multipart-of` | `(http/multipart-of parts)`: a table with the `:headers` and the `:body` of a request that sends these parts as a form with files |
 | `http/parse-url-path` | `(http/parse-url-path path)`: a vector with the parts of the path of a URL, decoded |
 | `http/url-path-of` | `(http/url-path-of parts)`: the path of a URL with these parts, encoded |
 | `http/parse-query` | `(http/parse-query query)`: a table with the names and the values of a query or a form, decoded. When a name repeats, the last value stays |
@@ -1886,8 +1890,158 @@ A body that is a stream never has to be whole in memory. This server sends a fil
 - `http/request` reads the response only after it sent the whole body. A server that answers with the stream it receives, as it comes, needs a client that reads and writes at the same time, or both wait for each other once the body is large.
 - **Receiving.** With `:stream true`, in the options of `http/serve` or in the request for `http/request`, the `:body` is a stream, even when it is empty. There is no limit then, unless `:body-limit` gives one.
 - In a server, the stream is valid until the response was sent. When the handler did not read it to its end, the connection closes after the response, as what was left could be of any size, and a client that is still sending may miss the response.
-- In a client, close the stream when done, which closes the connection.
+- In a client, close the stream when done, which closes the connection, or keeps it when the request had `:connections`.
 - Reading gives an error of the kind `:body-too-large` when the body goes beyond the limit, and `:invalid-http` when it is not valid or ends too early. A handler that gives an error after that answers with 413 or 400, as with whole bodies.
+
+### Connections that are used again
+
+Each request opens a connection and closes it, unless it has `:connections`. Then the connection stays open for the next request to the same place, which saves connecting and, over `https`, most of the work:
+
+```lisp
+(use http)
+(use networking)
+(use standard-streams print)
+(use text)
+
+(define ports (cell (table)))
+(define listener (try (networking/listen "127.0.0.1" 0 1000)))
+(define server
+  (start http/serve listener
+         (function (request)
+           (do
+             (set-cell ports (put (cell-value ports) (get request :port) true))
+             (table :status 200 :body (get request :path))))))
+(define base (string "http://127.0.0.1:" (text/of (networking/listening-port listener))))
+
+(define connections (http/connections (table :idle-limit 10000)))
+(define ask
+  (function (path)
+    (string (get (try (http/request (table :url (string base path) :connections connections)))
+                 :body))))
+(print (map ask ["/a" "/b" "/c"]) (length (keys (cell-value ports))))
+(close connections)
+(close listener)
+```
+
+```output
+["/a" "/b" "/c"] 1
+```
+
+| Option | Meaning | Without it |
+| --- | --- | --- |
+| `:idle-limit` | How long a connection waits for the next request, in milliseconds | 30,000 |
+| `:count-limit` | The most connections that wait at the same time, whatever their servers. A new one takes the place of the oldest | 32 |
+
+- Any number of fibers can use the same connections. Each request has one to itself until its response ends, so requests at the same time open as many as they need.
+- Requests share a connection when they have the same scheme, host, port, `:trust` and `:limit`. One with `:upgrade` always opens its own.
+- With `:stream true`, closing a body that was read to its end keeps the connection, and closing it before that closes the connection too.
+- If the server closed a connection that was waiting, the request opens another. If it closes it just as the request arrives, `GET`, `HEAD`, `OPTIONS`, `PUT` and `DELETE` are sent once more, unless their body is a stream. Any other method, such as `POST`, gives the error, since the server may have done what it asked.
+- The connections that wait do not keep a program from ending. Those that waited for too long close at the next request with the same value, or when it is closed.
+- `close` closes those that wait, and those in use close when their responses end. A request with closed connections is a fault.
+
+### Forms with files
+
+A form of a browser that has files comes as `multipart/form-data`: one part for each field, with its name, its headers and its body. This server receives one, and a client writes it:
+
+```lisp
+(use http)
+(use networking)
+(use standard-streams print)
+(use text)
+
+(define receive-form
+  (function (request)
+    (let (parts (try (http/parse-multipart request)))
+      (table :status 200
+             :body (text/join (map (function (part)
+                                     (string (get part :name) ": "
+                                             (or (get part :file-name) (string (get part :body)))))
+                                   parts)
+                              ", ")))))
+(define listener (try (networking/listen "127.0.0.1" 0 60000)))
+(define server (start http/serve listener receive-form (table :body-limit 10000000)))
+(define url (string "http://127.0.0.1:" (text/of (networking/listening-port listener)) "/"))
+
+(define form
+  (http/multipart-of
+    [(table :name "title" :body "A photo")
+     (table :name "photo" :file-name "sea.png" :headers (table "content-type" "image/png")
+            :body (buffer 137 80 78 71))]))
+(define response
+  (try (http/request (table :url url :method "POST"
+                            :headers (get form :headers) :body (get form :body)))))
+(print (string (get response :body)))
+(close listener)
+```
+
+```output
+title: A photo, photo: sea.png
+```
+
+With files that do not fit in memory, `http/receive-parts` gives each body as a stream, which the action reads, for example into a file:
+
+```lisp
+(use http)
+(use standard-streams print)
+
+(define count-bytes
+  (function (stream)
+    (loop (total 0)
+      (let (bytes (try (read stream)))
+        (if bytes (again (+ total (length bytes))) total)))))
+
+(define request
+  (http/multipart-of [(table :name "first" :body "12345") (table :name "second" :body "123")]))
+(print (http/receive-parts request
+                           (function (part) [(get part :name) (count-bytes (get part :body))])))
+```
+
+```output
+[["first" 5] ["second" 3]]
+```
+
+- A part is a table with `:name`, `:headers`, `:body` and, for a file, `:file-name`. Its headers do not have `content-disposition`, which holds the names. `http/multipart-of` takes the same, and `:headers` can be left out there. The names go in as text, so encoding them is not needed.
+- **A `:file-name` comes from whoever sent it.** It can have `/` or `..`, or be empty, so never use it as a path without checking it.
+- `http/parse-multipart` and `http/receive-parts` take a request, or any table with its `:headers` and its `:body`, whole or a stream. With a server that has `:stream true`, give it a `:body-limit`, since there is none then.
+- The stream of a part is valid until the action returns. What it did not read is skipped. An error that the action gives ends the reading, and is the result.
+- The options are `:count-limit`, the most parts, 100 unless given, and `:part-limit`, the most bytes in the body of each, without a limit unless given. The headers of a part have up to 8 KiB.
+- The errors are `:too-many-parts`, `:part-too-large` and `:invalid-multipart`, for what is not a valid form. A handler that gives one of them, as with `try`, answers with 413 for the first two and with 400 for the last.
+- In names, `http/multipart-of` writes a quote as `%22` and line breaks as `%0D` and `%0A`, as browsers do, and reading leaves them so. A part that is not as above is a fault.
+
+### Compressed responses
+
+A handler asks to compress a response, and a client asks to receive it so:
+
+```lisp
+(use http)
+(use networking)
+(use sequences)
+(use standard-streams print)
+(use text)
+
+(define page (text/join (map (function (i) (string "row " (text/of i))) (sequences/range 0 1000)) "\n"))
+(define listener (try (networking/listen "127.0.0.1" 0 60000)))
+(define server
+  (start http/serve listener (function (request) (table :status 200 :compress true :body page))))
+(define url (string "http://127.0.0.1:" (text/of (networking/listening-port listener)) "/"))
+
+(define opened (try (http/request (table :url url :decompress true))))
+(print (= (string (get opened :body)) page))
+(define raw (try (http/request (table :url url :headers (table "accept-encoding" "gzip")))))
+(print (get (get raw :headers) "content-encoding") (< (length (get raw :body)) (length page)))
+(close listener)
+```
+
+```output
+true
+gzip true
+```
+
+- **Do not compress a response that has a secret next to text that comes from outside,** such as a token in a page that repeats what was searched for. Over TLS, whoever sees the sizes of many such responses can find the secret. This is why each response asks for it, and not the server.
+- With `:compress true`, the response is compressed with zstd or gzip, as the client prefers, if the body is whole and has at least 1 KiB. Otherwise it goes as it is: for a client that accepts neither, a body that is a stream, a status 206, or a response that already has `content-encoding`.
+- The plugin adds `content-encoding`, and `vary: accept-encoding` to each response with `:compress true`, for the caches on the way. An `etag` becomes a weak one, with `W/` before it, when the body is compressed.
+- With `:decompress true`, `http/request` sends `accept-encoding`, which the headers then cannot have, and gives the body decompressed, whole or as a stream, without `content-encoding` and `content-length` in the headers. A response in another format comes as it is.
+- `:body-limit` holds for the bytes that arrive, whose error is `:body-too-large`, and for the decompressed ones, whose error is `:decompressed-too-large`. Data that is not valid gives `:invalid-compressed-data`.
 
 ### Redirects
 

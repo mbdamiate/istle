@@ -10,6 +10,7 @@
 ; Functions that read take the bytes received but not used yet, and give what they found together
 ; with the bytes left, in a vector, since a client may send the next request before the answer.
 
+(use http)
 (use networking)
 (use text)
 (use tls)

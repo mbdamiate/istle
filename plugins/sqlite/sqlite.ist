@@ -4,6 +4,8 @@
 ;
 ; A fiber that is cancelled inside the action lets go of the transaction, and releasing it undoes it.
 
+(use sqlite)
+
 (let (step sqlite/run-transaction)
   (function (database action)
     (let (transaction (try (step :begin database action))

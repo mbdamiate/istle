@@ -1,10 +1,14 @@
 ; Text patterns: finding every request in the lines of a log, with its parts, and hiding addresses.
 
+(use standard-streams print)
+(use text)
+(use text-patterns)
+
 (define line
   (function (i)
-    (string "2026-12-" (text-of (+ 10 (remainder i 20))) " 10.0." (text-of (remainder i 256)) "."
-            (text-of (remainder (* i 7) 256)) " GET /items/" (text-of i) " 200 "
-            (text-of (* i 13)) "\n")))
+    (string "2026-12-" (text/of (+ 10 (remainder i 20))) " 10.0." (text/of (remainder i 256)) "."
+            (text/of (remainder (* i 7) 256)) " GET /items/" (text/of i) " 200 "
+            (text/of (* i 13)) "\n")))
 
 (define log
   (loop (i 0 parts (buffer))
@@ -16,6 +20,6 @@
   [[:name :address address] :space [:name :method [:or "GET" "POST"]] :space
    [:name :path [:one-or-more [:none-of :space]]] :space [:name :status [:repeat 3 :digit]]])
 
-(define found (find-all-text log request))
+(define found (text-patterns/find-all log request))
 (print (length found) (get (get (get found 19999) :parts) :path))
-(print (length (replace-text log address "-")))
+(print (length (text-patterns/replace log address "-")))

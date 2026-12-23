@@ -45,7 +45,7 @@ istle_status name_description(istle_context *context, size_t count, const istle_
     if (count != 2 || istle_type_of(arguments[0]) != ISTLE_SYMBOL ||
         (type != ISTLE_STRING && type != ISTLE_NIL)) {
         return istle_fault(context,
-                           "name-description: expected a symbol and its documentation or nil");
+                           "repl/name-description: expected a symbol and its documentation or nil");
     }
     const char *name;
     const char *documentation = NULL;

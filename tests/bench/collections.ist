@@ -1,5 +1,7 @@
 ; Persistent vectors and tables: building them, updating them and reading them back.
 
+(use standard-streams print)
+
 (define size 200000)
 
 (define numbers

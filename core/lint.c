@@ -233,6 +233,14 @@ static void check_globals(istle_context *context, const struct lint *lint) {
     }
 }
 
+void core_lint_unused_plugin(istle_context *context, const char *name, struct position place) {
+    const struct lint *lint = lint_of(context);
+    if (lint != NULL && is_written(lint, place)) {
+        core_fault(context, "unused plugin: %s", name);
+        warn(context, place);
+    }
+}
+
 void core_lint_names(istle_context *context) {
     struct lint *lint = lint_of(context);
     if (lint == NULL || lint->malformed) {
@@ -243,6 +251,7 @@ void core_lint_names(istle_context *context) {
     }
     check_locals(context, lint);
     check_globals(context, lint);
+    core_lint_uses(context);
     for (size_t i = 0; i < lint->brought_count; i++) {
         if (!is_read(context, lint, lint->brought[i].name)) {
             warn_unused(context, lint->brought[i].name, lint->brought[i].place);

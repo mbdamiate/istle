@@ -1,15 +1,19 @@
+(use binary)
+(use cryptography)
+(use standard-streams print)
+
 ; A small vault: secrets on disk are encrypted under a key made from a master key, and tied to their
 ; names, so that one cannot take the place of another (ADR-057).
-(define master (parse-hexadecimal "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"))
-(define key (derive-key master 32 "secrets"))
+(define master (binary/parse-hexadecimal "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"))
+(define key (cryptography/derive-key master 32 "secrets"))
 
 (define seal
   (function (name secret)
-    (base64-of (encrypt key secret name))))
+    (binary/base64-of (cryptography/encrypt key secret name))))
 
 (define unseal
   (function (name text)
-    (string (try (decrypt key (try (parse-base64 text)) name)))))
+    (string (try (cryptography/decrypt key (try (binary/parse-base64 text)) name)))))
 
 (define sealed (seal "database" "p4ssw0rd"))
 (print (unseal "database" sealed))
@@ -17,18 +21,18 @@
 (print (unseal "database" "not base64!"))
 
 ; Tokens that only who has the key can make.
-(define token-key (derive-key master 32 "tokens"))
+(define token-key (cryptography/derive-key master 32 "tokens"))
 (define sign
   (function (text)
-    (base64-url-of (authentication-code :sha-256 token-key text))))
+    (binary/base64-url-of (cryptography/authentication-code :sha-256 token-key text))))
 (print (sign "client-7"))
-(print (same-bytes? (sign "client-7") (sign "client-8")))
-(print (hexadecimal-of (digest :sha-256 "client-7")))
+(print (cryptography/same-bytes? (sign "client-7") (sign "client-8")))
+(print (binary/hexadecimal-of (cryptography/digest :sha-256 "client-7")))
 
 ; Passwords, checked at the same time by many fibers.
-(define kept (hash-password "correct horse"))
+(define kept (cryptography/hash-password "correct horse"))
 (define checks
-  (map (function (password) (start password-matches? password kept))
+  (map (function (password) (start cryptography/password-matches? password kept))
        ["correct horse" "battery staple" ""]))
 (print (map wait checks))
-(print (password-matches? "correct horse" "correct horse"))
+(print (cryptography/password-matches? "correct horse" "correct horse"))

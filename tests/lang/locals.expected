@@ -4,5 +4,5 @@
 10
 (let (x 1) x) (function (y) y)
 42
-locals.ist:13:34: g: expected 1 argument, got 2
+locals.ist:15:34: g: expected 1 argument, got 2
 exit status 1

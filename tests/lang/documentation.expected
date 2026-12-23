@@ -10,5 +10,5 @@ nil
 []
 [["pi" "A ratio.\nOf a circle."]]
 ["define: the documentation must be a string, not an integer" "undefined name: b" "undefined name: c"]
-documentation.ist:35:1: undefined name: missing
+documentation.ist:37:1: undefined name: missing
 exit status 1

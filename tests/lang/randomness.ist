@@ -1,22 +1,26 @@
+(use randomness)
+(use sequences)
+(use standard-streams print)
+
 ; An element of a sequence, chosen at random.
-(define choose (function (sequence) (get sequence (random-integer 0 (length sequence)))))
+(define choose (function (sequence) (get sequence (randomness/integer 0 (length sequence)))))
 (define names ["Ana" "Bia" "Caio"])
 (define known? (function (name) (reduce (function (found other) (or found (= name other))) false names)))
-(print (reduce (function (all n) (and all (known? (choose names)))) true (range 0 100)))
+(print (reduce (function (all n) (and all (known? (choose names)))) true (sequences/range 0 100)))
 
 ; Rolls of a die stay between its faces, and all of them come up.
-(define rolls (map (function (n) (random-integer 1 7)) (range 0 1000)))
-(print (sort < (keys (reduce (function (seen roll) (put seen roll true)) (table) rolls))))
+(define rolls (map (function (n) (randomness/integer 1 7)) (sequences/range 0 1000)))
+(print (sequences/sort < (keys (reduce (function (seen roll) (put seen roll true)) (table) rolls))))
 
-(define chance (random-float))
+(define chance (randomness/float))
 (print (type-of chance) (>= chance 0) (< chance 1))
 
-(print (length (random-buffer 16)) (random-buffer 0))
+(print (length (randomness/buffer 16)) (randomness/buffer 0))
 
 ; A generator repeats its values from a seed.
-(define same-rolls (function (seed) (map (function (n) (random-integer 1 7 (random-generator seed))) (range 0 3))))
+(define same-rolls (function (seed) (map (function (n) (randomness/integer 1 7 (randomness/generator seed))) (sequences/range 0 3))))
 (print (= (same-rolls 5) (same-rolls 5)))
-(let (generator (random-generator 2026))
-  (print (random-integer 1 7 generator) (random-float generator) (random-buffer 4 generator)))
-(print (shuffle [:a :b :c :d] (random-generator 1)) (shuffle (quote (1 2 3)) (random-generator 1)))
-(print (sort < (shuffle (range 0 10))))
+(let (generator (randomness/generator 2026))
+  (print (randomness/integer 1 7 generator) (randomness/float generator) (randomness/buffer 4 generator)))
+(print (randomness/shuffle [:a :b :c :d] (randomness/generator 1)) (randomness/shuffle (quote (1 2 3)) (randomness/generator 1)))
+(print (sequences/sort < (randomness/shuffle (sequences/range 0 10))))

@@ -1,33 +1,36 @@
+(use json)
+(use standard-streams print)
+
 ; Reading and writing JSON, as ADR-026 describes.
 (define document "{\"name\": \"Ana\", \"tags\": [\"a\", \"b\"], \"age\": 41, \"height\": 1.68,
   \"address\": {\"city\": \"Recife\", \"zip\": null}, \"active\": true, \"admin\": false}")
-(define value (parse-json document))
+(define value (json/parse document))
 (print (get value "name") (get value "age") (get value "height") (get value "tags"))
 (print (get (get value "address") "city") (has? (get value "address") "zip"))
-(print (json-of value))
-(print (= (parse-json (json-of value)) value))
+(print (json/of value))
+(print (= (json/parse (json/of value)) value))
 
 ; Types that JSON lacks.
-(print (json-of (table :status :ok :items (list 1 2.0 -0.5 1e20) :empty [] :none (table))))
-(print (json-of [nil true false "" 0]))
+(print (json/of (table :status :ok :items (list 1 2.0 -0.5 1e20) :empty [] :none (table))))
+(print (json/of [nil true false "" 0]))
 
 ; Strings, escapes and UTF-8.
-(print (json-of "quote \" backslash \\ line\nand tab\t and é"))
-(print (parse-json "\"\\u00e9 \\ud83d\\ude00 \\/ \\\"\""))
-(print (= (parse-json (json-of "olá\n")) "olá\n"))
-(print (parse-json (buffer "[1, \"dois\"]")))
+(print (json/of "quote \" backslash \\ line\nand tab\t and é"))
+(print (json/parse "\"\\u00e9 \\ud83d\\ude00 \\/ \\\"\""))
+(print (= (json/parse (json/of "olá\n")) "olá\n"))
+(print (json/parse (buffer "[1, \"dois\"]")))
 
 ; Numbers.
-(print (parse-json "[0, -0, 10, -7, 1.5, 1E3, 2e-2, 9223372036854775807]"))
-(print (type-of (parse-json "1")) (type-of (parse-json "1.0")) (type-of (parse-json "1e0")))
+(print (json/parse "[0, -0, 10, -7, 1.5, 1E3, 2e-2, 9223372036854775807]"))
+(print (type-of (json/parse "1")) (type-of (json/parse "1.0")) (type-of (json/parse "1e0")))
 
 ; Keys that repeat keep the last value; spaces around the value are ignored.
-(print (parse-json " \t\n{\"a\": 1, \"a\": 2}\r\n"))
+(print (json/parse " \t\n{\"a\": 1, \"a\": 2}\r\n"))
 
 ; Invalid JSON is an error that the program handles.
 (define report
   (function (text)
-    (let (result (parse-json text))
+    (let (result (json/parse text))
       (if (error? result)
         (let (data (error-data result))
           (print (get data :kind) (get data :message) (get (get data :context) :position)))
@@ -56,9 +59,9 @@
 ; The example of the Naming Guide.
 (define greeting
   (function (body)
-    (let (request (parse-json body))
+    (let (request (json/parse body))
       (if (error? request)
-        (json-of (table :problem "invalid JSON" :at (get (get (error-data request) :context) :position)))
-        (json-of (table :greeting (string "hello, " (get request "name"))))))))
+        (json/of (table :problem "invalid JSON" :at (get (get (error-data request) :context) :position)))
+        (json/of (table :greeting (string "hello, " (get request "name"))))))))
 (print (greeting "{\"name\": \"Ana\"}"))
 (print (greeting "{\"name\": "))

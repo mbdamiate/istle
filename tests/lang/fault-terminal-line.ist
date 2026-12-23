@@ -1,2 +1,5 @@
-(styled-text [(table :color :red)])
+(use standard-streams print)
+(use terminal)
+
+(terminal/styled-text [(table :color :red)])
 (print "not reached")

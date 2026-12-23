@@ -1,2 +1,2 @@
-fault-isolation.ist:3:8: evaluate-isolated: there is no option :step
+fault-isolation.ist:6:8: isolation/evaluate: there is no option :step
 exit status 1

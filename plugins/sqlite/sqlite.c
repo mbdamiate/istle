@@ -284,7 +284,7 @@ static istle_status run_job(istle_context *context, struct connection *connectio
     return await_job(context, 2, arguments, result);
 }
 
-/* --- open-database and close --- */
+/* --- sqlite/open-database and close --- */
 
 struct options {
     bool read_only;
@@ -306,18 +306,18 @@ static istle_status read_option(istle_context *context, istle_value key, istle_v
         options->read_only = strcmp(mode, "read") == 0;
         return options->read_only || strcmp(mode, "write") == 0
                    ? ISTLE_OK
-                   : istle_fault(context, "open-database: the mode is :read or :write");
+                   : istle_fault(context, "sqlite/open-database: the mode is :read or :write");
     }
     if (strcmp(name, "busy-limit") == 0) {
         if (istle_type_of(value) != ISTLE_INTEGER ||
             istle_get_integer(context, value, &options->busy_limit) != ISTLE_OK ||
             options->busy_limit < 0) {
-            return istle_fault(context,
-                               "open-database: expected milliseconds, 0 or more, as :busy-limit");
+            return istle_fault(
+                context, "sqlite/open-database: expected milliseconds, 0 or more, as :busy-limit");
         }
         return ISTLE_OK;
     }
-    return istle_fault(context, "open-database: the options are :mode and :busy-limit");
+    return istle_fault(context, "sqlite/open-database: the options are :mode and :busy-limit");
 }
 
 static istle_status read_options(istle_context *context, istle_value table,
@@ -325,7 +325,7 @@ static istle_status read_options(istle_context *context, istle_value table,
     size_t count;
     istle_value *pairs;
     if (istle_type_of(table) != ISTLE_TABLE) {
-        return istle_fault(context, "open-database: expected a table of options");
+        return istle_fault(context, "sqlite/open-database: expected a table of options");
     }
     if (istle_get_pairs(context, table, &count, &pairs) != ISTLE_OK) {
         return ISTLE_FAULT;
@@ -340,7 +340,7 @@ static istle_status read_options(istle_context *context, istle_value table,
 
 /* Gives the path, or NULL for a database in memory. */
 static istle_status read_path(istle_context *context, istle_value value, const char **path) {
-    static const char expected[] = "open-database: expected a path, a string, or :memory";
+    static const char expected[] = "sqlite/open-database: expected a path, a string, or :memory";
     if (istle_type_of(value) == ISTLE_KEYWORD) {
         const char *name;
         if (istle_get_keyword(context, value, &name) != ISTLE_OK) {
@@ -358,7 +358,7 @@ static istle_status read_path(istle_context *context, istle_value value, const c
     }
     return strlen(*path) == length
                ? ISTLE_OK
-               : istle_fault(context, "open-database: a path cannot have a null byte");
+               : istle_fault(context, "sqlite/open-database: a path cannot have a null byte");
 }
 
 static istle_status open_database(istle_context *context, size_t count,
@@ -367,7 +367,7 @@ static istle_status open_database(istle_context *context, size_t count,
     struct options options = {.read_only = false, .busy_limit = BUSY_LIMIT};
     const char *path = NULL;
     if (count != 1 && count != 2) {
-        return istle_fault(context, "open-database: expected a path and maybe options");
+        return istle_fault(context, "sqlite/open-database: expected a path and maybe options");
     }
     if (read_path(context, arguments[0], &path) != ISTLE_OK ||
         (count == 2 && read_options(context, arguments[1], &options) != ISTLE_OK)) {
@@ -384,8 +384,8 @@ static istle_status open_database(istle_context *context, size_t count,
     } else {
         struct database *database = istle_allocate(sizeof *database);
         *database = (struct database){.connection = connection};
-        status = run_job(context, connection, job_create(JOB_OPEN, 0), "open-database", action,
-                         istle_resource(context, &database_type, database), result);
+        status = run_job(context, connection, job_create(JOB_OPEN, 0), "sqlite/open-database",
+                         action, istle_resource(context, &database_type, database), result);
     }
     istle_free(action);
     return status;
@@ -566,19 +566,19 @@ static istle_status run_statement(istle_context *context, const char *function, 
 
 static istle_status query_database(istle_context *context, size_t count,
                                    const istle_value *arguments, istle_value *result) {
-    return run_statement(context, "query-database", true, count, arguments, result);
+    return run_statement(context, "sqlite/query-database", true, count, arguments, result);
 }
 
 static istle_status execute_statement(istle_context *context, size_t count,
                                       const istle_value *arguments, istle_value *result) {
-    return run_statement(context, "execute-statement", false, count, arguments, result);
+    return run_statement(context, "sqlite/execute-statement", false, count, arguments, result);
 }
 
 /* --- Transactions --- */
 
 static istle_status begin_transaction(istle_context *context, istle_value value, istle_value action,
                                       istle_value *result) {
-    static const char function[] = "run-transaction";
+    static const char function[] = "sqlite/run-transaction";
     void *data;
     if (istle_get_resource(context, value, &database_type, &data) != ISTLE_OK) {
         return fault_in(context, function, "expected a database");
@@ -609,7 +609,7 @@ static istle_status step_transaction(istle_context *context, size_t count,
     const char *step = "";
     void *data;
     if (count < 2 || istle_get_keyword(context, arguments[0], &step) != ISTLE_OK) {
-        return istle_fault(context, "run-transaction: expected a database and a function");
+        return istle_fault(context, "sqlite/run-transaction: expected a database and a function");
     }
     if (count == 3) {
         return begin_transaction(context, arguments[1], arguments[2], result);
@@ -621,7 +621,7 @@ static istle_status step_transaction(istle_context *context, size_t count,
     transaction->ended = true; /* for whoever still has it, even while it commits */
     bool commits = strcmp(step, "commit") == 0;
     struct job *job = job_create(commits ? JOB_COMMIT : JOB_ROLLBACK, transaction->number);
-    return run_job(context, transaction->connection, job, "run-transaction",
+    return run_job(context, transaction->connection, job, "sqlite/run-transaction",
                    "commit the transaction", istle_nil(context), result);
 }
 
@@ -633,21 +633,24 @@ static const unsigned char source[] = {
 
 istle_init istle_sqlite_init;
 
-/* The source gives run-transaction. It has no name, so that faults point to the program. */
+/* The source gives sqlite/run-transaction. It has no name, so that faults point to the program. */
 istle_status istle_sqlite_init(istle_context *context) {
     static const char *const documentation[][2] = {
         {"open-database",
-         "`(open-database path options)`: opens the database in a file, which it creates if there "
+         "`(sqlite/open-database path options)`: opens the database in a file, which it creates if "
+         "there "
          "is none, or a new one in memory if the path is `:memory`. Of the options, `:mode` can be "
          "`:read`, and `:busy-limit` is how long to wait for other programs, in milliseconds."},
         {"query-database",
-         "`(query-database database statement parameters)`: runs a statement of SQL that gives "
+         "`(sqlite/query-database database statement parameters)`: runs a statement of SQL that "
+         "gives "
          "rows, and gives a vector of tables whose keys are the names of the columns."},
-        {"execute-statement",
-         "`(execute-statement database statement parameters)`: runs a statement of SQL that gives "
-         "no rows, and gives how many rows it inserted, changed or deleted."},
+        {"execute-statement", "`(sqlite/execute-statement database statement parameters)`: runs a "
+                              "statement of SQL that gives "
+                              "no rows, and gives how many rows it inserted, changed or deleted."},
         {"run-transaction",
-         "`(run-transaction database action)`: calls the action with a transaction, to use in "
+         "`(sqlite/run-transaction database action)`: calls the action with a transaction, to use "
+         "in "
          "place of the database, and gives its value. Everything is kept, or nothing if that value "
          "is an error."},
     };

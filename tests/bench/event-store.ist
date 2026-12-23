@@ -4,21 +4,27 @@
 ; An argument, which make bench does not give, shows how long each part takes. It says how many
 ; events each fiber writes: 1000 make a store of a million events, in eight segments (ADR-043).
 
+(use clock)
+(use files)
+(use randomness)
+(use sequences)
+(use standard-streams print)
+(use text)
 (use "../../projects/event-store/event-store"
   open-store close-store append-events read-history read-events)
 
-(define path (string "/tmp/istle-bench-" (text-of (random-integer 0 1000000000000)) ".store"))
+(define path (string "/tmp/istle-bench-" (text/of (randomness/integer 0 1000000000000)) ".store"))
 (define data (buffer "{\"account\":\"account-1\",\"amount\":1200,\"currency\":\"BRL\",\"note\":\"rent\"}"))
 (define histories 1000)
 (define rounds
-  (if (empty? program-arguments) 20 (try (number (first program-arguments)))))
+  (if (empty? program-arguments) 20 (try (text/number (first program-arguments)))))
 
 (define timed
   (function (name action)
-    (let (start (running-time)
+    (let (start (clock/running-time)
           value (action))
       (do
-        (unless (empty? program-arguments) (print name (- (running-time) start) "ms"))
+        (unless (empty? program-arguments) (print name (- (clock/running-time) start) "ms"))
         value))))
 
 (define write-history
@@ -31,8 +37,8 @@
 (timed "write"
        (function ()
          (each wait
-               (map (function (i) (start write-history store (string "account-" (text-of i))))
-                    (range 0 histories)))))
+               (map (function (i) (start write-history store (string "account-" (text/of i))))
+                    (sequences/range 0 histories)))))
 (try (close-store store))
 
 (define store (timed "open" (function () (try (open-store path)))))
@@ -41,9 +47,9 @@
          (function ()
            (reduce
              (function (total i)
-               (+ total (length (try (read-history store (string "account-" (text-of i)) 0 rounds)))))
+               (+ total (length (try (read-history store (string "account-" (text/of i)) 0 rounds)))))
              0
-             (range 0 histories)))))
+             (sequences/range 0 histories)))))
 (print
   (timed "read the log"
          (function ()
@@ -51,5 +57,5 @@
              (let (events (try (read-events store after 100)))
                (if (empty? events) after (again (+ after (length events)))))))))
 (try (close-store store))
-(try (each (function (name) (delete-file (string path "/" name))) (try (list-directory path))))
-(try (delete-directory path))
+(try (each (function (name) (files/delete (string path "/" name))) (try (files/list-directory path))))
+(try (files/delete-directory path))

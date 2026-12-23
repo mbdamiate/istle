@@ -1,5 +1,7 @@
 ; Fibers that pass values through channels, pausing at every one.
 
+(use standard-streams print)
+
 (define relay
   (function (from to count)
     (loop (i 0)

@@ -1,5 +1,6 @@
 ; istle check finds what would fault here, without running anything.
 
+(use standard-streams print)
 (use "../modules/shapes" area)
 
 (define greet (function (name) (prnt "hello," name)))

@@ -1,4 +1,7 @@
 ; A vector where a name would be gives names to the elements of a list or a vector.
+
+(use standard-streams print)
+
 (let ([a b] [1 2]) (print a b))
 (let ([a b] (quote (1 2))) (print a b))
 (let ([a b c] [1] [d] [2 3]) (print a b c d))

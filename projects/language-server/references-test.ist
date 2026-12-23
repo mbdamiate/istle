@@ -1,4 +1,7 @@
 ; Finding every place that means the same name, and renaming it (ADR-067).
+(use files)
+(use sequences)
+(use text)
 (use "references" references-of renamable-at rename-at)
 
 ; A workspace of open documents, all in one folder that is not on the disk.
@@ -22,18 +25,18 @@
 (define places-at
   (function (text name line column)
     (let (found (found-at (alone text) "work/a.ist" name line column))
-      (if (empty? found) [] (get-in found [0 1])))))
+      (if (empty? found) [] (sequences/get-in found [0 1])))))
 
 ; The text with a new name at the places found.
 (define changed-text
   (function (found new-name)
     (let (bytes (buffer (get found :text))
           [pieces end] (reduce (function ([pieces end] place)
-                                 [(append (append pieces (slice bytes end (get place :start))) (buffer new-name))
+                                 [(append (append pieces (text/slice bytes end (get place :start))) (buffer new-name))
                                   (get place :stop)])
                                [[] 0]
                                (get found :places)))
-      (string (join (append pieces (slice bytes end)) (buffer))))))
+      (string (text/join (append pieces (text/slice bytes end)) (buffer))))))
 
 ; The text of a document alone after renaming, or the message of why it cannot be done.
 (define renamed
@@ -51,7 +54,7 @@
 ; --- References ---
 
 (test "finds a global, from its definition and from a use"
-  (let (text "(define twice (function (x) (* x 2)))\n(define total (twice 4))\n(print (twice total)) ; twice\n(print \"twice\" :twice)")
+  (let (text "(define twice (function (x) (* x 2)))\n(define total (twice 4))\n(table (twice total)) ; twice\n(table \"twice\" :twice)")
     (assert (= (places-at text "twice" 1 9) [[1 9] [2 16] [3 9]]))
     (assert (= (places-at text "twice" 3 14) [[1 9] [2 16] [3 9]]))
     (assert (= (places-at text "x" 1 26) [[1 26] [1 32]]))))
@@ -64,14 +67,14 @@
 
 (test "finds the names of loops and patterns"
   (assert (= (places-at "(loop (i 0) (if (= i 3) i (again (+ i 1))))" "i" 1 8) [[1 8] [1 20] [1 25] [1 37]]))
-  (assert (= (places-at "(let ([a (rest others)] [1 2]) (print a others))" "others" 1 16) [[1 16] [1 41]]))
+  (assert (= (places-at "(let ([a (rest others)] [1 2]) (table a others))" "others" 1 16) [[1 16] [1 41]]))
   (assert (= (places-at "(match 1 (where n (< n 3)) n other other)" "n" 1 17) [[1 17] [1 22] [1 28]]))
   (assert (= (places-at "(match 1 (where n (< n 3)) n other other)" "other" 1 30) [[1 30] [1 36]]))
   (assert (= (places-at "(let ((table :name name) (table :name 1)) name)" "name" 1 43) [[1 20] [1 43]])))
 
 (test "finds names that go through macros, and macros"
   (assert (= (places-at "(let (x 1) (or (and x true) x))" "x" 1 7) [[1 7] [1 21] [1 29]]))
-  (let (text "(define same (macro (form) (template (do (unquote form) (unquote form)))))\n(define n 1)\n(same n)\n(same (print n))")
+  (let (text "(define same (macro (form) (template (do (unquote form) (unquote form)))))\n(define n 1)\n(same n)\n(same (table n))")
     (assert (= (places-at text "same" 3 2) [[1 9] [3 2] [4 2]]))
     (assert (= (places-at text "n" 2 9) [[2 9] [3 7] [4 14]]))))
 
@@ -82,17 +85,17 @@
     (assert (= (places-at text "helper" 3 7) [[3 7] [3 20]]))))
 
 (test "finds nothing at a built-in, in a comment, in a string or where nothing is known"
-  (let (text "(print \"print\") ; print\n(quote later)\n(define later 1)\n(prnt 1)")
-    (assert (= (places-at text "print" 1 2) []))
-    (assert (= (places-at text "print" 1 9) []))
-    (assert (= (places-at text "print" 1 19) []))
+  (let (text "(table \"table\") ; table\n(quote later)\n(define later 1)\n(prnt 1)")
+    (assert (= (places-at text "table" 1 2) []))
+    (assert (= (places-at text "table" 1 9) []))
+    (assert (= (places-at text "table" 1 19) []))
     (assert (= (places-at text "later" 2 8) []))
     (assert (= (places-at text "prnt" 4 2) []))
-    (assert (= (places-at "(print" "print" 1 2) []))))
+    (assert (= (places-at "(table" "table" 1 2) []))))
 
 (define shapes "(export area)\n(define pi 3)\n(define area (function (r) (* pi r r)))\n")
 (define main "(use \"shapes\" area)\n(define show (function (area) area))\n(show (area 2))\n")
-(define other "(define area 5)\n(print area)\n")
+(define other "(define area 5)\n(table area)\n")
 
 (define project
   (opened (table "work/shapes.ist" shapes "work/main.ist" main "work/other.ist" other
@@ -107,13 +110,13 @@
 
 (define write-file
   (function (path text)
-    (let (file (try (open-file path :write)))
+    (let (file (try (files/open path :write)))
       (try (write-all file (buffer text)))
       (try (close file)))))
 
 (test "looks in the files of the folders, with the open texts in their place"
-  (create-directory "references-work")
-  (create-directory "references-work/parts")
+  (files/create-directory "references-work")
+  (files/create-directory "references-work/parts")
   (write-file "references-work/parts/shapes.ist" shapes)
   (write-file "references-work/main.ist" "(use \"parts/shapes\" area)\n(area 1)\n")
   (let (workspace (table :folders ["references-work"] :texts (table)))
@@ -134,10 +137,10 @@
              "(define count 1)\n(define f (function (n) (or n 2)))\n(f count) ; n"))
   (assert (= (renamed "(define n 1)\n(define f (function (n) (or n 2)))\n(f n) ; n" "n" 2 22 "count")
              "(define n 1)\n(define f (function (count) (or count 2)))\n(f n) ; n"))
-  (assert (= (renamed "(match [1 2] [a (rest b)] (print a b) other other)" "b" 1 23 "tail")
-             "(match [1 2] [a (rest tail)] (print a tail) other other)"))
-  (assert (= (renamed "(define m (macro (x) (template (print (unquote x)))))\n(m (m 1))" "m" 2 2 "show")
-             "(define show (macro (x) (template (print (unquote x)))))\n(show (show 1))")))
+  (assert (= (renamed "(match [1 2] [a (rest b)] (table a b) other other)" "b" 1 23 "tail")
+             "(match [1 2] [a (rest tail)] (table a tail) other other)"))
+  (assert (= (renamed "(define m (macro (x) (template (table (unquote x)))))\n(m (m 1))" "m" 2 2 "show")
+             "(define show (macro (x) (template (table (unquote x)))))\n(show (show 1))")))
 
 (test "renames a local name that hides a built-in"
   (assert (= (renamed "(let (first 1) first)\n(first [2])" "first" 1 7 "head") "(let (head 1) head)\n(first [2])")))
@@ -159,18 +162,18 @@
 
 (test "gives the place of a name that can be renamed"
   (let (found (renamable-at project "work/main.ist" "area" 3 9))
-    (assert (= (get-in found [:place :column]) 8))
-    (assert (= (get-in found [:target :path]) "work/shapes.ist"))))
+    (assert (= (sequences/get-in found [:place :column]) 8))
+    (assert (= (sequences/get-in found [:target :path]) "work/shapes.ist"))))
 
 (test "refuses what is not a name that the program defines"
-  (assert (= (renamed "(print 1)" "print" 1 2 "show") "cannot rename print: it is a built-in"))
+  (assert (= (renamed "(table 1)" "table" 1 2 "show") "cannot rename table: it is a built-in"))
   (assert (= (renamed "(if 1 2 3)" "if" 1 2 "show") "cannot rename if: it is a built-in"))
-  (assert (= (renamed "(print (first [1]))\n(define first 1)" "first" 2 9 "show")
+  (assert (= (renamed "(table (first [1]))\n(define first 1)" "first" 2 9 "show")
              "cannot rename first: it is a built-in"))
   (assert (= (renamed "(prnt 1)" "prnt" 1 2 "show") "cannot rename prnt: it is not defined"))
-  (assert (= (renamed "; print" "print" 1 3 "show") "there is no name here to rename"))
+  (assert (= (renamed "; table" "table" 1 3 "show") "there is no name here to rename"))
   (assert (= (renamed "(define x 1)\n(quote x)" "x" 2 8 "y") "cannot rename x: what it means here is not known"))
-  (assert (= (renamed "(define make (macro (name) (template (define (unquote name) 1))))\n(make one)\n(print one)"
+  (assert (= (renamed "(define make (macro (name) (template (define (unquote name) 1))))\n(make one)\n(table one)"
                       "one" 3 8 "two")
              "cannot rename one: a macro defines it")))
 
@@ -179,7 +182,7 @@
     (each (function (name)
             (assert (= (renamed text "x" 1 9 name) (string "cannot rename x: \"" name "\" is not a name"))))
           ["" "a b" "1" ":k" "nil" "a.b" "(a" "a ;" "a) (define b"])
-    (assert (= (renamed text "x" 1 9 "print") "cannot rename x to print: print is a built-in"))
+    (assert (= (renamed text "x" 1 9 "table") "cannot rename x to table: table is a built-in"))
     (assert (= (renamed text "x" 1 9 "if") "cannot rename x to if: if is a built-in"))
     (assert (= (renamed text "x" 1 9 "y") "cannot rename x to y: y is already written at work/a.ist:2:9"))
     (assert (= (renamed text "x" 1 9 "a") "cannot rename x to a: a is already written at work/a.ist:3:22"))
@@ -192,7 +195,7 @@
              "cannot rename area to show: show is already written at work/main.ist:2:9")))
 
 (test "refuses when some place is not known"
-  (assert (= (renamed "(define x 1)\n(print (quote x))" "x" 1 9 "y")
+  (assert (= (renamed "(define x 1)\n(table (quote x))" "x" 1 9 "y")
              "cannot rename x to y: what it means at work/a.ist:2:15 is not known"))
   (assert (= (renamed "(define drop (macro (form) nil))\n(define x 1)\n(drop (+ x 1))" "x" 2 9 "y")
              "cannot rename x to y: what it means at work/a.ist:3:10 is not known"))
@@ -207,7 +210,7 @@
              "cannot rename x to y: it means more than one thing at work/a.ist:3:12")))
 
 (test "refuses when a macro looks at the name and gives other code"
-  (assert (= (renamed "(define when-x (macro (name) (if (= (text-of name) \"x\") name nil)))\n(define x 1)\n(print (when-x x))"
+  (assert (= (renamed "(define when-x (macro (name) (if (= (text/of name) \"x\") name nil)))\n(define x 1)\n(table (when-x x))"
                       "x" 2 9 "y")
              "cannot rename x to y: it would change what work/a.ist means")))
 

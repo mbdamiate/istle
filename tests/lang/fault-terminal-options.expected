@@ -1,2 +1,2 @@
-fault-terminal-options.ist:1:1: take-terminal: the only options are :screen and :interrupt
+fault-terminal-options.ist:4:1: terminal/take: the only options are :screen and :interrupt
 exit status 1

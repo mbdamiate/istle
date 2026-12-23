@@ -1,3 +1,5 @@
+(use standard-streams print)
+
 ; Local names are found by their place in the frames around them (ADR-032).
 (define outer 1)
 (print (let (outer 2 inner (+ outer 1) outer (* outer 10)) (list outer inner)))

@@ -1,2 +1,5 @@
-(take-terminal first (table :screeen false))
+(use standard-streams print)
+(use terminal)
+
+(terminal/take first (table :screeen false))
 (print "not reached")

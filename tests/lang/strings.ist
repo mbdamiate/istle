@@ -1,3 +1,5 @@
+(use standard-streams print)
+
 (print "plain" "" "tab\tquote\" backslash\\")
 (print (list "plain" "tab\tnew\nline\rquote\" backslash\\"))
 (print "olá, 世界")

@@ -1,2 +1,2 @@
-fault-terminal-action.ist:1:1: take-terminal: expected a function that receives the terminal
+fault-terminal-action.ist:4:1: terminal/take: expected a function that receives the terminal
 exit status 1

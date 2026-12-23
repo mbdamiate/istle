@@ -494,8 +494,8 @@ static const unsigned char source[] = {
 istle_init istle_http_init;
 
 /* Defined when one of them is first used (ADR-062). */
-static const char *const names[] = {"serve-http",  "request-http", "parse-url-path", "url-path-of",
-                                    "parse-query", "query-pairs",  "query-of"};
+static const char *const names[] = {"serve",       "request",     "parse-url-path", "url-path-of",
+                                    "parse-query", "query-pairs", "query-of"};
 
 enum { NAME_COUNT = sizeof names / sizeof names[0] };
 
@@ -519,8 +519,8 @@ static istle_status define_names(istle_context *context) {
     istle_value result;
     size_t count;
     istle_value *functions = NULL;
-    if (istle_function_register(context, "serve-http", open_body) != ISTLE_OK ||
-        istle_function_register(context, "request-http", body_outcome) != ISTLE_OK ||
+    if (istle_function_register(context, "serve", open_body) != ISTLE_OK ||
+        istle_function_register(context, "request", body_outcome) != ISTLE_OK ||
         istle_function_register(context, "parse-url-path", percent_decode) != ISTLE_OK ||
         istle_function_register(context, "url-path-of", percent_encode) != ISTLE_OK ||
         istle_evaluate(context, NULL, (const char *)source, sizeof source, &result) != ISTLE_OK ||

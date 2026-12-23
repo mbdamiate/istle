@@ -1,4 +1,4 @@
 before
-fault-undefined.ist:3:25: undefined name: missing
-  in show, called at fault-undefined.ist:4:1
+fault-undefined.ist:5:25: undefined name: missing
+  in show, called at fault-undefined.ist:6:1
 exit status 1

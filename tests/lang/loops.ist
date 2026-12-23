@@ -1,3 +1,5 @@
+(use standard-streams print)
+
 ; again gives the names of the loop new values and starts its body again, without using stack.
 (print (loop (i 1 total 0) (if (< i 1000001) (again (+ i 1) (+ total i)) total)))
 

@@ -1,3 +1,7 @@
+(use files)
+(use sequences)
+(use text)
+
 ; Finding every place that means the same name, and renaming it (ADR-067): what names-in-source
 ; reports, joined with the places where the text writes the name. Lines and columns count from 1,
 ; in code points.
@@ -25,7 +29,7 @@
   (function (bytes start)
     (loop (index start)
       (let (byte (get bytes index))
-        (if (or (= byte nil) (position-of delimiters (buffer byte))) index (again (+ index 1)))))))
+        (if (or (= byte nil) (text/position-of delimiters (buffer byte))) index (again (+ index 1)))))))
 
 ; The position after a string that starts at a quote, how many lines it goes through, and where the
 ; last of them starts.
@@ -68,7 +72,7 @@
 (define written-names
   (function (text names)
     (let (bytes (buffer text)
-          wanted (table-from-pairs (map (function (name) [(buffer name) name]) names)))
+          wanted (sequences/table-from-pairs (map (function (name) [(buffer name) name]) names)))
       (loop (index 0 line 1 line-start 0 form 0 around (list) head false found [])
         (let (byte (get bytes index))
           (if (= byte nil)
@@ -88,12 +92,12 @@
                       (let ([end line line-start] (string-end bytes index line line-start))
                         (again end line line-start form around false found))
                       (if (= byte 59)
-                        (again (or (position-of bytes (buffer "\n") index) (length bytes))
+                        (again (or (text/position-of bytes (buffer "\n") index) (length bytes))
                                line line-start form around head found)
-                        (if (position-of delimiters (buffer byte))
+                        (if (text/position-of delimiters (buffer byte))
                           (again (+ index 1) line line-start form around head found)
                           (let (end (name-end bytes index)
-                                word (slice bytes index end)
+                                word (text/slice bytes index end)
                                 name (get wanted word)
                                 inside (if (empty? around) :code (first around)))
                             (again end line line-start form
@@ -135,7 +139,7 @@
 (define target-of-use
   (function (names entry)
     (if (get entry :definition)
-      (target-of (get-in names [:definitions (get entry :definition)]))
+      (target-of (sequences/get-in names [:definitions (get entry :definition)]))
       (table :kind (if (built-in? names (get entry :name)) :built-in :undefined)
              :name (get entry :name)))))
 
@@ -158,7 +162,7 @@
   (function (names path name)
     (let (defined (map target-of (entries-of names :definitions path name))
           used (map (function (entry) (target-of-use names entry)) (entries-of names :uses path name))
-          globals (filter (function (target) (= (get target :kind) :global)) (concatenate defined used)))
+          globals (filter (function (target) (= (get target :kind) :global)) (sequences/concatenate defined used)))
       (if (empty? globals) nil (first globals)))))
 
 ; A text with its names, and each place that writes the name, or another one if it is given, with
@@ -206,7 +210,7 @@
 
 (define read-text
   (function (path)
-    (let (file (try (open-file path :read))
+    (let (file (try (files/open path :read))
           bytes (read-all file))
       (close file)
       bytes)))
@@ -214,7 +218,7 @@
 ; The text of a path, as it is open or on the disk, or nil when it cannot be read.
 (define text-at
   (function (workspace path)
-    (let (text (or (get-in workspace [:texts path]) (read-text path)))
+    (let (text (or (sequences/get-in workspace [:texts path]) (read-text path)))
       (if (error? text) nil text))))
 
 ; The files that can mean a target: its own, and all of them when other files can bring it in.
@@ -222,12 +226,12 @@
   (function (workspace target)
     (if (get target :exported)
       (keys
-        (table-from-pairs
+        (sequences/table-from-pairs
           (map (function (path) [path true])
-               (concatenate
+               (sequences/concatenate
                  (reduce (function (paths folder)
                            (let (found (source-files folder))
-                             (if (error? found) paths (concatenate paths found))))
+                             (if (error? found) paths (sequences/concatenate paths found))))
                          [(get target :path)]
                          (get workspace :folders))
                  (keys (get workspace :texts))))))
@@ -240,11 +244,11 @@
       (reduce
         (function (looks path)
           (let (text (text-at workspace path))
-            (if (and text (position-of (buffer text) (buffer name)))
+            (if (and text (text/position-of (buffer text) (buffer name)))
               (append looks (look-at path text (get workspace :texts) name other))
               looks)))
         []
-        (sort < (files-for workspace target))))))
+        (sequences/sort < (files-for workspace target))))))
 
 (define places-of
   (function (look target)
@@ -275,11 +279,11 @@
 
 (define shown-place
   (function (look place)
-    (string (get look :path) ":" (text-of (get place :line)) ":" (text-of (get place :column)))))
+    (string (get look :path) ":" (text/of (get place :line)) ":" (text/of (get place :column)))))
 
 (define in-folder?
   (function (workspace path)
-    (reduce (function (found folder) (or found (= (position-of path (string folder "/")) 0)))
+    (reduce (function (found folder) (or found (= (text/position-of path (string folder "/")) 0)))
             false
             (get workspace :folders))))
 
@@ -292,7 +296,7 @@
           place (and look (place-at look line column)))
       (if (= place nil)
         (refuse "there is no name here to rename")
-        (if (not (get-in look [:names :readable]))
+        (if (not (sequences/get-in look [:names :readable]))
           (refuse "cannot rename " name ": " path " cannot be read")
           (let (built-in (built-in? (get look :names) name)
                 targets (get place :means)
@@ -368,11 +372,11 @@
   (function (look places new-name)
     (let (bytes (buffer (get look :text))
           [pieces end] (reduce (function ([pieces end] place)
-                                 [(append (append pieces (slice bytes end (get place :start))) (buffer new-name))
+                                 [(append (append pieces (text/slice bytes end (get place :start))) (buffer new-name))
                                   (get place :stop)])
                                [[] 0]
                                places))
-      (join (append pieces (slice bytes end)) (buffer)))))
+      (text/join (append pieces (text/slice bytes end)) (buffer)))))
 
 ; What the check sees in a text, but for the columns, which change with the length of a name: each
 ; definition and each use, with the definition that it refers to. The names of the target show as
@@ -434,13 +438,13 @@
   (function (workspace path name line column new-name)
     (let (found (try (renamable-at workspace path name line column))
           target (get found :target)
-          form (get-in found [:place :form]))
+          form (sequences/get-in found [:place :form]))
       (if (= name new-name)
         []
         (if (not (or (name? new-name) (built-in? (names-in-source path "") new-name)))
           (refuse "cannot rename " name ": \"" new-name "\" is not a name")
           (let (looks (looks-for workspace target new-name))
             (if (first-where (function (place) (and (get place :definition) (means? place target)))
-                             (reduce concatenate [] (map (function (look) (get look :places)) looks)))
+                             (reduce sequences/concatenate [] (map (function (look) (get look :places)) looks)))
               (rename-in workspace looks target new-name form)
               (refuse "cannot rename " name ": a macro defines it"))))))))

@@ -24,7 +24,7 @@
 extern "C" {
 #endif
 
-#define ISTLE_ABI_VERSION 3
+#define ISTLE_ABI_VERSION 4
 
 /* An independent instance of the language. */
 typedef struct istle_context istle_context;
@@ -88,6 +88,12 @@ void istle_context_destroy(istle_context *context);
 
 /* Runs a plugin's init function. Faults if the plugin was built for another ABI version. */
 istle_status istle_plugin_load(istle_context *context, istle_init *init);
+
+/*
+ * Runs an init function of the embedder itself, as istle_plugin_load does with those of plugins,
+ * but the names that it defines have no prefix (ADR-073), so programs write them without a use.
+ */
+istle_status istle_embedder_load(istle_context *context, istle_init *init);
 
 /*
  * Reads all of the source, then evaluates each expression in order. *result receives the value of
@@ -172,8 +178,12 @@ typedef struct {
     uint32_t end_line;  /* of a local name: the last place where it is seen; 0 for others */
     uint32_t end_column;
     const char *parameters; /* of a function or a macro written in Istle, as text; or NULL */
-    size_t definition; /* of a use: the definition, counted from 1 in the order reported; or 0 */
-    bool exported;     /* of a global of a module: whether the module exports it */
+    /*
+     * Of a use: the definition, counted from 1 in the order reported; or 0, as for a built-in, but
+     * for one that the source calls by another name, which use brought in.
+     */
+    size_t definition;
+    bool exported;             /* of a global of a module: whether the module exports it */
     const char *documentation; /* of a global or a special form (ADR-050); or NULL */
 } istle_name;
 
@@ -277,7 +287,15 @@ void istle_free(void *memory);                     /* ignores NULL */
 
 /* --- For init functions --- */
 
-/* abi_version is always ISTLE_ABI_VERSION, as the plugin saw it when it was compiled. */
+/*
+ * abi_version is always ISTLE_ABI_VERSION, as the plugin saw it when it was compiled.
+ *
+ * Every name that the plugin defines from here on, in C or in Istle, starts with this name and a
+ * slash (ADR-073): slice of the plugin text is text/slice. Programs write it after (use text). The
+ * functions below that define a name take it without the prefix, and those that read one take the
+ * whole name. Only the names of the plugin prelude have no prefix. The name is that of a symbol,
+ * without a slash.
+ */
 istle_status istle_plugin_declare(istle_context *context, const char *name, uint32_t abi_version);
 
 /*
@@ -306,16 +324,19 @@ istle_status istle_names_define_later(istle_context *context, size_t count,
 
 /* --- Global names --- */
 
-/* Gives the name a value, as define does. Faults if the name is not valid. */
+/*
+ * Gives the name a value, which programs see as one of the language. In an init function the name
+ * gets the prefix of the plugin. Faults if the name is not valid.
+ */
 istle_status istle_global_define(istle_context *context, const char *name, istle_value value);
 
-/* Faults if the name has no value. */
+/* Gives the value of a whole name, as text/slice. Faults if it has none. */
 istle_status istle_global_get(istle_context *context, const char *name, istle_value *result);
 
 /*
  * Says what a global name is for, as the text of a define does (ADR-050), until the name gets
- * another value. The text is Markdown, and is copied. Faults if the name has no value, or if the
- * text is not valid UTF-8.
+ * another value. In an init function the name gets the prefix of the plugin. The text is Markdown,
+ * and is copied. Faults if the name has no value, or if the text is not valid UTF-8.
  */
 istle_status istle_documentation_set(istle_context *context, const char *name, const char *text);
 

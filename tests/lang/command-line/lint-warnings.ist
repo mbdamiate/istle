@@ -1,4 +1,5 @@
 ; What istle lint warns about (ADR-054), and what it leaves alone.
+(use standard-streams print)
 (use "../modules/shapes" area)
 
 (define helper (function (x) (+ x 1)))

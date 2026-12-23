@@ -1,3 +1,5 @@
+(use standard-streams print)
+
 ; or and and give the value that decided, and evaluate nothing after it.
 (define show (function (value) (print "evaluated" value) value))
 (print (or) (or 1) (or nil false) (or nil (show 2) (show 3)))

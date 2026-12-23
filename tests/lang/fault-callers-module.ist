@@ -1,5 +1,6 @@
 ; A fault in a private function of a module names it as the module does.
 
+(use standard-streams print)
 (use "modules/faulty" check)
 
 (print (check 1))

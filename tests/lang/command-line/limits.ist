@@ -1,8 +1,11 @@
+(use clock)
+(use standard-streams print)
+
 ; Goes past the limit that the first argument names.
 (define choice (first program-arguments))
 (print choice (length program-arguments))
 (match choice
   "memory" (loop (all [1]) (again (append all all)))
   "steps" (loop () (again))
-  "time" (sleep 60000)
+  "time" (clock/sleep 60000)
   "none" (print "within the limits"))

@@ -1,3 +1,6 @@
+(use clock)
+(use standard-streams print)
+
 ; A status of 0 ends the program as if it had finished.
-(start (function () (do (sleep 60000) (print "not reached"))))
+(start (function () (do (clock/sleep 60000) (print "not reached"))))
 (exit 0)

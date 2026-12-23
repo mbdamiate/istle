@@ -172,30 +172,26 @@ static void test_close(void) {
     /* One that is never closed is released. */
     struct simulated forgotten = {0};
     context = start(&forgotten);
-    CHECK(gives(context, "(define s nil)", "nil"));
+    CHECK(istle_global_define(context, "s", istle_nil(context)) == ISTLE_OK);
     CHECK(forgotten.closed == 0 && forgotten.released == 1);
     istle_context_destroy(context);
     CHECK(forgotten.released == 1);
 }
 
-static void test_print(void) {
+static void test_print_to(void) {
     struct simulated stream = {.step = 2};
     istle_context *context = start(&stream);
-    CHECK(gives(context, "(print 1)", "t:1:1: undefined name: standard-output"));
-    CHECK(gives(context, "(define standard-output 1) (print 1)",
-                "t:1:28: print: expected standard-output to be a stream, got an integer"));
-    CHECK(gives(context, "(define standard-output s) (print \"a b\" [\"c\"] :d)", "nil"));
-    CHECK(gives(context, "(print)", "nil"));
+    CHECK(gives(context, "(print-to s \"a b\" [\"c\"] :d)", "nil"));
     CHECK(gives(context, "(print-to s 1 \"\")", "nil"));
     CHECK(gives(context, "(print-to s)", "nil"));
-    CHECK(strcmp(stream.output, "a b [\"c\"] :d\n\n1 \n\n") == 0);
+    CHECK(strcmp(stream.output, "a b [\"c\"] :d\n1 \n\n") == 0);
     CHECK(gives(context, "(print-to 1 s)", "t:1:1: print-to: expected a stream, got an integer"));
     CHECK(gives(context, "(print-to)", "t:1:1: print-to: expected at least 1 argument, got 0"));
     stream.not_ready = 1;
-    CHECK(gives(context, "(print 1)", "nil"));
+    CHECK(gives(context, "(print-to s 1)", "nil"));
     stream.failing = true;
-    CHECK(gives(context, "(print 1)", "(error :broken \"no luck\")"));
-    CHECK(gives(context, "(print 1) 2", "t:1:1: uncaught error: (error :broken \"no luck\")"));
+    CHECK(gives(context, "(print-to s 1)", "(error :broken \"no luck\")"));
+    CHECK(gives(context, "(print-to s 1) 2", "t:1:1: uncaught error: (error :broken \"no luck\")"));
     istle_context_destroy(context);
 }
 
@@ -252,7 +248,7 @@ int main(void) {
     RUN(test_read);
     RUN(test_write);
     RUN(test_close);
-    RUN(test_print);
+    RUN(test_print_to);
     RUN(test_unsupported_operations);
     RUN(test_defective_plugins);
     RUN(test_from_c);

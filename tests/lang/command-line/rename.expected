@@ -17,7 +17,7 @@ area 6 26
 (export size-of-all)
 (define size-of-all (function (shapes) (reduce (function (sum shape) (+ sum (size-of shape))) 0 shapes)))
 
-(use "shapes" size-of map-sides)
+(use standard-streams print) (use "shapes" size-of map-sides)
 (use "totals" size-of-all)
 (define shape [2 3])
 (print "area" (size-of shape) (size-of-all [shape [4 5]]))

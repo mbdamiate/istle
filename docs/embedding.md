@@ -61,10 +61,10 @@ int main(void) {
     if (context == NULL) {
         return 1;
     }
-    run(context, "(json-of (map (function (x) (* x x)) [1 2 3]))");
+    run(context, "(use json) (json/of (map (function (x) (* x x)) [1 2 3]))");
     run(context, "(loop () (again))");
     run(context, "(loop (all []) (again (append all all)))");
-    run(context, "(open-file \"/etc/passwd\")");
+    run(context, "(use files) (files/open \"/etc/passwd\")");
     run(context, "(+ 1 2)");
     istle_context_destroy(context);
     return 0;
@@ -75,13 +75,15 @@ int main(void) {
 value: "[1,4,9]"
 stopped by a limit: code:1:10: the limit of steps was reached
 stopped by a limit: code:1:23: the limit of memory was reached
-fault: code:1:2: undefined name: open-file
+fault: code:1:1: use: there is no plugin files
 value: 3
 ```
 
 - **Values.** A value stays valid until the scope that it was made in closes, so a program that evaluates many times opens a scope for each one, as `run` does. `istle_pin` keeps a value for longer.
 - **Seed.** `istle_context_create` takes `ISTLE_SEED_SIZE` random bytes, which keep who writes the keys of a table from choosing ones that make it slow (ADR-021). Code that is not trusted needs them.
 - **Fibers.** With an event loop loaded, `istle_run` runs the fibers that code left behind, until all of them end. It can fault more than once, for a different fiber each time. After a limit of steps or of time it always faults, so a program that calls it again after a fault stops when `istle_limit_reached` is true.
+- **Names.** The names of a plugin start with its name (ADR-073), so the code writes `(use json)` before `json/of`. A `use` stays in the context, for what it evaluates later. What a program defines is for its own code, and changes nothing in the plugins.
+- **Functions of the program.** An init function of its own that is loaded with `istle_embedder_load`, in place of `istle_plugin_load`, defines names without a prefix, which code calls without a `use`. This is how `istle` defines `exit`.
 - **Plugins in Istle.** The init function of a plugin can leave names for later with `istle_names_define_later`, whose function evaluates the source when something first uses one of them. A context that does not use them starts sooner.
 - **Modules.** `use` works only after `istle_set_module_reader`, whose function decides which paths can be read.
 
@@ -101,7 +103,7 @@ value: 3
 - A limit of time needs an event loop, and without one setting it is a fault.
 - The names of `prelude`, `sequences`, `http`, `websockets`, `dates`, `command-line` and `terminal` take memory only once something uses one of them (ADR-062), so the limit can be reached there. Defining them spends no steps and no time.
 - Setting a limit starts its count again. `run` above gives a million steps to each piece of code, while the memory is what all of them share.
-- Isolated code (`evaluate-isolated`) counts too: the steps given to it are spent before it starts, and the memory has to fit in what is left.
+- Isolated code (`isolation/evaluate`) counts too: the steps given to it are spent before it starts, and the memory has to fit in what is left.
 - A plugin whose functions can take long, or allocate much for what a program gives them, calls `istle_limit_spend` as it goes. Those of the project do.
 
 ## Choosing plugins

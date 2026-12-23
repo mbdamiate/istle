@@ -120,7 +120,7 @@
     (let (results (match before
                     [] (table)
                     [results] results
-                    others (fault "reduce-by: expected at most one table of results")))
+                    others (fault "sequences/reduce-by: expected at most one table of results")))
       (has? results nil)
       (reduce
         (function (results element)
@@ -137,7 +137,7 @@
     (match before
       [] (reduce-by key append [] sequence)
       [results] (reduce-by key append [] sequence results)
-      others (fault "group-by: expected at most one table of results"))))
+      others (fault "sequences/group-by: expected at most one table of results"))))
 
 (define count-by
   "A table with how many elements have each key. A table of earlier results, to go on from, is
@@ -147,7 +147,7 @@
       (match before
         [] (reduce-by key add 0 sequence)
         [results] (reduce-by key add 0 sequence results)
-        others (fault "count-by: expected at most one table of results")))))
+        others (fault "sequences/count-by: expected at most one table of results")))))
 
 (define pairs
   "A vector with a `[key value]` for each key of a table, in no guaranteed order."
@@ -161,7 +161,7 @@
       (function (result pair)
         (match pair
           [key value] (put result key value)
-          other (fault "table-from-pairs: expected each pair to be a key and a value")))
+          other (fault "sequences/table-from-pairs: expected each pair to be a key and a value")))
       (table)
       pairs)))
 

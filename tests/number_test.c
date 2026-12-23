@@ -132,7 +132,7 @@ static void test_locale(void) {
         found = setlocale(LC_ALL, names[i]);
     }
     if (found == NULL) {
-        printf("number: skipped the decimal comma, no such locale here\n");
+        printf("text/number: skipped the decimal comma, no such locale here\n");
         return;
     }
     CHECK(strcmp(localeconv()->decimal_point, ",") == 0);
@@ -166,5 +166,5 @@ int main(void) {
     RUN(test_format_as_printf);
     RUN(test_locale);
     RUN(test_comparison);
-    return test_report("number");
+    return test_report("text/number");
 }

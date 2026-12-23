@@ -1,12 +1,14 @@
 ; The dates plugin: dates in the Gregorian calendar, at UTC or at a fixed offset, described in the
 ; Istle Naming Guide and in ADR-031. It uses the prelude and text.
 ;
-; Everything is in one let, whose value is a vector with date-of, time-of and date-text. The C part
+; Everything is in one let, whose value is a vector with dates/of, dates/time-of and dates/text. The C part
 ; of the plugin defines those three names, so the others stay private.
 ;
 ; A time is a count of milliseconds since the start of 1970, in UTC. Days are counted from the same
 ; moment, and the calendar works on years that start in March, so that the leap day is the last one
 ; of its year.
+
+(use text)
 
 (let (milliseconds-per-minute 60000
       milliseconds-per-day 86400000
@@ -75,8 +77,8 @@
       (function (name field value lowest highest)
         (if (and (integer? value) (>= value lowest) (<= value highest))
           value
-          (fault (string name ": the " (text-of field) " must be an integer from "
-                         (text-of lowest) " to " (text-of highest) ", not " (text-of value)))))
+          (fault (string name ": the " (text/of field) " must be an integer from "
+                         (text/of lowest) " to " (text/of highest) ", not " (text/of value)))))
 
       check-offset
       (function (name options)
@@ -93,20 +95,20 @@
            (* second 1000)
            millisecond))
 
-      ; --- date-of ---
+      ; --- dates/of ---
 
       ; The fields of the date of a time at an offset, which has been checked. The name is that of
       ; the function called, for the messages of faults.
       fields-of
       (function (name time offset)
         (if (not (and (integer? time) (>= time earliest) (<= time latest)))
-          (fault (string name ": expected a time from the year 0 to 9999, not " (text-of time)))
+          (fault (string name ": expected a time from the year 0 to 9999, not " (text/of time)))
           (let (local (+ time (* offset milliseconds-per-minute))
                 days (floor-quotient local milliseconds-per-day)
                 in-day (- local (* days milliseconds-per-day))
                 date (date-of-days days))
             (if (or (< (first date) 0) (> (first date) 9999))
-              (fault (string name ": the time " (text-of time) " at the offset " (text-of offset)
+              (fault (string name ": the time " (text/of time) " at the offset " (text/of offset)
                              " falls outside the years from 0 to 9999"))
               (table :year (first date)
                      :month (get date 1)
@@ -120,22 +122,22 @@
 
       date-of
       (function (time (rest options))
-        (fields-of "date-of" time (check-offset "date-of" options)))
+        (fields-of "dates/of" time (check-offset "dates/of" options)))
 
-      ; --- date-text ---
+      ; --- dates/text ---
 
       ; The integer with zeros in front, up to the width.
       padded
       (function (number width)
-        (loop (text (text-of number))
+        (loop (text (text/of number))
           (if (< (length text) width) (again (string "0" text)) text)))
 
       date-text
       (function (time (rest options))
-        (let (offset (check-offset "date-text" options)
+        (let (offset (check-offset "dates/text" options)
               (table :year year :month month :day day :hour hour :minute minute :second second
                      :millisecond millisecond)
-              (fields-of "date-text" time offset)
+              (fields-of "dates/text" time offset)
               size (if (< offset 0) (- offset) offset))
           (string (padded year 4) "-" (padded month 2) "-" (padded day 2) "T"
                   (padded hour 2) ":" (padded minute 2) ":" (padded second 2) "."
@@ -145,7 +147,7 @@
                     (string (if (< offset 0) "-" "+") (padded (quotient size 60) 2) ":"
                             (padded (remainder size 60) 2))))))
 
-      ; --- time-of ---
+      ; --- dates/time-of ---
 
       ; The integer of the digits from the start up to the end, or nil if one is not a digit.
       digits
@@ -181,7 +183,7 @@
         (let (bytes (buffer text)
               size (length bytes)
               fraction-end (if (byte-at? bytes 19 46 46) (digits-end bytes 20) 19)
-              zone (if (> size fraction-end) (slice bytes fraction-end) (buffer))
+              zone (if (> size fraction-end) (text/slice bytes fraction-end) (buffer))
               year (and (>= size 19) (digits bytes 0 4))
               month (digits bytes 5 7)
               day (digits bytes 8 10)
@@ -189,7 +191,7 @@
               minute (digits bytes 14 16)
               second (digits bytes 17 19)
               fraction (if (> fraction-end 20)
-                         (digits (buffer (slice bytes 20 fraction-end) "00") 0 3))
+                         (digits (buffer (text/slice bytes 20 fraction-end) "00") 0 3))
               zone-hours (if (= (length zone) 6) (digits zone 1 3))
               zone-minutes (if (= (length zone) 6) (digits zone 4 6))
               offset (if (byte-at? zone 0 90 122)
@@ -212,19 +214,19 @@
               (invalid-text text "the date does not exist")
               (time-of-fields year month day hour minute second (or fraction 0) offset)))))
 
-      ; Reads a table such as date-of gives.
+      ; Reads a table such as dates/of gives.
       time-of-table
       (function (date)
         (let (required (function (key lowest highest)
-                         (check-field "time-of" key (get date key) lowest highest))
+                         (check-field "dates/time-of" key (get date key) lowest highest))
               field (function (key lowest highest)
                       (if (has? date key) (required key lowest highest) 0))
               year (required :year 0 9999)
               month (required :month 1 12)
               day (required :day 1 31))
           (if (> day (days-in-month year month))
-            (fault (string "time-of: the day " (text-of day) " does not exist in the month "
-                           (text-of month) " of " (text-of year)))
+            (fault (string "dates/time-of: the day " (text/of day) " does not exist in the month "
+                           (text/of month) " of " (text/of year)))
             (time-of-fields year month day (field :hour 0 23) (field :minute 0 59)
                             (field :second 0 59) (field :millisecond 0 999)
                             (field :offset -1439 1439)))))
@@ -236,6 +238,6 @@
             (time-of-table date)
             (if (= type :string)
               (time-of-text date)
-              (fault (string "time-of: expected a table or a string, not " (text-of date))))))))
+              (fault (string "dates/time-of: expected a table or a string, not " (text/of date))))))))
 
   [date-of time-of date-text])

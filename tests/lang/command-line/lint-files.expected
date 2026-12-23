@@ -1,13 +1,13 @@
 cannot read does-not-exist.ist: No such file or directory
-command-line/lint-warnings.ist:2:26: unused name: area
-command-line/lint-warnings.ist:4:9: unused name: helper
-command-line/lint-warnings.ist:6:9: unused name: countdown
-command-line/lint-warnings.ist:10:11: unused name: size
-command-line/lint-warnings.ist:14:9: the value is never used
+command-line/lint-warnings.ist:3:26: unused name: area
+command-line/lint-warnings.ist:5:9: unused name: helper
+command-line/lint-warnings.ist:7:9: unused name: countdown
+command-line/lint-warnings.ist:11:11: unused name: size
 command-line/lint-warnings.ist:15:9: the value is never used
-command-line/lint-warnings.ist:16:13: if: the condition is always the same
-command-line/lint-warnings.ist:16:28: try: the value is never an error
-command-line/lint-warnings.ist:19:25: table: repeated key: :a
+command-line/lint-warnings.ist:16:9: the value is never used
+command-line/lint-warnings.ist:17:13: if: the condition is always the same
+command-line/lint-warnings.ist:17:28: try: the value is never an error
+command-line/lint-warnings.ist:20:25: table: repeated key: :a
 fault-syntax.ist:2:1: list is never closed
 4 files, 9 warnings, 2 problems
 exit status 1

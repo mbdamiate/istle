@@ -2,6 +2,8 @@
 ;
 ; The macros give code made only of special forms, so that no name of the caller gets in the way.
 
+(use text)
+
 (define or
   "The first value that counts as true, or else the last one. Evaluates no more than it needs,
   and gives `nil` without expressions."
@@ -44,7 +46,7 @@
   (macro (condition (rest message))
     (if (empty? (rest message))
       (let (text (if (empty? message)
-                   (string "assertion failed: " (text-of condition))
+                   (string "assertion failed: " (text/of condition))
                    (first message))
             name (if (= (type-of condition) :list)
                    (if (= (length condition) 3) (first condition)))
@@ -52,7 +54,7 @@
                            (= name (quote <=)) (= name (quote >=)))
             ; As in source code, so that a string has its quotes.
             show (function (value)
-                   (let (text (text-of [value])) (slice text 1 (- (length text) 1)))))
+                   (let (text (text/of [value])) (text/slice text 1 (- (length text) 1)))))
         (if (and (empty? message) comparison)
           (template
             (let (a (unquote (first (rest condition)))
@@ -61,7 +63,7 @@
               (if (if value ((unquote error?) value) true)
                 ((unquote fault)
                   (if value
-                    ((unquote string) (unquote text) ": got " ((unquote text-of) value))
+                    ((unquote string) (unquote text) ": got " ((unquote text/of) value))
                     ((unquote string) (unquote text) ": got " ((unquote show) a)
                                       " and " ((unquote show) b)))
                   :here))))
@@ -70,7 +72,7 @@
               (if (if value ((unquote error?) value) true)
                 ((unquote fault)
                   (if value
-                    ((unquote string) (unquote text) ": got " ((unquote text-of) value))
+                    ((unquote string) (unquote text) ": got " ((unquote text/of) value))
                     (unquote text))
                   :here))))))
       (error :invalid-form "assert: expected a condition and at most one message"))))

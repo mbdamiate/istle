@@ -1,2 +1,2 @@
-fault-http-certificate.ist:5:3: serve-http: cannot use the key in ../tls/missing.pem: No such file or directory
+fault-http-certificate.ist:10:3: http/serve: cannot use the key in ../tls/missing.pem: No such file or directory
 exit status 1

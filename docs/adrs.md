@@ -294,7 +294,7 @@ Discarding an error is a fault. That covers every expression whose value goes no
 
 ## ADR-015 — ABI 1: resources, streams and pins
 
-**Status:** Accepted
+**Status:** Accepted. ADR-073 moved `print` to the plugin `standard-streams`
 
 **Context.** ADR-010 leaves open how a plugin creates types, what the stream table looks like and how a value is pinned. The first plugins that need them arrive with streams (ADR-007), and from then on plugins need an ABI that does not change under them.
 
@@ -387,7 +387,7 @@ Discarding an error is a fault. That covers every expression whose value goes no
 
 ## ADR-019 — Libraries are plugins, with global names
 
-**Status:** Superseded by ADR-027, which keeps its rules for plugins
+**Status:** Superseded by ADR-027, and by ADR-073 for the names of plugins
 
 **Context.** The first library beyond the prelude raises three questions: whether its names need a space of their own, whether a plugin can use the names of another, and how plugins reach a program. Istle has few names so far, and a program is a single file.
 
@@ -570,7 +570,7 @@ Counting characters would match what a person sees a little better, but every po
 
 ## ADR-027 — Modules: files with private names
 
-**Status:** Accepted
+**Status:** Accepted. ADR-073 replaces its rule for the names of plugins, and extends that of private names to programs
 
 **Context.** ADR-019 left every name global and made each library a plugin, linked with the program. A program in several files, or a library by other people written in Istle, needs to load a `.ist` file from another without the names of one getting in the way of the other. Names with a prefix, such as `geometry/area`, would add punctuation to every call. The core performs no I/O (ADR-001), so it cannot read a file by itself. Globals live in the symbols themselves, so a separate space of names for each file would change how every name is looked up.
 
@@ -1829,6 +1829,65 @@ A plugin of its own for Unix sockets would let an embedder give one without the 
 - A handler of `serve-http` receives `nil` as the `:address` and the `:port` of a client over a Unix socket.
 - A socket that receives datagrams faster than its fiber takes them loses the rest without a sign.
 - Broadcast, multicast, datagrams over Unix sockets, which macOS limits to 2,048 bytes and cannot wait for, names without a file, which only Linux has and which have no permissions, and other records of DNS are left out.
+
+## ADR-073 — Names of plugins: a prefix, and a use in each file
+
+**Status:** Accepted. It replaces the rules of ADR-019 and ADR-027 for the names of plugins, and the one of ADR-015 for `print`
+
+**Context.** Every plugin put its names in one space, shared with the core and with the program. With more than 20 plugins, names began to carry the plugin inside them to stay apart, as `open-file` and `open-websocket` did, and nothing warned when two plugins took the same one. A program that gave another value to a name also changed the plugins that call it: after `(define reduce ...)`, `sum` faulted with a message about `reduce`, and neither `istle check` nor `istle lint` said anything. Reading a file did not tell which plugins it needs.
+
+**Decision.** The names of a plugin start with its name and a slash, and each file declares the plugins that it uses.
+
+- **Prefix.** `slice` of the plugin `text` is `text/slice`, and has no other name. The core adds the prefix when the plugin registers the name, so two plugins cannot take the same one.
+- **Declaring.** `(use text)` declares a plugin, for the program, the module or the session of the REPL that has it. Writing one of its names without that is a fault when the expression is prepared, before any of it runs. `istle check` reports the first for each plugin, and `istle lint` a plugin that is declared and never called.
+- **Short names.** `(use text slice)` also brings in `slice`, as `use` does with the names of a module. It is a fault if the name is already defined, unless it already has that same value. There is no form that brings in every name. A symbol after `use` is a plugin and a string is the path of a module, so neither hides the other.
+- **Without a prefix.** Only the core and the plugin `prelude` have names without a prefix, and nothing declares them. `sequences` is a plugin as the others are.
+- **Shorter names.** A name no longer repeats its plugin: `parse-json` is `json/parse`. The table below has all of them.
+- **What a program defines is its own.** A `define` of a name of the core or of the prelude, in a program, makes a private name for the code after it, as it already did in a module. Plugins and other files keep the original. A name with the prefix of a plugin cannot be defined outside it.
+- **The embedder.** `istle_embedder_load` runs an init function whose names have no prefix. `istle` defines `exit`, `program-arguments`, `test` and the others with it.
+- **`print`** moves from the core to `standard-streams`, whose output it writes to. `print-to`, which takes the stream, stays in the core.
+- **Plugins.** One written in Istle declares those that it calls, and defines names only at the top level of its source. A plugin that is not loaded can be declared there, so that `http` works without `tls` until something asks for `https://`.
+- **ABI 4.** `istle_function_register` and the functions like it take the name without the prefix, and those that read a name take the whole one. Plugins built for ABI 3 are refused, since their names would change without a warning.
+
+Bringing in the names without a prefix by default would keep the calls short, but the first conflict would come back in each file, and a new function in a plugin could break a program. Prefixes by convention, which ADR-019 refused for the punctuation, would leave each plugin to follow it. A dot, as in `text.slice`, already marks the unique symbols.
+
+**Names.** Those without an arrow only got the prefix.
+
+| Plugin | New names | Only the prefix |
+| --- | --- | --- |
+| `binary` | `parse-binary` → `binary/parse`, `binary-of` → `binary/of`, `binary-size` → `binary/size` | `checksum`, `hexadecimal-of`, `parse-hexadecimal`, `base64-of`, `parse-base64`, `base64-url-of`, `parse-base64-url` |
+| `clock` | None | `sleep`, `running-time`, `current-time`, `every` |
+| `command-line` | `command-help` → `command-line/help` | `parse-arguments` |
+| `compression` | `compressed-writer` → `compression/writer`, `compressed-reader` → `compression/reader` | `compress`, `decompress` |
+| `cryptography` | None | `digest`, `authentication-code`, `derive-key`, `encrypt`, `decrypt`, `hash-password`, `password-matches?`, `same-bytes?` |
+| `dates` | `date-of` → `dates/of`, `date-text` → `dates/text` | `time-of` |
+| `files` | `open-file` → `files/open`, `delete-file` → `files/delete`, `file-exists?` → `files/exists?`, `rename-file` → `files/rename`, `file-details` → `files/details`, `resize-file` → `files/resize`, `lock-file` → `files/lock`, `persist-file` → `files/persist` | `list-directory`, `create-directory`, `delete-directory`, `read-at`, `write-at`, `persist-directory` |
+| `http` | `serve-http` → `http/serve`, `request-http` → `http/request` | `parse-url-path`, `url-path-of`, `parse-query`, `query-pairs`, `query-of` |
+| `isolation` | `evaluate-isolated` → `isolation/evaluate` | None |
+| `json` | `parse-json` → `json/parse`, `json-of` → `json/of` | None |
+| `networking` | None | `connect`, `listen`, `accept`, `listening-port`, `remote-address`, `close-writing`, `connect-unix`, `listen-unix`, `open-datagram-socket`, `connect-datagram-socket`, `send-datagram`, `receive-datagram`, `host-addresses` |
+| `randomness` | `random-integer` → `randomness/integer`, `random-float` → `randomness/float`, `random-buffer` → `randomness/buffer`, `random-generator` → `randomness/generator` | `shuffle` |
+| `repl` | `repl` → `repl/start` | `name-description`, `describe` |
+| `sequences` | None | `concatenate`, `reverse`, `range`, `take`, `drop`, `sort`, `sort-by`, `sum`, `minimum`, `maximum`, `reduce-by`, `group-by`, `count-by`, `pairs`, `table-from-pairs`, `map-values`, `update`, `get-in`, `put-in`, `update-in` |
+| `sqlite` | None | `open-database`, `query-database`, `execute-statement`, `run-transaction` |
+| `standard-streams` | `standard-input` → `standard-streams/input`, `standard-output` → `standard-streams/output`, `standard-error` → `standard-streams/error` | `print` |
+| `system` | None | `start-process`, `wait-process`, `stop-process`, `environment-variable` |
+| `terminal` | `take-terminal` → `terminal/take`, `terminal-size` → `terminal/size` | `read-key`, `draw-screen`, `styled-text`, `text-width` |
+| `text` | `text-of` → `text/of` | `number`, `slice`, `position-of`, `split`, `join`, `upper-case`, `lower-case`, `trim`, `replace` |
+| `text-patterns` | `match-text` → `text-patterns/match`, `find-text` → `text-patterns/find`, `find-all-text` → `text-patterns/find-all`, `replace-text` → `text-patterns/replace` | None |
+| `tls` | `tls-client` → `tls/client`, `tls-server` → `tls/server` | None |
+| `websockets` | `open-websocket` → `websockets/open`, `accept-websocket` → `websockets/accept`, `close-websocket` → `websockets/close`, `websocket-protocol` → `websockets/protocol` | `send-message`, `receive-message` |
+
+**Consequences.**
+
+- Every program and every plugin written before has to change. There is no period with both names.
+- Calls are longer, and each one tells where its function comes from. *Istle Reference* suggests bringing in `print` and writing the others whole.
+- A program can no longer redirect `print` by giving `standard-output` another value; it calls `print-to`.
+- A definition of a name of the core or the prelude no longer reaches functions of the program that came before it.
+- Such a definition means itself where it writes its own name, as in a module, so one that wraps the original gives it another name first: `(define whole-map map)`.
+- Isolated code (ADR-056) declares its plugins too, besides receiving them in `:plugins`.
+- A name such as `text/slice` always has the same value, which leaves room for *Direct calls to plugins*, in *Istle Ideas*.
+- An empty program executes 47.2 million instructions to start where it executed 46.8, and a program that calls plugins as many as before.
 
 ## Open questions
 

@@ -1,3 +1,5 @@
+(use standard-streams print)
+
 (print "before")
 (print (quotient 10 (- 2 2)))
 (print "never")

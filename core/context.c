@@ -94,6 +94,14 @@ void core_undefine(istle_context *context, struct symbol *symbol) {
 void core_share(const istle_context *context, struct symbol *symbol) {
     symbol->shared = true;
     symbol->plugin = context->declared == NULL ? 0 : context->declared->number;
+    symbol->prefixed = context->declared != NULL && context->declared->prefixes;
+}
+
+void core_plugin_free(struct plugin *plugin) {
+    if (plugin != NULL) {
+        core_module_empty(&plugin->names);
+        istle_free(plugin);
+    }
 }
 
 void core_define_macro(istle_context *context, struct symbol *symbol, struct value function) {
@@ -363,7 +371,7 @@ void istle_context_destroy(istle_context *context) {
     core_modules_destroy(context);
     while (context->plugins != NULL) {
         struct plugin *next = context->plugins->next;
-        istle_free(context->plugins);
+        core_plugin_free(context->plugins);
         context->plugins = next;
     }
     core_free(context, context->buckets, context->bucket_count * sizeof(struct symbol *));

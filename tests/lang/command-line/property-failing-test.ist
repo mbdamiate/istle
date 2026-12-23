@@ -1,21 +1,25 @@
+(use clock)
+(use sequences)
+(use text)
+
 ; Properties that fail, each of which gives a small input (ADR-071).
 (define broken (function (value) (error :broken "it does not work" (table :value value))))
 
 (property "only small integers" (numbers (any-vector any-integer))
   (each (function (number) (assert (< number 100))) numbers))
 (property "in order already" (numbers (any-vector any-integer))
-  (assert (= numbers (sort < numbers))))
+  (assert (= numbers (sequences/sort < numbers))))
 (property "never repeats"
   (texts (any-vector any-string)
    unused-flag (any-boolean))
-  (assert (= (length texts) (length (group-by (function (text) text) texts)))))
+  (assert (= (length texts) (length (sequences/group-by (function (text) text) texts)))))
 (property "gives an error" (value (any-integer)) (if (> value 10) (broken value)))
 (property "faults in a fiber" (value (any-integer))
-  (start (function () (do (sleep 1) (assert (< value 1000)))))
+  (start (function () (do (clock/sleep 1) (assert (< value 1000)))))
   nil)
 (property "small floats" (value (any-float)) (assert (< value 100.5)))
 (property "nested" (rows (any-vector (function () (any-vector any-boolean 0 5))))
-  (assert (< (sum (map length rows)) 6)))
+  (assert (< (sequences/sum (map length rows)) 6)))
 (define any-user (function () (table :age (any-integer 0 120))))
 (property "a generator of its own" (users (any-vector any-user))
   (each (function (user) (assert (< (get user :age) 65))) users))
@@ -24,7 +28,7 @@
    items (any-vector any-boolean count (+ count 1)))
   (assert (= (length items) count))
   (assert (< count 4)))
-(property "a control character" (text (any-string)) (assert (not (position-of text (string (buffer 0))))))
+(property "a control character" (text (any-string)) (assert (not (text/position-of text (string (buffer 0))))))
 
 ; Its first runs pass, and none of them fails alone.
 (define runs (cell 0))

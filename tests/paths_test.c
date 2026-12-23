@@ -3,6 +3,7 @@
 
 #include "istle.h"
 #include "test.h"
+#include "use.h"
 
 #include <fcntl.h>
 #include <poll.h>
@@ -62,8 +63,8 @@ static istle_context *create_context(bool with_event_loop) {
     if (with_event_loop) {
         CHECK(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK);
     }
-    CHECK(istle_plugin_load(context, istle_clock_init) == ISTLE_OK);
-    CHECK(istle_plugin_load(context, istle_networking_init) == ISTLE_OK);
+    CHECK(load_and_use(context, istle_clock_init, "clock") == ISTLE_OK);
+    CHECK(load_and_use(context, istle_networking_init, "networking") == ISTLE_OK);
     CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
     CHECK(istle_evaluate(context, "t", definitions, strlen(definitions), NULL) == ISTLE_OK);
     define_text(context, "path", path);
@@ -72,7 +73,7 @@ static istle_context *create_context(bool with_event_loop) {
 
 static istle_context *start(void) {
     istle_context *context = create_context(true);
-    CHECK(gives(context, "(define listener (listen-unix path))", "<listener>"));
+    CHECK(gives(context, "(define listener (networking/listen-unix path))", "<listener>"));
     return context;
 }
 
@@ -120,9 +121,9 @@ static int listen_outside(int backlog) {
 static void test_exchange(bool with_event_loop) {
     istle_context *context = create_context(with_event_loop);
     CHECK(gives(context,
-                "(define listener (listen-unix path))"
-                "(define accepting (start accept listener)) (pause)"
-                "(define client (connect-unix path))"
+                "(define listener (networking/listen-unix path))"
+                "(define accepting (start networking/accept listener)) (pause)"
+                "(define client (networking/connect-unix path))"
                 "(define server (wait accepting))"
                 "[listener client server]",
                 "[<listener> <connection> <connection>]"));
@@ -134,7 +135,7 @@ static void test_exchange(bool with_event_loop) {
                 "[request (wait reader)]",
                 "[(buffer \"ping\") (buffer \"pong\")]"));
     CHECK(gives(context,
-                "(write-all client (buffer \"last\")) (close-writing client)"
+                "(write-all client (buffer \"last\")) (networking/close-writing client)"
                 "[(read server) (read server) (write-all server (buffer \"answer\")) (read client)"
                 " (kind-of (write client (buffer 1)))]",
                 "[(buffer \"last\") nil nil (buffer \"answer\") :connection-closed]"));
@@ -151,7 +152,8 @@ static void test_both_directions(void) {
     CHECK(gives(context,
                 "(define sent (loop (bytes (buffer \"0123456789abcdef\") n 16)"
                 "  (if (= n 0) bytes (again (buffer bytes bytes) (- n 1)))))"
-                "(define client (connect-unix path)) (define server (accept listener))"
+                "(define client (networking/connect-unix path)) (define server (networking/accept "
+                "listener))"
                 "(define receive-all (function (connection) (loop (received (buffer))"
                 "  (if (< (length received) (length sent))"
                 "    (again (buffer received (try (read connection)))) (= received sent)))))"
@@ -169,7 +171,7 @@ static void test_client_gone(void) {
     CHECK(write(client, "here", 4) == 4);
     close(client);
     CHECK(gives(context,
-                "(define server (accept listener))"
+                "(define server (networking/accept listener))"
                 "[(read server) (read server) (kind-of (write server (buffer 1)))]",
                 "[(buffer \"here\") nil :connection-closed]"));
     istle_context_destroy(context);
@@ -180,11 +182,11 @@ static void test_access(void) {
     static const struct {
         const char *source;
         mode_t permissions;
-    } cases[] = {{"(listen-unix path)", 0600},
-                 {"(listen-unix path (table))", 0600},
-                 {"(listen-unix path (table :access :owner))", 0600},
-                 {"(listen-unix path (table :access :group))", 0660},
-                 {"(listen-unix path (table :access :everyone :limit 100))", 0666}};
+    } cases[] = {{"(networking/listen-unix path)", 0600},
+                 {"(networking/listen-unix path (table))", 0600},
+                 {"(networking/listen-unix path (table :access :owner))", 0600},
+                 {"(networking/listen-unix path (table :access :group))", 0660},
+                 {"(networking/listen-unix path (table :access :everyone :limit 100))", 0666}};
     static const mode_t masks[] = {0, 022, 0777};
     mode_t previous = umask(0);
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
@@ -212,8 +214,10 @@ static void test_file(void) {
     CHECK(exists(path));
     CHECK(gives(context, "(close listener)", "nil"));
     CHECK(!exists(path));
-    CHECK(gives(context, "[(accept listener) (close listener) (kind-of (connect-unix path))]",
-                "[nil nil :not-found]"));
+    CHECK(gives(
+        context,
+        "[(networking/accept listener) (close listener) (kind-of (networking/connect-unix path))]",
+        "[nil nil :not-found]"));
     istle_context_destroy(context);
 
     context = start();
@@ -241,28 +245,31 @@ static void test_file(void) {
 static void test_taken(void) {
     istle_context *context = start();
     CHECK(gives(context,
-                "(define taken (error-data (listen-unix path)))"
+                "(define taken (error-data (networking/listen-unix path)))"
                 "[(get taken :kind) (= (get taken :context) (table :path path))"
                 " (= (get taken :message)"
                 "    (string \"cannot listen on \" path \": Address already in use\"))"
-                " (connect-unix path)]",
+                " (networking/connect-unix path)]",
                 "[:address-in-use true true <connection>]"));
     istle_context_destroy(context);
 
     close(listen_outside(1)); /* its file stays, as that of a program that was killed */
     context = create_context(true);
-    CHECK(gives(context, "[(kind-of (listen-unix path)) (kind-of (connect-unix path))]",
-                "[:address-in-use :connection-refused]"));
+    CHECK(
+        gives(context,
+              "[(kind-of (networking/listen-unix path)) (kind-of (networking/connect-unix path))]",
+              "[:address-in-use :connection-refused]"));
     CHECK(exists(path));
     CHECK(unlink(path) == 0);
-    CHECK(gives(context, "(listen-unix path)", "<listener>"));
+    CHECK(gives(context, "(networking/listen-unix path)", "<listener>"));
     istle_context_destroy(context);
 
     int file = open(path, O_CREAT | O_WRONLY, 0600);
     CHECK(write(file, "text", 4) == 4);
     close(file);
     context = create_context(true);
-    CHECK(gives(context, "[(kind-of (listen-unix path)) (error? (connect-unix path))]",
+    CHECK(gives(context,
+                "[(kind-of (networking/listen-unix path)) (error? (networking/connect-unix path))]",
                 "[:address-in-use true]"));
     istle_context_destroy(context);
     struct stat status;
@@ -280,19 +287,22 @@ static void test_long_paths(void) {
     name[sizeof name - 1] = '\0';
     istle_context *context = create_context(true);
     define_text(context, "too-long", name);
+    CHECK(gives(
+        context,
+        "[(kind-of (networking/listen-unix too-long)) (kind-of (networking/connect-unix too-long))"
+        " (kind-of (networking/listen-unix \"\")) (kind-of (networking/connect-unix \"\"))"
+        " (kind-of (networking/connect-unix (string (buffer 97 0 98))))]",
+        "[:invalid-path :invalid-path :invalid-path :invalid-path :invalid-path]"));
     CHECK(gives(context,
-                "[(kind-of (listen-unix too-long)) (kind-of (connect-unix too-long))"
-                " (kind-of (listen-unix \"\")) (kind-of (connect-unix \"\"))"
-                " (kind-of (connect-unix (string (buffer 97 0 98))))]",
-                "[:invalid-path :invalid-path :invalid-path :invalid-path :invalid-path]"));
-    CHECK(gives(context, "(get (error-data (listen-unix (string (buffer 0 97)))) :message)",
+                "(get (error-data (networking/listen-unix (string (buffer 0 97)))) :message)",
                 "\"cannot listen on : a path cannot have a null byte\""));
     name[sizeof name - 2] = '\0';
     define_text(context, "longest", name);
     CHECK(gives(context,
-                "(define listener (listen-unix longest))"
-                "(define client (connect-unix longest))"
-                "[client (accept listener) (= (remote-address client) (table :path longest))]",
+                "(define listener (networking/listen-unix longest))"
+                "(define client (networking/connect-unix longest))"
+                "[client (networking/accept listener) (= (networking/remote-address client) (table "
+                ":path longest))]",
                 "[<connection> <connection> true]"));
     CHECK(exists(name));
     CHECK(gives(context, "(close listener)", "nil"));
@@ -303,14 +313,16 @@ static void test_long_paths(void) {
 static void test_errors(void) {
     istle_context *context = create_context(true);
     CHECK(gives(context,
-                "[(kind-of (connect-unix path)) (kind-of (listen-unix (string path \"/none/x\")))]",
+                "[(kind-of (networking/connect-unix path)) (kind-of (networking/listen-unix "
+                "(string path \"/none/x\")))]",
                 "[:not-found :not-found]"));
     if (geteuid() != 0) { /* whom nothing is denied */
-        CHECK(gives(context, "(define listener (listen-unix path))", "<listener>"));
+        CHECK(gives(context, "(define listener (networking/listen-unix path))", "<listener>"));
         CHECK(chmod(path, 0) == 0);
-        CHECK(gives(context, "(kind-of (connect-unix path))", ":permission-denied"));
+        CHECK(gives(context, "(kind-of (networking/connect-unix path))", ":permission-denied"));
         CHECK(chmod(directory, 0500) == 0);
-        CHECK(gives(context, "(kind-of (listen-unix (string path \"2\")))", ":permission-denied"));
+        CHECK(gives(context, "(kind-of (networking/listen-unix (string path \"2\")))",
+                    ":permission-denied"));
         CHECK(chmod(directory, 0700) == 0);
     }
     istle_context_destroy(context);
@@ -320,21 +332,23 @@ static void test_remote_address(void) {
     char own[80];
     istle_context *context = start();
     CHECK(gives(context,
-                "(define client (connect-unix path))"
-                "[(= (remote-address client) (table :path path))"
-                " (remote-address (accept listener))]",
+                "(define client (networking/connect-unix path))"
+                "[(= (networking/remote-address client) (table :path path))"
+                " (networking/remote-address (networking/accept listener))]",
                 "[true (table)]"));
     snprintf(own, sizeof own, "%s/client", directory);
     define_text(context, "own", own);
     int client = connect_outside(own);
-    CHECK(gives(context, "(= (remote-address (accept listener)) (table :path own))", "true"));
+    CHECK(gives(context,
+                "(= (networking/remote-address (networking/accept listener)) (table :path own))",
+                "true"));
     close(client);
     CHECK(unlink(own) == 0);
 #ifdef __linux__
     /* Bytes that are no text, and a name without a file. macOS has neither. */
     snprintf(own, sizeof own, "%s/\xff", directory);
     client = connect_outside(own);
-    CHECK(gives(context, "(remote-address (accept listener))", "(table)"));
+    CHECK(gives(context, "(networking/remote-address (networking/accept listener))", "(table)"));
     close(client);
     CHECK(unlink(own) == 0);
     client = socket(AF_UNIX, SOCK_STREAM, 0);
@@ -342,7 +356,7 @@ static void test_remote_address(void) {
     CHECK(bind(client, (struct sockaddr *)&hidden, sizeof hidden) == 0);
     struct sockaddr_un address = to_address(path, strlen(path));
     CHECK(connect(client, (struct sockaddr *)&address, sizeof address) == 0);
-    CHECK(gives(context, "(remote-address (accept listener))", "(table)"));
+    CHECK(gives(context, "(networking/remote-address (networking/accept listener))", "(table)"));
     close(client);
 #endif
     istle_context_destroy(context);
@@ -351,9 +365,9 @@ static void test_remote_address(void) {
 static void test_time_limits(void) {
     istle_context *context = create_context(true);
     CHECK(gives(context,
-                "(define listener (listen-unix path (table :limit 50)))"
-                "(define client (connect-unix path 50))"
-                "(define server (accept listener))"
+                "(define listener (networking/listen-unix path (table :limit 50)))"
+                "(define client (networking/connect-unix path 50))"
+                "(define server (networking/accept listener))"
                 "[(kind-of (read client)) (kind-of (read server))]",
                 "[:timed-out :timed-out]"));
     istle_context_destroy(context);
@@ -375,10 +389,10 @@ static void test_full_listener(void) {
     }
     CHECK(full);
     istle_context *context = create_context(true);
-    CHECK(gives(context, "(kind-of (connect-unix path 50))", ":timed-out"));
+    CHECK(gives(context, "(kind-of (networking/connect-unix path 50))", ":timed-out"));
     CHECK(gives(context,
-                "(define waiting (start connect-unix path))"
-                "(define cancelled (start connect-unix path))"
+                "(define waiting (start networking/connect-unix path))"
+                "(define cancelled (start networking/connect-unix path))"
                 "(kind-of (wait waiting 50))",
                 ":timed-out"));
     int accepted = accept(listener, NULL, NULL);
@@ -400,15 +414,17 @@ static void test_full_listener(void) {
 /* Closing a listener or cancelling a fiber ends its wait, and frees what only it held. */
 static void test_close_and_cancel(void) {
     istle_context *context = start();
-    CHECK(gives(context,
-                "(define waiting [(start accept listener) (start accept listener)])"
-                "(pause) (close listener) (map (function (fiber) (wait fiber)) waiting)",
-                "[nil nil]"));
+    CHECK(gives(
+        context,
+        "(define waiting [(start networking/accept listener) (start networking/accept listener)])"
+        "(pause) (close listener) (map (function (fiber) (wait fiber)) waiting)",
+        "[nil nil]"));
     int used = next_descriptor();
-    CHECK(gives(context,
-                "(define acceptor (start (function () (accept (listen-unix path)))))"
-                "(pause) (cancel acceptor) (kind-of (wait acceptor))",
-                ":cancelled"));
+    CHECK(gives(
+        context,
+        "(define acceptor (start (function () (networking/accept (networking/listen-unix path)))))"
+        "(pause) (cancel acceptor) (kind-of (wait acceptor))",
+        ":cancelled"));
     CHECK(next_descriptor() == used);
     CHECK(!exists(path));
     istle_context_destroy(context);
@@ -420,23 +436,29 @@ static void test_faults(void) {
         const char *source;
         const char *message;
     } faults[] = {
-        {"(connect-unix)", "t:1:1: connect-unix: expected a path and, optionally, a limit of time"},
-        {"(connect-unix 1)", "t:1:1: connect-unix: expected a string, got an integer"},
-        {"(connect-unix path 0)",
-         "t:1:1: connect-unix: expected a limit of at least 1 millisecond"},
-        {"(listen-unix)", "t:1:1: listen-unix: expected a path and, optionally, options"},
-        {"(listen-unix path 5)", "t:1:1: listen-unix: expected a table, got an integer"},
-        {"(listen-unix path (table :limit 0))",
-         "t:1:1: listen-unix: expected a limit of at least 1 millisecond"},
-        {"(listen-unix path (table :limit \"1\"))",
-         "t:1:1: listen-unix: expected an integer, got a string"},
-        {"(listen-unix path (table :access 384))",
-         "t:1:1: listen-unix: expected the option :access to be :owner, :group or :everyone"},
-        {"(listen-unix path (table :mode :owner))",
-         "t:1:1: listen-unix: expected only the options :limit and :access"},
-        {"(listen-unix path (table \"limit\" 5))",
-         "t:1:1: listen-unix: expected only the options :limit and :access"},
-        {"(listening-port listener)", "t:1:1: listening-port: a listener at a path has no port"},
+        {"(networking/connect-unix)",
+         "t:1:1: networking/connect-unix: expected a path and, optionally, a limit of time"},
+        {"(networking/connect-unix 1)",
+         "t:1:1: networking/connect-unix: expected a string, got an integer"},
+        {"(networking/connect-unix path 0)",
+         "t:1:1: networking/connect-unix: expected a limit of at least 1 millisecond"},
+        {"(networking/listen-unix)",
+         "t:1:1: networking/listen-unix: expected a path and, optionally, options"},
+        {"(networking/listen-unix path 5)",
+         "t:1:1: networking/listen-unix: expected a table, got an integer"},
+        {"(networking/listen-unix path (table :limit 0))",
+         "t:1:1: networking/listen-unix: expected a limit of at least 1 millisecond"},
+        {"(networking/listen-unix path (table :limit \"1\"))",
+         "t:1:1: networking/listen-unix: expected an integer, got a string"},
+        {"(networking/listen-unix path (table :access 384))",
+         "t:1:1: networking/listen-unix: expected the option :access to be :owner, :group or "
+         ":everyone"},
+        {"(networking/listen-unix path (table :mode :owner))",
+         "t:1:1: networking/listen-unix: expected only the options :limit and :access"},
+        {"(networking/listen-unix path (table \"limit\" 5))",
+         "t:1:1: networking/listen-unix: expected only the options :limit and :access"},
+        {"(networking/listening-port listener)",
+         "t:1:1: networking/listening-port: a listener at a path has no port"},
     };
     for (size_t i = 0; i < sizeof faults / sizeof faults[0]; i++) {
         CHECK(gives(context, faults[i].source, faults[i].message));

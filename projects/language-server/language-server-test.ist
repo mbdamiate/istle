@@ -1,18 +1,22 @@
 ; The language server (ADR-048), and check-source, which it shows.
+(use files)
+(use json)
+(use sequences)
+(use text)
 (use "language-server" take-message frame-message start-state handle-body diagnostics-of path-of uri-of)
 
 (define write-file
   (function (path text)
-    (let (file (try (open-file path :write)))
+    (let (file (try (files/open path :write)))
       (try (write-all file (buffer text)))
       (try (close file)))))
 
 (define framed
-  (function (text) (buffer "Content-Length: " (text-of (length text)) "\r\n\r\n" text)))
+  (function (text) (buffer "Content-Length: " (text/of (length text)) "\r\n\r\n" text)))
 
 ; What handling the JSON of a message gives, from a state.
 (define handle
-  (function (state value) (handle-body state (buffer (json-of value)))))
+  (function (state value) (handle-body state (buffer (json/of value)))))
 
 ; The messages to write that handling gives.
 (define written-of (function (handled) (get handled 1)))
@@ -21,24 +25,24 @@
   (function (diagnostics)
     (map (function (diagnostic)
            (let (range (get diagnostic :range))
-             [(get-in range [:start :line]) (get-in range [:start :character])
-              (get-in range [:end :character])]))
+             [(sequences/get-in range [:start :line]) (sequences/get-in range [:start :character])
+              (sequences/get-in range [:end :character])]))
          diagnostics)))
 
 ; --- check-source ---
 
 (test "gives each finding with its kind and place"
-  (let (findings (check-source "greet.ist" "(print later)\n(define later 1)\n(define m (macro () (template (unquote factor))))\n(define factor (+ 1 2))\n(m)"))
+  (let (findings (check-source "greet.ist" "(table later)\n(define later 1)\n(define m (macro () (template (unquote factor))))\n(define factor (+ 1 2))\n(m)"))
     (assert (= (length findings) 2))
     (assert (= (get findings 0)
                (table :kind :problem :message "undefined name: later" :source "greet.ist"
                       :line 1 :column 8)))
-    (assert (= (get-in findings [1 :kind]) :not-checked))
-    (assert (= (get-in findings [1 :line]) 5))))
+    (assert (= (sequences/get-in findings [1 :kind]) :not-checked))
+    (assert (= (sequences/get-in findings [1 :line]) 5))))
 
 (test "checks a buffer, and a source that cannot be read"
-  (assert (= (check-source "fine.ist" (buffer "(print 1)")) []))
-  (assert (= (get (get (check-source "open.ist" "(print") 0) :message) "list is never closed")))
+  (assert (= (check-source "fine.ist" (buffer "(table 1)")) []))
+  (assert (= (get (get (check-source "open.ist" "(table") 0) :message) "list is never closed")))
 
 (test "knows test and test-fault only in files of tests"
   (assert (= (check-source "share-test.ist" "(test \"shares\" (assert true))") []))
@@ -59,10 +63,10 @@
 
 (test "keeps nothing from one check to the next"
   (check-source "one.ist" "(define kept 1)")
-  (assert (= (get (get (check-source "two.ist" "(print kept)") 0) :message) "undefined name: kept")))
+  (assert (= (get (get (check-source "two.ist" "(table kept)") 0) :message) "undefined name: kept")))
 
 (test-fault "refuses a name that is not a string" "check-source: expected a name and a source"
-  (check-source :name "(print 1)"))
+  (check-source :name "(table 1)"))
 
 (test-fault "refuses a source that is not text" "check-source: the source must be a string or a buffer"
   (check-source "a.ist" 42))
@@ -70,17 +74,17 @@
 ; --- lint-source ---
 
 (test "gives each warning with its place"
-  (assert (= (lint-source "a.ist" "(let (x 1) (print later))")
+  (assert (= (lint-source "a.ist" "(let (x 1) (table later))")
              [(table :kind :warning :message "unused name: x" :source "a.ist" :line 1 :column 7)]))
-  (assert (= (lint-source "a.ist" (buffer "(print 1)")) [])))
+  (assert (= (lint-source "a.ist" (buffer "(table 1)")) [])))
 
 (test "gives the problem of a source that cannot be linted"
-  (let (finding (get (lint-source "open.ist" "(print") 0))
+  (let (finding (get (lint-source "open.ist" "(table") 0))
     (assert (= (get finding :kind) :problem))
     (assert (= (get finding :message) "list is never closed"))))
 
 (test-fault "refuses to lint a name that is not a string" "lint-source: expected a name and a source"
-  (lint-source :name "(print 1)"))
+  (lint-source :name "(table 1)"))
 
 (test-fault "refuses to lint a source that is not text" "lint-source: the source must be a string or a buffer"
   (lint-source "a.ist" 42))
@@ -99,7 +103,7 @@
 (define uses-of
   (function (names)
     (map (function (entry)
-           (let (definition (and (get entry :definition) (get-in names [:definitions (get entry :definition)])))
+           (let (definition (and (get entry :definition) (sequences/get-in names [:definitions (get entry :definition)])))
              [(get entry :name) (get entry :line) (get entry :column)
               (and definition [(get definition :name) (get definition :line) (get definition :column)])]))
          (get names :uses))))
@@ -129,7 +133,7 @@
     (assert (none? (function (definition) (not (= (get definition :kind) :built-in))) definitions))
     (assert (= (get (named "map") :parameters) "(fn sequence)"))
     (assert (= (get (named "if") :source) nil))
-    (assert (= (get (named "print") :parameters) nil))))
+    (assert (= (get (named "table") :parameters) nil))))
 
 (test "links each use to its definition, and a built-in to none"
   (let (names (names-in-source "a.ist" "(define f (function (x) (+ x later)))\n(define later 1)\n(f 2)"))
@@ -137,12 +141,12 @@
                [["+" 1 26 nil] ["x" 1 28 ["x" 1 22]] ["later" 1 30 ["later" 2 9]] ["f" 3 2 ["f" 1 9]]]))))
 
 (test "leaves out what macros write, and places what they define at their call"
-  (let (names (names-in-source "a.ist" "(define define-one (macro (name) (template (define (unquote name) 1))))\n(define-one one)\n(print one)"))
+  (let (names (names-in-source "a.ist" "(define define-one (macro (name) (template (define (unquote name) 1))))\n(define-one one)\n(table one)"))
     (assert (= (uses-of names)
-               [["name" 1 61 ["name" 1 28]] ["define-one" 2 2 ["define-one" 1 9]] ["print" 3 2 nil] ["one" 3 8 ["one" 2 1]]]))))
+               [["name" 1 61 ["name" 1 28]] ["define-one" 2 2 ["define-one" 1 9]] ["table" 3 2 nil] ["one" 3 8 ["one" 2 1]]]))))
 
 (test "gives the names of a module that the source uses, with the exported ones"
-  (write-file "helper.ist" "(export greet)\n(define greet (function (who) (print who)))\n(define hidden 1)\n")
+  (write-file "helper.ist" "(export greet)\n(define greet (function (who) (table who)))\n(define hidden 1)\n")
   (let (names (names-in-source "main.ist" "(use \"helper\" greet)\n(greet 1)")
         helper (filter (function (definition) (= (get definition :source) "helper.ist")) (get names :definitions)))
     (assert (= (map (function (definition) [(get definition :name) (get definition :exported)]) helper)
@@ -154,8 +158,8 @@
                ["helper.ist" "main.ist" "main.ist"]))))
 
 (test "gives no names for a source that cannot be read"
-  (assert (= (names-in-source "a.ist" "(print") (table :definitions [] :uses [] :readable false)))
-  (assert (= (get (names-in-source "a.ist" (buffer "(print 1)")) :readable) true)))
+  (assert (= (names-in-source "a.ist" "(table") (table :definitions [] :uses [] :readable false)))
+  (assert (= (get (names-in-source "a.ist" (buffer "(table 1)")) :readable) true)))
 
 (test "places names that go through macros, and those of patterns"
   (assert (= (uses-of (names-in-source "a.ist" "(let (x 1) (or x (when x 2)))"))
@@ -181,7 +185,7 @@
 ; --- source-files ---
 
 (test "finds the files of Istle in a directory and in those inside it"
-  (each create-directory ["found" "found/inner" "found/.hidden" "found/z.ist"])
+  (each files/create-directory ["found" "found/inner" "found/.hidden" "found/z.ist"])
   (each (function (path) (write-file path "1"))
         ["found/b.ist" "found/a-test.ist" "found/notes.txt" "found/.c.ist" "found/inner/a.ist" "found/.hidden/a.ist"])
   (assert (= (source-files "found") ["found/a-test.ist" "found/b.ist" "found/inner/a.ist"]))
@@ -189,13 +193,13 @@
   (assert (= (source-files "found/z.ist") []))
   (let (error (error-data (source-files "nowhere")))
     (assert (= (get error :kind) :read-failed))
-    (assert (= (get-in error [:context :path]) "nowhere"))))
+    (assert (= (sequences/get-in error [:context :path]) "nowhere"))))
 
 (test-fault "refuses a directory that is not a path" "source-files: expected the path of a directory"
   (source-files 1))
 
 (test-fault "refuses a name that is not a string to name" "names-in-source: expected a name and a source"
-  (names-in-source :name "(print 1)"))
+  (names-in-source :name "(table 1)"))
 
 (test-fault "refuses a source that is not text to name" "names-in-source: the source must be a string or a buffer"
   (names-in-source "a.ist" 42))
@@ -205,8 +209,8 @@
 (test "takes a message only once it is whole"
   (let (whole (framed "{\"a\":1}"))
     (assert (= (take-message (buffer)) nil))
-    (assert (= (take-message (slice whole 0 10)) nil))
-    (assert (= (take-message (slice whole 0 (- (length whole) 1))) nil))
+    (assert (= (take-message (text/slice whole 0 10)) nil))
+    (assert (= (take-message (text/slice whole 0 (- (length whole) 1))) nil))
     (assert (= (take-message (buffer whole "Content")) [(buffer "{\"a\":1}") (buffer "Content")]))))
 
 (test "reads the length whatever its case, among other headers"
@@ -235,15 +239,15 @@
 ; --- Diagnostics ---
 
 (test "goes from the place of a finding to the end of its line"
-  (let (diagnostics (diagnostics-of "a.ist" "(print\r\n  1" "utf-16"))
+  (let (diagnostics (diagnostics-of "a.ist" "(table\r\n  1" "utf-16"))
     (assert (= (ranges diagnostics) [[0 0 6]])))
-  (let (diagnostic (get (diagnostics-of "a.ist" "\n  (print later)\n" "utf-16") 0))
+  (let (diagnostic (get (diagnostics-of "a.ist" "\n  (table later)\n" "utf-16") 0))
     (assert (= (ranges [diagnostic]) [[1 9 15]]))
     (assert (= (get diagnostic :severity) 1))
     (assert (= (get diagnostic :message) "undefined name: later"))))
 
 (test "counts UTF-16 units, or code points when the client asks"
-  (let (text "(print \"olá 😀\" later \"😀\")")
+  (let (text "(table \"olá 😀\" later \"😀\")")
     (assert (= (ranges (diagnostics-of "a.ist" text "utf-16")) [[0 16 27]]))
     (assert (= (ranges (diagnostics-of "a.ist" text "utf-32")) [[0 15 25]]))))
 
@@ -252,7 +256,7 @@
     (assert (= (get (get (diagnostics-of "a.ist" text "utf-16") 0) :severity) 3))))
 
 (test "shows a warning as one, after the problems"
-  (let (diagnostics (diagnostics-of "a.ist" "(let (x 1) (print later))" "utf-16"))
+  (let (diagnostics (diagnostics-of "a.ist" "(let (x 1) (table later))" "utf-16"))
     (assert (= (map (function (diagnostic) (get diagnostic :severity)) diagnostics) [1 2]))
     (assert (= (get (get diagnostics 1) :message) "unused name: x"))
     (assert (= (ranges diagnostics) [[0 18 25] [0 6 25]]))))
@@ -270,22 +274,22 @@
                                 (table :jsonrpc "2.0" :id 1 :method "initialize"
                                        :params (table :capabilities (table :general (table :positionEncodings ["utf-16" "utf-32"]))))))
     (assert (= (get state :encoding) "utf-32"))
-    (assert (= (get-in written [0 :result :capabilities :positionEncoding]) "utf-32")))
+    (assert (= (sequences/get-in written [0 :result :capabilities :positionEncoding]) "utf-32")))
   (let ([state written] (handle start-state (table :jsonrpc "2.0" :id 1 :method "initialize" :params (table))))
     (assert (= (get state :encoding) "utf-16"))))
 
 (test "checks a document when it opens and changes, and forgets it when it closes"
-  (let (document (table :uri "file:///a.ist" :text "(print later)")
+  (let (document (table :uri "file:///a.ist" :text "(table later)")
         [state opened] (handle start-state (table :method "textDocument/didOpen" :params (table :textDocument document)))
         [state changed] (handle state (table :method "textDocument/didChange"
                                              :params (table :textDocument (table :uri "file:///a.ist")
-                                                            :contentChanges [(table :text "(print") (table :text "(print 1)")])))
+                                                            :contentChanges [(table :text "(table") (table :text "(table 1)")])))
         [state closed] (handle state (table :method "textDocument/didClose"
                                             :params (table :textDocument (table :uri "file:///a.ist")))))
-    (assert (= (get-in opened [0 :method]) "textDocument/publishDiagnostics"))
-    (assert (= (length (get-in opened [0 :params :diagnostics])) 1))
-    (assert (= (get-in changed [0 :params :diagnostics]) []))
-    (assert (= (get-in closed [0 :params :diagnostics]) []))
+    (assert (= (sequences/get-in opened [0 :method]) "textDocument/publishDiagnostics"))
+    (assert (= (length (sequences/get-in opened [0 :params :diagnostics])) 1))
+    (assert (= (sequences/get-in changed [0 :params :diagnostics]) []))
+    (assert (= (sequences/get-in closed [0 :params :diagnostics]) []))
     (assert (= (get state :documents) (table)))))
 
 (test "ends with 0 after a shutdown, and 1 without one"
@@ -327,7 +331,7 @@
 
 (define start-of
   (function (location)
-    (let (start (get-in location [:range :start])) [(get start :line) (get start :character)])))
+    (let (start (sequences/get-in location [:range :start])) [(get start :line) (get start :character)])))
 
 (define hover-text
   (function (state line character)
@@ -339,7 +343,7 @@
 
 (test "offers definitions, hover and completion"
   (let ([state written] (handle start-state (table :jsonrpc "2.0" :id 1 :method "initialize" :params (table)))
-        capabilities (get-in written [0 :result :capabilities]))
+        capabilities (sequences/get-in written [0 :result :capabilities]))
     (assert (= (get capabilities :definitionProvider) true))
     (assert (= (get capabilities :hoverProvider) true))
     (assert (= (get capabilities :documentFormattingProvider) true))
@@ -389,7 +393,7 @@
     (assert (= (hover-text state 4 16) (hover-text state 3 8)))
     (assert (= (hover-text state 3 2)
                "```istle\n(halve n)\n```\n\nHalf of it.\n\nfunction, defined in names-documented.ist at line 2, column 9"))
-    (assert (= (map (function (item) [(get item :label) (get item :documentation)]) (take 1 items))
+    (assert (= (map (function (item) [(get item :label) (get item :documentation)]) (sequences/take 1 items))
                [["halve" (table :kind "markdown" :value "Half of it.")]]))
     ; An item without documentation has no field for it.
     (assert (not (has? (get (get (ask (opened "(define zed 1)\n(zed)") "textDocument/completion" 1 4) :items) 0)
@@ -397,24 +401,28 @@
 
 (test "completes the names in scope, globals, exported names and built-ins"
   (write-file "names-other.ist" "(export shared-name)\n(define shared-name 1)\n(define secret-name 2)\n")
-  (let (state (opened "(use \"names-other\" shared-name)\n(define sum-all (function (summand) (+ summand su)))\n(print su)"))
+  (let (state (opened (string "(use \"names-other\" shared-name) (use sequences sum)\n"
+                              "(define sum-all (function (summand) (+ summand su)))\n(table su s)\n"
+                              "(table sum text/s)")))
     (assert (= (labels state 1 49) ["summand" "sum-all" "sum"]))
     (assert (= (labels state 2 9) ["sum-all" "sum"]))
-    (assert (= (labels state 2 8) ["shared-name" "sum-all" "same-bytes?" "send" "send-datagram" "send-message" "serve-http" "set-cell"
-                                   "shuffle" "sleep" "slice" "sort" "sort-by" "source-files" "split" "standard-error" "standard-input"
-                                   "standard-output" "start" "start-process" "stop-process" "string"
-                                   "styled-text" "sum"]))))
+    (assert (= (filter (function (label) (not (text/position-of label "/"))) (labels state 2 11))
+               ["shared-name" "sum-all" "sum" "send" "set-cell" "source-files" "start" "string"]))
+    (assert (= (labels state 3 17) ["text/slice" "text/split"]))
+    ; A name that use brought in is that of the plugin.
+    (assert (= (hover-text state 3 8)
+               "```istle\n(sequences/sum sequence)\n```\n\nThe sum of the numbers, 0 when there are none.\n\nbuilt-in"))))
 
 (test "formats a document with one edit for all of it"
   (let (format (function (text) (ask (opened text) "textDocument/formatting" 0 0)))
-    (assert (= (format "(define a\n1)\n(print   a \"é😀\")")
+    (assert (= (format "(define a\n1)\n(table   a \"é😀\")")
                [(table :range (table :start (table :line 0 :character 0) :end (table :line 2 :character 17))
-                       :newText "(define a\n  1)\n(print a \"é😀\")\n")]))
-    (assert (= (get-in (format "(f  1)\n") [0 :range :end]) (table :line 1 :character 0)))
+                       :newText "(define a\n  1)\n(table a \"é😀\")\n")]))
+    (assert (= (sequences/get-in (format "(f  1)\n") [0 :range :end]) (table :line 1 :character 0)))
     ; Nothing to change, and nothing that can be read.
-    (assert (= (format "(print 1)\n") []))
+    (assert (= (format "(table 1)\n") []))
     (assert (= (format "") []))
-    (assert (= (format "(print 1") nil))))
+    (assert (= (format "(table 1") nil))))
 
 (test "keeps the names of the last text that could be read"
   (let (state (opened "(define greet (function () 1))\n(greet)")
@@ -440,13 +448,13 @@
                                                             (put parameters (get pair 0) (get pair 1)))
                                                           (table :textDocument (table :uri uri)
                                                                  :position (table :line line :character character))
-                                                          (pairs more)))))
+                                                          (sequences/pairs more)))))
          0)))
 
 (define span
   (function (found)
     (let (range (get found :range))
-      [(get-in range [:start :line]) (get-in range [:start :character]) (get-in range [:end :character])])))
+      [(sequences/get-in range [:start :line]) (sequences/get-in range [:start :character]) (sequences/get-in range [:end :character])])))
 
 (define with-open
   (function (state uri text)
@@ -457,7 +465,7 @@
 (define in-workspace
   (function (encoding)
     (do
-      (when (error? (file-details "space")) (create-directory "space"))
+      (when (error? (files/details "space")) (files/create-directory "space"))
       (write-file "space/my shapes.ist" "(export olá😀)\n(define olá😀 (function (r) r))\n")
       (write-file "space/main.ist" "(use \"my shapes\" olá😀)\n(old)\n")
       (with-open
@@ -470,8 +478,8 @@
 
 (test "offers references, highlights and renaming"
   (let (capabilities (function (parameters)
-                       (get-in (written-of (handle start-state (table :id 1 :method "initialize" :params parameters)))
-                               [0 :result :capabilities]))
+                       (sequences/get-in (written-of (handle start-state (table :id 1 :method "initialize" :params parameters)))
+                                         [0 :result :capabilities]))
         plain (capabilities (table)))
     (assert (= (get plain :referencesProvider) true))
     (assert (= (get plain :documentHighlightProvider) true))
@@ -516,8 +524,8 @@
 
 (test "renames in every file, with the edits of each"
   (let (state (in-workspace "utf-16")
-        changes (get-in (answer state "textDocument/rename" "file://space/main.ist" 1 8 (table :newName "é"))
-                        [:result :changes])
+        changes (sequences/get-in (answer state "textDocument/rename" "file://space/main.ist" 1 8 (table :newName "é"))
+                                  [:result :changes])
         edits (function (uri) (map (function (edit) [(span edit) (get edit :newText)]) (get changes uri))))
     (assert (= (length changes) 2))
     (assert (= (edits "file://space/main.ist") [[[0 17 22] "é"] [[1 7 12] "é"]]))
@@ -528,15 +536,15 @@
         prepare (function (line character)
                   (answer state "textDocument/prepareRename" "file://space/main.ist" line character (table))))
     (assert (= (span (get (prepare 1 9) :result)) [1 7 12]))
-    (assert (= (get-in (prepare 1 9) [:result :placeholder]) "olá😀"))
+    (assert (= (sequences/get-in (prepare 1 9) [:result :placeholder]) "olá😀"))
     (assert (= (get (prepare 0 2) :error)
                (table :code -32803 :message "cannot rename use: it is a built-in")))
-    (assert (= (get-in (prepare 1 0) [:error :message]) "there is no name here to rename"))))
+    (assert (= (sequences/get-in (prepare 1 0) [:error :message]) "there is no name here to rename"))))
 
 (test "answers an error when it cannot rename"
   (let (state (in-workspace "utf-16")
         message (function (more)
-                  (get-in (answer state "textDocument/rename" "file://space/main.ist" 1 8 more) [:error :message])))
+                  (sequences/get-in (answer state "textDocument/rename" "file://space/main.ist" 1 8 more) [:error :message])))
     (assert (= (message (table :newName "two words")) "cannot rename olá😀: \"two words\" is not a name"))
     (assert (= (message (table)) "cannot rename olá😀: \"\" is not a name"))
-    (assert (= (message (table :newName "print")) "cannot rename olá😀 to print: print is a built-in"))))
+    (assert (= (message (table :newName "table")) "cannot rename olá😀 to table: table is a built-in"))))

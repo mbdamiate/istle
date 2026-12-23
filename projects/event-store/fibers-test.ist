@@ -1,11 +1,14 @@
 ; Many fibers that use one event store, and a disk that fails (ADR-040).
+(use clock)
+(use files)
+(use sequences)
+(use text)
 (use "event-store"
-  open-store close-store append-events read-history read-events follow-events)
+  open-store close-store append-events read-history read-events follow-events disk)
 (use "test-helpers" with-path with-store event texts kind)
 
 ; The disk, which can be told to wait, to fail or to be full. The store uses the values of these
 ; names.
-(define real-persist-file persist-file)
 (define asked (cell 0))
 (define gate (cell nil))
 (define broken (cell false))
@@ -14,21 +17,22 @@
     (do
       (set-cell asked (+ (cell-value asked) 1))
       (when (cell-value gate) (let (unused-opened (receive (cell-value gate))) nil))
-      (if (cell-value broken) (error :persist-failed "the disk failed") (real-persist-file file)))))
+      (if (cell-value broken) (error :persist-failed "the disk failed") (files/persist file)))))
 (define hold-disk (function () (set-cell gate (channel))))
 (define release-disk
   (function () (let (held (cell-value gate)) (do (set-cell gate nil) (close held)))))
 
-(define real-write-at write-at)
 (define full (cell false))
 (define write-at
   (function (file position bytes)
     (if (cell-value full)
-      (do (try (real-write-at file position (slice bytes 0 30)))
+      (do (try (files/write-at file position (text/slice bytes 0 30)))
           (error :write-failed "no space left"))
-      (real-write-at file position bytes))))
+      (files/write-at file position bytes))))
 
-(define settle (function () (each (function (i) (pause)) (range 0 10))))
+(set-cell disk (put (put (cell-value disk) :persist persist-file) :write-at write-at))
+
+(define settle (function () (each (function (i) (pause)) (sequences/range 0 10))))
 
 ; What each fiber gave, errors too, which map would stop at.
 (define wait-all
@@ -39,7 +43,7 @@
 ; Adds this many events to the store, in a history of their own.
 (define fill
   (function (store count)
-    (append-events store "before" 0 (map (function (i) (event (text-of i))) (range 0 count)))))
+    (append-events store "before" 0 (map (function (i) (event (text/of i))) (sequences/range 0 count)))))
 
 ; --- The expected version ---
 
@@ -47,8 +51,8 @@
   (with-store store
     (let (outcomes
           (wait-all
-            (map (function (i) (start append-events store "race" 0 [(event (text-of i))]))
-                 (range 0 20))))
+            (map (function (i) (start append-events store "race" 0 [(event (text/of i))]))
+                 (sequences/range 0 20))))
       (assert (= (length (filter error? outcomes)) 19))
       (assert (= (length (filter (function (value) (= value 1)) outcomes)) 1)))
     (assert (= (length (try (read-history store "race" 0 100))) 1))))
@@ -64,9 +68,9 @@
 
 (test "lets every fiber win when each tries again"
   (with-store store
-    (let (added (wait-all (map (function (i) (start add-retrying store (text-of i))) (range 0 20))))
+    (let (added (wait-all (map (function (i) (start add-retrying store (text/of i))) (sequences/range 0 20))))
       (assert (= (length (filter error? added)) 0)))
-    (assert (= (sort < (map number (texts (read-history store "retry" 0 100)))) (range 0 20)))))
+    (assert (= (sequences/sort < (map text/number (texts (read-history store "retry" 0 100)))) (sequences/range 0 20)))))
 
 ; --- The disk first ---
 
@@ -74,7 +78,7 @@
   (with-store store
     (let (write-many (function ()
                        (map (function (i) (start append-events store "held" :any [(event "h")]))
-                            (range 0 50))))
+                            (sequences/range 0 50))))
       (set-cell asked 0)
       (hold-disk)
       (let (writers (write-many)
@@ -116,12 +120,12 @@
                      (each (function (i)
                              (do (try (append-events store name :any [(event "m") (event "n")]))
                                  nil))
-                           (range 0 60))))
-      (each wait (map (function (i) (start add-many (text-of i))) (range 0 5)))
+                           (sequences/range 0 60))))
+      (each wait (map (function (i) (start add-many (text/of i))) (sequences/range 0 5)))
       (assert (= (length (try (read-events store 0 100000))) 610))
-      (loop () (when (< (length (cell-value seen)) 605) (do (sleep 1) (again))))
+      (loop () (when (< (length (cell-value seen)) 605) (do (clock/sleep 1) (again))))
       (cancel follower)
-      (assert (= (cell-value seen) (range 6 611))))))
+      (assert (= (cell-value seen) (sequences/range 6 611))))))
 
 (test "stops following at the first error of the action"
   (with-store store

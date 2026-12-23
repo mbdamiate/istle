@@ -10,8 +10,8 @@
 #include <unistd.h>
 
 /*
- * The isolation plugin: evaluate-isolated runs code in a context of its own, with only plugins that
- * reach nothing outside of it, and always with limits of steps and memory (ADR-056).
+ * The isolation plugin: isolation/evaluate runs code in a context of its own, with only plugins
+ * that reach nothing outside of it, and always with limits of steps and memory (ADR-056).
  *
  * The two contexts share no value. What goes in and what comes out is copied, and only data can be.
  */
@@ -65,7 +65,7 @@ static istle_status fault(istle_context *context, const char *format, ...) {
     char message[1024];
     va_list arguments;
     va_start(arguments, format);
-    int start = snprintf(message, sizeof message, "evaluate-isolated: ");
+    int start = snprintf(message, sizeof message, "isolation/evaluate: ");
     vsnprintf(message + start, sizeof message - (size_t)start, format, arguments);
     va_end(arguments);
     return istle_fault(context, message);
@@ -486,12 +486,12 @@ static istle_status evaluate_isolated(istle_context *context, size_t count,
 
 istle_status istle_isolation_init(istle_context *context) {
     if (istle_plugin_declare(context, "isolation", ISTLE_ABI_VERSION) != ISTLE_OK ||
-        istle_function_register(context, "evaluate-isolated", evaluate_isolated) != ISTLE_OK) {
+        istle_function_register(context, "evaluate", evaluate_isolated) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     return istle_documentation_set(
-        context, "evaluate-isolated",
-        "`(evaluate-isolated source options)`: evaluates a source, a string or a buffer, in a "
+        context, "evaluate",
+        "`(isolation/evaluate source options)`: evaluates a source, a string or a buffer, in a "
         "context of its own, which reaches nothing outside and has limits, and gives a copy of its "
         "value or an error. The options, a table, are optional: `:name`, `:values`, `:plugins`, "
         "`:steps` and `:memory`.");

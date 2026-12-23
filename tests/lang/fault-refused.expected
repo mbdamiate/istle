@@ -1,4 +1,4 @@
 3
-fault-refused.ist:5:35: half: expected an integer
-  in middle, called at fault-refused.ist:8:8
+fault-refused.ist:6:35: half: expected an integer
+  in middle, called at fault-refused.ist:9:8
 exit status 1

@@ -231,7 +231,7 @@ static int authorize(void *data, int action, const char *first, const char *seco
         return SQLITE_OK;
     }
     if (action == SQLITE_TRANSACTION || (action == SQLITE_SAVEPOINT && connection->active == 0)) {
-        connection->denial = "transactions start and end with run-transaction";
+        connection->denial = "transactions start and end with sqlite/run-transaction";
         return SQLITE_DENY;
     }
     if (action == SQLITE_PRAGMA && connection->read_only &&
@@ -502,8 +502,9 @@ static sqlite3_stmt *prepare(struct connection *connection, struct job *job) {
 static bool describe_columns(struct job *job, sqlite3_stmt *statement) {
     int count = sqlite3_column_count(statement);
     if (job->wants_rows != (count > 0)) {
-        fault(job, job->wants_rows ? "the statement gives no rows, so it is for execute-statement"
-                                   : "the statement gives rows, so it is for query-database");
+        fault(job, job->wants_rows
+                       ? "the statement gives no rows, so it is for sqlite/execute-statement"
+                       : "the statement gives rows, so it is for sqlite/query-database");
         return false;
     }
     for (int i = 0; i < count; i++) {

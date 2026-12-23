@@ -7,6 +7,10 @@
  * symbol of that module, except the globals that the core, plugins and the embedder share, unless
  * the module defines them. use loads a module once, and copies the values of the names it exports
  * into the names of whoever uses it.
+ *
+ * The names of a plugin start with the name of the plugin, and only a file that uses the plugin can
+ * write them (ADR-073). What a program defines under a name that is shared becomes private too, so
+ * that the code of plugins keeps the value they gave it.
  */
 
 /* --- Names of a module --- */
@@ -41,9 +45,9 @@ static void grow_index(struct module *module) {
     }
 }
 
-/* The private name of a module for a name, made the first time. */
-static struct module_name *add_name(istle_context *context, struct module *module,
-                                    const struct symbol *name) {
+/* What a module has for a name, made the first time with a symbol, or a unique one if NULL. */
+static struct module_name *name_entry(istle_context *context, struct module *module,
+                                      const struct symbol *name, struct symbol *private_name) {
     if (2 * (module->name_count + 1) > module->index_capacity) {
         grow_index(module);
     }
@@ -51,8 +55,10 @@ static struct module_name *add_name(istle_context *context, struct module *modul
     if (*slot == 0) {
         module->names = core_make_room(module->names, module->name_count, &module->name_capacity,
                                        sizeof module->names[0]);
-        struct symbol *private_name = core_unique_symbol(context, name);
-        private_name->module = module;
+        if (private_name == NULL) {
+            private_name = core_unique_symbol(context, name);
+            private_name->module = module;
+        }
         module->names[module->name_count++] =
             (struct module_name){.name = name, .private_name = private_name};
         *slot = module->name_count;
@@ -60,19 +66,169 @@ static struct module_name *add_name(istle_context *context, struct module *modul
     return &module->names[*slot - 1];
 }
 
+/* The private name of a module for a name, made the first time. */
+static struct module_name *add_name(istle_context *context, struct module *module,
+                                    const struct symbol *name) {
+    return name_entry(context, module, name, NULL);
+}
+
+/* --- Plugins --- */
+
+/* The names of the file whose code is being evaluated. */
+static struct module *current_names(istle_context *context) {
+    return context->module != NULL     ? context->module
+           : context->declared != NULL ? &context->declared->names
+                                       : &context->program;
+}
+
+static bool is_program(const istle_context *context) {
+    return context->module == NULL && context->declared == NULL;
+}
+
+static void add_use(istle_context *context, uint16_t plugin, struct position place) {
+    struct module *names = current_names(context);
+    for (size_t i = 0; i < names->use_count; i++) {
+        if (names->uses[i].plugin == plugin) {
+            return;
+        }
+    }
+    names->uses =
+        core_make_room(names->uses, names->use_count, &names->use_capacity, sizeof names->uses[0]);
+    names->uses[names->use_count++] = (struct plugin_use){.plugin = plugin, .place = place};
+}
+
+/* Whether the current file can write a name that starts with the name of its plugin. */
+static bool can_write(istle_context *context, const struct symbol *name) {
+    if (context->module == NULL && context->declared != NULL &&
+        context->declared->number == name->plugin) {
+        return true;
+    }
+    struct module *names = current_names(context);
+    for (size_t i = 0; i < names->use_count; i++) {
+        if (names->uses[i].plugin == name->plugin) {
+            names->uses[i].read = true;
+            return true;
+        }
+    }
+    return false;
+}
+
+/*
+ * Faults if an element is a name of a plugin that the file does not use. A check reports the first
+ * one of each plugin and goes on.
+ */
+static istle_status check_plugin(istle_context *context, const struct node *element) {
+    if (element->first.type != ISTLE_SYMBOL || !element->first.as.symbol->prefixed ||
+        can_write(context, element->first.as.symbol)) {
+        return ISTLE_OK;
+    }
+    const struct symbol *name = element->first.as.symbol;
+    core_fault(context, "%s needs (use %.*s) before it", name->name, (int)strcspn(name->name, "/"),
+               name->name);
+    core_locate_fault(context, element->position);
+    if (context->checker == NULL) {
+        return ISTLE_FAULT;
+    }
+    core_keep_finding(context, ISTLE_PROBLEM, element->position);
+    add_use(context, name->plugin, (struct position){0});
+    return ISTLE_OK;
+}
+
+/* Whether the name of a plugin, and a slash, start another. */
+static bool has_prefix(const struct plugin *plugin, const struct symbol *name) {
+    size_t length = strlen(plugin->name);
+    return strncmp(name->name, plugin->name, length) == 0 && name->name[length] == '/';
+}
+
+/* Whether a name starts with that of a plugin that has a prefix, though the plugin may lack it. */
+static bool of_a_plugin(const istle_context *context, const struct symbol *name) {
+    for (const struct plugin *plugin = context->plugins; plugin != NULL; plugin = plugin->next) {
+        if (plugin->prefixes && has_prefix(plugin, name)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+istle_status core_check_owner(istle_context *context, const struct symbol *name) {
+    bool own = context->module != NULL
+                   ? name->module == context->module && !of_a_plugin(context, name)
+               : context->declared != NULL
+                   ? !context->declared->prefixes || has_prefix(context->declared, name)
+                   : !name->shared && !of_a_plugin(context, name);
+    if (own) {
+        return ISTLE_OK;
+    }
+    return core_fault(context, "define: a %s can only define its own names, not %.*s",
+                      context->module != NULL     ? "module"
+                      : context->declared != NULL ? "plugin"
+                                                  : "program",
+                      core_shown_length(name), name->name);
+}
+
+void core_lint_uses(istle_context *context) {
+    const struct module *names = current_names(context);
+    for (size_t i = 0; i < names->use_count; i++) {
+        const struct plugin *plugin = context->plugins;
+        while (plugin != NULL && plugin->number != names->uses[i].plugin) {
+            plugin = plugin->next;
+        }
+        if (!names->uses[i].read && plugin != NULL) {
+            core_lint_unused_plugin(context, plugin->name, names->uses[i].place);
+        }
+    }
+}
+
 /* --- Renaming --- */
 
-/* The symbol that stands for a name in the current module. Definitions always make it private. */
+/*
+ * The symbol that stands for a name in the current file. In a module, definitions always make it
+ * private. In a program, only those of a name that is shared do. Names of plugins stay as they are:
+ * defining one is a fault.
+ */
 static struct value rename_symbol(istle_context *context, struct symbol *name, bool defining) {
-    struct module *module = context->module;
-    if (name->special != NOT_SPECIAL) {
+    struct module *names = current_names(context);
+    if (name->special != NOT_SPECIAL || name->prefixed) {
         return core_symbol_value(name);
     }
-    struct module_name *entry = find_name(module, name);
-    if (entry == NULL && (defining || !name->shared)) {
-        entry = add_name(context, module, name);
+    struct module_name *entry = find_name(names, name);
+    if (entry == NULL && ((context->module != NULL && (defining || !name->shared)) ||
+                          (is_program(context) && defining && name->shared))) {
+        entry = add_name(context, names, name);
+    }
+    if (defining && entry != NULL && entry->private_name == name) { /* from core_forget_names */
+        entry->private_name = core_unique_symbol(context, name);
     }
     return core_symbol_value(entry == NULL ? name : entry->private_name);
+}
+
+void core_forget_names(istle_context *context) {
+    if (!is_program(context)) {
+        return;
+    }
+    for (size_t i = 0; i < context->program.name_count; i++) {
+        struct module_name *entry = &context->program.names[i];
+        if (entry->name->shared && !entry->private_name->defined) {
+            entry->private_name = (struct symbol *)entry->name;
+        }
+    }
+}
+
+void core_own_definitions(istle_context *context, const struct node *program) {
+    if (context->module != NULL || context->declared == NULL || !context->declared->prefixes) {
+        return;
+    }
+    for (const struct node *node = program; node != NULL; node = node->rest) {
+        const struct node *name =
+            core_special(node->first) == SPECIAL_DEFINE ? node->first.as.list->rest : NULL;
+        if (name == NULL || name->first.type != ISTLE_SYMBOL || name->first.as.symbol->prefixed) {
+            continue;
+        }
+        struct symbol *own = core_own_name(context, name->first.as.symbol->name);
+        if (own != NULL) {
+            name_entry(context, &context->declared->names, name->first.as.symbol, own);
+        }
+    }
 }
 
 /* A new node with the position of another. Takes over the references. */
@@ -85,10 +241,14 @@ static struct node *copy_node(istle_context *context, const struct node *element
 
 static struct value rename_form(istle_context *context, struct value form);
 
+/* Leaves the first fault, of a name of a plugin that the file does not use, in the context. */
 static struct node *rename_elements(istle_context *context, const struct node *elements) {
     struct node *first = NULL;
     struct node **tail = &first;
     for (; elements != NULL; elements = elements->rest) {
+        if (context->fault == NULL) {
+            check_plugin(context, elements);
+        }
         *tail = copy_node(context, elements, rename_form(context, elements->first), NULL);
         tail = &(*tail)->rest;
     }
@@ -164,8 +324,11 @@ static struct value rename_form(istle_context *context, struct value form) {
     }
 }
 
-struct node *core_rename(istle_context *context, const struct node *at) {
-    return copy_node(context, at, rename_form(context, at->first), NULL);
+istle_status core_rename(istle_context *context, const struct node *at, struct node **renamed) {
+    core_clear_fault(context);
+    check_plugin(context, at);
+    *renamed = copy_node(context, at, rename_form(context, at->first), NULL);
+    return context->fault == NULL ? ISTLE_OK : ISTLE_FAULT;
 }
 
 /* --- Paths --- */
@@ -346,6 +509,7 @@ static istle_status load(istle_context *context, const struct symbol *source,
     module->state = MODULE_LOADING;
     module->user = context->module;
     module->name_count = 0;
+    module->use_count = 0;
     if (module->index != NULL) {
         memset(module->index, 0, module->index_capacity * sizeof module->index[0]);
     }
@@ -372,12 +536,17 @@ static istle_status check_name_operand(istle_context *context, const char *form,
 }
 
 static istle_status check_use(istle_context *context, const struct node *operands) {
-    if (operands == NULL || operands->first.type != ISTLE_STRING) {
-        return core_fault(context, "use: expected the path of a module, as a string");
+    if (operands == NULL ||
+        (operands->first.type != ISTLE_STRING && operands->first.type != ISTLE_SYMBOL)) {
+        return core_fault(context, "use: expected the name of a plugin, or the path of a module as "
+                                   "a string");
     }
-    const struct string *path = operands->first.as.string;
-    if (path->length == 0 || memchr(path->bytes, '\0', path->length) != NULL) {
-        return core_fault(context, "use: the path of a module cannot be empty or have a null byte");
+    if (operands->first.type == ISTLE_STRING) {
+        const struct string *path = operands->first.as.string;
+        if (path->length == 0 || memchr(path->bytes, '\0', path->length) != NULL) {
+            return core_fault(context,
+                              "use: the path of a module cannot be empty or have a null byte");
+        }
     }
     for (const struct node *node = operands->rest; node != NULL; node = node->rest) {
         if (check_name_operand(context, "use", node->first) != ISTLE_OK) {
@@ -387,48 +556,106 @@ static istle_status check_use(istle_context *context, const struct node *operand
     return ISTLE_OK;
 }
 
-/* Copies the value of each name that the module exports into the names of the current code. */
-static istle_status bring_in(istle_context *context, const struct module *module,
-                             const struct node *names) {
-    for (; names != NULL; names = names->rest) {
-        struct symbol *name = names->first.as.symbol;
+/*
+ * Copies the value of a name, which a module exports or a plugin has, into a name of the current
+ * code. Bringing in again what the name already has from a plugin does nothing.
+ */
+static istle_status bring_in(istle_context *context, const struct node *at,
+                             const struct symbol *source) {
+    struct symbol *name = at->first.as.symbol;
+    struct module *names = current_names(context);
+    bool program = is_program(context);
+    const struct module_name *own = find_name(names, name);
+    struct symbol *target = own != NULL ? own->private_name : program ? name : NULL;
+    if (source->prefixed && target != NULL && target->defined &&
+        core_equal(context, target->global, source->global)) {
+        return ISTLE_OK;
+    }
+    if (name->shared || (target != NULL && (target->defined || target->known))) {
+        return core_fault(context, "use: %s is already defined", name->name);
+    }
+    if (target == NULL || !program || context->checker != NULL) { /* a check leaves no name */
+        struct module_name *entry = add_name(context, names, name);
+        entry->brought_in = true;
+        target = entry->private_name;
+    }
+    if (context->checker != NULL && context->checker->names != NULL) { /* ADR-049 */
+        core_record_alias(context, target, source);
+        core_record_use(context, core_symbol_value(target), at->position, 0);
+        core_lint_brought(context, target, at->position);
+    }
+    if (!source->defined) { /* known only, under istle_check */
+        target->known = true;
+        return ISTLE_OK;
+    }
+    struct value value = core_retain(source->global);
+    if (source->macro) {
+        core_define_macro(context, target, value);
+    } else {
+        core_define(context, target, value);
+    }
+    if (source->documentation != NULL) {
+        core_retain_object(source->documentation);
+        core_document(context, target, core_string(source->documentation));
+    }
+    return ISTLE_OK;
+}
+
+static istle_status use_module(istle_context *context, const struct symbol *source,
+                               const struct node *operands) {
+    struct module *module = NULL;
+    istle_status status = load(context, source, operands->first.as.string, &module);
+    if (status != ISTLE_OK || module == NULL) { /* load gives one unless it faults */
+        return status;
+    }
+    for (const struct node *node = operands->rest; node != NULL; node = node->rest) {
+        const struct symbol *name = node->first.as.symbol;
         const struct module_name *exported = find_name(module, name);
         if (exported == NULL || !exported->exported) {
             return core_fault(context, "use: module %s does not export %s", module->path->name,
                               name->name);
         }
-        struct symbol *target = name;
-        bool defined = name->defined || name->known || name->later != NULL;
-        if (context->module != NULL) {
-            const struct module_name *own = find_name(context->module, name);
-            defined = name->shared ||
-                      (own != NULL && (own->private_name->defined || own->private_name->known));
-            struct module_name *entry = add_name(context, context->module, name);
-            entry->brought_in = true;
-            target = entry->private_name;
+        if (bring_in(context, node, exported->private_name) != ISTLE_OK) {
+            return ISTLE_FAULT;
         }
-        if (defined) {
-            return core_fault(context, "use: %s is already defined", name->name);
+    }
+    return ISTLE_OK;
+}
+
+static istle_status use_plugin(istle_context *context, const struct node *operands) {
+    const char *name = operands->first.as.symbol->name;
+    const struct plugin *plugin = context->plugins;
+    while (plugin != NULL && strcmp(plugin->name, name) != 0) {
+        plugin = plugin->next;
+    }
+    if (plugin == NULL && !is_program(context) && context->module == NULL &&
+        operands->rest == NULL) {
+        return ISTLE_OK; /* a plugin can do without another: using a name of it is what faults */
+    }
+    if (plugin == NULL) {
+        return core_fault(context, "use: there is no plugin %s", name);
+    }
+    if (!plugin->prefixes) {
+        return core_fault(context, "use: the names of %s are always there", name);
+    }
+    add_use(context, plugin->number, operands->position);
+    size_t prefix = strlen(name);
+    for (const struct node *node = operands->rest; node != NULL; node = node->rest) {
+        const struct symbol *short_name = node->first.as.symbol;
+        char *whole = istle_allocate(prefix + 1 + short_name->length + 1);
+        memcpy(whole, name, prefix);
+        whole[prefix] = '/';
+        memcpy(whole + prefix + 1, short_name->name, short_name->length + 1);
+        const struct symbol *symbol = core_intern(context, whole, prefix + 1 + short_name->length);
+        istle_free(whole);
+        if (!symbol->prefixed) {
+            return core_fault(context, "use: plugin %s does not have %s", name, short_name->name);
         }
-        if (context->checker != NULL && context->checker->names != NULL) { /* ADR-049 */
-            core_record_alias(context, target, exported->private_name);
-            core_record_use(context, core_symbol_value(target), names->position, 0);
-            core_lint_brought(context, target, names->position);
+        if (core_define_pending(context, symbol) != ISTLE_OK ||
+            bring_in(context, node, symbol) != ISTLE_OK) {
+            return ISTLE_FAULT;
         }
-        if (!exported->private_name->defined) { /* known only, under istle_check */
-            target->known = true;
-            continue;
-        }
-        struct value value = core_retain(exported->private_name->global);
-        if (exported->private_name->macro) {
-            core_define_macro(context, target, value);
-        } else {
-            core_define(context, target, value);
-        }
-        if (exported->private_name->documentation != NULL) {
-            core_retain_object(exported->private_name->documentation);
-            core_document(context, target, core_string(exported->private_name->documentation));
-        }
+        can_write(context, symbol); /* the use is not idle */
     }
     return ISTLE_OK;
 }
@@ -454,13 +681,10 @@ static void know_names(istle_context *context, const struct node *operands) {
 
 istle_status core_use(istle_context *context, const struct symbol *source, const struct node *at) {
     const struct node *operands = at->first.as.list->rest;
-    struct module *module = NULL;
     istle_status status = check_use(context, operands);
     if (status == ISTLE_OK) {
-        status = load(context, source, operands->first.as.string, &module);
-    }
-    if (status == ISTLE_OK && module != NULL) { /* load gives one unless it faults */
-        status = bring_in(context, module, operands->rest);
+        status = operands->first.type == ISTLE_STRING ? use_module(context, source, operands)
+                                                      : use_plugin(context, operands);
     }
     if (status != ISTLE_OK) {
         core_locate_fault(context, at->position);
@@ -516,11 +740,17 @@ bool core_is_module(const istle_context *context, const struct symbol *source) {
     return module != NULL;
 }
 
+void core_module_empty(struct module *module) {
+    istle_free(module->names);
+    istle_free(module->index);
+    istle_free(module->uses);
+}
+
 void core_modules_destroy(istle_context *context) {
+    core_module_empty(&context->program);
     while (context->modules != NULL) {
         struct module *next = context->modules->next;
-        istle_free(context->modules->names);
-        istle_free(context->modules->index);
+        core_module_empty(context->modules);
         istle_free(context->modules);
         context->modules = next;
     }

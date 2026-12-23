@@ -1,3 +1,7 @@
+(use sequences)
+(use text)
+(use text-patterns)
+
 ; A reader of Markdown (ADR-069): read-markdown gives a document as data, and html-of writes that data
 ; as HTML. The data is a vector of blocks, each a vector that starts with its kind:
 ;
@@ -34,10 +38,10 @@
   "Whether a page can have the address: a relative one, or one of `http`, `https` or `mailto`,
   without spaces or control characters."
   (function (address)
-    (and (not (find-text address control))
-         (match (find-text address scheme)
+    (and (not (text-patterns/find address control))
+         (match (text-patterns/find address scheme)
            nil true
-           (table :parts (table :scheme name)) (has? allowed-schemes (lower-case name))))))
+           (table :parts (table :scheme name)) (has? allowed-schemes (text/lower-case name))))))
 
 ; --- The pieces of a text ---
 
@@ -62,15 +66,15 @@
 
 (define without-escapes
   (function (text)
-    (if (position-of text "\\")
-      (replace-text text ["\\" [:one-of punctuation "`"]] (function (found) (slice (get found :text) 1)))
+    (if (text/position-of text "\\")
+      (text-patterns/replace text ["\\" [:one-of punctuation "`"]] (function (found) (text/slice (get found :text) 1)))
       text)))
 
 ; How many backquotes a piece has, and how many are left to open code after one with a backslash.
 (define quotes-in
-  (function (text) (if (= (position-of text "\\") 0) (- (length text) 1) (length text))))
+  (function (text) (if (= (text/position-of text "\\") 0) (- (length text) 1) (length text))))
 (define quotes-to-open
-  (function (text) (if (= (position-of text "\\") 0) (- (length text) 2) (length text))))
+  (function (text) (if (= (text/position-of text "\\") 0) (- (length text) 2) (length text))))
 
 ; For each piece with backquotes that opens code, the index of the piece that closes it; nil for the
 ; others. It goes from the end, with the next piece of each size at hand.
@@ -81,7 +85,7 @@
            partners (map (function (unused-piece) nil) pieces))
       (if (< index 0)
         partners
-        (match (get-in pieces [index :parts])
+        (match (sequences/get-in pieces [index :parts])
           (table :quotes quotes)
           (let (partner (get next (quotes-to-open quotes)))
             (again (- index 1) (put next (quotes-in quotes) index) (put partners index partner)))
@@ -94,7 +98,7 @@
     (loop (index 0 open () closed-link -1 partners partners)
       (if (= index (length pieces))
         partners
-        (match (get-in pieces [index :parts])
+        (match (sequences/get-in pieces [index :parts])
           (table :quotes unused-quotes)
           (again (+ (or (get partners index) index) 1) open closed-link partners)
           (table :open mark) (again (+ index 1) (prepend [index mark] open) closed-link partners)
@@ -152,13 +156,13 @@
     (prepend [mark count both (prepend node nodes)] outer)))
 
 (define repeated
-  (function (mark count) (join (map (function (unused-index) mark) (range 0 count)) "")))
+  (function (mark count) (text/join (map (function (unused-index) mark) (sequences/range 0 count)) "")))
 
 ; The nodes in order, with the strings that touch made one.
 (define finish-nodes
   (function (nodes)
     (let (add-text (function (finished texts)
-                     (if (empty? texts) finished (append finished (join texts ""))))
+                     (if (empty? texts) finished (append finished (text/join texts ""))))
           [finished texts]
           (reduce
             (function ([finished texts] node)
@@ -166,13 +170,13 @@
                 [finished (if (empty? node) texts (append texts node))]
                 [(append (add-text finished texts) node) []]))
             [[] []]
-            (reverse nodes)))
+            (sequences/reverse nodes)))
       (add-text finished texts))))
 
 ; The levels without the innermost, whose marks have no pair and become text.
 (define drop-level
   (function ([[mark count unused-both nodes] (rest outer)])
-    (reduce add-node (add-node outer (repeated mark count)) (reverse nodes))))
+    (reduce add-node (add-node outer (repeated mark count)) (sequences/reverse nodes))))
 
 ; Whether marks can close a level, by the rule of CommonMark that keeps **a*b** whole: where either
 ; could both open and close, sizes that add up to a multiple of three do not pair, unless both are.
@@ -198,7 +202,7 @@
       (let (inside (and (> left 0) (level-to-close levels mark left both)))
         (if inside
           (let ([[unused-mark open-count open-both nodes] (rest outer)]
-                (reduce (function (levels unused-index) (drop-level levels)) levels (range 0 inside))
+                (reduce (function (levels unused-index) (drop-level levels)) levels (sequences/range 0 inside))
                 used (if (and (> open-count 1) (> left 1)) 2 1)
                 node [(if (= used 2) :strong :emphasis) (finish-nodes nodes)])
             (again (if (= used open-count)
@@ -209,7 +213,7 @@
 
 (define read-marks
   (function (levels bytes start text)
-    (let (mark (slice text 0 1)
+    (let (mark (text/slice text 0 1)
           count (length text)
           [opens closes] (sides-of bytes mark start (+ start count))
           [levels left] (if closes (close-marks levels mark count (and opens closes)) [levels count]))
@@ -221,13 +225,13 @@
 
 (define code-text
   (function (text)
-    (let (text (replace text "\n" " ")
+    (let (text (text/replace text "\n" " ")
           size (length text))
       (if (and (> size 2)
-               (= (position-of text " ") 0)
-               (= (slice (buffer text) (- size 1)) (buffer " "))
-               (not (empty? (trim text))))
-        (slice text 1 (- size 1))
+               (= (text/position-of text " ") 0)
+               (= (text/slice (buffer text) (- size 1)) (buffer " "))
+               (not (empty? (text/trim text))))
+        (text/slice text 1 (- size 1))
         text))))
 
 ; The inlines between two positions of a text, whose pieces go from an index up to another.
@@ -237,12 +241,12 @@
       (if (= index last)
         (finish-nodes
           (get (first (reduce (function (levels unused-index) (drop-level levels))
-                              (add-node levels (slice text at end))
-                              (range 1 (length levels))))
+                              (add-node levels (text/slice text at end))
+                              (sequences/range 1 (length levels))))
                3))
         (let ((table :start piece-start :end piece-end :text found :parts parts) (get pieces index)
               partner (get partners index)
-              levels (add-node levels (slice text at piece-start)))
+              levels (add-node levels (text/slice text at piece-start)))
           (if partner
             (let ((table :start close-start :end close-end :parts (table :address address))
                   (get pieces partner))
@@ -255,20 +259,20 @@
                                     (inlines-between text bytes pieces partners
                                                      (+ index 1) partner piece-end close-start)]
                                    [:image (without-escapes address)
-                                    (without-escapes (slice text piece-end close-start))]))
+                                    (without-escapes (text/slice text piece-end close-start))]))
                        (add-node
                          (if (= (quotes-in found) (length found)) levels (add-node levels "`"))
                          [:code (code-text
-                                  (slice text piece-end
-                                         (if (= (quotes-in (get-in pieces [partner :text]))
-                                                (length (get-in pieces [partner :text])))
-                                           close-start
-                                           (+ close-start 1))))]))))
+                                  (text/slice text piece-end
+                                              (if (= (quotes-in (sequences/get-in pieces [partner :text]))
+                                                     (length (sequences/get-in pieces [partner :text])))
+                                                close-start
+                                                (+ close-start 1))))]))))
             (again (+ index 1)
                    piece-end
                    (match parts
                      (table :marks marks) (read-marks levels bytes piece-start marks)
-                     (table :escape escape) (add-node levels (slice escape 1))
+                     (table :escape escape) (add-node levels (text/slice escape 1))
                      (table :quotes quotes) (add-node levels (without-escapes quotes))
                      (table :address unused-address) (add-node levels (without-escapes found))
                      (table :break unused-break) (add-node levels [:break])
@@ -277,7 +281,7 @@
 
 (define read-inlines
   (function (text)
-    (let (pieces (find-all-text text piece))
+    (let (pieces (text-patterns/find-all text piece))
       (if (empty? pieces)
         (if (empty? text) [] [text])
         (inlines-between text (buffer text) pieces (pair-links pieces (pair-code pieces))
@@ -303,10 +307,10 @@
   (function (line count)
     (let ([columns position] (if (= count 0) [0 0] (indentation line)))
       (if (<= columns count)
-        (slice line position)
+        (text/slice line position)
         (if (= columns position)
-          (slice line count)
-          (string (repeated " " (- columns count)) (slice line position)))))))
+          (text/slice line count)
+          (string (repeated " " (- columns count)) (text/slice line position)))))))
 
 (define heading
   [:start [:name :marks [:repeat 1 6 "#"]] [:or :end [some-blanks [:name :text [:zero-or-more :any]]]]])
@@ -328,32 +332,32 @@
 (define shape-of
   (function (line)
     (let ([columns position] (indentation line)
-          text (slice line position)
+          text (text/slice line position)
           byte (get (buffer line) position))
       (or
         (match byte
           (or nil 13) [:blank]
-          35 (match (find-text text heading)
+          35 (match (text-patterns/find text heading)
                (table :parts (table :marks marks :text title))
-               (let (title (trim title)
-                     end (find-text title heading-end))
-                 [:heading (length marks) (if end (slice title 0 (get end :start)) title)])
+               (let (title (text/trim title)
+                     end (text-patterns/find title heading-end))
+                 [:heading (length marks) (if end (text/slice title 0 (get end :start)) title)])
                (table :parts (table :marks marks)) [:heading (length marks) ""]
                nil nil)
           (or 96 126)
-          (match (find-text text fence)
+          (match (text-patterns/find text fence)
             (table :parts (table :marks marks :language language))
-            (let (language (trim language))
+            (let (language (text/trim language))
               [:fence marks (if (empty? language) nil language) columns])
             nil nil)
-          62 [:quote (without-columns (slice text 1) 1)]
+          62 [:quote (without-columns (text/slice text 1) 1)]
           (or 42 45 95 43 48 49 50 51 52 53 54 55 56 57)
-          (if (find-text text rule)
+          (if (text-patterns/find text rule)
             [:rule]
-            (match (find-text text item)
+            (match (text-patterns/find text item)
               (table :end end :parts parts)
               (let (space (or (get parts :space) "")
-                    rest-of-line (slice text end)
+                    rest-of-line (text/slice text end)
                     after (+ columns (- end (length space)))
                     ; A tab depends on the column where it is.
                     padded (string (repeated " " after) space)
@@ -370,7 +374,7 @@
   (function (line depth)
     (let (shape (shape-of line))
       (if (and (>= depth depth-limit) (or (= (first shape) :quote) (= (first shape) :item)))
-        [:text (slice line (get (indentation line) 1))]
+        [:text (text/slice line (get (indentation line) 1))]
         shape))))
 
 ; --- Tables ---
@@ -383,27 +387,27 @@
 ; The texts of the cells of a row.
 (define cells-of
   (function (line)
-    (let (line (trim line)
+    (let (line (text/trim line)
           size (length line)
-          line (if (find-text line [[:or :start [:none-of "\\"]] "|" :end]) (slice line 0 (- size 1)) line)
-          line (if (= (position-of line "|") 0) line (string "|" line)))
-      (map (function ((table :parts (table :text text))) (trim (replace text "\\|" "|")))
-           (find-all-text line cell)))))
+          line (if (text-patterns/find line [[:or :start [:none-of "\\"]] "|" :end]) (text/slice line 0 (- size 1)) line)
+          line (if (= (text/position-of line "|") 0) line (string "|" line)))
+      (map (function ((table :parts (table :text text))) (text/trim (text/replace text "\\|" "|")))
+           (text-patterns/find-all line cell)))))
 
 ; Whether a table starts at a line: it has a |, and the next line has as many cells of dashes.
 (define table-at?
   (function (lines index)
     (let (next (get lines (+ index 1)))
       (and next
-           (position-of (get lines index) "|")
-           (position-of next "-")
-           (find-text (trim next) table-rule)
+           (text/position-of (get lines index) "|")
+           (text/position-of next "-")
+           (text-patterns/find (text/trim next) table-rule)
            (= (length (cells-of next)) (length (cells-of (get lines index))))))))
 
 (define alignment-of
   (function (cell)
-    (let (left (= (position-of cell ":") 0)
-          right (find-text cell ["-:" :end]))
+    (let (left (= (text/position-of cell ":") 0)
+          right (text-patterns/find cell ["-:" :end]))
       (if left (if right :center :left) (if right :right nil)))))
 
 ; The table at a line, and the index after it. Cells beyond those of the header are left out.
@@ -413,9 +417,9 @@
           alignments (map alignment-of (cells-of (get lines (+ start 1)))))
       (loop (index (+ start 2) rows [])
         (let (line (get lines index))
-          (if (and line (position-of line "|"))
+          (if (and line (text/position-of line "|"))
             (again (+ index 1)
-                   (append rows (map read-inlines (take (length header) (cells-of line)))))
+                   (append rows (map read-inlines (sequences/take (length header) (cells-of line)))))
             [[:table alignments header rows] index]))))))
 
 ; --- Blocks ---
@@ -423,13 +427,13 @@
 ; The code that starts at a line, and the index after it. Without a closing line, it goes to the end.
 (define read-code
   (function (lines start marks language columns)
-    (let (closing [:start [:one-or-more (slice marks 0 1)] :end])
+    (let (closing [:start [:one-or-more (text/slice marks 0 1)] :end])
       (loop (index (+ start 1) code [])
         (let (line (get lines index))
           (if (or (= line nil)
-                  (let (text (trim line))
-                    (and (= (position-of text marks) 0) (find-text text closing))))
-            [[:code language (if (empty? code) "" (string (join code "\n") "\n"))]
+                  (let (text (text/trim line))
+                    (and (= (text/position-of text marks) 0) (text-patterns/find text closing))))
+            [[:code language (if (empty? code) "" (string (text/join code "\n") "\n"))]
              (if line (+ index 1) index)]
             (again (+ index 1) (append code (without-columns line columns)))))))))
 
@@ -445,11 +449,11 @@
                      [:text text] text
                      (where [:item unused-mark number unused-width text]
                             (or (empty? text) (and number (not (= number "1")))))
-                     (slice line (get (indentation line) 1))
+                     (text/slice line (get (indentation line) 1))
                      other nil)))
         (if text
           (again (+ index 1) (append texts text))
-          [[:paragraph (read-inlines (trim (join texts "\n")))] index])))))
+          [[:paragraph (read-inlines (text/trim (text/join texts "\n")))] index])))))
 
 (define blank? (function (line) (= (shape-of line) [:blank])))
 
@@ -464,7 +468,7 @@
           (again (+ index 1) inside (+ waiting 1))
           (if (and line (>= (first (indentation line)) width))
             (again (+ index 1)
-                   (append (reduce (function (inside unused-index) (append inside "")) inside (range 0 waiting))
+                   (append (reduce (function (inside unused-index) (append inside "")) inside (sequences/range 0 waiting))
                            (without-columns line width))
                    0)
             [inside index (> waiting 0)]))))))
@@ -480,9 +484,9 @@
       (loop (index start items [] spacing :tight)
         (match (shape-of (get lines index))
           (where [:item mark unused-number width text] (= mark list-mark))
-          (let (found (find-text text task)
-                state (if found (if (= (get-in found [:parts :mark]) " ") :open :done) nil)
-                text (if found (slice text (get found :end)) text)
+          (let (found (text-patterns/find text task)
+                state (if found (if (= (sequences/get-in found [:parts :mark]) " ") :open :done) nil)
+                text (if found (text/slice text (get found :end)) text)
                 [inside next separated] (item-lines lines index width text)
                 blocks (read-blocks inside (+ depth 1))
                 items (append items [state blocks])
@@ -494,7 +498,7 @@
                           spacing))
             (if more
               (again next items spacing)
-              [[:list (if first-number (number first-number) nil) spacing items] next])))))))
+              [[:list (if first-number (text/number first-number) nil) spacing items] next])))))))
 
 ; The lines of the quote that starts at a line, without their marks, and the index after them.
 (define quote-lines
@@ -535,7 +539,7 @@
 (define plain-text
   "The text of inlines, without their marks."
   (function (inlines)
-    (join
+    (text/join
       (map (function (inline)
              (match inline
                [(or :strong :emphasis) inlines] (plain-text inlines)
@@ -612,7 +616,7 @@
 ; A heading of punctuation alone still needs an id.
 (define id-of
   (function (text)
-    (let (id (replace (replace-text (lower-case (trim text)) left-out "") " " "-"))
+    (let (id (text/replace (text-patterns/replace (text/lower-case (text/trim text)) left-out "") " " "-"))
       (if (empty? id) "section" id))))
 
 ; The blocks with an id for each heading that is not inside another block. A repeated one gets a
@@ -628,7 +632,7 @@
                   [id count]
                   (loop (id name count (get counts name))
                     (if (has? counts id)
-                      (again (string name "-" (text-of count)) (+ count 1))
+                      (again (string name "-" (text/of count)) (+ count 1))
                       [id count])))
               [(append blocks [:heading level id inlines])
                (put (put counts name (or count 1)) id (if (= id name) 1 (or (get counts id) 1)))])
@@ -642,22 +646,22 @@
   "The blocks of a document in Markdown, a string. No text is an error: what is not Markdown that it
   knows is plain text."
   (function (text)
-    (let (text (replace (replace text "\r\n" "\n") (string (buffer 0)) "�")
-          text (if (= (position-of text byte-order-mark) 0) (slice text 3) text))
-      (with-ids (read-blocks (split text "\n") 0)))))
+    (let (text (text/replace (text/replace text "\r\n" "\n") (string (buffer 0)) "�")
+          text (if (= (text/position-of text byte-order-mark) 0) (text/slice text 3) text))
+      (with-ids (read-blocks (text/split text "\n") 0)))))
 
 ; --- HTML ---
 
 (define escape-html
   "The text with `&`, `<`, `>` and `\"` written so that HTML shows them, in an attribute too."
   (function (text)
-    (replace (replace (replace (replace text "&" "&amp;") "<" "&lt;") ">" "&gt;") "\"" "&quot;")))
+    (text/replace (text/replace (text/replace (text/replace text "&" "&amp;") "<" "&lt;") ">" "&gt;") "\"" "&quot;")))
 
 (define element (function (name inside) (string "<" name ">" inside "</" name ">")))
 
 (define html-of-inlines
   (function (inlines)
-    (join
+    (text/join
       (map (function (inline)
              (match inline
                [:strong inlines] (element "strong" (html-of-inlines inlines))
@@ -680,12 +684,12 @@
   (function (name alignments cells)
     (loop (index 0 written [])
       (if (= index (length cells))
-        (string "<tr>" (join written "") "</tr>\n")
+        (string "<tr>" (text/join written "") "</tr>\n")
         (let (alignment (get alignments index))
           (again (+ index 1)
                  (append written
                          (string "<" name
-                                 (if alignment (string " class=\"" (slice (text-of alignment) 1) "\"") "")
+                                 (if alignment (string " class=\"" (text/slice (text/of alignment) 1) "\"") "")
                                  ">" (html-of-inlines (get cells index)) "</" name ">"))))))))
 
 (define html-of-item
@@ -695,11 +699,11 @@
               nil ""
               :open "<input type=\"checkbox\" disabled> "
               :done "<input type=\"checkbox\" checked disabled> ")
-            (join
+            (text/join
               (map (function (block)
                      (match block
                        (where [:paragraph inlines] (= spacing :tight)) (html-of-inlines inlines)
-                       other (trim (html-of [block] options))))
+                       other (text/trim (html-of [block] options))))
                    blocks)
               "\n")
             "</li>\n")))
@@ -709,18 +713,18 @@
   `:code` is a function that receives the language and the text of a block of code and gives its HTML,
   or `nil` to only escape it."
   (function (blocks options)
-    (join
+    (text/join
       (map (function (block)
              (match block
                [:heading level id inlines]
-               (let (name (string "h" (text-of level)))
+               (let (name (string "h" (text/of level)))
                  (string "<" name (if id (string " id=\"" (escape-html id) "\"") "") ">"
                          (html-of-inlines inlines) "</" name ">\n"))
                [:paragraph inlines] (string (element "p" (html-of-inlines inlines)) "\n")
                [:code language text]
                (string "<pre><code"
                        (if language
-                         (string " class=\"language-" (escape-html (first (split language " "))) "\"")
+                         (string " class=\"language-" (escape-html (first (text/split language " "))) "\"")
                          "")
                        ">"
                        (or (and (get options :code) ((get options :code) language text))
@@ -730,13 +734,13 @@
                [:list start spacing items]
                (let (name (if start "ol" "ul"))
                  (string "<" name
-                         (if (and start (not (= start 1))) (string " start=\"" (text-of start) "\"") "")
+                         (if (and start (not (= start 1))) (string " start=\"" (text/of start) "\"") "")
                          ">\n"
-                         (join (map (function (item) (html-of-item item spacing options)) items) "")
+                         (text/join (map (function (item) (html-of-item item spacing options)) items) "")
                          "</" name ">\n"))
                [:table alignments header rows]
                (string "<table>\n<thead>\n" (html-of-row "th" alignments header) "</thead>\n<tbody>\n"
-                       (join (map (function (row) (html-of-row "td" alignments row)) rows) "")
+                       (text/join (map (function (row) (html-of-row "td" alignments row)) rows) "")
                        "</tbody>\n</table>\n")
                [:rule] "<hr>\n"))
            blocks)

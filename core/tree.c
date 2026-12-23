@@ -127,10 +127,7 @@ static enum step start_define(struct evaluator *evaluator, const struct node *op
     if (core_check_define(context, operands) != ISTLE_OK) {
         return STEP_FAULT;
     }
-    if (context->module != NULL && operands->first.as.symbol->module != context->module) {
-        const struct symbol *name = operands->first.as.symbol;
-        core_fault(context, "define: a module can only define its own names, not %.*s",
-                   core_shown_length(name), name->name);
+    if (core_check_owner(context, operands->first.as.symbol) != ISTLE_OK) {
         return STEP_FAULT;
     }
     if (context->declared != NULL) { /* in the init function of a plugin */

@@ -677,7 +677,7 @@ static istle_status parse_json(istle_context *context, size_t count, const istle
             return invalid_json(context, "the text is not valid UTF-8", position, result);
         }
     } else {
-        return fault(context, "parse-json", "expected a string or a buffer");
+        return fault(context, "json/parse", "expected a string or a buffer");
     }
     istle_value value = NULL;
     outcome state = parse_value(&parser, &value);
@@ -759,7 +759,7 @@ static const char *type_name(istle_type type) {
 static istle_status cannot_write(istle_context *context, const char *what, istle_type type) {
     char problem[120];
     snprintf(problem, sizeof problem, "cannot write %s %s", type_name(type), what);
-    return fault(context, "json-of", problem);
+    return fault(context, "json/of", problem);
 }
 
 /* The bytes of a string or a keyword, or false if the value is neither. */
@@ -891,7 +891,7 @@ static istle_status write_pairs(struct writer *writer, istle_value table, size_t
             char problem[120];
             snprintf(problem, sizeof problem, "the key \"%.*s\" is both a keyword and a string",
                      entry.length > 60 ? 60 : (int)entry.length, entry.bytes);
-            status = fault(writer->context, "json-of", problem);
+            status = fault(writer->context, "json/of", problem);
             break;
         }
         if (i > 0) {
@@ -970,7 +970,7 @@ static istle_status write_value(struct writer *writer, istle_value value, size_t
     case ISTLE_VECTOR:
     case ISTLE_TABLE:
         if (depth == MAXIMUM_DEPTH) {
-            return fault(context, "json-of", "arrays and objects nest deeper than 512 levels");
+            return fault(context, "json/of", "arrays and objects nest deeper than 512 levels");
         }
         return type == ISTLE_TABLE ? write_pairs(writer, value, depth)
                                    : write_elements(writer, value, depth);
@@ -982,7 +982,7 @@ static istle_status write_value(struct writer *writer, istle_value value, size_t
 static istle_status json_of(istle_context *context, size_t count, const istle_value *arguments,
                             istle_value *result) {
     if (count != 1) {
-        return fault(context, "json-of", "expected one value");
+        return fault(context, "json/of", "expected one value");
     }
     char first_bytes[FIRST_BYTES];
     struct entry first_entries[FIRST_ENTRIES];
@@ -1011,9 +1011,9 @@ istle_status istle_json_init(istle_context *context) {
         istle_function *function;
         const char *documentation;
     } functions[] = {
-        {"parse-json", parse_json,
-         "`(parse-json text)`: the value that a string or a buffer of JSON writes, or an error."},
-        {"json-of", json_of, "`(json-of value)`: a string with the value written as JSON."},
+        {"parse", parse_json,
+         "`(json/parse text)`: the value that a string or a buffer of JSON writes, or an error."},
+        {"of", json_of, "`(json/of value)`: a string with the value written as JSON."},
     };
     if (istle_plugin_declare(context, "json", ISTLE_ABI_VERSION) != ISTLE_OK) {
         return ISTLE_FAULT;

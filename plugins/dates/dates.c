@@ -4,8 +4,8 @@
  * The dates plugin: evaluates dates.ist, whose bytes the Makefile puts in dates_source.inc
  * (ADR-031).
  *
- * The source gives a vector with date-of, time-of and date-text, which only this function defines,
- * so that the functions they use stay out of the global names.
+ * The source gives a vector with dates/of, dates/time-of and dates/text, which only this function
+ * defines, so that the functions they use stay out of the global names.
  */
 
 static const unsigned char source[] = {
@@ -15,7 +15,7 @@ static const unsigned char source[] = {
 istle_init istle_dates_init;
 
 /* Defined when one of them is first used (ADR-062). */
-static const char *const names[] = {"date-of", "time-of", "date-text"};
+static const char *const names[] = {"of", "time-of", "text"};
 
 enum { NAME_COUNT = sizeof names / sizeof names[0] };
 
@@ -24,7 +24,8 @@ static istle_status define_names(istle_context *context) {
     static const char *const texts[] = {
         "A table with the fields of the date of a time, in milliseconds since 1970. The offset "
         "from UTC, in minutes, is optional and defaults to 0.",
-        "The time, in milliseconds since 1970, of a table such as `date-of` gives, or of text such "
+        "The time, in milliseconds since 1970, of a table such as `dates/of` gives, or of text "
+        "such "
         "as `\"2026-12-16T09:07:18.500-03:00\"`.",
         "The time as text, such as `\"2026-12-16T09:07:18.500-03:00\"`. The offset from UTC, in "
         "minutes, is optional and defaults to 0.",

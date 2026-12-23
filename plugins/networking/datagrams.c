@@ -160,8 +160,8 @@ int datagram_port(istle_context *context, istle_value value) {
 
 /*
  * Reads an address written as numbers, in the form that the socket takes. Names are left to
- * host-addresses, because looking one up for each datagram would take a thread every time. Gives
- * why it cannot be used, or NULL.
+ * networking/host-addresses, because looking one up for each datagram would take a thread every
+ * time. Gives why it cannot be used, or NULL.
  */
 static const char *read_address(const struct datagram_socket *socket, const char *host,
                                 size_t length, int port, struct sockaddr_storage *address,
@@ -202,7 +202,7 @@ static istle_status answer_send(istle_context *context, ssize_t sent, int failur
 
 istle_status datagram_send(istle_context *context, size_t count, const istle_value *arguments,
                            istle_value *result) {
-    static const char function[] = "send-datagram";
+    static const char function[] = "networking/send-datagram";
     void *data;
     const char *bytes;
     const char *host;
@@ -210,8 +210,9 @@ istle_status datagram_send(istle_context *context, size_t count, const istle_val
     size_t host_length;
     int64_t port;
     if (count != 2 && count != 4) {
-        return istle_fault(context, "send-datagram: expected a datagram socket, a buffer and, "
-                                    "unless it is connected, a host and a port");
+        return istle_fault(context,
+                           "networking/send-datagram: expected a datagram socket, a buffer and, "
+                           "unless it is connected, a host and a port");
     }
     if (istle_get_resource(context, arguments[0], &socket_type, &data) != ISTLE_OK ||
         istle_get_buffer(context, arguments[1], &bytes, &length) != ISTLE_OK ||
@@ -222,17 +223,19 @@ istle_status datagram_send(istle_context *context, size_t count, const istle_val
     const struct datagram_socket *socket = data;
     bool connected = socket->largest > 0;
     if (connected && count == 4) {
-        return istle_fault(context, "send-datagram: a connected socket takes no host and no port");
+        return istle_fault(
+            context, "networking/send-datagram: a connected socket takes no host and no port");
     }
     if (!connected && count == 2) {
-        return istle_fault(context,
-                           "send-datagram: a socket that is not connected needs a host and a port");
+        return istle_fault(
+            context,
+            "networking/send-datagram: a socket that is not connected needs a host and a port");
     }
     if (count == 4 && (port < 1 || port > 65535)) {
-        return istle_fault(context, "send-datagram: expected a port from 1 to 65535");
+        return istle_fault(context, "networking/send-datagram: expected a port from 1 to 65535");
     }
     if (socket->descriptor < 0) {
-        return istle_fault(context, "send-datagram: the socket is closed");
+        return istle_fault(context, "networking/send-datagram: the socket is closed");
     }
     struct endpoint target = socket->endpoint;
     struct sockaddr_storage address;
@@ -285,7 +288,7 @@ static istle_status create_datagram(istle_context *context, const char *bytes, s
         size = unmap_address(address);
     }
     if (!networking_describe(address, size, &sender)) {
-        return istle_fault(context, "receive-datagram: the system gave no address");
+        return istle_fault(context, "networking/receive-datagram: the system gave no address");
     }
     istle_status status = istle_keyword(context, "bytes", &pair[0]);
     if (status == ISTLE_OK) {
@@ -335,19 +338,21 @@ static istle_status receive(istle_context *context, size_t count, const istle_va
 
 istle_status datagram_receive(istle_context *context, size_t count, const istle_value *arguments,
                               istle_value *result) {
-    static const char function[] = "receive-datagram";
+    static const char function[] = "networking/receive-datagram";
     void *data;
     int64_t limit = 0;
     if (count < 1 || count > 2) {
-        return istle_fault(context, "receive-datagram: expected a datagram socket and, optionally, "
-                                    "a limit of time");
+        return istle_fault(
+            context, "networking/receive-datagram: expected a datagram socket and, optionally, "
+                     "a limit of time");
     }
     if (istle_get_resource(context, arguments[0], &socket_type, &data) != ISTLE_OK ||
         (count == 2 && istle_get_integer(context, arguments[1], &limit) != ISTLE_OK)) {
         return networking_fault_in(context, function);
     }
     if (limit < 0) {
-        return istle_fault(context, "receive-datagram: expected a limit that is not negative");
+        return istle_fault(context,
+                           "networking/receive-datagram: expected a limit that is not negative");
     }
     /* A limit of 0 only tries, without pausing, which is -1 from here on. */
     const istle_value next[] = {arguments[0],

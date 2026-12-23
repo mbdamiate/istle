@@ -78,7 +78,8 @@ static void test_expansion(void) {
 
 static void test_patterns(void) {
     CHECK(gives("(expand (quote (let ([a b] v) a)))",
-                "(let (whole.1 v a (take.element whole.1 0) b (take.element whole.1 1)) a)"));
+                "(let (whole.1 v a (take.element whole.1 0) b (take.element "
+                "whole.1 1)) a)"));
     CHECK(gives("(expand (quote (function ((table :k a) (rest c)) a)))",
                 "(function (whole.1 (rest c)) (let (a (take.value whole.1 :k)) a))"));
     /* Parts are names like any other, so they hide macros. */
@@ -143,7 +144,8 @@ static void test_match(void) {
                 "(let (a (take.element whole.1 1)) a) (let (other whole.1) 2)))"));
     CHECK(gives("(expand (quote (match v (where [a] b) c)))",
                 "(let (whole.1 v) (if (if (fits.pattern whole.1 (quote [a])) "
-                "(let (a (take.element whole.1 0)) b)) (let (a (take.element whole.1 0)) c) "
+                "(let (a (take.element whole.1 0)) b)) (let (a (take.element "
+                "whole.1 0)) c) "
                 "(no.match whole.1)))"));
     CHECK(gives("(expand (quote (match v (error [1] [a]) a other other)))",
                 "(let (whole.1 v) (if (fits.pattern whole.1 (quote (error [1] [a]))) "

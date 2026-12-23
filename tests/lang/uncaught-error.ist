@@ -1,3 +1,5 @@
+(use standard-streams print)
+
 (define check (function (x) (error :bad "not good" (table :x x))))
 (print "before")
 (check 1)

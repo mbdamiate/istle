@@ -1,10 +1,14 @@
 ; An event store opened again after its log was cut short or damaged (ADR-040).
-(use "event-store" open-store close-store append-events read-events)
+(use binary)
+(use sequences)
+(use text)
+(use "event-store" open-store close-store append-events read-events disk)
 (use "test-helpers" with-path event texts kind size-of read-log-bytes write-log-bytes)
 
 ; This opens the store hundreds of times, and nothing here depends on the disk being reached.
-(define persist-file (function (file) nil))
-(define persist-directory (function (path) nil))
+(set-cell disk
+          (put (put (cell-value disk) :persist (function (file) nil))
+               :persist-directory (function (path) nil)))
 
 ; A log with three records, the last one with two events, and its sizes after the header and after
 ; each record.
@@ -54,15 +58,15 @@
     (function (path)
       (loop (size 0)
         (when (<= size (length whole))
-          (assert (= (events-with path (slice whole 0 size))
-                     (take (events-in size) ["a1" "g1" "a2" "a3"])))
+          (assert (= (events-with path (text/slice whole 0 size))
+                     (sequences/take (events-in size) ["a1" "g1" "a2" "a3"])))
           (again (+ size 1)))))))
 
 (test "goes on after the cut, with the versions and positions that were left"
   (with-log
     (function (path)
       (do
-        (try (write-log-bytes path (slice whole 0 (- (length whole) 1))))
+        (try (write-log-bytes path (text/slice whole 0 (- (length whole) 1))))
         (let (store (try (open-store path)))
           (assert (= (size-of path) (get sizes 2)))
           (assert (= (append-events store "ada" 1 [(event "again")]) 2))
@@ -73,7 +77,7 @@
 
 (define changed
   (function (at)
-    (buffer (slice whole 0 at) (remainder (+ (get whole at) 1) 256) (slice whole (+ at 1)))))
+    (buffer (text/slice whole 0 at) (remainder (+ (get whole at) 1) 256) (text/slice whole (+ at 1)))))
 
 (test "refuses a log with any byte changed before the last record, and leaves it as it was"
   (with-log
@@ -95,7 +99,7 @@
           (again (+ at 1)))))))
 
 (define zeros
-  (function (count) (reduce (function (bytes i) (buffer bytes 0)) (buffer) (range 0 count))))
+  (function (count) (reduce (function (bytes i) (buffer bytes 0)) (buffer) (sequences/range 0 count))))
 
 (test "drops what a loss of power can leave at the end"
   (assert (= (events-in-log (buffer whole (zeros 100))) ["a1" "g1" "a2" "a3"]))
@@ -104,11 +108,11 @@
 
 ; It is whole, but not the one that comes next.
 (test "refuses a record that repeats"
-  (assert (= (events-in-log (buffer whole (slice whole (get sizes 0) (get sizes 1))))
+  (assert (= (events-in-log (buffer whole (text/slice whole (get sizes 0) (get sizes 1))))
              :damaged-log)))
 
 (test "refuses a log of another version"
-  (let (start (buffer (slice whole 0 11) 2 (slice whole 12 20)))
-    (assert (= (events-in-log (buffer start (binary-of [:checksum :unsigned-32]
-                                                       (table :checksum (checksum start)))))
+  (let (start (buffer (text/slice whole 0 11) 2 (text/slice whole 12 20)))
+    (assert (= (events-in-log (buffer start (binary/of [:checksum :unsigned-32]
+                                                       (table :checksum (binary/checksum start)))))
                :unknown-format))))

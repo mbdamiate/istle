@@ -177,15 +177,17 @@ Before it answers, the server checks the new texts, and refuses if anything but 
 The server shows what `check-source`, `lint-source` and `names-in-source` give, which any program run by `istle` can call. `check-source` gives a table for each finding:
 
 ```lisp
+(use standard-streams print)
+
 (each
   (function (finding)
     (print (get finding :kind) (get finding :source) (get finding :line) (get finding :column)
            (get finding :message)))
-  (check-source "greet.ist" "(print later)\n(define later 1)"))
+  (check-source "greet.ist" "(use standard-streams print)\n(print later)\n(define later 1)"))
 ```
 
 ```output
-:problem greet.ist 1 8 undefined name: later
+:problem greet.ist 2 8 undefined name: later
 ```
 
 `lint-source` gives the warnings in the same way, with the `:kind` `:warning`.
@@ -193,6 +195,8 @@ The server shows what `check-source`, `lint-source` and `names-in-source` give, 
 `names-in-source` gives the definitions and the uses of names, which *Istle Reference* describes:
 
 ```lisp
+(use standard-streams print)
+
 (let (names (names-in-source "greet.ist" "(define greet (function (who) (print who)))"))
   (each
     (function (definition)

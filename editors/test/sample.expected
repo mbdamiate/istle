@@ -1,93 +1,94 @@
 1 comment ; Each kind of token, for the colors of the editors: "strings" and 12 in a comment have none.
 2 special use
-2 string "greetings"
-2 comment ; a comment after code
-3 special export
-5 special define
-5 definition area
-6 string "The area of a rectangle.
-7 string   It has 
-7 escape \"
-7 string two
-7 escape \"
-7 string  sides; no comment here, nor (define this)."
-8 special function
-10 special define
-10 definition twice
-10 special macro
-10 special template
-10 special do
-10 special unquote
-10 special unquote
+3 special use
+3 string "greetings"
+3 comment ; a comment after code
+4 special export
+6 special define
+6 definition area
+7 string "The area of a rectangle.
+8 string   It has 
+8 escape \"
+8 string two
+8 escape \"
+8 string  sides; no comment here, nor (define this)."
+9 special function
 11 special define
-11 definition all
-12 special macro
-12 special template
-12 special unquote-splicing
-14 special define
-14 definition sum-to
-15 special function
-16 special loop
-16 number 1
-16 number 0
-17 special if
-17 special again
+11 definition twice
+11 special macro
+11 special template
+11 special do
+11 special unquote
+11 special unquote
+12 special define
+12 definition all
+13 special macro
+13 special template
+13 special unquote-splicing
+15 special define
+15 definition sum-to
+16 special function
+17 special loop
 17 number 1
-19 special define
-19 definition numbers
-19 number 0
-19 number -7
-19 number 1.5
-19 number -0.5
-19 number 1e3
-19 number 1.5e-3
+17 number 0
+18 special if
+18 special again
+18 number 1
 20 special define
-20 definition constants
-20 constant nil
-20 constant true
-20 constant false
-20 keyword :nil
-20 keyword :keyword
-20 keyword :a-b?
+20 definition numbers
+20 number 0
+20 number -7
+20 number 1.5
+20 number -0.5
+20 number 1e3
+20 number 1.5e-3
 21 special define
-21 definition nothing?
-21 special function
-21 special or
+21 definition constants
 21 constant nil
-21 special and
+21 constant true
 21 constant false
-23 comment ; Names that hold a name with a color, or a number, have none.
-24 special let
-24 number 1
-24 number 2
-24 number 3
-24 number 4
-24 number 5
-24 number 6
-27 comment ; A special form has its color only at the start of a list, quoted or not.
-28 special quote
-28 special if
-29 special match
-29 special try
-29 number 2
-29 number 3
-30 number 6
-30 special when
-30 constant true
-30 string "tab
-30 escape \t
-30 string , line
-30 escape \n
-30 string , return
-30 escape \r
-30 string , backslash
-30 escape \\
-30 string "
-31 special unless
-31 constant false
-31 special assert
+21 keyword :nil
+21 keyword :keyword
+21 keyword :a-b?
+22 special define
+22 definition nothing?
+22 special function
+22 special or
+22 constant nil
+22 special and
+22 constant false
+24 comment ; Names that hold a name with a color, or a number, have none.
+25 special let
+25 number 1
+25 number 2
+25 number 3
+25 number 4
+25 number 5
+25 number 6
+28 comment ; A special form has its color only at the start of a list, quoted or not.
+29 special quote
+29 special if
+30 special match
+30 special try
+30 number 2
+30 number 3
 31 number 6
-32 special documentation
-32 string ""
-32 string "é;("
-32 special quote
+31 special when
+31 constant true
+31 string "tab
+31 escape \t
+31 string , line
+31 escape \n
+31 string , return
+31 escape \r
+31 string , backslash
+31 escape \\
+31 string "
+32 special unless
+32 constant false
+32 special assert
+32 number 6
+33 special documentation
+33 string ""
+33 string "é;("
+33 special quote

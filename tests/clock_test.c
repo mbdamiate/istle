@@ -2,6 +2,7 @@
 
 #include "istle.h"
 #include "test.h"
+#include "use.h"
 
 #include <string.h>
 #include <time.h>
@@ -17,7 +18,7 @@ static istle_context *start(bool with_event_loop) {
     if (with_event_loop) {
         CHECK(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK);
     }
-    CHECK(istle_plugin_load(context, istle_clock_init) == ISTLE_OK);
+    CHECK(load_and_use(context, istle_clock_init, "clock") == ISTLE_OK);
     return context;
 }
 
@@ -49,25 +50,26 @@ static bool faults(istle_context *context, const char *source, const char *expec
 /* The upper limits are generous, since the machine may be busy. */
 static void test_sleep(bool with_event_loop) {
     istle_context *context = start(with_event_loop);
-    static const char sleep[] = "(define before (running-time)) (sleep 50)"
-                                "(- (running-time) before)";
+    static const char sleep[] = "(define before (clock/running-time)) (clock/sleep 50)"
+                                "(- (clock/running-time) before)";
     int64_t elapsed = number(context, sleep);
     CHECK(elapsed >= 50 && elapsed < 5000);
 
     /* Together they take as long as the longest one, not as their sum. */
-    elapsed = number(context, "(define before (running-time))"
+    elapsed = number(context, "(define before (clock/running-time))"
                               "(define many (function (n) (if (= n 0) n"
-                              "  (do (start sleep 100) (many (- n 1))))))"
-                              "(many 100) (sleep 100) (- (running-time) before)");
+                              "  (do (start clock/sleep 100) (many (- n 1))))))"
+                              "(many 100) (clock/sleep 100) (- (clock/running-time) before)");
     CHECK(elapsed >= 100 && elapsed < 5000);
     CHECK(istle_run(context) == ISTLE_OK);
 
-    elapsed = number(context, "(define before (running-time)) (sleep 0) (sleep -1000)"
-                              "(sleep -9223372036854775808) (- (running-time) before)");
+    elapsed =
+        number(context, "(define before (clock/running-time)) (clock/sleep 0) (clock/sleep -1000)"
+                        "(clock/sleep -9223372036854775808) (- (clock/running-time) before)");
     CHECK(elapsed >= 0 && elapsed < 1000);
 
     /* As long as it gets. The context goes away first. */
-    CHECK(number(context, "(start sleep 9223372036854775807) (pause) (pause) 1") == 1);
+    CHECK(number(context, "(start clock/sleep 9223372036854775807) (pause) (pause) 1") == 1);
     istle_context_destroy(context);
 }
 
@@ -78,7 +80,8 @@ static void test_without_event_loop(void) { test_sleep(false); }
 static void test_idle(void) {
     istle_context *context = start(true);
     clock_t before = clock();
-    CHECK(number(context, "(start sleep 300) (start sleep 200) (sleep 300) 1") == 1);
+    CHECK(number(context, "(start clock/sleep 300) (start clock/sleep 200) (clock/sleep 300) 1") ==
+          1);
     CHECK((clock() - before) * 1000 / CLOCKS_PER_SEC < 150);
     istle_context_destroy(context);
 }
@@ -88,17 +91,17 @@ static void test_descriptor(void) {
     istle_context *context = start(true);
     int ends[2];
     CHECK(pipe(ends) == 0);
-    CHECK(number(context, "(define sleeper (start sleep 10000)) (pause) 1") == 1);
-    int64_t before = number(context, "(running-time)");
+    CHECK(number(context, "(define sleeper (start clock/sleep 10000)) (pause) 1") == 1);
+    int64_t before = number(context, "(clock/running-time)");
     istle_wait wait = {.descriptor = ends[0], .timeout = 50};
     CHECK(istle_wait_for(context, &wait) == ISTLE_OK);
-    int64_t elapsed = number(context, "(running-time)") - before;
+    int64_t elapsed = number(context, "(clock/running-time)") - before;
     CHECK(elapsed >= 50 && elapsed < 5000);
 
     CHECK(write(ends[1], "x", 1) == 1);
     wait.timeout = 10000;
     CHECK(istle_wait_for(context, &wait) == ISTLE_OK);
-    CHECK(number(context, "(running-time)") - before < 5000);
+    CHECK(number(context, "(clock/running-time)") - before < 5000);
     close(ends[0]);
     close(ends[1]);
     istle_context_destroy(context);
@@ -107,22 +110,22 @@ static void test_descriptor(void) {
 static void test_times(void) {
     istle_context *context = start(true);
     int64_t earliest = (int64_t)time(NULL) * 1000;
-    int64_t current = number(context, "(current-time)");
+    int64_t current = number(context, "(clock/current-time)");
     CHECK(current >= earliest - 1000 && current <= (int64_t)time(NULL) * 1000 + 2000);
-    CHECK(number(context, "(running-time)") >= 0);
+    CHECK(number(context, "(clock/running-time)") >= 0);
     istle_context_destroy(context);
 }
 
 /* The times are counted from the start, and those that pass while the action runs are skipped. */
 static void test_every(bool with_event_loop) {
     istle_context *context = start(with_event_loop);
-    static const char every[] = "(define count (cell 0)) (define before (running-time))"
+    static const char every[] = "(define count (cell 0)) (define before (clock/running-time))"
                                 "(define times (cell []))"
-                                "(define outcome (every 40 (function ()"
+                                "(define outcome (clock/every 40 (function ()"
                                 "  (do (set-cell count (+ (cell-value count) 1))"
                                 "    (set-cell times (append (cell-value times)"
-                                "      (- (running-time) before)))"
-                                "    (if (= (cell-value count) 2) (sleep 60) nil)"
+                                "      (- (clock/running-time) before)))"
+                                "    (if (= (cell-value count) 2) (clock/sleep 60) nil)"
                                 "    (if (= (cell-value count) 3) (error :enough \"\") nil)))))"
                                 "(get (cell-value times) 0)";
     int64_t first = number(context, every);
@@ -133,12 +136,12 @@ static void test_every(bool with_event_loop) {
 
     /* Other fibers go on, and cancelling it is how it ends from outside. */
     CHECK(number(context, "(define count (cell 0))"
-                          "(define ticking (start every 1 (function ()"
+                          "(define ticking (start clock/every 1 (function ()"
                           "  (set-cell count (+ (cell-value count) 1)))))"
                           "(loop () (if (< (cell-value count) 3) (do (pause) (again)) nil))"
                           "(cancel ticking) (cell-value count)") >= 3);
     CHECK(istle_run(context) == ISTLE_OK);
-    CHECK(number(context, "(start every 9223372036854775807 pause) (pause) (pause) 1") == 1);
+    CHECK(number(context, "(start clock/every 9223372036854775807 pause) (pause) (pause) 1") == 1);
     istle_context_destroy(context);
 }
 
@@ -148,18 +151,21 @@ static void test_every_without_event_loop(void) { test_every(false); }
 
 static void test_faults(void) {
     istle_context *context = start(true);
-    static const char expected[] = "t:1:1: sleep: expected an integer, the number of milliseconds";
-    CHECK(faults(context, "(sleep)", expected));
-    CHECK(faults(context, "(sleep 1.5)", expected));
-    CHECK(faults(context, "(sleep 1 2)", expected));
+    static const char expected[] =
+        "t:1:1: clock/sleep: expected an integer, the number of milliseconds";
+    CHECK(faults(context, "(clock/sleep)", expected));
+    CHECK(faults(context, "(clock/sleep 1.5)", expected));
+    CHECK(faults(context, "(clock/sleep 1 2)", expected));
     static const char expected_every[] =
-        "t:1:1: every: expected an integer, 1 or more milliseconds";
-    CHECK(faults(context, "(every 0 pause)", expected_every));
-    CHECK(faults(context, "(every 1.5 pause)", expected_every));
-    CHECK(faults(context, "(every 1 2)", "t:1:1: every: expected a function to call"));
-    CHECK(faults(context, "(every 1)", "t:1:1: every: expected 2 arguments, got 1"));
-    CHECK(faults(context, "(running-time 1)", "t:1:1: running-time: expected no arguments"));
-    CHECK(faults(context, "(current-time 1)", "t:1:1: current-time: expected no arguments"));
+        "t:1:1: clock/every: expected an integer, 1 or more milliseconds";
+    CHECK(faults(context, "(clock/every 0 pause)", expected_every));
+    CHECK(faults(context, "(clock/every 1.5 pause)", expected_every));
+    CHECK(faults(context, "(clock/every 1 2)", "t:1:1: clock/every: expected a function to call"));
+    CHECK(faults(context, "(clock/every 1)", "t:1:1: clock/every: expected 2 arguments, got 1"));
+    CHECK(faults(context, "(clock/running-time 1)",
+                 "t:1:1: clock/running-time: expected no arguments"));
+    CHECK(faults(context, "(clock/current-time 1)",
+                 "t:1:1: clock/current-time: expected no arguments"));
     istle_context_destroy(context);
 }
 

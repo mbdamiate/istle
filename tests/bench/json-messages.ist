@@ -1,23 +1,28 @@
 ; JSON in small messages, as a web API has them: the server reads a request and writes an answer,
 ; which the client reads.
 
+(use json)
+(use sequences)
+(use standard-streams print)
+(use text)
+
 (define request "{\"title\":\"Buy milk and bread\",\"done\":false,\"priority\":3}")
 
 (define task
   (function (i)
-    (table "id" (+ 1000 i) "title" (string "Task number " (text-of i)) "done" (= (remainder i 2) 0)
+    (table "id" (+ 1000 i) "title" (string "Task number " (text/of i)) "done" (= (remainder i 2) 0)
            "created-at" "2026-12-22T10:15:30Z" "assignee" (table "id" i "name" "Ana Souza")
            "tags" ["home" "urgent"])))
 
-(define tasks (map task (range 0 10)))
+(define tasks (map task (sequences/range 0 10)))
 
 (define answer
   (function (text i)
-    (let (created (put (parse-json text) "id" i))
-      (json-of (table "created" created "total" 57 "next" "/tasks?page=2" "items" tasks)))))
+    (let (created (put (json/parse text) "id" i))
+      (json/of (table "created" created "total" 57 "next" "/tasks?page=2" "items" tasks)))))
 
 (print
   (loop (i 0 total 0)
     (if (= i 20000)
       total
-      (again (+ i 1) (+ total (length (parse-json (answer request i))))))))
+      (again (+ i 1) (+ total (length (json/parse (answer request i))))))))

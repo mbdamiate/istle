@@ -1,3 +1,3 @@
 (buffer 255)
-fault-binary.ist:3:8: binary-of: the field :level: the integer does not fit in its type
+fault-binary.ist:6:8: binary/of: the field :level: the integer does not fit in its type
 exit status 1

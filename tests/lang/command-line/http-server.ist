@@ -1,11 +1,16 @@
 ; A minimal HTTP server, and clients in the same program. The port comes from the command line, 0
 ; for any that is free. Each request arrives in pieces, as the network may deliver it.
 
+(use clock)
+(use networking)
+(use standard-streams print)
+(use text)
+
 (define read-head
   (function (connection received)
-    (let (end (position-of received (buffer "\r\n\r\n")))
+    (let (end (text/position-of received (buffer "\r\n\r\n")))
       (if end
-        (string (slice received 0 end))
+        (string (text/slice received 0 end))
         (let (bytes (try (read connection)))
           (if bytes
             (read-head connection (buffer received bytes))
@@ -15,19 +20,19 @@
 (define respond
   (function (connection)
     (let (head (try (read-head connection (buffer)))
-          lines (split head "\r\n")
-          request (split (first lines) " ")
-          headers (map (function (line) (first (split line ": "))) (rest lines))
-          body (string (get request 0) " " (get request 1) "\n" (join headers ", ") "\n"))
+          lines (text/split head "\r\n")
+          request (text/split (first lines) " ")
+          headers (map (function (line) (first (text/split line ": "))) (rest lines))
+          body (string (get request 0) " " (get request 1) "\n" (text/join headers ", ") "\n"))
       (try
         (write-all connection
                    (buffer "HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\nContent-Length: "
-                           (text-of (length body)) "\r\n\r\n" body)))
+                           (text/of (length body)) "\r\n\r\n" body)))
       (close connection))))
 
 (define serve
   (function (listener)
-    (let (connection (try (accept listener)))
+    (let (connection (try (networking/accept listener)))
       (when connection
         (start (function () (let (outcome (respond connection)) nil)))
         (serve listener)))))
@@ -38,32 +43,32 @@
     (if (< (length bytes) 5)
       (write-all connection bytes)
       (do
-        (try (write-all connection (slice bytes 0 5)))
-        (sleep 5)
-        (send-slowly connection (slice bytes 5))))))
+        (try (write-all connection (text/slice bytes 0 5)))
+        (clock/sleep 5)
+        (send-slowly connection (text/slice bytes 5))))))
 
 ; Checks the length that the server announced, and gives the status and the body.
 (define ask
   (function (port path)
-    (let (connection (try (connect "127.0.0.1" port 5000))
+    (let (connection (try (networking/connect "127.0.0.1" port 5000))
           request (buffer "GET " path " HTTP/1.0\r\nHost: localhost\r\nAccept: */*\r\n\r\n"))
       (try (send-slowly connection request))
       (let (answer (string (try (read-all connection)))
-            end (position-of answer "\r\n\r\n")
-            lines (split (slice answer 0 end) "\r\n")
-            body (slice answer (+ end 4))
-            announced (first (filter (function (line) (= (position-of line "Content-Length: ") 0)) lines))
-            length-text (slice announced (length "Content-Length: ")))
-        (if (= (try (number length-text)) (length body))
+            end (text/position-of answer "\r\n\r\n")
+            lines (text/split (text/slice answer 0 end) "\r\n")
+            body (text/slice answer (+ end 4))
+            announced (first (filter (function (line) (= (text/position-of line "Content-Length: ") 0)) lines))
+            length-text (text/slice announced (length "Content-Length: ")))
+        (if (= (try (text/number length-text)) (length body))
           (string (first lines) "\n" body)
           (error :wrong-length (string "the body does not have " length-text " bytes")))))))
 
 (define run
   (function (argument)
-    (let (port (try (number argument))
-          listener (try (listen "127.0.0.1" port))
+    (let (port (try (text/number argument))
+          listener (try (networking/listen "127.0.0.1" port))
           server (start serve listener)
-          answers (map (function (path) (start ask (listening-port listener) path)) ["/one" "/two?x=1"]))
+          answers (map (function (path) (start ask (networking/listening-port listener) path)) ["/one" "/two?x=1"]))
       (each (function (answer) (print (try (wait answer)))) answers)
       (close listener)
       (wait server))))

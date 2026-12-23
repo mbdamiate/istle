@@ -1,7 +1,7 @@
-command-line/check-problems.ist:5:33: undefined name: prnt
-command-line/check-problems.ist:7:33: pair: expected 2 arguments, got 1
-command-line/check-problems.ist:8:30: if: expected a condition and one or two expressions
-command-line/check-problems.ist:10:8: undefined name: later
-command-line/check-problems.ist:15:1: not checked: a macro needs the value of factor, which only running gives
+command-line/check-problems.ist:6:33: undefined name: prnt
+command-line/check-problems.ist:8:33: pair: expected 2 arguments, got 1
+command-line/check-problems.ist:9:30: if: expected a condition and one or two expressions
+command-line/check-problems.ist:11:8: undefined name: later
+command-line/check-problems.ist:16:1: not checked: a macro needs the value of factor, which only running gives
 1 file, 4 problems, 1 form not checked
 exit status 1

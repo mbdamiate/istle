@@ -122,8 +122,8 @@ static const unsigned char source[] = {
 istle_init istle_websockets_init;
 
 /* Defined when one of them is first used (ADR-062), in the order of the texts below. */
-static const char *const names[] = {"open-websocket",  "accept-websocket", "send-message",
-                                    "receive-message", "close-websocket",  "websocket-protocol"};
+static const char *const names[] = {"open",  "accept",  "send-message", "receive-message",
+                                    "close", "protocol"};
 
 enum {
     NAME_COUNT = sizeof names / sizeof names[0],
@@ -138,25 +138,27 @@ static istle_status define_names(istle_context *context) {
     static istle_function *const functions[] = {
         NULL, NULL, websockets_send, websockets_receive, websockets_close, websockets_protocol};
     static const char *const texts[] = {
-        "`(open-websocket url options)`: connects to a server at a URL of `ws://` or `wss://`, "
+        "`(websockets/open url options)`: connects to a server at a URL of `ws://` or `wss://`, "
         "and gives a websocket. The options are optional.",
-        "`(accept-websocket request action options)`: the response with which a handler of "
-        "`serve-http` accepts a websocket, which the action then receives. The options are "
+        "`(websockets/accept request action options)`: the response with which a handler of "
+        "`http/serve` accepts a websocket, which the action then receives. The options are "
         "optional.",
-        "`(send-message websocket message)`: sends a string as text or a buffer as bytes, and "
+        "`(websockets/send-message websocket message)`: sends a string as text or a buffer as "
+        "bytes, and "
         "gives `nil` once it left.",
-        "`(receive-message websocket)`: waits for the next message, a string or a buffer, and "
+        "`(websockets/receive-message websocket)`: waits for the next message, a string or a "
+        "buffer, and "
         "gives `nil` once the other side closed the websocket.",
-        "`(close-websocket websocket code reason)`: tells the other side that the conversation "
+        "`(websockets/close websocket code reason)`: tells the other side that the conversation "
         "ends, waits for its answer and closes the connection. The code, 1000 when left out, and "
         "the reason are optional.",
-        "`(websocket-protocol websocket)`: the protocol that both sides agreed on, or `nil`.",
+        "`(websockets/protocol websocket)`: the protocol that both sides agreed on, or `nil`.",
     };
     istle_value result;
     size_t count;
     istle_value *given = NULL;
-    if (istle_function_register(context, "open-websocket", websockets_create) != ISTLE_OK ||
-        istle_function_register(context, "accept-websocket", answer_key) != ISTLE_OK ||
+    if (istle_function_register(context, "open", websockets_create) != ISTLE_OK ||
+        istle_function_register(context, "accept", answer_key) != ISTLE_OK ||
         istle_function_register(context, "send-message", new_key) != ISTLE_OK ||
         istle_evaluate(context, NULL, (const char *)source, sizeof source, &result) != ISTLE_OK ||
         istle_get_elements(context, result, &count, &given) != ISTLE_OK) {

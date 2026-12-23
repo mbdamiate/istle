@@ -1,3 +1,5 @@
+(use standard-streams print)
+
 ; Each name sees the previous ones, and the inner ones win.
 (print (let (x 1 y (+ x 1)) (list x y)))
 (define x 10)

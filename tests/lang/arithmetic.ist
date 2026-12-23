@@ -1,3 +1,5 @@
+(use standard-streams print)
+
 ; Division always gives a float, from left to right, and a single number is divided into 1.
 (print (/ 7 2) (/ 6 3) (/ 1 4.0) (/ 2) (/ 100 2 5) (/ -1.5 0.5))
 

@@ -1,5 +1,8 @@
+(use standard-streams print)
+(use text)
+
 ; Case, trimming and replacing, on strings and buffers.
-(print (upper-case "content-type: Café") (lower-case "Content-Type"))
-(print (trim "  key = value \n") (trim (buffer "\t x \r\n")))
-(print (replace "a-b-c" "-" " and ") (replace (buffer "1,2") (buffer ",") (buffer ";")))
-(print (map (function (line) (lower-case (trim line))) (split " A ,B , c" ",")))
+(print (text/upper-case "content-type: Café") (text/lower-case "Content-Type"))
+(print (text/trim "  key = value \n") (text/trim (buffer "\t x \r\n")))
+(print (text/replace "a-b-c" "-" " and ") (text/replace (buffer "1,2") (buffer ",") (buffer ";")))
+(print (map (function (line) (text/lower-case (text/trim line))) (text/split " A ,B , c" ",")))

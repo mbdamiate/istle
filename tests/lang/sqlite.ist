@@ -1,12 +1,15 @@
+(use sqlite)
+(use standard-streams print)
+
 ; Databases of SQLite: values, transactions, errors, and fibers that take turns.
-(define database (open-database :memory))
+(define database (sqlite/open-database :memory))
 (print database)
 (print
-  (execute-statement
+  (sqlite/execute-statement
     database
     "create table people (name text unique, age integer, photo blob)"))
 (print
-  (execute-statement
+  (sqlite/execute-statement
     database
     "insert into people values (?, ?, ?), ('Bob', null, null)"
     ["Ana" 30 (buffer 1 2)]))
@@ -14,36 +17,36 @@
   (function (source)
     (map
       (function (row) (get row "name"))
-      (query-database source "select name from people order by name"))))
+      (sqlite/query-database source "select name from people order by name"))))
 
 (print (names database))
-(print (query-database database "select age from people where name = :name" (table :name "Ana")))
-(print (query-database database "select name from people where age > 100"))
-(print (execute-statement database "insert into people (name) values ('Ana')"))
-(print (query-database database "select * from nobody"))
+(print (sqlite/query-database database "select age from people where name = :name" (table :name "Ana")))
+(print (sqlite/query-database database "select name from people where age > 100"))
+(print (sqlite/execute-statement database "insert into people (name) values ('Ana')"))
+(print (sqlite/query-database database "select * from nobody"))
 
 (print
-  (run-transaction
+  (sqlite/run-transaction
     database
     (function (transaction)
       (do
-        (execute-statement transaction "delete from people")
+        (sqlite/execute-statement transaction "delete from people")
         (print (names transaction))
         (error :regret "keep them")))))
 (print (names database))
 (print
-  (run-transaction
+  (sqlite/run-transaction
     database
     (function (transaction)
       (do
-        (try (execute-statement transaction "insert into people (name) values ('Eva')"))
+        (try (sqlite/execute-statement transaction "insert into people (name) values ('Eva')"))
         (names transaction)))))
 
 ; The rest goes on while a statement runs, and cancelling interrupts it.
 (define endless
   (start
     (function ()
-      (query-database
+      (sqlite/query-database
         database
         "with recursive c(x) as (select 1 union all select x + 1 from c) select count(*) from c"))))
 (print (get (error-data (wait endless 10)) :kind))

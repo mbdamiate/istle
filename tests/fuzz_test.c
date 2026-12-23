@@ -7,6 +7,7 @@
 #include "../plugins/terminal/screen.h"
 #include "internal.h"
 #include "terminal_emulator.h"
+#include "use.h"
 
 #include <dirent.h>
 #include <fcntl.h>
@@ -220,7 +221,7 @@ static const char *const interesting[] = {
     "(pause)",
     "(cancel (start pause))",
     "(wait (start pause) 0)",
-    "(wait (start sleep 5) 1)",
+    "(wait (start clock/sleep 5) 1)",
     "(try 1)",
     "(fault \"text\")",
     "(fault \"text\" :here)",
@@ -230,13 +231,13 @@ static const char *const interesting[] = {
     "(unique-symbol (quote x))",
     "(template (a (unquote 1) (unquote-splicing [2 3])))",
     "(expand (quote (when a b)))",
-    "(evaluate-isolated \"(+ 1 2)\")",
-    "(evaluate-isolated \"(loop () (again))\" (table :steps 100))",
-    "(evaluate-isolated \"[a (cell a)]\" (table :values (table :a 1)))",
-    "(sleep 1)",
-    "(split \"a,b\" \",\")",
-    "(slice \"abc\" 1)",
-    "(number \"12\")",
+    "(isolation/evaluate \"(+ 1 2)\")",
+    "(isolation/evaluate \"(loop () (again))\" (table :steps 100))",
+    "(isolation/evaluate \"[a (cell a)]\" (table :values (table :a 1)))",
+    "(clock/sleep 1)",
+    "(text/split \"a,b\" \",\")",
+    "(text/slice \"abc\" 1)",
+    "(text/number \"12\")",
     "(/ 7 2)",
     "(round 2.5)",
     "(loop (i 0) (if (< i 3) (again (+ i 1)) i))",
@@ -281,6 +282,12 @@ static const char *const interesting[] = {
     "(use \"m\")",
     "(use \"m\" x)",
     "(use \"../m\" first)",
+    "(use json)",
+    "(use text trim)",
+    "(use sequences sum first)",
+    "(use none)",
+    "terminal/take",
+    "text/none",
     "(export x)",
     "(export first)",
     "use",
@@ -479,7 +486,7 @@ static istle_status sleep_simulated(istle_context *context, size_t count,
                                     const istle_value *arguments, istle_value *result) {
     int64_t milliseconds;
     if (count != 1) {
-        return istle_fault(context, "sleep: expected an integer, the number of milliseconds");
+        return istle_fault(context, "clock/sleep: expected an integer, the number of milliseconds");
     }
     if (istle_get_integer(context, arguments[0], &milliseconds) != ISTLE_OK) {
         return ISTLE_FAULT;
@@ -509,7 +516,7 @@ static istle_status simulated_clock_init(istle_context *context) {
     static const istle_event_loop event_loop = {
         .watch = watch_nothing, .wait = wait_simulated, .now = now_simulated};
     simulated_time = 0;
-    if (istle_plugin_declare(context, "simulated-clock", ISTLE_ABI_VERSION) != ISTLE_OK ||
+    if (istle_plugin_declare(context, "clock", ISTLE_ABI_VERSION) != ISTLE_OK ||
         istle_event_loop_set(context, &event_loop, NULL) != ISTLE_OK ||
         istle_function_register(context, "sleep", sleep_simulated) != ISTLE_OK ||
         istle_function_register(context, "running-time", time_simulated) != ISTLE_OK ||
@@ -519,35 +526,44 @@ static istle_status simulated_clock_init(istle_context *context) {
     return ISTLE_OK;
 }
 
+/* The plugin standard-streams, with an output that takes everything and writes it nowhere. */
+static istle_status silent_streams_init(istle_context *context) {
+    static const istle_stream_operations operations = {.write = write_nowhere};
+    static const istle_resource_type type = {.name = "nowhere", .stream = &operations};
+    if (istle_plugin_declare(context, "standard-streams", ISTLE_ABI_VERSION) != ISTLE_OK ||
+        istle_global_define(context, "output", istle_resource(context, &type, NULL)) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    return istle_function_register(context, "print", print_nothing);
+}
+
 /*
  * For a program, which must do the same on both evaluators, or for calls, which also have
  * randomness, cryptography and the real clock.
  */
 static istle_context *create_context(bool tree_walker, bool for_calls) {
-    static const istle_stream_operations operations = {.write = write_nowhere};
-    static const istle_resource_type type = {.name = "nowhere", .stream = &operations};
     static size_t module_reads;
     istle_context *context = istle_context_create(NULL);
     context->tree_walker = tree_walker;
     module_reads = 0;
     istle_set_module_reader(context, read_any_module, &module_reads);
     require((for_calls ? istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK &&
-                             istle_plugin_load(context, istle_clock_init) == ISTLE_OK
-                       : istle_plugin_load(context, simulated_clock_init) == ISTLE_OK) &&
+                             load_and_use(context, istle_clock_init, "clock") == ISTLE_OK
+                       : load_and_use(context, simulated_clock_init, "clock") == ISTLE_OK) &&
                 istle_plugin_load(context, istle_prelude_init) == ISTLE_OK &&
-                istle_plugin_load(context, istle_sequences_init) == ISTLE_OK &&
-                istle_plugin_load(context, istle_text_init) == ISTLE_OK &&
-                istle_plugin_load(context, istle_json_init) == ISTLE_OK &&
-                istle_plugin_load(context, istle_binary_init) == ISTLE_OK &&
-                istle_plugin_load(context, istle_text_patterns_init) == ISTLE_OK &&
-                istle_plugin_load(context, istle_dates_init) == ISTLE_OK &&
-                istle_plugin_load(context, istle_command_line_init) == ISTLE_OK &&
-                istle_plugin_load(context, istle_isolation_init) == ISTLE_OK &&
-                istle_plugin_load(context, istle_compression_init) == ISTLE_OK &&
-                (!for_calls || (istle_plugin_load(context, istle_randomness_init) == ISTLE_OK &&
-                                istle_plugin_load(context, istle_cryptography_init) == ISTLE_OK)) &&
-                istle_global_define(context, "standard-output",
-                                    istle_resource(context, &type, NULL)) == ISTLE_OK,
+                load_and_use(context, istle_sequences_init, "sequences") == ISTLE_OK &&
+                load_and_use(context, istle_text_init, "text") == ISTLE_OK &&
+                load_and_use(context, istle_json_init, "json") == ISTLE_OK &&
+                load_and_use(context, istle_binary_init, "binary") == ISTLE_OK &&
+                load_and_use(context, istle_text_patterns_init, "text-patterns") == ISTLE_OK &&
+                load_and_use(context, istle_dates_init, "dates") == ISTLE_OK &&
+                load_and_use(context, istle_command_line_init, "command-line") == ISTLE_OK &&
+                load_and_use(context, istle_isolation_init, "isolation") == ISTLE_OK &&
+                load_and_use(context, istle_compression_init, "compression") == ISTLE_OK &&
+                (!for_calls ||
+                 (load_and_use(context, istle_randomness_init, "randomness") == ISTLE_OK &&
+                  load_and_use(context, istle_cryptography_init, "cryptography") == ISTLE_OK)) &&
+                load_and_use(context, silent_streams_init, "standard-streams") == ISTLE_OK,
             "cannot prepare the context");
     return context;
 }
@@ -816,7 +832,7 @@ static void run_program(const struct string *source) {
  */
 static void run_isolated(void) {
     static const char call[] =
-        "(evaluate-isolated program (table :steps 5000 :memory memory :values (table :a [1 :b])))";
+        "(isolation/evaluate program (table :steps 5000 :memory memory :values (table :a [1 :b])))";
     istle_context *context = create_context(below(2) == 0, false);
     struct string *program = make_program();
     istle_value result;
@@ -840,8 +856,8 @@ static void run_isolated(void) {
 enum { VALUES = 8, LARGEST_TEXT = 2000 };
 
 /*
- * random-buffer is left out: given an integer such as a time, it asks for more memory than there
- * is, which ends the process by design (ADR-006).
+ * randomness/buffer is left out: given an integer such as a time, it asks for more memory than
+ * there is, which ends the process by design (ADR-006).
  */
 static const char *const functions[] = {
     "first",
@@ -885,41 +901,41 @@ static const char *const functions[] = {
     "filter",
     "reduce",
     "each",
-    "sort",
-    "reverse",
-    "concatenate",
-    "take",
-    "drop",
-    "sum",
-    "minimum",
-    "maximum",
-    "group-by",
+    "sequences/sort",
+    "sequences/reverse",
+    "sequences/concatenate",
+    "sequences/take",
+    "sequences/drop",
+    "sequences/sum",
+    "sequences/minimum",
+    "sequences/maximum",
+    "sequences/group-by",
     "group-by type-of",
-    "count-by",
+    "sequences/count-by",
     "count-by type-of",
-    "reduce-by",
+    "sequences/reduce-by",
     "reduce-by type-of append []",
-    "sort-by",
-    "sort-by type-of (function (a b) false)",
-    "pairs",
-    "table-from-pairs",
-    "table-from-pairs (pairs (table 1 2))",
-    "map-values",
+    "sequences/sort-by",
+    "sequences/sort-by type-of (function (a b) false)",
+    "sequences/pairs",
+    "sequences/table-from-pairs",
+    "sequences/table-from-pairs (sequences/pairs (table 1 2))",
+    "sequences/map-values",
     "map-values type-of",
-    "update",
+    "sequences/update",
     "update nil 1 type-of",
-    "get-in",
-    "get-in [[1 2] (table 1 2)]",
-    "put-in",
-    "put-in nil [1 2]",
-    "update-in",
-    "update-in [[1 2]] [0 1]",
-    "number",
-    "slice",
-    "position-of",
-    "split",
-    "join",
-    "text-of",
+    "sequences/get-in",
+    "sequences/get-in [[1 2] (table 1 2)]",
+    "sequences/put-in",
+    "sequences/put-in nil [1 2]",
+    "sequences/update-in",
+    "sequences/update-in [[1 2]] [0 1]",
+    "text/number",
+    "text/slice",
+    "text/position-of",
+    "text/split",
+    "text/join",
+    "text/of",
     "/",
     "quotient",
     "remainder",
@@ -937,54 +953,54 @@ static const char *const functions[] = {
     "receive-any",
     "receive-any",
     "close",
-    "parse-json",
-    "json-of",
-    "parse-binary",
-    "binary-of",
-    "match-text",
-    "find-text",
-    "find-all-text",
-    "replace-text",
-    "binary-size",
-    "checksum",
-    "hexadecimal-of",
-    "parse-hexadecimal",
-    "base64-of",
-    "parse-base64",
-    "base64-url-of",
-    "parse-base64-url",
-    "digest",
+    "json/parse",
+    "json/of",
+    "binary/parse",
+    "binary/of",
+    "text-patterns/match",
+    "text-patterns/find",
+    "text-patterns/find-all",
+    "text-patterns/replace",
+    "binary/size",
+    "binary/checksum",
+    "binary/hexadecimal-of",
+    "binary/parse-hexadecimal",
+    "binary/base64-of",
+    "binary/parse-base64",
+    "binary/base64-url-of",
+    "binary/parse-base64-url",
+    "cryptography/digest",
     "digest :sha-256",
     "authentication-code :sha-512",
-    "derive-key (buffer 1 2)",
-    "encrypt (digest :sha-256 v1)",
-    "decrypt (digest :sha-256 v1)",
-    "password-matches?",
-    "same-bytes?",
-    "compress",
+    "cryptography/derive-key (buffer 1 2)",
+    "encrypt (cryptography/digest :sha-256 v1)",
+    "decrypt (cryptography/digest :sha-256 v1)",
+    "cryptography/password-matches?",
+    "cryptography/same-bytes?",
+    "compression/compress",
     "compress (buffer \"text\")",
     "compress v1 :gzip",
-    "decompress",
+    "compression/decompress",
     "decompress v1 :gzip",
     "decompress v1 :zstd",
-    "upper-case",
-    "lower-case",
-    "trim",
-    "replace",
-    "date-of",
-    "time-of",
-    "date-text",
+    "text/upper-case",
+    "text/lower-case",
+    "text/trim",
+    "text/replace",
+    "dates/of",
+    "dates/time-of",
+    "dates/text",
     "cancel",
     "wait",
-    "shuffle",
-    "shuffle",
-    "random-generator",
-    "random-integer",
-    "random-float",
-    "command-help",
-    "command-help (table :name \"x\" :options [(table :name :a :many true)])",
-    "parse-arguments",
-    "parse-arguments (table :name \"x\" :arguments [(table :name :a :many true)])",
+    "randomness/shuffle",
+    "randomness/shuffle",
+    "randomness/generator",
+    "randomness/integer",
+    "randomness/float",
+    "command-line/help",
+    "command-line/help (table :name \"x\" :options [(table :name :a :many true)])",
+    "command-line/parse-arguments",
+    "command-line/parse-arguments (table :name \"x\" :arguments [(table :name :a :many true)])",
 };
 
 static const char *const arguments[] = {
@@ -1033,7 +1049,7 @@ static const char *const arguments[] = {
     "\"2024-02-29t00:00:00z\"",
     "(table :year 2024 :month 2 :day 29 :offset 90)",
     "(table :year 0 :month 1 :day 1 :hour 23)",
-    "(random-generator 7)",
+    "(randomness/generator 7)",
     "(start receive (channel))",
     "(start send (channel) 1)",
     "(start receive-any [(channel) (channel)] 5)",
@@ -1049,8 +1065,8 @@ static const char *const arguments[] = {
     ":zstd",
     "(table :level 9)",
     "(table :size-limit 100)",
-    "(compress (buffer \"text\") :gzip)",
-    "(compress (buffer 1 2) :zstd)",
+    "(compression/compress (buffer \"text\") :gzip)",
+    "(compression/compress (buffer 1 2) :zstd)",
 };
 
 /* Writes a call such as (put v1 2 v3), with arguments that are often those of the function. */
@@ -1092,10 +1108,10 @@ static const char short_waits[] =
     "          (if (= count 2) (whole (get all 0) (if (= place 1) short (get all 1)))"
     "            (if (= count 3) (whole (get all 0) (get all 1) short)"
     "              (whole all all all all)))))))))"
-    "(define wait (shorten wait 1))"
-    "(define send (shorten send 2))"
-    "(define receive (shorten receive 1))"
-    "(define receive-any (shorten receive-any 1))";
+    "(define any-wait wait) (define wait (shorten any-wait 1))"
+    "(define any-send send) (define send (shorten any-send 2))"
+    "(define any-receive receive) (define receive (shorten any-receive 1))"
+    "(define any-receive-any receive-any) (define receive-any (shorten any-receive-any 1))";
 
 /* A value never changes, whatever is made from it, so its text stays the same. */
 static void run_calls(bool verbose) {
@@ -1350,7 +1366,7 @@ static void run_json_number(istle_context *context) {
     double number = 0;
     require(
         istle_global_define(context, "document", istle_buffer(context, text, length)) == ISTLE_OK &&
-            istle_evaluate(context, "json", "(parse-json document)", 21, &result) == ISTLE_OK &&
+            istle_evaluate(context, "json", "(json/parse document)", 21, &result) == ISTLE_OK &&
             istle_get_float(context, result, &number) == ISTLE_OK && number == strtod(text, NULL),
         "a number of JSON was read as another one");
 }
@@ -1358,7 +1374,7 @@ static void run_json_number(istle_context *context) {
 /* A random string, which reads back as itself, as a key too. */
 static void run_json_text(istle_context *context) {
     static const char source[] = "(let (value [text (table text [text]) (table text text)])"
-                                 "  (= (parse-json (json-of value)) value))";
+                                 "  (= (json/parse (json/of value)) value))";
     struct value text = random_text(context, ISTLE_STRING);
     istle_value handle = core_handle(context, text);
     istle_value result;
@@ -1375,7 +1391,7 @@ static void run_json_text(istle_context *context) {
  */
 static void run_json(void) {
     istle_context *context = istle_context_create(NULL);
-    require(istle_plugin_load(context, istle_json_init) == ISTLE_OK, "cannot load json");
+    require(load_and_use(context, istle_json_init, "json") == ISTLE_OK, "cannot load json");
     char bytes[512];
     size_t length = 0;
     for (size_t pieces = below(40); pieces > 0; pieces--) {
@@ -1394,9 +1410,9 @@ static void run_json(void) {
     }
     require(istle_global_define(context, "document", document) == ISTLE_OK, "cannot define");
     static const char source[] =
-        "(let (value (parse-json document))"
+        "(let (value (json/parse document))"
         "  (if (error? value) (get (error-data value) :kind)"
-        "    (if (= (parse-json (json-of value)) value) :same :different)))";
+        "    (if (= (json/parse (json/of value)) value) :same :different)))";
     istle_value result;
     const char *kind = "";
     if (istle_evaluate(context, "json", source, strlen(source), &result) != ISTLE_OK) {
@@ -1470,12 +1486,12 @@ static void add_format(char *source, size_t size, size_t depth) {
 
 /*
  * Random bytes read with a random format: they give a value or one of two errors, never a fault. A
- * value written back gives the same bytes, and as many as binary-size says.
+ * value written back gives the same bytes, and as many as binary/size says.
  */
 static void run_binary(void) {
     istle_context *context = istle_context_create(NULL);
-    require(istle_plugin_load(context, istle_binary_init) == ISTLE_OK &&
-                istle_plugin_load(context, istle_text_init) == ISTLE_OK,
+    require(load_and_use(context, istle_binary_init, "binary") == ISTLE_OK &&
+                load_and_use(context, istle_text_init, "text") == ISTLE_OK,
             "cannot load binary");
     char bytes[256];
     size_t length = below(sizeof bytes + 1);
@@ -1486,11 +1502,11 @@ static void run_binary(void) {
     char source[8192] = "(define format ";
     add_format(source, sizeof source, 2);
     add_text(source, sizeof source,
-             ")(let (value (parse-binary format bytes 0))"
+             ")(let (value (binary/parse format bytes 0))"
              "  (if (error? value) (get (error-data value) :kind)"
-             "    (let (written (binary-of format value))"
-             "      (if (= written (slice bytes 0 (length written)))"
-             "        (if (= (binary-size format value) (length written)) :same :size)"
+             "    (let (written (binary/of format value))"
+             "      (if (= written (text/slice bytes 0 (length written)))"
+             "        (if (= (binary/size format value) (length written)) :same :size)"
              "        :different))))");
     istle_value result;
     const char *kind = "";
@@ -1567,9 +1583,9 @@ static void add_items(char *source, size_t size, char letter) {
  */
 static void run_command_line(void) {
     static const char check[] =
-        "(let (result (parse-arguments command arguments"
+        "(let (result (command-line/parse-arguments command arguments"
         "               (function (name) (if (= name \"V\") \"1\" nil)))"
-        "      items (concatenate (get command :options) (get command :arguments)))"
+        "      items (sequences/concatenate (get command :options) (get command :arguments)))"
         "  (if (error? result)"
         "    (= (get (error-data result) :kind) :invalid-arguments)"
         "    (or (= result (table :help true))"
@@ -1594,7 +1610,7 @@ static void run_command_line(void) {
     bool holds;
     require(istle_evaluate(context, "command", source, strlen(source), NULL) == ISTLE_OK,
             "cannot define a command");
-    static const char help[] = "(command-help command)";
+    static const char help[] = "(command-line/help command)";
     if (istle_evaluate(context, "help", help, sizeof help - 1, NULL) == ISTLE_OK) {
         if (istle_evaluate(context, "check", check, sizeof check - 1, &result) != ISTLE_OK ||
             istle_get_boolean(context, result, &holds) != ISTLE_OK || !holds) {
@@ -1602,7 +1618,7 @@ static void run_command_line(void) {
             require(false, "the values of a command line are not complete");
         }
     } else {
-        require(strstr(istle_fault_message(context), "command-help: ") != NULL,
+        require(strstr(istle_fault_message(context), "command-line/help: ") != NULL,
                 "a wrong command has a fault of its own");
     }
     istle_context_destroy(context);
@@ -1944,7 +1960,7 @@ static void run_text_patterns(void) {
     add_part(source, sizeof source, text, 0, length, buffer);
     add_text(source, sizeof source, " pattern ");
     add_text(source, sizeof source, pattern);
-    add_text(source, sizeof source, ") (list (= (match-text text pattern)");
+    add_text(source, sizeof source, ") (list (= (text-patterns/match text pattern)");
     if (oracle_find(piece, 0, true) == NO_PLACE) {
         add_text(source, sizeof source, " nil");
     } else {
@@ -1952,7 +1968,8 @@ static void run_text_patterns(void) {
     }
     size_t from = below(length + 1);
     size_t start = oracle_find(piece, from, false);
-    snprintf(part, sizeof part, ") (= (find-text text pattern %zu)", bytes_before(text, from));
+    snprintf(part, sizeof part, ") (= (text-patterns/find text pattern %zu)",
+             bytes_before(text, from));
     add_text(source, sizeof source, part);
     if (start == NO_PLACE) {
         add_text(source, sizeof source, " nil");
@@ -1963,7 +1980,7 @@ static void run_text_patterns(void) {
     if (!may_be_empty(piece)) {
         char replaced[4 * sizeof text] = "";
         size_t end = 0;
-        add_text(source, sizeof source, " (= (find-all-text text pattern) [");
+        add_text(source, sizeof source, " (= (text-patterns/find-all text pattern) [");
         while ((start = oracle_find(piece, end, false)) != NO_PLACE) {
             size_t written = strlen(replaced);
             snprintf(replaced + written, sizeof replaced - written, "%.*s--", (int)(start - end),
@@ -1972,12 +1989,13 @@ static void run_text_patterns(void) {
             end = oracle.end;
         }
         add_text(replaced, sizeof replaced, text + end);
-        add_text(source, sizeof source, "]) (= (replace-text text pattern ");
+        add_text(source, sizeof source, "]) (= (text-patterns/replace text pattern ");
         add_part(source, sizeof source, "--", 0, 2, buffer);
         add_text(source, sizeof source, ") ");
         add_part(source, sizeof source, replaced, 0, strlen(replaced), buffer);
-        add_text(source, sizeof source,
-                 ") (= (replace-text text pattern (function (found) (get found :text))) text)");
+        add_text(
+            source, sizeof source,
+            ") (= (text-patterns/replace text pattern (function (found) (get found :text))) text)");
     }
     add_text(source, sizeof source, "))");
     free_piece(piece);
@@ -1989,7 +2007,7 @@ static void run_text_patterns(void) {
     istle_value result;
     const char *written = "";
     size_t written_length;
-    require(istle_plugin_load(context, istle_text_patterns_init) == ISTLE_OK,
+    require(load_and_use(context, istle_text_patterns_init, "text-patterns") == ISTLE_OK,
             "cannot load text-patterns");
     if (istle_evaluate(context, "text-patterns", source, strlen(source), &result) != ISTLE_OK) {
         fprintf(stderr, "%s\n%s\n", source, istle_fault_message(context));
@@ -2029,24 +2047,28 @@ static void run_cryptography(void) {
                                 istle_integer(context, (int64_t)below(length + 28))) == ISTLE_OK,
         "cannot define");
     static const char source[] =
-        "(define key (random-buffer 32))"
+        "(define key (randomness/buffer 32))"
         "(define kind (function (value) (if (error? value) (get (error-data value) :kind) :read)))"
         "(define reads-one? (function (parse write) (let (value (parse bytes))"
         "  (or (error? value) (= (buffer (write value)) bytes)))))"
-        "(define message (encrypt key bytes bytes))"
-        "(define changed (buffer (slice message 0 place) (remainder (+ (get message place) 1) 256)"
-        "  (slice message (+ place 1))))"
-        "(and (= (parse-hexadecimal (hexadecimal-of bytes)) bytes)"
-        "  (= (parse-base64 (base64-of bytes)) bytes)"
-        "  (= (parse-base64-url (base64-url-of bytes)) bytes)"
-        "  (reads-one? parse-base64 base64-of) (reads-one? parse-base64-url base64-url-of)"
-        "  (or (error? (parse-hexadecimal bytes)) true)"
-        "  (= (decrypt key message bytes) bytes)"
-        "  (= (kind (decrypt key changed bytes)) :cannot-decrypt)"
-        "  (= (kind (decrypt key bytes)) :cannot-decrypt)"
-        "  (= (kind (password-matches? \"\" (string \"$scrypt$\" (base64-of bytes))))"
+        "(define message (cryptography/encrypt key bytes bytes))"
+        "(define changed (buffer (text/slice message 0 place) (remainder (+ (get message place) 1) "
+        "256)"
+        "  (text/slice message (+ place 1))))"
+        "(and (= (binary/parse-hexadecimal (binary/hexadecimal-of bytes)) bytes)"
+        "  (= (binary/parse-base64 (binary/base64-of bytes)) bytes)"
+        "  (= (binary/parse-base64-url (binary/base64-url-of bytes)) bytes)"
+        "  (reads-one? binary/parse-base64 binary/base64-of) (reads-one? binary/parse-base64-url "
+        "binary/base64-url-of)"
+        "  (or (error? (binary/parse-hexadecimal bytes)) true)"
+        "  (= (cryptography/decrypt key message bytes) bytes)"
+        "  (= (kind (cryptography/decrypt key changed bytes)) :cannot-decrypt)"
+        "  (= (kind (cryptography/decrypt key bytes)) :cannot-decrypt)"
+        "  (= (kind (cryptography/password-matches? \"\" (string \"$scrypt$\" (binary/base64-of "
+        "bytes))))"
         "    :invalid-password-hash)"
-        "  (or (not slow) (password-matches? bytes (hash-password bytes))))";
+        "  (or (not slow) (cryptography/password-matches? bytes (cryptography/hash-password "
+        "bytes))))";
     istle_value result;
     bool good = false;
     if (istle_evaluate(context, "cryptography", source, strlen(source), &result) != ISTLE_OK) {
@@ -2184,7 +2206,7 @@ static void run_compression(void) {
     bool gzip = below(2) == 0;
     istle_value format;
     require(
-        istle_plugin_load(context, store_init) == ISTLE_OK &&
+        istle_embedder_load(context, store_init) == ISTLE_OK &&
             istle_keyword(context, gzip ? "gzip" : "zstd", &format) == ISTLE_OK &&
             istle_global_define(context, "format", format) == ISTLE_OK &&
             istle_global_define(context, "level", istle_integer(context, 1 + (int64_t)below(9))) ==
@@ -2195,15 +2217,15 @@ static void run_compression(void) {
         "(define options (table :level level))"
         "(define kind (function (value) (if (error? value) (get (error-data value) :kind) value)))"
         "(define expand-all (function (packed options)"
-        "  (kind (read-all (compressed-reader (store packed) format options)))))"
+        "  (kind (read-all (compression/reader (store packed) format options)))))"
         "(define same? (function (packed options)"
-        "  (= (kind (decompress packed format options)) (expand-all packed options))))"
+        "  (= (kind (compression/decompress packed format options)) (expand-all packed options))))"
         "(define below (store (buffer)))"
-        "(define writer (compressed-writer below format options))"
+        "(define writer (compression/writer below format options))"
         "(write-all writer bytes)"
         "(close writer)";
-    static const char given_back[] = "(define packed (compress bytes format options))"
-                                     "(if (and (= (decompress packed format) bytes)"
+    static const char given_back[] = "(define packed (compression/compress bytes format options))"
+                                     "(if (and (= (compression/decompress packed format) bytes)"
                                      "      (= (expand-all (store-bytes below) (table)) bytes)"
                                      "      (= (expand-all packed (table)) bytes)) packed false)";
     static const char agrees[] =
@@ -2313,16 +2335,16 @@ static const char *keyword_of(istle_context *context, const char *source, const 
 static istle_context *create_http_context(void) {
     istle_context *context = istle_context_create(NULL);
     require(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK &&
-                istle_plugin_load(context, istle_networking_init) == ISTLE_OK &&
-                istle_plugin_load(context, istle_text_init) == ISTLE_OK &&
+                load_and_use(context, istle_networking_init, "networking") == ISTLE_OK &&
+                load_and_use(context, istle_text_init, "text") == ISTLE_OK &&
                 istle_plugin_load(context, istle_prelude_init) == ISTLE_OK &&
-                istle_plugin_load(context, istle_http_init) == ISTLE_OK,
+                load_and_use(context, istle_http_init, "http") == ISTLE_OK,
             "cannot load http");
     return context;
 }
 
 /*
- * A request of random pieces, written over a connection to serve-http: the server never faults,
+ * A request of random pieces, written over a connection to http/serve: the server never faults,
  * and answers with HTTP or with nothing. Its listener waits only a little for each read, so that a
  * request that never ends closes the connection soon. Half of the servers receive bodies as
  * streams, and send them back as they come.
@@ -2340,18 +2362,19 @@ static void run_http(void) {
         "cannot define");
     /* Half of the clients end their writing side, so the server reads the end at once. */
     static const char source[] =
-        "(let (listener (listen \"127.0.0.1\" 0 50)"
-        "      server (start serve-http listener"
+        "(let (listener (networking/listen \"127.0.0.1\" 0 50)"
+        "      server (start http/serve listener"
         "                    (function (request) (table :status 200 :body (get request :body)))"
         "                    (table :body-limit 64 :stream streaming))"
-        "      connection (connect \"127.0.0.1\" (listening-port listener) 2000)"
+        "      connection (networking/connect \"127.0.0.1\" (networking/listening-port listener) "
+        "2000)"
         "      written (write-all connection request)"
-        "      ended (if end-early (close-writing connection) nil)"
+        "      ended (if end-early (networking/close-writing connection) nil)"
         "      answer (read-all connection)"
         "      closed (close listener)"
         "      served (wait server))"
         "  (if (error? answer) (get (error-data answer) :kind)"
-        "    (if (or (empty? answer) (= (position-of answer (buffer \"HTTP/1.1 \")) 0))"
+        "    (if (or (empty? answer) (= (text/position-of answer (buffer \"HTTP/1.1 \")) 0))"
         "      :valid :invalid)))";
     const char *kind = keyword_of(context, source, bytes, length);
     require(strcmp(kind, "valid") == 0 || strcmp(kind, "connection-closed") == 0,
@@ -2360,7 +2383,7 @@ static void run_http(void) {
 }
 
 /*
- * A response of random pieces, most of them after a head that is valid: request-http gives a
+ * A response of random pieces, most of them after a head that is valid: http/request gives a
  * response or an error, whether it reads the body as a stream or not.
  */
 static void run_http_response(void) {
@@ -2380,10 +2403,10 @@ static void run_http_response(void) {
                     ISTLE_OK,
             "cannot define");
     static const char source[] =
-        "(let (listener (listen \"127.0.0.1\" 0 500)"
+        "(let (listener (networking/listen \"127.0.0.1\" 0 500)"
         "      answer (function ()"
         "               (loop ()"
-        "                 (let (connection (accept listener))"
+        "                 (let (connection (networking/accept listener))"
         "                   (if (or (not connection) (error? connection))"
         "                     nil"
         "                     (let (request (read connection)"
@@ -2391,8 +2414,8 @@ static void run_http_response(void) {
         "                           closed (close connection))"
         "                       (again))))))"
         "      server (start answer)"
-        "      port (text-of (listening-port listener))"
-        "      got (request-http (table :url (string \"http://127.0.0.1:\" port \"/a/b\")"
+        "      port (text/of (networking/listening-port listener))"
+        "      got (http/request (table :url (string \"http://127.0.0.1:\" port \"/a/b\")"
         "                               :stream streaming :body-limit 64 :redirects 2"
         "                               :limit 500))"
         "      body (if (error? got) nil (get got :body))"
@@ -2451,20 +2474,21 @@ static void run_datagram(void) {
                     ISTLE_OK,
             "cannot define");
     static const char source[] =
-        "(let (four (open-datagram-socket \"127.0.0.1\" 0)"
-        "      six (open-datagram-socket \"::1\" 0)"
+        "(let (four (networking/open-datagram-socket \"127.0.0.1\" 0)"
+        "      six (networking/open-datagram-socket \"::1\" 0)"
         "      send-to (function (from to)"
         "                (if (or (error? from) (error? to))"
         "                  :valid"
-        "                  (let (sent (send-datagram from bytes host (listening-port to))"
-        "                        got (if (error? sent) nil (receive-datagram to 0)))"
+        "                  (let (sent (networking/send-datagram from bytes host "
+        "(networking/listening-port to))"
+        "                        got (if (error? sent) nil (networking/receive-datagram to 0)))"
         "                    (if (or (error? sent) (error? got) (= (get got :bytes) bytes))"
         "                      :valid"
         "                      :invalid))))"
         "      outcomes [(send-to four four) (send-to six six)])"
         "  (if (and (= outcomes [:valid :valid])"
-        "           (error? (listen-unix path))"
-        "           (error? (connect-unix path 1)))"
+        "           (error? (networking/listen-unix path))"
+        "           (error? (networking/connect-unix path 1)))"
         "    :valid"
         "    :invalid))";
     require(strcmp(keyword_of(context, source, host, length), "valid") == 0,
@@ -2505,7 +2529,7 @@ static size_t make_frame(char *frame, unsigned first, const char *payload, size_
 static void run_websocket(void) {
     enum { MESSAGE_LIMIT = 300, FRAMES = 12 };
     istle_context *context = create_http_context();
-    require(istle_plugin_load(context, istle_websockets_init) == ISTLE_OK,
+    require(load_and_use(context, istle_websockets_init, "websockets") == ISTLE_OK,
             "cannot load websockets");
     bool client = below(2) == 0; /* whether the frames are those of a client */
     bool changed = below(2) == 0;
@@ -2561,7 +2585,7 @@ static void run_websocket(void) {
         "                    (if (< i (length frames))"
         "                      (let (end (+ i step)"
         "                            end (if (< end (length frames)) end (length frames))"
-        "                            outcome (write-all stream (slice frames i end)))"
+        "                            outcome (write-all stream (text/slice frames i end)))"
         "                        (do (pause) (if (error? outcome) nil (again end))))"
         "                      nil)))"
         /* Changed bytes can announce a frame that never comes, so the end is not waited for. */
@@ -2570,25 +2594,26 @@ static void run_websocket(void) {
         "(define receive-all"
         "  (function (websocket)"
         "    (loop (received [])"
-        "      (let (message (receive-message websocket))"
+        "      (let (message (websockets/receive-message websocket))"
         "        (if (or (= message nil) (error? message))"
         "          (do (send results [received message]) nil)"
         "          (again (append received message)))))))"
-        "(define listener (listen \"127.0.0.1\" 0 2000))"
+        "(define listener (networking/listen \"127.0.0.1\" 0 2000))"
         "(define server"
-        "  (start serve-http listener"
+        "  (start http/serve listener"
         "    (function (request)"
-        "      (let (answer (accept-websocket request receive-all (table :message-limit 300)))"
+        "      (let (answer (websockets/accept request receive-all (table :message-limit 300)))"
         "        (if client answer (put answer :upgrade write-frames))))))"
-        "(define address (string \"//127.0.0.1:\" (text-of (listening-port listener)) \"/\"))"
+        "(define address (string \"//127.0.0.1:\" (text/of (networking/listening-port listener)) "
+        "\"/\"))"
         "(if client"
         "  (write-frames"
-        "    (get (request-http"
+        "    (get (http/request"
         "           (table :url (string \"http:\" address) :upgrade \"websocket\""
         "                  :headers (table \"sec-websocket-version\" \"13\""
         "                                  \"sec-websocket-key\" \"dGhlIHNhbXBsZSBub25jZQ==\")))"
         "         :body))"
-        "  (receive-all (open-websocket (string \"ws:\" address) (table :message-limit 300))))"
+        "  (receive-all (websockets/open (string \"ws:\" address) (table :message-limit 300))))"
         "(define result (receive results))"
         "(close listener)"
         "(wait server)"
@@ -2618,12 +2643,12 @@ static void run_urls(void) {
     require(istle_global_define(context, "text", istle_buffer(context, bytes, length)) == ISTLE_OK,
             "cannot define");
     static const char source[] =
-        "(let (path (parse-url-path text)"
-        "      pairs (query-pairs text)"
-        "      values (parse-query text))"
-        "  (if (and (or (error? path) (= path (parse-url-path (url-path-of path))))"
-        "           (or (error? pairs) (= pairs (query-pairs (query-of pairs))))"
-        "           (or (error? values) (= values (parse-query (query-of values))))"
+        "(let (path (http/parse-url-path text)"
+        "      pairs (http/query-pairs text)"
+        "      values (http/parse-query text))"
+        "  (if (and (or (error? path) (= path (http/parse-url-path (http/url-path-of path))))"
+        "           (or (error? pairs) (= pairs (http/query-pairs (http/query-of pairs))))"
+        "           (or (error? values) (= values (http/parse-query (http/query-of values))))"
         "           (= (error? pairs) (error? values)))"
         "    :valid :invalid))";
     require(strcmp(keyword_of(context, source, bytes, length), "valid") == 0,
@@ -2673,9 +2698,9 @@ static const struct piece tls_pieces[] = {
 static void run_tls(void) {
     istle_context *context = istle_context_create(NULL);
     require(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK &&
-                istle_plugin_load(context, istle_networking_init) == ISTLE_OK &&
+                load_and_use(context, istle_networking_init, "networking") == ISTLE_OK &&
                 istle_plugin_load(context, istle_prelude_init) == ISTLE_OK &&
-                istle_plugin_load(context, istle_tls_init) == ISTLE_OK,
+                load_and_use(context, istle_tls_init, "tls") == ISTLE_OK,
             "cannot load tls");
     char bytes[512];
     size_t length = 0;
@@ -2694,13 +2719,14 @@ static void run_tls(void) {
                 ISTLE_OK,
             "cannot define");
     static const char source[] =
-        "(let (listener (listen \"127.0.0.1\" 0 50)"
+        "(let (listener (networking/listen \"127.0.0.1\" 0 50)"
         "      server (start (function ()"
-        "               (let (connection (try (accept listener)))"
-        "                 (tls-server connection"
+        "               (let (connection (try (networking/accept listener)))"
+        "                 (tls/server connection"
         "                             (table :certificate \"tests/tls/server.pem\""
         "                                    :key \"tests/tls/server-key.pem\")))))"
-        "      connection (connect \"127.0.0.1\" (listening-port listener) 2000)"
+        "      connection (networking/connect \"127.0.0.1\" (networking/listening-port listener) "
+        "2000)"
         "      written (write-all connection request)"
         "      closed (close connection)"
         "      outcome (wait server)"
@@ -2722,25 +2748,25 @@ static void run_tls(void) {
 /* --- Files and processes --- */
 
 static const char *const system_functions[] = {
-    "list-directory",
-    "create-directory",
-    "delete-directory",
-    "rename-file",
-    "file-details",
-    "file-exists?",
-    "open-file",
-    "open-file",
-    "read-at",
-    "write-at",
-    "resize-file",
-    "lock-file",
-    "persist-file",
-    "persist-directory",
-    "start-process",
-    "start-process",
-    "wait-process",
-    "stop-process",
-    "environment-variable",
+    "files/list-directory",
+    "files/create-directory",
+    "files/delete-directory",
+    "files/rename",
+    "files/details",
+    "files/exists?",
+    "files/open",
+    "files/open",
+    "files/read-at",
+    "files/write-at",
+    "files/resize",
+    "files/lock",
+    "files/persist",
+    "files/persist-directory",
+    "system/start-process",
+    "system/start-process",
+    "system/wait-process",
+    "system/stop-process",
+    "system/environment-variable",
     "get",
     "read-all",
     "close",
@@ -2769,9 +2795,9 @@ static const char *const system_arguments[] = {
     "(table :directory \"none\")",
     "(table :environment (table \"K\" \"V\"))",
     "(table :environment (table \"=\" \"V\"))",
-    "(open-file \"b\" :update)",
-    "(open-file \"c\" :append)",
-    "(open-file \"c\")",
+    "(files/open \"b\" :update)",
+    "(files/open \"c\" :append)",
+    "(files/open \"c\")",
     "(buffer \"text\")",
     ":create",
     ":update",
@@ -2824,8 +2850,8 @@ static void run_system(void) {
     istle_context *context = istle_context_create(NULL);
     require(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK &&
                 istle_plugin_load(context, istle_prelude_init) == ISTLE_OK &&
-                istle_plugin_load(context, istle_files_init) == ISTLE_OK &&
-                istle_plugin_load(context, istle_system_init) == ISTLE_OK,
+                load_and_use(context, istle_files_init, "files") == ISTLE_OK &&
+                load_and_use(context, istle_system_init, "system") == ISTLE_OK,
             "cannot load files and system");
     for (size_t i = 0; i < VALUES; i++) {
         char name[8];
@@ -2867,20 +2893,52 @@ static void run_system(void) {
 /* --- Databases --- */
 
 static const char *const database_functions[] = {
-    "query-database d",    "query-database d",  "execute-statement d",
-    "execute-statement d", "open-database",     "query-database",
-    "execute-statement",   "run-transaction d", "close",
+    "query-database d",         "query-database d",     "execute-statement d",
+    "execute-statement d",      "sqlite/open-database", "sqlite/query-database",
+    "sqlite/execute-statement", "run-transaction d",    "close",
 };
 
 static const char *const database_words[] = {
-    "select",   "insert into", "values",    "t",           "u",
-    "a",        "b",           "*",         "from",        "where",
-    "(",        ")",           ",",         ";",           "?",
-    ":a",       "?2",          "1",         "x'ff'",       "'text'",
-    "null",     "=",           "+",         "as",          "begin",
-    "commit",   "update",      "set",       "rollback",    "delete",
-    "union",    "1e999",       "returning", "savepoint s", "--",
-    "count(*)", "/*",          "order by",  "drop table",  "create table",
+    "select",
+    "insert into",
+    "values",
+    "t",
+    "u",
+    "a",
+    "b",
+    "*",
+    "from",
+    "where",
+    "(",
+    ")",
+    ",",
+    ";",
+    "?",
+    ":a",
+    "?2",
+    "1",
+    "x'ff'",
+    "'text'",
+    "null",
+    "=",
+    "+",
+    "as",
+    "begin",
+    "commit",
+    "sequences/update",
+    "set",
+    "rollback",
+    "delete",
+    "union",
+    "1e999",
+    "returning",
+    "savepoint s",
+    "--",
+    "count(*)",
+    "/*",
+    "order by",
+    "drop table",
+    "create table",
 };
 
 static const char *const database_arguments[] = {
@@ -2902,9 +2960,9 @@ static const char *const database_arguments[] = {
     "\"update t set a = :a\"",
     "\"create table u (a, b)\"",
     "\"with recursive c(x) as (select 1 union all select x + 1 from c) select x from c\"",
-    "(function (t) (execute-statement t \"insert into t values (1, 2)\"))",
-    "(function (t) (do (execute-statement t \"delete from t\") (error :no \"no\")))",
-    "(function (t) (do (pause) (query-database t \"select * from t\")))",
+    "(function (t) (sqlite/execute-statement t \"insert into t values (1, 2)\"))",
+    "(function (t) (do (sqlite/execute-statement t \"delete from t\") (error :no \"no\")))",
+    "(function (t) (do (pause) (sqlite/query-database t \"select * from t\")))",
     "(function (t) t)",
 };
 
@@ -2929,10 +2987,10 @@ static void run_sqlite(void) {
     istle_context *context = istle_context_create(NULL);
     require(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK &&
                 istle_plugin_load(context, istle_prelude_init) == ISTLE_OK &&
-                istle_plugin_load(context, istle_sqlite_init) == ISTLE_OK,
+                load_and_use(context, istle_sqlite_init, "sqlite") == ISTLE_OK,
             "cannot load sqlite");
-    static const char setup[] = "(define d (open-database \"file.db\"))"
-                                "(execute-statement d \"create table t (a unique, b)\")";
+    static const char setup[] = "(define d (sqlite/open-database \"file.db\"))"
+                                "(sqlite/execute-statement d \"create table t (a unique, b)\")";
     require(istle_evaluate(context, "sqlite", setup, sizeof setup - 1, NULL) == ISTLE_OK,
             "cannot create a database");
     for (size_t i = 0; i < VALUES; i++) {
@@ -3148,18 +3206,18 @@ static void run_terminal(void) {
     setenv("TERM", "xterm", 1);
     istle_context *context = istle_context_create(NULL);
     require(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK &&
-                istle_plugin_load(context, istle_terminal_init) == ISTLE_OK,
+                load_and_use(context, istle_terminal_init, "terminal") == ISTLE_OK,
             "cannot load the terminal");
     char bytes[300];
     size_t length = random_keys(bytes, 256);
     /* The first ones may be in the terminal before it is taken, where a line could edit them. */
     static const char source[] =
-        "(define keys (take-terminal (function (terminal)"
+        "(define keys (terminal/take (function (terminal)"
         "  (let (writer (start (function () (type-keys))))"
         "    (loop (count 0)"
-        "      (let (key (read-key terminal 100))"
+        "      (let (key (terminal/read-key terminal 100))"
         "        (if (error? key) (do (cancel writer) count)"
-        "          (do (draw-screen terminal [\"k\"]) (again (+ count 1))))))))"
+        "          (do (terminal/draw-screen terminal [\"k\"]) (again (+ count 1))))))))"
         "  (table :interrupt false)))"
         "(if (error? keys) -1 keys)";
     typed_bytes = bytes;
@@ -3167,7 +3225,7 @@ static void run_terminal(void) {
     typed_terminal = terminal;
     istle_value result;
     bool passed =
-        istle_plugin_load(context, typing_init) == ISTLE_OK &&
+        istle_embedder_load(context, typing_init) == ISTLE_OK &&
         istle_evaluate(context, "terminal", source, sizeof source - 1, &result) == ISTLE_OK;
     if (!passed) {
         fprintf(stderr, "%s\n", istle_fault_message(context));

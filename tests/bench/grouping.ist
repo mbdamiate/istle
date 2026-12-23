@@ -1,25 +1,28 @@
 ; Totals by key of 200,000 tables with 1,000 keys: in one pass, in batches as they would come from
 ; a file or an event store, and by making the groups first.
 
+(use sequences)
+(use standard-streams print)
+
 (define size 200000)
 (define batch-size 1000)
 
 (define sale (function (i) (table :city (remainder (* i 7919) 1000) :amount i)))
-(define sales (map sale (range 0 size)))
+(define sales (map sale (sequences/range 0 size)))
 (define batches
   (loop (left size batches [])
     (if (= left 0)
       batches
-      (again (- left batch-size) (append batches (map sale (range (- left batch-size) left)))))))
+      (again (- left batch-size) (append batches (map sale (sequences/range (- left batch-size) left)))))))
 
 (define city (function (sale) (get sale :city)))
 (define add (function (total sale) (+ total (get sale :amount))))
 
-(define totals (reduce-by city add 0 sales))
-(print (sum (values totals)) (maximum (values totals)))
+(define totals (sequences/reduce-by city add 0 sales))
+(print (sequences/sum (values totals)) (sequences/maximum (values totals)))
 (print
   (= totals
-     (reduce (function (totals batch) (reduce-by city add 0 batch totals)) (table) batches)))
+     (reduce (function (totals batch) (sequences/reduce-by city add 0 batch totals)) (table) batches)))
 (print
-  (sum (map (function (sales) (reduce add 0 sales)) (values (group-by city sales))))
-  (minimum (values (count-by city sales))))
+  (sequences/sum (map (function (sales) (reduce add 0 sales)) (values (sequences/group-by city sales))))
+  (sequences/minimum (values (sequences/count-by city sales))))

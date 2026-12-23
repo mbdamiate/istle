@@ -1,5 +1,7 @@
 ; A fault lists the calls in progress, from the innermost one outwards.
 
+(use standard-streams print)
+
 (define inner (function (x) (+ x "a")))
 (define also-inner inner) ; the first name stays
 (define middle (function (x) (do (also-inner x) x)))

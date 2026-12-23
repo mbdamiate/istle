@@ -1,14 +1,18 @@
 ; Closing a TLS stream closes the connection below it.
 
-(define listener (listen "127.0.0.1" 0 5000))
+(use networking)
+(use standard-streams print)
+(use tls)
+
+(define listener (networking/listen "127.0.0.1" 0 5000))
 (define server
   (start (function ()
-           (let (connection (try (accept listener))
-                 secure (try (tls-server connection (table :certificate "../tls/server.pem"
+           (let (connection (try (networking/accept listener))
+                 secure (try (tls/server connection (table :certificate "../tls/server.pem"
                                                            :key "../tls/server-key.pem"))))
              (read secure)))))
-(define connection (try (connect "127.0.0.1" (listening-port listener) 5000)))
-(define secure (try (tls-client connection "localhost" (table :trust "../tls/authority.pem"))))
+(define connection (try (networking/connect "127.0.0.1" (networking/listening-port listener) 5000)))
+(define secure (try (tls/client connection "localhost" (table :trust "../tls/authority.pem"))))
 (close secure)
 (print (wait server))
 (close listener)

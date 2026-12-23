@@ -3,6 +3,7 @@
 
 #include "istle.h"
 #include "test.h"
+#include "use.h"
 
 #include <fcntl.h>
 #include <signal.h>
@@ -17,7 +18,7 @@ istle_init istle_standard_streams_init;
 static bool gives(int standard, int replacement, const char *source, const char *expected) {
     istle_context *context = istle_context_create(NULL);
     CHECK(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK);
-    CHECK(istle_plugin_load(context, istle_standard_streams_init) == ISTLE_OK);
+    CHECK(load_and_use(context, istle_standard_streams_init, "standard-streams") == ISTLE_OK);
     fflush(stdout);
     int original = dup(standard);
     CHECK(original >= 0 && dup2(replacement, standard) >= 0);
@@ -43,12 +44,12 @@ static void test_input(void) {
     int ends[2];
     CHECK(pipe(ends) == 0);
     CHECK(write(ends[1], "hi\n", 3) == 3);
-    CHECK(gives(STDIN_FILENO, ends[0], "(read standard-input)", "(buffer \"hi\\n\")"));
+    CHECK(gives(STDIN_FILENO, ends[0], "(read standard-streams/input)", "(buffer \"hi\\n\")"));
     close(ends[1]);
-    CHECK(gives(STDIN_FILENO, ends[0], "(read standard-input)", "nil"));
+    CHECK(gives(STDIN_FILENO, ends[0], "(read standard-streams/input)", "nil"));
     close(ends[0]);
     int unreadable = open("/dev/null", O_WRONLY);
-    CHECK(gives(STDIN_FILENO, unreadable, "(read standard-input)",
+    CHECK(gives(STDIN_FILENO, unreadable, "(read standard-streams/input)",
                 "(error :read-failed \"cannot read from standard input\")"));
     close(unreadable);
 }
@@ -57,18 +58,18 @@ static void test_output(void) {
     int ends[2];
     char bytes[16];
     CHECK(pipe(ends) == 0);
-    CHECK(gives(STDOUT_FILENO, ends[1], "(print \"out\")", "nil"));
+    CHECK(gives(STDOUT_FILENO, ends[1], "(standard-streams/print \"out\")", "nil"));
     CHECK(read(ends[0], bytes, sizeof bytes) == 4 && memcmp(bytes, "out\n", 4) == 0);
-    CHECK(gives(STDERR_FILENO, ends[1], "(print-to standard-error 1)", "nil"));
+    CHECK(gives(STDERR_FILENO, ends[1], "(print-to standard-streams/error 1)", "nil"));
     CHECK(read(ends[0], bytes, sizeof bytes) == 2 && memcmp(bytes, "1\n", 2) == 0);
     /* Closing the stream leaves the descriptor to the process. */
-    CHECK(gives(STDOUT_FILENO, ends[1], "(close standard-output)", "nil"));
+    CHECK(gives(STDOUT_FILENO, ends[1], "(close standard-streams/output)", "nil"));
     CHECK(fcntl(STDOUT_FILENO, F_GETFD) >= 0);
     close(ends[0]);
     close(ends[1]);
 
     int unwritable = open("/dev/null", O_RDONLY);
-    CHECK(gives(STDOUT_FILENO, unwritable, "(print 1)",
+    CHECK(gives(STDOUT_FILENO, unwritable, "(standard-streams/print 1)",
                 "(error :write-failed \"cannot write to standard output\")"));
     close(unwritable);
 }
@@ -102,7 +103,7 @@ static void test_not_ready(void) {
     pid_t writer = use_later(ends[1], ends[0], "late");
     CHECK(gives(STDIN_FILENO, ends[0],
                 "(define other (start (function () (do (pause) (pause) 1))))"
-                "(define reader (start read standard-input))"
+                "(define reader (start read standard-streams/input))"
                 "[(wait other) (wait reader)]",
                 "[1 (buffer \"late\")]"));
     CHECK(succeeds(writer));
@@ -112,12 +113,26 @@ static void test_not_ready(void) {
     CHECK(gives(STDOUT_FILENO, ends[1],
                 "(define other (start (function () (do (pause) (pause) 1))))"
                 "(define send (function (bytes n) (if (= n 0) n"
-                "  (let (left (try (write standard-output bytes))) (send bytes (- n 1))))))"
+                "  (let (left (try (write standard-streams/output bytes))) (send bytes (- n 1))))))"
                 "(define double (function (bytes n) (if (= n 0) bytes (double (buffer bytes bytes) "
                 "(- n 1)))))"
                 "(define writer (start send (double (buffer 65) 12) 500))"
                 "[(wait other) (wait writer)]",
                 "[1 0]"));
+    close(ends[1]);
+    close(ends[0]);
+    CHECK(succeeds(reader));
+
+    /* The same with standard-streams/print. */
+    CHECK(pipe(ends) == 0);
+    reader = use_later(ends[0], ends[1], NULL);
+    CHECK(gives(STDOUT_FILENO, ends[1],
+                "(define other (start (function () (do (pause) (pause) 1))))"
+                "(define double (function (text n) (if (= n 0) text (double (string text text) "
+                "(- n 1)))))"
+                "(define writer (start standard-streams/print (double \"a\" 20) :end))"
+                "[(wait other) (wait writer)]",
+                "[1 nil]"));
     close(ends[1]);
     close(ends[0]);
     CHECK(succeeds(reader));
@@ -128,15 +143,15 @@ static void test_broken_pipe(void) {
     int ends[2];
     CHECK(pipe(ends) == 0);
     close(ends[0]);
-    CHECK(gives(STDOUT_FILENO, ends[1], "(print 1)",
+    CHECK(gives(STDOUT_FILENO, ends[1], "(standard-streams/print 1)",
                 "(error :write-failed \"cannot write to standard output\")"));
     close(ends[1]);
 }
 
 static void test_directions(void) {
-    CHECK(gives(STDIN_FILENO, STDIN_FILENO, "(write standard-input (buffer 1))",
+    CHECK(gives(STDIN_FILENO, STDIN_FILENO, "(write standard-streams/input (buffer 1))",
                 "t:1:1: cannot write to the stream standard-input"));
-    CHECK(gives(STDIN_FILENO, STDIN_FILENO, "(read standard-output)",
+    CHECK(gives(STDIN_FILENO, STDIN_FILENO, "(read standard-streams/output)",
                 "t:1:1: cannot read from the stream standard-output"));
 }
 

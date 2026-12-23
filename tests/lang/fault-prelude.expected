@@ -1,3 +1,3 @@
 [2 4]
-fault-prelude.ist:3:5: rest: expected a list or a vector, got an integer
+fault-prelude.ist:5:5: rest: expected a list or a vector, got an integer
 exit status 1

@@ -122,7 +122,10 @@ istle_status core_documentation(istle_context *context, const struct symbol *sym
 /* --- API --- */
 
 istle_status istle_documentation_set(istle_context *context, const char *name, const char *text) {
-    struct symbol *symbol = core_intern(context, name, strlen(name));
+    struct symbol *symbol = core_own_name(context, name);
+    if (symbol == NULL) {
+        return core_fault(context, "cannot document a value with the name: %s", name);
+    }
     if (core_define_pending(context, symbol) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
@@ -246,9 +249,9 @@ void core_document_built_ins(istle_context *context) {
         {"cancel",
          "`(cancel fiber)`: ends the fiber, which leaves whatever it waits for, and gives `nil`."},
         {"pause", "`(pause)`: lets the other fibers run, and gives `nil`."},
-        {"print", "`(print value ...)`: writes its arguments to `standard-output`, with spaces "
-                  "between them and a line break, and gives `nil`."},
-        {"print-to", "`(print-to stream value ...)`: writes values to a stream, as `print` does."},
+        {"print-to",
+         "`(print-to stream value ...)`: writes its other arguments to the stream, with "
+         "spaces between them and a line break, and gives `nil`."},
         {"cell", "`(cell value)`: a new cell, which holds the value until `set-cell` changes it."},
         {"cell-value", "`(cell-value cell)`: the value that the cell holds."},
         {"set-cell", "`(set-cell cell value)`: makes the cell hold the value, and gives it."},

@@ -7,9 +7,11 @@
 
 /* --- Plugins --- */
 
-istle_status istle_plugin_load(istle_context *context, istle_init *init) {
+static istle_status load(istle_context *context, istle_init *init, bool embedding) {
     struct plugin *outer = context->declared;
+    bool outer_embedding = context->embedding;
     context->declared = NULL;
+    context->embedding = embedding;
     istle_scope scope = istle_scope_open(context);
     core_clear_fault(context);
     istle_status status = init(context);
@@ -23,11 +25,20 @@ istle_status istle_plugin_load(istle_context *context, istle_init *init) {
         context->plugins = context->declared;
     } else if (context->declared != NULL) {
         core_later_forget(context, context->declared);
-        istle_free(context->declared);
+        core_plugin_free(context->declared);
     }
     istle_scope_close(context, scope);
     context->declared = outer;
+    context->embedding = outer_embedding;
     return status == ISTLE_OK ? ISTLE_OK : ISTLE_FAULT;
+}
+
+istle_status istle_plugin_load(istle_context *context, istle_init *init) {
+    return load(context, init, false);
+}
+
+istle_status istle_embedder_load(istle_context *context, istle_init *init) {
+    return load(context, init, true);
 }
 
 istle_status istle_plugin_declare(istle_context *context, const char *name, uint32_t abi_version) {
@@ -38,12 +49,17 @@ istle_status istle_plugin_declare(istle_context *context, const char *name, uint
     if (context->declared != NULL && core_has_later(context, context->declared)) {
         return core_fault(context, "plugin %s was declared already", context->declared->name);
     }
+    if (!core_is_symbol_name(name) || strchr(name, '/') != NULL) {
+        return core_fault(context, "a plugin cannot have the name: %s", name);
+    }
     size_t size = strlen(name) + 1;
     struct plugin *plugin = istle_allocate(sizeof *plugin + size);
-    plugin->next = NULL;
-    plugin->number = ++context->plugin_count;
+    *plugin = (struct plugin){
+        .number = ++context->plugin_count,
+        .prefixes = !context->embedding && strcmp(name, "prelude") != 0,
+    };
     memcpy(plugin->name, name, size);
-    istle_free(context->declared);
+    core_plugin_free(context->declared);
     context->declared = plugin;
     return ISTLE_OK;
 }
@@ -61,9 +77,27 @@ istle_status istle_plugin_require(istle_context *context, const char *name) {
                       name);
 }
 
-bool core_can_define(istle_context *context, const char *name) {
-    return core_is_symbol_name(name) &&
-           core_intern(context, name, strlen(name))->special == NOT_SPECIAL;
+struct symbol *core_own_name(istle_context *context, const char *name) {
+    if (!core_is_symbol_name(name)) {
+        return NULL;
+    }
+    const struct plugin *plugin = context->declared;
+    struct symbol *symbol;
+    if (plugin == NULL || !plugin->prefixes) {
+        symbol = core_intern(context, name, strlen(name));
+    } else if (strchr(name, '/') != NULL) {
+        return NULL;
+    } else {
+        size_t prefix = strlen(plugin->name);
+        size_t length = strlen(name);
+        char *whole = istle_allocate(prefix + 1 + length + 1);
+        memcpy(whole, plugin->name, prefix);
+        whole[prefix] = '/';
+        memcpy(whole + prefix + 1, name, length + 1);
+        symbol = core_intern(context, whole, prefix + 1 + length);
+        istle_free(whole);
+    }
+    return symbol->special == NOT_SPECIAL ? symbol : NULL;
 }
 
 istle_status istle_function_register(istle_context *context, const char *name,
@@ -71,23 +105,26 @@ istle_status istle_function_register(istle_context *context, const char *name,
     if (context->declared == NULL) {
         return core_fault(context, "cannot register %s before istle_plugin_declare", name);
     }
-    if (!core_can_define(context, name)) {
+    struct symbol *symbol = core_own_name(context, name);
+    if (symbol == NULL) {
         return core_fault(context, "cannot register a function with the name: %s", name);
     }
-    if (core_prepare_definition(context, core_intern(context, name, strlen(name))) != ISTLE_OK) {
+    if (core_prepare_definition(context, symbol) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    core_define_native(context, name, function);
+    core_define(context, symbol,
+                core_function(core_function_new(context, function, NULL, NULL, NULL)));
+    core_share(context, symbol);
     return ISTLE_OK;
 }
 
 /* --- Global names --- */
 
 istle_status istle_global_define(istle_context *context, const char *name, istle_value value) {
-    if (!core_can_define(context, name)) {
+    struct symbol *symbol = core_own_name(context, name);
+    if (symbol == NULL) {
         return core_fault(context, "cannot define a value with the name: %s", name);
     }
-    struct symbol *symbol = core_intern(context, name, strlen(name));
     if (core_prepare_definition(context, symbol) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
@@ -120,6 +157,7 @@ istle_status core_evaluate_source(istle_context *context, const struct symbol *n
     if (status != ISTLE_OK) {
         return status;
     }
+    core_own_definitions(context, program);
     struct value value = core_nil();
     for (const struct node *node = program; node != NULL; node = node->rest) {
         enum special_form special = core_special(node->first);
@@ -131,9 +169,12 @@ istle_status core_evaluate_source(istle_context *context, const struct symbol *n
             }
             continue; /* both give nil, which needs no discarding */
         }
-        struct node *renamed = context->module == NULL ? NULL : core_rename(context, node);
-        struct node *expanded;
-        status = core_expand(context, renamed == NULL ? node : renamed, true, &expanded);
+        struct node *renamed;
+        struct node *expanded = NULL;
+        status = core_rename(context, node, &renamed);
+        if (status == ISTLE_OK) {
+            status = core_expand(context, renamed, true, &expanded);
+        }
         core_release_object(context, renamed);
         if (status != ISTLE_OK) {
             break;
@@ -151,6 +192,9 @@ istle_status core_evaluate_source(istle_context *context, const struct symbol *n
     core_release_object(context, program);
     if (status == ISTLE_OK) {
         status = core_check_lost_errors(context);
+    }
+    if (status != ISTLE_OK) {
+        core_forget_names(context);
     }
     if (status == ISTLE_OK && last != NULL) {
         *last = value;

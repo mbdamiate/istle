@@ -1,5 +1,6 @@
 #include "internal.h"
 #include "test.h"
+#include "use.h"
 
 #include <string.h>
 
@@ -46,6 +47,7 @@ static bool finds(struct library *library, const char *name, const char *source,
                   const char *expected) {
     istle_context *context = istle_context_create(NULL);
     CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
+    CHECK(istle_embedder_load(context, register_print) == ISTLE_OK);
     istle_set_module_reader(context, read_module, library);
     found[0] = '\0';
     CHECK(istle_check(context, name, source, strlen(source), collect, NULL) == ISTLE_OK);
@@ -154,7 +156,8 @@ static void test_arguments(void) {
     /* Functions of plugins written in Istle too, unless the program defines them again. */
     CHECK(checks("(define g (function () (not 1 2)))",
                  "P main.ist:1:24: not: expected 1 argument, got 2"));
-    CHECK(checks("(define g (function () (not 1 2))) (define not (function (a b) a))", ""));
+    CHECK(checks("(define g (function () (not 1 2))) (define not (function (a b) a))",
+                 "P main.ist:1:24: not: expected 1 argument, got 2"));
     /* Functions in C check their own arguments. */
     CHECK(checks("(define g (function () (first 1 2)))", ""));
     /* A value that only running gives is not checked. */
@@ -255,7 +258,7 @@ static void test_without_report(void) {
     /* Code without a name has no place. */
     found[0] = '\0';
     CHECK(istle_check(context, NULL, "(print gone)", 12, collect, NULL) == ISTLE_OK);
-    CHECK(strcmp(found, "P undefined name: gone") == 0);
+    CHECK(strcmp(found, "P undefined name: print\nP undefined name: gone") == 0);
     istle_context_destroy(context);
 }
 
@@ -331,6 +334,7 @@ static bool names_found(struct library *library, const char *name, const char *s
                         const char *expected_names, const char *expected_findings) {
     istle_context *context = istle_context_create(NULL);
     CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
+    CHECK(istle_embedder_load(context, register_print) == ISTLE_OK);
     istle_set_module_reader(context, read_module, library);
     named[0] = '\0';
     found[0] = '\0';

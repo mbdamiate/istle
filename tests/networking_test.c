@@ -3,6 +3,7 @@
 
 #include "istle.h"
 #include "test.h"
+#include "use.h"
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -44,16 +45,16 @@ static bool gives(istle_context *context, const char *source, const char *expect
 
 static const char definitions[] = "(define kind-of (function (value)"
                                   "  (if (error? value) (get (error-data value) :kind) value)))"
-                                  "(define listener (listen \"127.0.0.1\" 0))"
-                                  "(define port (listening-port listener))";
+                                  "(define listener (networking/listen \"127.0.0.1\" 0))"
+                                  "(define port (networking/listening-port listener))";
 
 static istle_context *create_context(bool with_event_loop) {
     istle_context *context = istle_context_create(NULL);
     if (with_event_loop) {
         CHECK(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK);
     }
-    CHECK(istle_plugin_load(context, istle_clock_init) == ISTLE_OK);
-    CHECK(istle_plugin_load(context, istle_networking_init) == ISTLE_OK);
+    CHECK(load_and_use(context, istle_clock_init, "clock") == ISTLE_OK);
+    CHECK(load_and_use(context, istle_networking_init, "networking") == ISTLE_OK);
     CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
     CHECK(istle_evaluate(context, "t", definitions, strlen(definitions), NULL) == ISTLE_OK);
     return context;
@@ -130,12 +131,13 @@ static void reset(int descriptor) {
 
 static void test_exchange(bool with_event_loop) {
     istle_context *context = create_context(with_event_loop);
-    CHECK(gives(context, "(define client (connect \"127.0.0.1\" port))", "<connection>"));
-    CHECK(gives(context, "(define server (accept listener))", "<connection>"));
+    CHECK(
+        gives(context, "(define client (networking/connect \"127.0.0.1\" port))", "<connection>"));
+    CHECK(gives(context, "(define server (networking/accept listener))", "<connection>"));
     CHECK(gives(context, "(write client (buffer \"ping\"))", "(buffer)"));
     CHECK(gives(context, "(read server)", "(buffer \"ping\")"));
     CHECK(gives(context,
-                "(define reader (start read client)) (sleep 5) (write server (buffer 255))",
+                "(define reader (start read client)) (clock/sleep 5) (write server (buffer 255))",
                 "(buffer)"));
     CHECK(gives(context, "(wait reader)", "(buffer 255)"));
     /* What was written before closing still arrives. */
@@ -157,8 +159,8 @@ static void test_both_directions(void) {
                 "(define grow (function (bytes n)"
                 "  (if (= n 0) bytes (grow (buffer bytes bytes) (- n 1)))))"
                 "(define sent (grow (buffer \"0123456789abcdef\") 17))"
-                "(define client (connect \"127.0.0.1\" port))"
-                "(define server (accept listener))"
+                "(define client (networking/connect \"127.0.0.1\" port))"
+                "(define server (networking/accept listener))"
                 "(define send (function (connection)"
                 "  (do (try (write-all connection sent)) nil)))"
                 "(define receive (function (connection received)"
@@ -175,18 +177,20 @@ static void test_both_directions(void) {
 static void test_names(void) {
     istle_context *context = start();
     /* The lookup pauses only its own fiber. */
-    CHECK(gives(context,
-                "(define turns (start (function () (do (pause) :others-run))))"
-                "(define local (listen \"localhost\" 0))"
-                "(define client (connect \"localhost\" (listening-port local) 60000))"
-                "[(wait turns) client (accept local)]",
-                "[:others-run <connection> <connection>]"));
+    CHECK(gives(
+        context,
+        "(define turns (start (function () (do (pause) :others-run))))"
+        "(define local (networking/listen \"localhost\" 0))"
+        "(define client (networking/connect \"localhost\" (networking/listening-port local) 60000))"
+        "[(wait turns) client (networking/accept local)]",
+        "[:others-run <connection> <connection>]"));
     /* A name reserved for this never exists. */
-    CHECK(gives(context, "(kind-of (connect \"nothing.invalid\" 80))", ":not-found"));
-    CHECK(gives(context, "(kind-of (listen \"nothing.invalid\" 0))", ":not-found"));
-    CHECK(gives(context, "(get (error-data (connect \"\" 80)) :message)",
+    CHECK(gives(context, "(kind-of (networking/connect \"nothing.invalid\" 80))", ":not-found"));
+    CHECK(gives(context, "(kind-of (networking/listen \"nothing.invalid\" 0))", ":not-found"));
+    CHECK(gives(context, "(get (error-data (networking/connect \"\" 80)) :message)",
                 "\"cannot connect to  port 80: no host can have this name\""));
-    CHECK(gives(context, "(kind-of (connect (string (buffer 97 0 98)) 80))", ":not-found"));
+    CHECK(gives(context, "(kind-of (networking/connect (string (buffer 97 0 98)) 80))",
+                ":not-found"));
     istle_context_destroy(context);
 }
 
@@ -204,10 +208,10 @@ static void test_ipv6(void) {
     }
     istle_context *context = start();
     CHECK(gives(context,
-                "(define all (listen \"::\" 0))"
-                "(define clients [(connect \"::1\" (listening-port all))"
-                "  (connect \"127.0.0.1\" (listening-port all))])"
-                "[(accept all) (accept all)]",
+                "(define all (networking/listen \"::\" 0))"
+                "(define clients [(networking/connect \"::1\" (networking/listening-port all))"
+                "  (networking/connect \"127.0.0.1\" (networking/listening-port all))])"
+                "[(networking/accept all) (networking/accept all)]",
                 "[<connection> <connection>]"));
     istle_context_destroy(context);
 }
@@ -215,31 +219,35 @@ static void test_ipv6(void) {
 /* The address of the other side, of a connection accepted and of one made, even once closed. */
 static void test_remote_address(void) {
     istle_context *context = start();
-    CHECK(gives(context,
-                "(define client (connect \"localhost\" port))"
-                "(define server (accept listener))"
-                "(define seen (remote-address server))"
-                "(close server)"
-                "[(get seen :address) (> (get seen :port) 0) (= seen (remote-address server))"
-                " (= (remote-address client) (table :address \"127.0.0.1\" :port port))]",
-                "[\"127.0.0.1\" true true true]"));
-    CHECK(gives(context, "(remote-address listener)",
-                "t:1:1: remote-address: expected a resource of the type connection, got one of the "
+    CHECK(gives(
+        context,
+        "(define client (networking/connect \"localhost\" port))"
+        "(define server (networking/accept listener))"
+        "(define seen (networking/remote-address server))"
+        "(close server)"
+        "[(get seen :address) (> (get seen :port) 0) (= seen (networking/remote-address server))"
+        " (= (networking/remote-address client) (table :address \"127.0.0.1\" :port port))]",
+        "[\"127.0.0.1\" true true true]"));
+    CHECK(gives(context, "(networking/remote-address listener)",
+                "t:1:1: networking/remote-address: expected a resource of the type connection, got "
+                "one of the "
                 "type listener"));
-    CHECK(gives(context, "(remote-address)", "t:1:1: remote-address: expected a connection"));
+    CHECK(gives(context, "(networking/remote-address)",
+                "t:1:1: networking/remote-address: expected a connection"));
     istle_context_destroy(context);
 }
 
 static void test_errors(void) {
     istle_context *context = start();
-    CHECK(gives(context,
-                "(define context (get (error-data (listen \"127.0.0.1\" port)) :context))"
-                "[(kind-of (listen \"127.0.0.1\" port)) (= context"
-                "  (table :host \"127.0.0.1\" :port port))]",
-                "[:address-in-use true]"));
+    CHECK(
+        gives(context,
+              "(define context (get (error-data (networking/listen \"127.0.0.1\" port)) :context))"
+              "[(kind-of (networking/listen \"127.0.0.1\" port)) (= context"
+              "  (table :host \"127.0.0.1\" :port port))]",
+              "[:address-in-use true]"));
     /* An address kept for documentation, which no machine has. */
-    CHECK(gives(context, "(kind-of (listen \"192.0.2.1\" 0))", ":listen-failed"));
-    CHECK(gives(context, "(close listener) (kind-of (connect \"127.0.0.1\" port))",
+    CHECK(gives(context, "(kind-of (networking/listen \"192.0.2.1\" 0))", ":listen-failed"));
+    CHECK(gives(context, "(close listener) (kind-of (networking/connect \"127.0.0.1\" port))",
                 ":connection-refused"));
     istle_context_destroy(context);
 }
@@ -248,20 +256,21 @@ static void test_errors(void) {
 static void test_reset(void) {
     istle_context *context = start();
     int client = connect_outside(context);
-    CHECK(gives(context, "(define server (accept listener))", "<connection>"));
+    CHECK(gives(context, "(define server (networking/accept listener))", "<connection>"));
     CHECK(gives(context, "(define reader (start read server)) (pause) 1", "1"));
     reset(client);
     CHECK(gives(context, "(kind-of (wait reader))", ":connection-closed"));
     CHECK(gives(context, "(close server)", "nil"));
 
     client = connect_outside(context);
-    CHECK(gives(context, "(define server (accept listener))", "<connection>"));
+    CHECK(gives(context, "(define server (networking/accept listener))", "<connection>"));
     close(client);
-    CHECK(gives(context,
-                "(define write-forever (function ()"
-                "  (do (try (write-all server (buffer \"more\"))) (sleep 1) (write-forever))))"
-                "(kind-of (write-forever))",
-                ":connection-closed"));
+    CHECK(
+        gives(context,
+              "(define write-forever (function ()"
+              "  (do (try (write-all server (buffer \"more\"))) (clock/sleep 1) (write-forever))))"
+              "(kind-of (write-forever))",
+              ":connection-closed"));
     CHECK(gives(context, "(kind-of (write server (buffer 1)))", ":connection-closed"));
     istle_context_destroy(context);
 }
@@ -274,7 +283,7 @@ static void test_reset_before_accept(void) {
     CHECK(write(client, "here", 4) == 4);
     CHECK(gives(context,
                 "(define find (function ()"
-                "  (let (bytes (read (try (accept listener))))"
+                "  (let (bytes (read (try (networking/accept listener))))"
                 "    (if (error? bytes) (find) bytes))))"
                 "(find)",
                 "(buffer \"here\")"));
@@ -284,30 +293,31 @@ static void test_reset_before_accept(void) {
 
 static void test_time_limits(void) {
     istle_context *context = start();
-    CHECK(
-        gives(context,
-              "(define grow (function (bytes n)"
-              "  (if (= n 0) bytes (grow (buffer bytes bytes) (- n 1)))))"
-              "(define large (grow (buffer \"0123456789abcdef\") 20))"
-              "(define took (function (action) (let (before (running-time) kind (kind-of (action)))"
-              "  [kind (<= 50 (- (running-time) before) 10000)])))"
-              "(define <= (function (low value high) (and (not (< value low)) (< value high))))"
-              "(define limited (listen \"127.0.0.1\" 0 50))"
-              "(define client (connect \"127.0.0.1\" (listening-port limited) 50))"
-              "(define server (accept limited)) 1",
-              "1"));
+    CHECK(gives(
+        context,
+        "(define grow (function (bytes n)"
+        "  (if (= n 0) bytes (grow (buffer bytes bytes) (- n 1)))))"
+        "(define large (grow (buffer \"0123456789abcdef\") 20))"
+        "(define took (function (action) (let (before (clock/running-time) kind (kind-of (action)))"
+        "  [kind (within? 50 (- (clock/running-time) before) 10000)])))"
+        "(define within? (function (low value high) (and (not (< value low)) (< value high))))"
+        "(define limited (networking/listen \"127.0.0.1\" 0 50))"
+        "(define client (networking/connect \"127.0.0.1\" (networking/listening-port limited) 50))"
+        "(define server (networking/accept limited)) 1",
+        "1"));
     CHECK(gives(context, "(took (function () (read client)))", "[:timed-out true]"));
     CHECK(gives(context, "(took (function () (read server)))", "[:timed-out true]"));
     CHECK(gives(context, "(took (function () (write-all client large)))", "[:timed-out true]"));
     /* Each wait has the whole limit, and the connection still works after one ran out. */
-    CHECK(gives(context,
-                "(define slow (connect \"127.0.0.1\" (listening-port limited) 400))"
-                "(define other (accept limited))"
-                "(define writer (start (function () (each (function (n)"
-                "  (do (sleep 150) (write other (buffer 255 n)))) [1 2 3 4]))))"
-                "(define bytes (map (function (n) (read slow)) [1 2 3 4]))"
-                "(wait writer) bytes",
-                "[(buffer 255 1) (buffer 255 2) (buffer 255 3) (buffer 255 4)]"));
+    CHECK(gives(
+        context,
+        "(define slow (networking/connect \"127.0.0.1\" (networking/listening-port limited) 400))"
+        "(define other (networking/accept limited))"
+        "(define writer (start (function () (each (function (n)"
+        "  (do (clock/sleep 150) (write other (buffer 255 n)))) [1 2 3 4]))))"
+        "(define bytes (map (function (n) (read slow)) [1 2 3 4]))"
+        "(wait writer) bytes",
+        "[(buffer 255 1) (buffer 255 2) (buffer 255 3) (buffer 255 4)]"));
     CHECK(istle_run(context) == ISTLE_OK);
     istle_context_destroy(context);
 }
@@ -345,7 +355,7 @@ static void test_connect_time_limit(void) {
     int listener = listen_outside(context, 1);
     CHECK(gives(context,
                 "(define try-many (function (n connections)"
-                "  (let (connection (connect \"127.0.0.1\" other-port 200))"
+                "  (let (connection (networking/connect \"127.0.0.1\" other-port 200))"
                 "    (go-on connection n connections))))"
                 "(define go-on (function (connection n connections)"
                 "  (if (or (error? connection) (= n 0)) (kind-of connection)"
@@ -365,29 +375,34 @@ static void test_close_writing(void) {
                 "  (let (bytes (try (read connection)))"
                 "    (if bytes (read-all connection (buffer received bytes)) received))))"
                 "(define server (start (function ()"
-                "  (let (connection (try (accept listener))"
+                "  (let (connection (try (networking/accept listener))"
                 "        request (try (read-all connection (buffer))))"
                 "    (write-all connection (buffer \"got \" (string request)))"
                 "    (close connection)))))"
-                "(define client (connect \"127.0.0.1\" port))"
+                "(define client (networking/connect \"127.0.0.1\" port))"
                 "(write-all client (buffer \"hello\"))"
-                "[(close-writing client) (close-writing client)"
+                "[(networking/close-writing client) (networking/close-writing client)"
                 " (string (read-all client (buffer))) (kind-of (write client (buffer 1)))"
-                " (close client) (close-writing client) (wait server)]",
+                " (close client) (networking/close-writing client) (wait server)]",
                 "[nil nil \"got hello\" :connection-closed nil nil nil]"));
 
     /* With the functions of the system on the other side. */
     int outside = connect_outside(context);
-    CHECK(gives(context, "(define accepted (accept listener)) (close-writing accepted)", "nil"));
+    CHECK(
+        gives(context,
+              "(define accepted (networking/accept listener)) (networking/close-writing accepted)",
+              "nil"));
     char byte;
     CHECK(recv(outside, &byte, 1, 0) == 0);
     CHECK(send(outside, "x", 1, 0) == 1);
     CHECK(gives(context, "(read accepted)", "(buffer \"x\")"));
     close(outside);
 
-    CHECK(gives(context, "(close-writing)", "t:1:1: close-writing: expected a connection"));
-    CHECK(gives(context, "(close-writing listener)",
-                "t:1:1: close-writing: expected a resource of the type connection, got one of the "
+    CHECK(gives(context, "(networking/close-writing)",
+                "t:1:1: networking/close-writing: expected a connection"));
+    CHECK(gives(context, "(networking/close-writing listener)",
+                "t:1:1: networking/close-writing: expected a resource of the type connection, got "
+                "one of the "
                 "type listener"));
     istle_context_destroy(context);
 }
@@ -401,18 +416,20 @@ static void test_cancel(void) {
     CHECK(settle());
     istle_context *context = start();
     int used = next_descriptor();
-    CHECK(gives(context,
-                "(define reader (start (function () (read (connect \"127.0.0.1\" port)))))"
-                "(define lookers (map (function (n)"
-                "  (start (function () (connect \"localhost\" port)))) [1 2 3 4 5 6 7 8]))"
-                "(define acceptor (start (function () (accept (listen \"127.0.0.1\" 0)))))"
-                "(pause)"
-                "(each cancel lookers)"
-                "(define cancelled (filter (function (looker) (let (outcome (wait looker))"
-                "  (or (= (kind-of outcome) :cancelled) (do (close outcome) false)))) lookers))"
-                "[(cancel acceptor) (kind-of (wait reader 20)) (cancel reader)"
-                " (kind-of (wait reader)) (> (length cancelled) 0) (kind-of (wait acceptor))]",
-                "[nil :timed-out nil :cancelled true :cancelled]"));
+    CHECK(
+        gives(context,
+              "(define reader (start (function () (read (networking/connect \"127.0.0.1\" port)))))"
+              "(define lookers (map (function (n)"
+              "  (start (function () (networking/connect \"localhost\" port)))) [1 2 3 4 5 6 7 8]))"
+              "(define acceptor (start (function () (networking/accept (networking/listen "
+              "\"127.0.0.1\" 0)))))"
+              "(pause)"
+              "(each cancel lookers)"
+              "(define cancelled (filter (function (looker) (let (outcome (wait looker))"
+              "  (or (= (kind-of outcome) :cancelled) (do (close outcome) false)))) lookers))"
+              "[(cancel acceptor) (kind-of (wait reader 20)) (cancel reader)"
+              " (kind-of (wait reader)) (> (length cancelled) 0) (kind-of (wait acceptor))]",
+              "[nil :timed-out nil :cancelled true :cancelled]"));
     CHECK(next_descriptor() == used);
     istle_context_destroy(context);
     CHECK(settle());
@@ -421,44 +438,55 @@ static void test_cancel(void) {
 /* Closing the listener ends every accept, those that wait and those to come. */
 static void test_close_listener(void) {
     istle_context *context = start();
+    CHECK(gives(
+        context,
+        "(define waiting [(start networking/accept listener) (start networking/accept listener)])"
+        "(pause) (close listener)"
+        "[(map (function (fiber) (wait fiber)) waiting) (networking/accept listener) (close "
+        "listener)]",
+        "[[nil nil] nil nil]"));
+    CHECK(gives(context, "(= port (networking/listening-port listener))", "true"));
+    /* A connection is another matter. */
     CHECK(
         gives(context,
-              "(define waiting [(start accept listener) (start accept listener)])"
-              "(pause) (close listener)"
-              "[(map (function (fiber) (wait fiber)) waiting) (accept listener) (close listener)]",
-              "[[nil nil] nil nil]"));
-    CHECK(gives(context, "(= port (listening-port listener))", "true"));
-    /* A connection is another matter. */
-    CHECK(gives(context,
-                "(define other (listen \"127.0.0.1\" 0))"
-                "(define client (connect \"127.0.0.1\" (listening-port other)))"
-                "(define reader (start read client)) (pause) (close client) (wait reader)",
-                "t:1:113: cannot read from a closed stream"));
+              "(define other (networking/listen \"127.0.0.1\" 0))"
+              "(define client (networking/connect \"127.0.0.1\" (networking/listening-port other)))"
+              "(define reader (start read client)) (pause) (close client) (wait reader)",
+              "t:1:146: cannot read from a closed stream"));
     istle_context_destroy(context);
 }
 
 static void test_faults(void) {
     istle_context *context = start();
-    CHECK(gives(context, "(connect \"a\")",
-                "t:1:1: connect: expected a host, a port and, optionally, a limit of time"));
-    CHECK(gives(context, "(listen \"a\" 1 2 3)",
-                "t:1:1: listen: expected a host, a port and, optionally, a limit of time"));
-    CHECK(gives(context, "(connect 1 1)", "t:1:1: connect: expected a string, got an integer"));
-    CHECK(gives(context, "(connect \"a\" \"1\")",
-                "t:1:1: connect: expected an integer, got a string"));
-    CHECK(gives(context, "(connect \"a\" 1 1.5)",
-                "t:1:1: connect: expected an integer, got a float"));
-    CHECK(gives(context, "(connect \"a\" 0)", "t:1:1: connect: expected a port from 1 to 65535"));
-    CHECK(gives(context, "(listen \"a\" -1)", "t:1:1: listen: expected a port from 0 to 65535"));
-    CHECK(gives(context, "(listen \"a\" 65536)", "t:1:1: listen: expected a port from 0 to 65535"));
-    CHECK(gives(context, "(connect \"a\" 1 0)",
-                "t:1:1: connect: expected a limit of at least 1 millisecond"));
-    CHECK(gives(context, "(accept)", "t:1:1: accept: expected a listener"));
-    CHECK(gives(context, "(accept 1)",
-                "t:1:1: accept: expected a resource of the type listener, got an integer"));
-    CHECK(gives(context, "(listening-port)", "t:1:1: listening-port: expected a listener"));
-    CHECK(gives(context, "(listening-port nil)",
-                "t:1:1: listening-port: expected a resource of the type listener, got nil"));
+    CHECK(gives(
+        context, "(networking/connect \"a\")",
+        "t:1:1: networking/connect: expected a host, a port and, optionally, a limit of time"));
+    CHECK(gives(
+        context, "(networking/listen \"a\" 1 2 3)",
+        "t:1:1: networking/listen: expected a host, a port and, optionally, a limit of time"));
+    CHECK(gives(context, "(networking/connect 1 1)",
+                "t:1:1: networking/connect: expected a string, got an integer"));
+    CHECK(gives(context, "(networking/connect \"a\" \"1\")",
+                "t:1:1: networking/connect: expected an integer, got a string"));
+    CHECK(gives(context, "(networking/connect \"a\" 1 1.5)",
+                "t:1:1: networking/connect: expected an integer, got a float"));
+    CHECK(gives(context, "(networking/connect \"a\" 0)",
+                "t:1:1: networking/connect: expected a port from 1 to 65535"));
+    CHECK(gives(context, "(networking/listen \"a\" -1)",
+                "t:1:1: networking/listen: expected a port from 0 to 65535"));
+    CHECK(gives(context, "(networking/listen \"a\" 65536)",
+                "t:1:1: networking/listen: expected a port from 0 to 65535"));
+    CHECK(gives(context, "(networking/connect \"a\" 1 0)",
+                "t:1:1: networking/connect: expected a limit of at least 1 millisecond"));
+    CHECK(gives(context, "(networking/accept)", "t:1:1: networking/accept: expected a listener"));
+    CHECK(gives(
+        context, "(networking/accept 1)",
+        "t:1:1: networking/accept: expected a resource of the type listener, got an integer"));
+    CHECK(gives(context, "(networking/listening-port)",
+                "t:1:1: networking/listening-port: expected a listener"));
+    CHECK(gives(
+        context, "(networking/listening-port nil)",
+        "t:1:1: networking/listening-port: expected a resource of the type listener, got nil"));
     CHECK(gives(context, "(read listener)", "t:1:1: cannot read from the stream listener"));
     CHECK(gives(context, "(write listener (buffer 1))",
                 "t:1:1: cannot write to the stream listener"));
@@ -471,12 +499,16 @@ static void test_release(void) {
     int before = next_descriptor();
     istle_context *context = start();
     int used = next_descriptor();
-    CHECK(gives(context, "(do (connect \"127.0.0.1\" port) (listen \"127.0.0.1\" 0) nil)", "nil"));
+    CHECK(gives(
+        context,
+        "(do (networking/connect \"127.0.0.1\" port) (networking/listen \"127.0.0.1\" 0) nil)",
+        "nil"));
     CHECK(next_descriptor() == used);
     CHECK(gives(context,
-                "(define client (connect \"127.0.0.1\" port))"
-                "(start accept (listen \"127.0.0.1\" 0)) (start read client)"
-                "(start connect \"localhost\" port) (start connect \"127.0.0.1\" port)"
+                "(define client (networking/connect \"127.0.0.1\" port))"
+                "(start networking/accept (networking/listen \"127.0.0.1\" 0)) (start read client)"
+                "(start networking/connect \"localhost\" port) (start networking/connect "
+                "\"127.0.0.1\" port)"
                 "(pause) 1",
                 "1"));
     istle_context_destroy(context);
@@ -493,14 +525,14 @@ static void test_descriptor_limit(void) {
     CHECK(getrlimit(RLIMIT_NOFILE, &previous) == 0);
     struct rlimit changed = {.rlim_cur = (rlim_t)next_descriptor(), .rlim_max = previous.rlim_max};
     CHECK(setrlimit(RLIMIT_NOFILE, &changed) == 0);
-    CHECK(gives(context, "(kind-of (accept listener))", ":accept-failed"));
-    CHECK(gives(context, "(kind-of (connect \"127.0.0.1\" port))", ":connect-failed"));
-    CHECK(gives(context, "(kind-of (connect \"localhost\" port))", ":connect-failed"));
-    CHECK(gives(context, "(kind-of (listen \"127.0.0.1\" 0))", ":listen-failed"));
+    CHECK(gives(context, "(kind-of (networking/accept listener))", ":accept-failed"));
+    CHECK(gives(context, "(kind-of (networking/connect \"127.0.0.1\" port))", ":connect-failed"));
+    CHECK(gives(context, "(kind-of (networking/connect \"localhost\" port))", ":connect-failed"));
+    CHECK(gives(context, "(kind-of (networking/listen \"127.0.0.1\" 0))", ":listen-failed"));
     CHECK(setrlimit(RLIMIT_NOFILE, &previous) == 0);
     /* The listener still works. macOS has already dropped the connection that did not fit. */
     int other = connect_outside(context);
-    CHECK(gives(context, "(accept listener)", "<connection>"));
+    CHECK(gives(context, "(networking/accept listener)", "<connection>"));
     close(client);
     close(other);
     istle_context_destroy(context);

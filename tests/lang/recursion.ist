@@ -1,3 +1,5 @@
+(use standard-streams print)
+
 ; Plain recursion.
 (define factorial (function (n) (if (= n 0) 1 (* n (factorial (- n 1))))))
 (print (factorial 20))

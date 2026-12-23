@@ -10,10 +10,14 @@
 ; Functions that read take the bytes received but not used yet, and give what they found together
 ; with the bytes left, in a vector, since a client may send the next request before the answer.
 
-(let (open-body serve-http
-      body-outcome request-http
-      percent-decode parse-url-path
-      percent-encode url-path-of
+(use networking)
+(use text)
+(use tls)
+
+(let (open-body http/serve
+      body-outcome http/request
+      percent-decode http/parse-url-path
+      percent-encode http/url-path-of
 
       head-limit 65536
       default-body-limit 1048576
@@ -30,7 +34,7 @@
       read-until
       (function (connection received piece limit kind)
         (loop (received received start 0)
-          (let (found (position-of received piece start))
+          (let (found (text/position-of received piece start))
             (if (and found (<= found limit))
               [found received]
               (if (> (length received) limit)
@@ -42,8 +46,8 @@
                     (error :incomplete "the connection ended in the middle of a message"))))))))
 
       ; Header names and keywords such as "chunked" are ASCII, and compared in lower case, as
-      ; strings. The value of the name is the lower-case of the text plugin.
-      lower-case (function (text) (string (lower-case text)))
+      ; strings. The value of the name is the text/lower-case of the text plugin.
+      lower-case (function (text) (string (text/lower-case text)))
 
       blank? (function (byte) (or (= byte 32) (= byte 9)))
 
@@ -55,7 +59,7 @@
             (again (+ start 1) end)
             (if (and (< start end) (blank? (get bytes (- end 1))))
               (again start (- end 1))
-              (slice bytes start end)))))
+              (text/slice bytes start end)))))
 
       ; Whether the bytes are a token, as names of methods and headers are.
       token?
@@ -66,7 +70,7 @@
                  (if (= i (length bytes))
                    true
                    (let (byte (get bytes i))
-                     (if (and (> byte 32) (< byte 127) (not (position-of delimiters (buffer byte))))
+                     (if (and (> byte 32) (< byte 127) (not (text/position-of delimiters (buffer byte))))
                        (again (+ i 1))
                        false)))))))
 
@@ -74,8 +78,8 @@
       field-value?
       (function (value)
         (and (= (type-of value) :string)
-             (not (position-of value "\r"))
-             (not (position-of value "\n"))))
+             (not (text/position-of value "\r"))
+             (not (text/position-of value "\n"))))
 
       digit-value
       (function (byte)
@@ -90,14 +94,14 @@
       (function (text base)
         (let (bytes (buffer text))
           (if (or (empty? bytes) (> (length bytes) 15))
-            (error :invalid-http (string "expected a number, got " (text-of text)))
+            (error :invalid-http (string "expected a number, got " (text/of text)))
             (loop (i 0 total 0)
               (if (= i (length bytes))
                 total
                 (let (digit (digit-value (get bytes i)))
                   (if (and digit (< digit base))
                     (again (+ i 1) (+ (* total base) digit))
-                    (error :invalid-http (string "expected a number, got " (text-of text))))))))))
+                    (error :invalid-http (string "expected a number, got " (text/of text))))))))))
 
       ; --- Messages ---
 
@@ -108,14 +112,14 @@
           (if (empty? lines)
             headers
             (let (line (first lines)
-                  colon (position-of line (buffer ":")))
+                  colon (text/position-of line (buffer ":")))
               (if (or (not colon)
-                      (position-of line (buffer 13))
-                      (position-of line (buffer 10))
-                      (not (token? (slice line 0 colon))))
+                      (text/position-of line (buffer 13))
+                      (text/position-of line (buffer 10))
+                      (not (token? (text/slice line 0 colon))))
                 (error :invalid-http "a header is not a name and a value")
-                (let (name (lower-case (slice line 0 colon))
-                      value (try (string (trim (slice line (+ colon 1)))))
+                (let (name (lower-case (text/slice line 0 colon))
+                      value (try (string (trim (text/slice line (+ colon 1)))))
                       previous (get headers name))
                   (again (rest lines)
                          (put headers name (if previous (string previous ", " value) value)))))))))
@@ -126,7 +130,7 @@
         (let (value (get headers name))
           (and value
                (< 0 (length (filter (function (part) (= (lower-case (trim (buffer part))) word))
-                                    (split value ",")))))))
+                                    (text/split value ",")))))))
 
       ; The size that content-length declares, or nil.
       declared-length
@@ -157,7 +161,7 @@
         (loop (number number digits "")
           (let (left (truncate (/ number 16))
                 digit (- number (* left 16))
-                digits (string (slice "0123456789abcdef" digit (+ digit 1)) digits))
+                digits (string (text/slice "0123456789abcdef" digit (+ digit 1)) digits))
             (if (= left 0) digits (again left digits)))))
 
       ; Writes all that the stream gives, each read as soon as it comes, in chunks or as it is.
@@ -180,8 +184,8 @@
       (function (connection received)
         (let ([end bytes]
               (try (read-until connection received head-end head-limit :head-too-large))
-              [start-line (rest lines)] (split (slice bytes 0 end) line-end))
-          [start-line (try (parse-headers lines)) (slice bytes (+ end 4))]))
+              [start-line (rest lines)] (text/split (text/slice bytes 0 end) line-end))
+          [start-line (try (parse-headers lines)) (text/slice bytes (+ end 4))]))
 
       ; The headers of a table as lines of a head, in a buffer.
       encode-headers
@@ -219,9 +223,9 @@
       check-response
       (function (response)
         (let (invalid (function (message)
-                        (fault (string "serve-http: " message))))
+                        (fault (string "http/serve: " message))))
           (if (not (= (type-of response) :table))
-            (invalid (string "the handler gave " (text-of (type-of response)) ", not a table"))
+            (invalid (string "the handler gave " (text/of (type-of response)) ", not a table"))
             (let ((table :status status :headers headers :body body :upgrade upgrade) response)
               (if (not (if (= status 101)
                          (and (= (type-of upgrade) :function) (= body nil))
@@ -250,13 +254,13 @@
               streamed (stream? body)
               chunked (and streamed (= version "HTTP/1.1"))
               bytes (if streamed (buffer) (buffer (or body "")))
-              head (buffer "HTTP/1.1 " (text-of status) " " (or (get reasons status) "") "\r\n"
+              head (buffer "HTTP/1.1 " (text/of status) " " (or (get reasons status) "") "\r\n"
                            (encode-headers (or headers (table)))
                            (if bodiless
                              ""
                              (if streamed
                                (if chunked "Transfer-Encoding: chunked\r\n" "")
-                               (string "Content-Length: " (text-of (length bytes)) "\r\n")))
+                               (string "Content-Length: " (text/of (length bytes)) "\r\n")))
                            (if (or (= status 101) (= status 426)) "Connection: Upgrade\r\n" "")
                            (if (or keep-open (= status 101)) "" "Connection: close\r\n")
                            "\r\n")
@@ -271,13 +275,13 @@
       ; An answer that the plugin gives without the handler, after which the connection closes.
       plain-response
       (function (status)
-        (buffer "HTTP/1.1 " (text-of status) " " (get reasons status) "\r\n"
+        (buffer "HTTP/1.1 " (text/of status) " " (get reasons status) "\r\n"
                 "Content-Length: 0\r\nConnection: close\r\n\r\n"))
 
       ; Checks the request line, and gives the method, the target and the version.
       parse-request-line
       (function (line)
-        (match (split line space)
+        (match (text/split line space)
           (where [method target version]
                  (and (token? method)
                       (= (get target 0) 47)
@@ -328,10 +332,10 @@
               body (open-body connection after-head framing limit false)
               given (if streaming body (read-all body))
               unused-read (if (error? given) (try (body-failure body given)) nil)
-              question (position-of target "?")
+              question (text/position-of target "?")
               response (handler (table :method method
-                                       :path (if question (slice target 0 question) target)
-                                       :query (if question (slice target (+ question 1)) nil)
+                                       :path (if question (text/slice target 0 question) target)
+                                       :query (if question (text/slice target (+ question 1)) nil)
                                        :headers headers
                                        :body given
                                        :address (get address :address)
@@ -376,9 +380,9 @@
       ; failure of TLS, which closes the connection, there is nobody to answer.
       serve-connection
       (function (connection handler limit streaming tls)
-        (let (address (remote-address connection))
-          (match (if tls (tls-server connection tls) connection)
-            (error kind message (table :file file)) (fault (string "serve-http: " message))
+        (let (address (networking/remote-address connection))
+          (match (if tls (tls/server connection tls) connection)
+            (error kind message (table :file file)) (fault (string "http/serve: " message))
             (error kind) nil
             stream (serve-stream stream handler limit streaming address))))
 
@@ -389,7 +393,7 @@
               limit (or (get settings :body-limit) (if streaming nil default-body-limit))
               tls (get settings :tls))
           (loop ()
-            (let (connection (try (accept listener)))
+            (let (connection (try (networking/accept listener)))
               (if connection
                 (do
                   (start serve-connection connection handler limit streaming tls)
@@ -405,36 +409,36 @@
         (let (invalid (error :invalid-url (string "expected a URL such as http://host:port/path, got "
                                                   url)
                              (table :url url))
-              secure (= (position-of url "https://") 0)
+              secure (= (text/position-of url "https://") 0)
               prefix (if secure "https://" "http://"))
-          (if (not (= (position-of url prefix) 0))
+          (if (not (= (text/position-of url prefix) 0))
             invalid
-            (let (after (slice url (length prefix))
-                  fragment (position-of after "#")
-                  whole (if fragment (slice after 0 fragment) after)
-                  slash (position-of whole "/")
-                  question (position-of whole "?")
+            (let (after (text/slice url (length prefix))
+                  fragment (text/position-of after "#")
+                  whole (if fragment (text/slice after 0 fragment) after)
+                  slash (text/position-of whole "/")
+                  question (text/position-of whole "?")
                   end (if (and slash (or (not question) (< slash question)))
                         slash
                         (or question (length whole)))
-                  authority (slice whole 0 end)
-                  path (slice whole end)
-                  target (if (= (position-of path "/") 0) path (string "/" path))
-                  bracket (if (= (position-of authority "[") 0) (position-of authority "]") nil)
+                  authority (text/slice whole 0 end)
+                  path (text/slice whole end)
+                  target (if (= (text/position-of path "/") 0) path (string "/" path))
+                  bracket (if (= (text/position-of authority "[") 0) (text/position-of authority "]") nil)
                   colon (if bracket
                           (if (= (length authority) (+ bracket 1)) nil (+ bracket 1))
-                          (position-of authority ":"))
+                          (text/position-of authority ":"))
                   host (if bracket
-                         (slice authority 1 bracket)
-                         (slice authority 0 (or colon (length authority))))
-                  port (if colon (parse-natural (slice authority (+ colon 1)) 10) (if secure 443 80)))
+                         (text/slice authority 1 bracket)
+                         (text/slice authority 0 (or colon (length authority))))
+                  port (if colon (parse-natural (text/slice authority (+ colon 1)) 10) (if secure 443 80)))
               (if (or (empty? host)
-                      (position-of authority "@")
+                      (text/position-of authority "@")
                       (and bracket (not (or (not colon) (= (get (buffer authority) colon) 58))))
                       (error? port)
                       (< port 1)
                       (> port 65535)
-                      (position-of target " ")
+                      (text/position-of target " ")
                       (not (field-value? target)))
                 invalid
                 [host port authority target secure])))))
@@ -446,25 +450,25 @@
       encode-request
       (function (method authority target headers body upgrade)
         (if (not (and (= (type-of method) :string) (token? method)))
-          (error :invalid-request (string "request-http: the method must be a word, got "
-                                          (text-of method)))
+          (error :invalid-request (string "http/request: the method must be a word, got "
+                                          (text/of method)))
           (if (not (and (= (type-of headers) :table) (headers-valid? headers client-reserved)))
             (error :invalid-request
-                   (string "request-http: the :headers must be a table of names and strings "
+                   (string "http/request: the :headers must be a table of names and strings "
                            "without line breaks, other than host, content-length, "
                            "transfer-encoding and connection"))
             (if (not (body? body))
               (error :invalid-request
-                     "request-http: the :body must be a string, a buffer or a stream")
+                     "http/request: the :body must be a string, a buffer or a stream")
               (if (not (or (= upgrade nil) (and (= (type-of upgrade) :string) (token? upgrade))))
-                (error :invalid-request "request-http: the :upgrade must be the name of a protocol")
+                (error :invalid-request "http/request: the :upgrade must be the name of a protocol")
                 (buffer method " " target " HTTP/1.1\r\nHost: " authority "\r\n"
                         (encode-headers headers)
                         (if (= body nil)
                           ""
                           (if (stream? body)
                             "Transfer-Encoding: chunked\r\n"
-                            (string "Content-Length: " (text-of (length body)) "\r\n")))
+                            (string "Content-Length: " (text/of (length body)) "\r\n")))
                         (if upgrade
                           (string "Connection: Upgrade\r\nUpgrade: " upgrade "\r\n\r\n")
                           "Connection: close\r\n\r\n")
@@ -473,9 +477,9 @@
       ; Checks the status line, and gives the status.
       parse-status-line
       (function (line)
-        (let ([version status] (split line space))
+        (let ([version status] (text/split line space))
           (if (and status
-                   (= (position-of version (buffer "HTTP/1.")) 0)
+                   (= (text/position-of version (buffer "HTTP/1.")) 0)
                    (= (length status) 3))
             (parse-natural status 10)
             (error :invalid-http "the status line is not a version and a status"))))
@@ -508,8 +512,8 @@
       (function ([host port authority target secure] method headers body
                  (table :limit limit :trust trust :upgrade upgrade) body-limit)
         (let (bytes (try (encode-request method authority target headers body upgrade))
-              plain (try (if limit (connect host port limit) (connect host port)))
-              connection (try (if secure (tls-client plain host (table :trust trust)) plain))
+              plain (try (if limit (networking/connect host port limit) (networking/connect host port)))
+              connection (try (if secure (tls/client plain host (table :trust trust)) plain))
               head-sent (write-all connection bytes)
               sent (if (and (stream? body) (not (error? head-sent)))
                      (send-stream connection body true)
@@ -531,7 +535,7 @@
       ; A path without its parts . and .., which mean the directory and the one above.
       without-dots
       (function (path)
-        (loop (parts (rest (split path "/")) kept ())
+        (loop (parts (rest (text/split path "/")) kept ())
           (if (empty? parts)
             (if (empty? kept) "/" (reduce (function (after part) (string "/" part after)) "" kept))
             (let (part (first parts)
@@ -545,27 +549,27 @@
       directory-of
       (function (path)
         (loop (end 1)
-          (let (slash (position-of path "/" end))
-            (if slash (again (+ slash 1)) (slice path 0 end)))))
+          (let (slash (text/position-of path "/" end))
+            (if slash (again (+ slash 1)) (text/slice path 0 end)))))
 
       ; The URL that a location means in a response from the URL with these parts. It may turn out
       ; not to be one that parse-url takes.
       resolve-location
       (function ([host port authority target secure] location)
         (let (scheme (if secure "https:" "http:")
-              fragment (position-of location "#")
-              location (if fragment (slice location 0 fragment) location)
-              question (position-of location "?")
-              path (if question (slice location 0 question) location)
-              query (if question (slice location question) "")
-              colon (position-of path ":")
-              slash (position-of path "/")
-              base-question (position-of target "?")
-              base-path (if base-question (slice target 0 base-question) target)
+              fragment (text/position-of location "#")
+              location (if fragment (text/slice location 0 fragment) location)
+              question (text/position-of location "?")
+              path (if question (text/slice location 0 question) location)
+              query (if question (text/slice location question) "")
+              colon (text/position-of path ":")
+              slash (text/position-of path "/")
+              base-question (text/position-of target "?")
+              base-path (if base-question (text/slice target 0 base-question) target)
               root (string scheme "//" authority))
           (if (and colon (or (not slash) (< colon slash)))
             location
-            (if (= (position-of path "//") 0)
+            (if (= (text/position-of path "//") 0)
               (string scheme location)
               (if (= slash 0)
                 (string root (without-dots path) query)
@@ -641,7 +645,7 @@
                       [next-url next-method next-headers next-body] next)
                   (if (= followed allowed)
                     (error :too-many-redirects
-                           (string "request-http: still a redirect after following " (text-of allowed))
+                           (string "http/request: still a redirect after following " (text/of allowed))
                            (table :url next-url))
                     (again next-url next-method next-headers next-body (+ followed 1)))))))))
 
@@ -654,7 +658,7 @@
               response (if (and (count-option? body-limit) (count-option? redirects))
                          (follow request limit)
                          (error :invalid-request
-                                (string "request-http: :body-limit and :redirects must be "
+                                (string "http/request: :body-limit and :redirects must be "
                                         "integers from zero on")))
               unused-closed (if (stream? body) (close body) nil))
           (if (or streaming (error? response) (= (get response :status) 101))
@@ -671,21 +675,21 @@
       (function (name value)
         (if (or (= (type-of value) :string) (= (type-of value) :buffer))
           (buffer value)
-          (fault (string name ": expected a string or a buffer, got " (text-of (type-of value))))))
+          (fault (string name ": expected a string or a buffer, got " (text/of (type-of value))))))
 
       encode-part
       (function (name value)
         (if (= (type-of value) :string)
           (percent-encode value)
-          (fault (string name ": expected strings, got " (text-of (type-of value))))))
+          (fault (string name ": expected strings, got " (text/of (type-of value))))))
 
       parse-url-path
       (function (path)
-        (let (bytes (bytes-of "parse-url-path" path)
-              relative (if (= (position-of bytes (buffer "/")) 0) (slice bytes 1) bytes))
+        (let (bytes (bytes-of "http/parse-url-path" path)
+              relative (if (= (text/position-of bytes (buffer "/")) 0) (text/slice bytes 1) bytes))
           (if (empty? relative)
             []
-            (loop (parts (split relative (buffer "/")) decoded [])
+            (loop (parts (text/split relative (buffer "/")) decoded [])
               (if (empty? parts)
                 decoded
                 (again (rest parts)
@@ -695,23 +699,23 @@
       (function (parts)
         (if (empty? parts)
           "/"
-          (join (map (function (part) (string "/" (encode-part "url-path-of" part))) parts) "")))
+          (text/join (map (function (part) (string "/" (encode-part "http/url-path-of" part))) parts) "")))
 
       query-pairs
       (function (query)
-        (loop (parts (split (bytes-of "query-pairs" (if (= query nil) "" query)) (buffer "&"))
+        (loop (parts (text/split (bytes-of "http/query-pairs" (if (= query nil) "" query)) (buffer "&"))
                pairs [])
           (if (empty? parts)
             pairs
             (let (part (first parts)
-                  equals (position-of part (buffer "=")))
+                  equals (text/position-of part (buffer "=")))
               (if (empty? part)
                 (again (rest parts) pairs)
                 (again (rest parts)
                        (append pairs
-                               [(try (percent-decode (if equals (slice part 0 equals) part) true))
+                               [(try (percent-decode (if equals (text/slice part 0 equals) part) true))
                                 (if equals
-                                  (try (percent-decode (slice part (+ equals 1)) true))
+                                  (try (percent-decode (text/slice part (+ equals 1)) true))
                                   "")])))))))
 
       parse-query
@@ -725,8 +729,8 @@
         (let (pairs (if (= (type-of values) :table)
                       (map (function (name) [name (get values name)]) (keys values))
                       values))
-          (join (map (function ([name value])
-                       (string (encode-part "query-of" name) "=" (encode-part "query-of" value)))
-                     pairs)
-                "&"))))
+          (text/join (map (function ([name value])
+                            (string (encode-part "http/query-of" name) "=" (encode-part "http/query-of" value)))
+                          pairs)
+                     "&"))))
   [serve-http request-http parse-url-path url-path-of parse-query query-pairs query-of])

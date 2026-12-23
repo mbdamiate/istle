@@ -2,6 +2,11 @@
 ; lint-source (ADR-054) find in each open document, going to definitions, hover and completion from
 ; what names-in-source finds (ADR-049), formatting with format-source (ADR-053), and finding and
 ; renaming what a name means (ADR-067).
+(use files)
+(use json)
+(use sequences)
+(use standard-streams)
+(use text)
 (use "references" references-of renamable-at rename-at)
 
 (export take-message frame-message start-state handle-body diagnostics-of path-of uri-of serve)
@@ -13,21 +18,21 @@
   (function (header)
     (reduce
       (function (found line)
-        (let (colon (position-of line ":"))
-          (if (and colon (= (lower-case (trim (slice line 0 colon))) "content-length"))
-            (number (trim (slice line (+ colon 1))))
+        (let (colon (text/position-of line ":"))
+          (if (and colon (= (text/lower-case (text/trim (text/slice line 0 colon))) "content-length"))
+            (text/number (text/trim (text/slice line (+ colon 1))))
             found)))
       nil
-      (split header "\r\n"))))
+      (text/split header "\r\n"))))
 
 (define take-message
   "The body of the first whole message in the bytes received and the bytes after it, `nil` while
   the message is not whole, or an error when its header is not valid."
   (function (received)
-    (let (end (position-of received (buffer "\r\n\r\n")))
+    (let (end (text/position-of received (buffer "\r\n\r\n")))
       (if (= end nil)
         nil
-        (let (header (string (slice received 0 end))
+        (let (header (string (text/slice received 0 end))
               size (if (error? header) header (content-length header))
               start (+ end 4))
           (if (or (= (type-of size) :integer) (error? size))
@@ -35,14 +40,14 @@
               (error :invalid-message "the Content-Length is not a number of bytes")
               (if (< (length received) (+ start size))
                 nil
-                [(slice received start (+ start size)) (slice received (+ start size))]))
+                [(text/slice received start (+ start size)) (text/slice received (+ start size))]))
             (error :invalid-message "a message has no Content-Length")))))))
 
 (define frame-message
   "A value written as JSON, after its header."
   (function (value)
-    (let (body (buffer (json-of value)))
-      (buffer "Content-Length: " (text-of (length body)) "\r\n\r\n" body))))
+    (let (body (buffer (json/of value)))
+      (buffer "Content-Length: " (text/of (length body)) "\r\n\r\n" body))))
 
 (define response
   (function (id result) (table :jsonrpc "2.0" :id id :result result)))
@@ -54,7 +59,7 @@
 (define notification
   (function (method parameters) (table :jsonrpc "2.0" :method method :params parameters)))
 
-; The value at a path of keys inside tables, or nil where one is missing. Unlike get-in, it accepts
+; The value at a path of keys inside tables, or nil where one is missing. Unlike sequences/get-in, it accepts
 ; anything where a table should be, since a client can send it.
 (define value-at
   (function (value path)
@@ -70,14 +75,14 @@
 ; The text with each %XX written as its byte, or an error when that is not UTF-8.
 (define decode-percent
   (function (text)
-    (let ([before (rest parts)] (split (buffer text) (buffer "%")))
+    (let ([before (rest parts)] (text/split (buffer text) (buffer "%")))
       (string
         (reduce
           (function (decoded part)
-            (let (high (and (< 1 (length part)) (position-of hex-digits (lower-case (slice part 0 1))))
-                  low (and high (position-of hex-digits (lower-case (slice part 1 2)))))
+            (let (high (and (< 1 (length part)) (text/position-of hex-digits (text/lower-case (text/slice part 0 1))))
+                  low (and high (text/position-of hex-digits (text/lower-case (text/slice part 1 2)))))
               (if low
-                (buffer decoded (+ (* high 16) low) (slice part 2))
+                (buffer decoded (+ (* high 16) low) (text/slice part 2))
                 (buffer decoded "%" part))))
           (buffer before)
           parts)))))
@@ -109,7 +114,7 @@
 (define path-of
   "The path of a `file:` URI, or the URI itself when it is not one."
   (function (uri)
-    (let (path (if (= (position-of uri "file://") 0) (decode-percent (slice uri 7)) uri))
+    (let (path (if (= (text/position-of uri "file://") 0) (decode-percent (text/slice uri 7)) uri))
       (if (error? path) uri path))))
 
 (define continuation?
@@ -175,7 +180,7 @@
 
 ; The lines of a text, as buffers.
 (define lines-of
-  (function (text) (split (buffer text) (buffer "\n"))))
+  (function (text) (text/split (buffer text) (buffer "\n"))))
 
 ; --- Diagnostics ---
 
@@ -184,12 +189,12 @@
 (define diagnostic
   (function (finding path lines encoding)
     (let (here (and (= (get finding :source) path) (get finding :line))
-          index (if here (minimum [(- (get finding :line) 1) (- (length lines) 1)]) 0)
+          index (if here (sequences/minimum [(- (get finding :line) 1) (- (length lines) 1)]) 0)
           line (get lines index)
           message (if (or here (= (get finding :line) nil))
                     (get finding :message)
-                    (string (get finding :source) ":" (text-of (get finding :line)) ":"
-                            (text-of (get finding :column)) ": " (get finding :message))))
+                    (string (get finding :source) ":" (text/of (get finding :line)) ":"
+                            (text/of (get finding :column)) ": " (get finding :message))))
       (table :range (table :start (position index (if here (character-of line (get finding :column) encoding) 0))
                            :end (position index (character-of line nil encoding)))
              :severity (match (get finding :kind)
@@ -203,20 +208,20 @@
 ; is a problem in both, which shows once.
 (define findings-in
   (function (path text)
-    (concatenate (check-source path text)
-                 (filter (function (finding) (= (get finding :kind) :warning))
-                         (lint-source path text)))))
+    (sequences/concatenate (check-source path text)
+                           (filter (function (finding) (= (get finding :kind) :warning))
+                                   (lint-source path text)))))
 
 (define diagnostics-of
   "The diagnostics of a text, checked with the path as its name, with positions in the encoding."
   (function (path text encoding)
-    (let (lines (split (buffer text) (buffer "\n")))
+    (let (lines (text/split (buffer text) (buffer "\n")))
       (map (function (finding) (diagnostic finding path lines encoding))
            (findings-in path text)))))
 
 (define publish
   (function (state uri)
-    (let (text (get-in state [:documents uri]))
+    (let (text (sequences/get-in state [:documents uri]))
       (notification "textDocument/publishDiagnostics"
                     (table :uri uri
                            :diagnostics (if (= text nil)
@@ -231,7 +236,7 @@
 (define delimiters (buffer " \t\r\n()[]{}\";"))
 
 (define name-byte?
-  (function (byte) (and byte (= (position-of delimiters (buffer byte)) nil))))
+  (function (byte) (and byte (= (text/position-of delimiters (buffer byte)) nil))))
 
 ; The name written around a column of a line, counted from 1 in code points, as the bytes where it
 ; starts and ends and its text, or nil where there is none.
@@ -241,7 +246,7 @@
           start (loop (index at)
                   (if (and (< 0 index) (name-byte? (get line (- index 1)))) (again (- index 1)) index))
           end (loop (index at) (if (name-byte? (get line index)) (again (+ index 1)) index))
-          text (string (slice line start end)))
+          text (string (text/slice line start end)))
       (if (or (= start end) (error? text)) nil [start end text]))))
 
 (define global?
@@ -283,12 +288,12 @@
 ; The lines of a file, or nil when it cannot be read.
 (define file-lines
   (function (path)
-    (let (file (open-file path :read))
+    (let (file (files/open path :read))
       (if (error? file)
         nil
         (let (bytes (read-all file))
           (close file)
-          (if (error? bytes) nil (split bytes (buffer "\n"))))))))
+          (if (error? bytes) nil (text/split bytes (buffer "\n"))))))))
 
 ; The range of the name of a definition in its lines, which may be nil.
 (define name-range
@@ -307,7 +312,7 @@
       (if (= source nil)
         nil
         (let (here (= source path)
-              lines (if here (lines-of (get-in state [:documents uri])) (file-lines source)))
+              lines (if here (lines-of (sequences/get-in state [:documents uri])) (file-lines source)))
           (table :uri (if here uri (uri-of source))
                  :range (name-range definition lines (get state :encoding))))))))
 
@@ -320,7 +325,7 @@
         name
         (if (= parameters "()")
           (string "(" name ")")
-          (string "(" name " " (slice parameters 1)))))))
+          (string "(" name " " (text/slice parameters 1)))))))
 
 (define kind-words
   (table :function "function" :macro "macro" :value "value" :parameter "parameter"
@@ -336,12 +341,22 @@
                   ""
                   (string ", defined "
                           (if (= source path) "" (string "in " source " "))
-                          "at line " (text-of (get definition :line))
-                          ", column " (text-of (get definition :column)))))
+                          "at line " (text/of (get definition :line))
+                          ", column " (text/of (get definition :column)))))
       (string "```istle\n" (signature-of definition) "\n```\n\n" (if text (string text "\n\n") "") kind place))))
 
+; The built-ins that the document calls by a short name, which use brought in, under that name.
+(define brought-in
+  (function (names path)
+    (map (function (entry) (put (get (get names :definitions) (get entry :definition)) :name (get entry :name)))
+         (filter (function (entry)
+                   (and (= (get entry :source) path)
+                        (get entry :definition)
+                        (= (sequences/get-in names [:definitions (get entry :definition) :kind]) :built-in)))
+                 (get names :uses)))))
+
 ; The names visible at a column of a line of the document, each once: its local names, its
-; globals, those that modules export, and the built-ins.
+; globals, those that modules export, those of plugins that use brought in, and the built-ins.
 (define visible-names
   (function (names path line column)
     (let (visible? (function (definition)
@@ -355,11 +370,12 @@
                          (if (global? definition)
                            (or (= (get definition :source) path) (get definition :exported))
                            true))))
-          ordered (concatenate
-                    (reverse (filter (function (definition) (not (global? definition)))
-                                     (filter (function (definition) (not (= (get definition :kind) :built-in)))
-                                             (get names :definitions))))
+          ordered (sequences/concatenate
+                    (sequences/reverse (filter (function (definition) (not (global? definition)))
+                                               (filter (function (definition) (not (= (get definition :kind) :built-in)))
+                                                       (get names :definitions))))
                     (filter global? (get names :definitions))
+                    (brought-in names path)
                     (filter (function (definition) (= (get definition :kind) :built-in))
                             (get names :definitions))))
       (get (reduce
@@ -393,7 +409,7 @@
 ; The line, as a buffer, and the column, from 1 in code points, of the position of a request.
 (define place-of
   (function (state uri parameters)
-    (let (lines (lines-of (or (get-in state [:documents uri]) ""))
+    (let (lines (lines-of (or (sequences/get-in state [:documents uri]) ""))
           line-number (or (value-at parameters ["position" "line"]) 0)
           line (or (get lines line-number) (buffer)))
       [line (+ line-number 1)
@@ -401,7 +417,7 @@
 
 (define definition-request
   (function (state uri parameters)
-    (let (names (get-in state [:names uri])
+    (let (names (sequences/get-in state [:names uri])
           path (path-of uri)
           [line line-number column] (place-of state uri parameters)
           definition (and names (definition-at names path line-number column (word-at line column))))
@@ -409,7 +425,7 @@
 
 (define hover-request
   (function (state uri parameters)
-    (let (names (get-in state [:names uri])
+    (let (names (sequences/get-in state [:names uri])
           path (path-of uri)
           [line line-number column] (place-of state uri parameters)
           word (word-at line column)
@@ -420,16 +436,16 @@
 
 (define completion-request
   (function (state uri parameters)
-    (let (names (get-in state [:names uri])
+    (let (names (sequences/get-in state [:names uri])
           path (path-of uri)
           [line line-number column] (place-of state uri parameters)
           word (word-at line column)
-          prefix (if word (string (slice line (get word 0) (index-of-column line column))) "")
+          prefix (if word (string (text/slice line (get word 0) (index-of-column line column))) "")
           prefix (if (error? prefix) "" prefix))
       (table :isIncomplete false
              :items (if names
                       (map completion-item
-                           (filter (function (definition) (= (position-of (get definition :name) prefix) 0))
+                           (filter (function (definition) (= (text/position-of (get definition :name) prefix) 0))
                                    (visible-names names path line-number column)))
                       [])))))
 
@@ -437,7 +453,7 @@
 ; it is there already, or nil when it cannot be read, which its diagnostics show.
 (define formatting-request
   (function (state uri)
-    (let (text (or (get-in state [:documents uri]) "")
+    (let (text (or (sequences/get-in state [:documents uri]) "")
           formatted (format-source text)
           lines (lines-of text)
           last-line (- (length lines) 1))
@@ -455,8 +471,8 @@
 (define workspace-of
   (function (state)
     (table :folders (get state :folders)
-           :texts (table-from-pairs (map (function (pair) [(path-of (get pair 0)) (get pair 1)])
-                                         (pairs (get state :documents)))))))
+           :texts (sequences/table-from-pairs (map (function (pair) [(path-of (get pair 0)) (get pair 1)])
+                                                   (sequences/pairs (get state :documents)))))))
 
 ; The URI that the editor gave an open document, or that of a file.
 (define uri-at
@@ -486,10 +502,10 @@
         (function (locations found)
           (let (uri (uri-at state (get found :path))
                 lines (lines-of (get found :text)))
-            (concatenate locations
-                         (map (function (place) (table :uri uri :range (range-of-place state place lines)))
-                              (filter (function (place) (or declaration (not (get place :definition))))
-                                      (get found :places))))))
+            (sequences/concatenate locations
+                                   (map (function (place) (table :uri uri :range (range-of-place state place lines)))
+                                        (filter (function (place) (or declaration (not (get place :definition))))
+                                                (get found :places))))))
         []
         (at-name state uri parameters [] references-of)))))
 
@@ -497,7 +513,7 @@
 (define highlight-request
   (function (state uri parameters)
     (let (alone (put (put state :folders []) :documents
-                     (table uri (or (get-in state [:documents uri]) "")))
+                     (table uri (or (sequences/get-in state [:documents uri]) "")))
           found (filter (function (found) (= (get found :path) (path-of uri)))
                         (at-name alone uri parameters [] references-of)))
       (if (empty? found)
@@ -512,7 +528,7 @@
   (function (state uri parameters)
     (let (found (try (at-name state uri parameters no-name renamable-at))
           place (get found :place))
-      (table :range (range-of-place state place (lines-of (get-in state [:documents uri])))
+      (table :range (range-of-place state place (lines-of (sequences/get-in state [:documents uri])))
              :placeholder (get place :name)))))
 
 (define rename-request
@@ -523,7 +539,7 @@
                                 (function (workspace path name line column)
                                   (rename-at workspace path name line column new-name)))))
       (table :changes
-             (table-from-pairs
+             (sequences/table-from-pairs
                (map (function (found)
                       (let (lines (lines-of (get found :text)))
                         [(uri-at state (get found :path))
@@ -543,9 +559,9 @@
 (define with-document
   (function (state uri text)
     (let (names (names-in-source (path-of uri) text)
-          state (put-in state [:documents uri] text))
+          state (sequences/put-in state [:documents uri] text))
       (if (get names :readable)
-        (put-in state [:names uri] names)
+        (sequences/put-in state [:names uri] names)
         state))))
 
 ; The paths of the folders that the editor has open, from what it sends to initialize: its folders,
@@ -633,14 +649,14 @@
                     (if (and answer request uri)
                       [state [(answer-document state id answer uri parameters)]]
                       (if request
-                        [state [(error-response id -32601 (string "method not found: " (text-of method)))]]
+                        [state [(error-response id -32601 (string "method not found: " (text/of method)))]]
                         [state []]))))))))))))
 
 (define handle-body
   "Takes the body of a message, as bytes, and gives a vector with the new state and the messages to
   write."
   (function (state body)
-    (let (message (parse-json body))
+    (let (message (json/parse body))
       (if (error? message)
         [state [(error-response nil -32700 "the message is not valid JSON")]]
         (if (and (= (type-of message) :table) (= (type-of (get message "method")) :string))
@@ -657,7 +673,7 @@
     (loop (state start-state received (buffer))
       (let (taken (take-message received))
         (if (error? taken)
-          (do (print-to standard-error (get (error-data taken) :message)) 1)
+          (do (print-to standard-streams/error (get (error-data taken) :message)) 1)
           (if (= taken nil)
             (let (bytes (read input))
               (if (or (= bytes nil) (error? bytes))
@@ -665,7 +681,7 @@
                 (again state (buffer received bytes))))
             (let ([body after] taken
                   [state written] (handle-body state body))
-              (if (error? (write-all output (join (map frame-message written) (buffer))))
+              (if (error? (write-all output (text/join (map frame-message written) (buffer))))
                 1
                 (if (= (get state :exit) nil)
                   (again state after)

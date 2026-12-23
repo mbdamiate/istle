@@ -8,5 +8,5 @@ nil
 nil the server stopped nil
 :connection-refused
 :not-found
-networking.ist:55:1: connect: expected a port from 1 to 65535
+networking.ist:58:1: networking/connect: expected a port from 1 to 65535
 exit status 1

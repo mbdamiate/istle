@@ -19,7 +19,7 @@ istle_value datagram_create(istle_context *context, int descriptor, struct endpo
 /* The port of this side, or -1 if the value is not a datagram socket. */
 int datagram_port(istle_context *context, istle_value value);
 
-/* send-datagram and receive-datagram */
+/* networking/send-datagram and networking/receive-datagram */
 istle_function datagram_send;
 istle_function datagram_receive;
 

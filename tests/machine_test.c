@@ -200,19 +200,23 @@ static void test_faults(void) {
                 "t:1:19: undefined name: missing\n  in function, called at t:1:1"));
 }
 
-/* A program may give the name of a function of the core another value at any moment. */
+/*
+ * A program may give the name of a function of the core another value at any moment, for the code
+ * that comes after.
+ */
 static void test_other_values_of_names(void) {
-    CHECK(gives("(define f (function (a b) (+ a b))) (define + -) (f 5 3)", "2"));
-    CHECK(gives("(define f (function (a b) (+ (- a 0) b))) (define + *) (f 5 3)", "15"));
-    CHECK(gives("(define f (function (a b) (+ a (- b 0)))) (define + *) (f 5 3)", "15"));
-    CHECK(gives("(define f (function (a b) (if (< a b) :yes :no)))"
-                "(define < (function (a b) (= a 5))) (f 5 3)",
+    CHECK(gives("(define + -) (define f (function (a b) (+ a b))) (f 5 3)", "2"));
+    CHECK(gives("(define + *) (define f (function (a b) (+ (- a 0) b))) (f 5 3)", "15"));
+    CHECK(gives("(define + *) (define f (function (a b) (+ a (- b 0)))) (f 5 3)", "15"));
+    CHECK(gives("(define < (function (a b) (= a 5)))"
+                "(define f (function (a b) (if (< a b) :yes :no))) (f 5 3)",
                 ":yes"));
-    CHECK(gives("(define f (function (a) (+ a 1))) (define + 7) (f 5)",
-                "t:1:25: cannot call an integer\n  in f, called at t:1:48"));
-    CHECK(gives("(define f (function (a) (+ a 1))) (define + (macro (a b) 7)) (f 5)",
-                "t:1:25: + is a macro, and was not defined before the whole expression\n"
-                "  in f, called at t:1:62"));
+    CHECK(gives("(define + 7) (define f (function (a) (+ a 1))) (f 5)",
+                "t:1:38: cannot call an integer\n  in f, called at t:1:48"));
+    CHECK(gives("(define f (function (a) (plus a 1))) (define plus (macro (a b) 7)) (f 5)",
+                "t:1:25: plus is a macro, and was not defined before the whole expression\n"
+                "  in f, called at t:1:68"));
+    CHECK(gives("(define f (function (a b) (+ a b))) (define + -) [(f 5 3) (+ 5 3)]", "[8 2]"));
     CHECK(gives("(define n 1) (define f (function (a) (+ a n))) (define n 2.5) (f 1)", "3.5"));
 }
 

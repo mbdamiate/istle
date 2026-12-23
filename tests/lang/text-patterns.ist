@@ -1,3 +1,7 @@
+(use standard-streams print)
+(use text)
+(use text-patterns)
+
 ; Finding and replacing the parts of a text that a pattern describes (ADR-059).
 (define word [:one-or-more [:one-of :letter "_-"]])
 (define setting
@@ -5,10 +9,10 @@
    [:name :value [:one-or-more [:none-of :space]]]])
 
 (let ((table :start start :end end :parts (table :key key :value value))
-      (find-text "# colors\nmain = dark-blue\n" setting))
+      (text-patterns/find "# colors\nmain = dark-blue\n" setting))
   (print start end key value))
-(print (match-text "main = dark blue" setting))
-(print (map (function (found) (get found :text)) (find-all-text "one, two; three" word)))
-(print (replace-text "one, two" word "x"))
-(print (replace-text "one, two" word (function ((table :text text)) (upper-case text))))
-(print (get (find-text (buffer "id=" 255) ["=" :any]) :text))
+(print (text-patterns/match "main = dark blue" setting))
+(print (map (function (found) (get found :text)) (text-patterns/find-all "one, two; three" word)))
+(print (text-patterns/replace "one, two" word "x"))
+(print (text-patterns/replace "one, two" word (function ((table :text text)) (text/upper-case text))))
+(print (get (text-patterns/find (buffer "id=" 255) ["=" :any]) :text))

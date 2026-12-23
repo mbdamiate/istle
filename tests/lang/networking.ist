@@ -1,6 +1,9 @@
+(use networking)
+(use standard-streams print)
+
 ; A server and its clients in the same program. The system chooses the port.
-(define listener (listen "127.0.0.1" 0))
-(define port (listening-port listener))
+(define listener (networking/listen "127.0.0.1" 0))
+(define port (networking/listening-port listener))
 (print listener (< 0 port))
 
 ; Answers each piece until the client closes the connection. An error ends only this connection.
@@ -13,7 +16,7 @@
 
 (define serve
   (function ()
-    (let (connection (try (accept listener)))
+    (let (connection (try (networking/accept listener)))
       (if connection
         (do
           (start (function () (let (outcome (answer connection)) nil)))
@@ -29,11 +32,11 @@
       (string (try (read connection))))))
 
 ; The first client stays quiet for a while, which does not delay the others.
-(define quiet (connect "127.0.0.1" port))
+(define quiet (networking/connect "127.0.0.1" port))
 (print quiet)
 (define clients
   (map
-    (function (name) (start (function () (ask (try (connect "127.0.0.1" port)) name))))
+    (function (name) (start (function () (ask (try (networking/connect "127.0.0.1" port)) name))))
     ["one" "two" "three"]))
 (print (map (function (client) (wait client)) clients))
 (print (ask quiet "at last"))
@@ -44,12 +47,12 @@
     (if (error? value) (get (error-data value) :kind) value)))
 
 ; A server that accepts but never answers.
-(define silent (listen "127.0.0.1" 0))
-(define waiting (connect "127.0.0.1" (listening-port silent) 20))
+(define silent (networking/listen "127.0.0.1" 0))
+(define waiting (networking/connect "127.0.0.1" (networking/listening-port silent) 20))
 (print (kind-of (read waiting)))
 
-(print (kind-of (listen "127.0.0.1" port)))
-(print (close listener) (wait server) (accept listener))
-(print (kind-of (connect "127.0.0.1" port)))
-(print (kind-of (connect "" 80)))
-(connect "127.0.0.1" 0)
+(print (kind-of (networking/listen "127.0.0.1" port)))
+(print (close listener) (wait server) (networking/accept listener))
+(print (kind-of (networking/connect "127.0.0.1" port)))
+(print (kind-of (networking/connect "" 80)))
+(networking/connect "127.0.0.1" 0)

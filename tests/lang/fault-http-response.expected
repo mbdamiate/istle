@@ -1,2 +1,2 @@
-fault-http-response.ist:3:16: serve-http: the :status of a response must be an integer from 200 to 599, or 101 with a function as :upgrade and no :body
+fault-http-response.ist:8:16: http/serve: the :status of a response must be an integer from 200 to 599, or 101 with a function as :upgrade and no :body
 exit status 1

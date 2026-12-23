@@ -1,3 +1,6 @@
+(use clock)
+(use standard-streams print)
+
 ; Fibers take turns, in the order in which they are ready.
 (define say
   (function (name n)
@@ -41,9 +44,9 @@
 (define stuck (start receive (channel)))
 (print (get (error-data (wait stuck 20)) :message))
 (print (cancel stuck) (cancel stuck) (get (error-data (wait stuck)) :kind))
-(print (wait (start (function () (do (sleep 5) :slept))) 1000))
-(print (get (error-data (wait (start (function () (sleep 1000))) 0)) :kind))
-(define cancelled-later (start (function () (sleep 1000))))
+(print (wait (start (function () (do (clock/sleep 5) :slept))) 1000))
+(print (get (error-data (wait (start (function () (clock/sleep 1000))) 0)) :kind))
+(define cancelled-later (start (function () (clock/sleep 1000))))
 (cancel cancelled-later)
 
 ; The program ends when all of them have ended.

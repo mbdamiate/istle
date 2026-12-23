@@ -1,9 +1,13 @@
+(use binary)
+(use json)
+(use sequences)
+
 ; What the plugins write, they read back (ADR-071).
 (property "hexadecimal" (bytes (any-buffer))
-  (assert (= (parse-hexadecimal (hexadecimal-of bytes)) bytes)))
+  (assert (= (binary/parse-hexadecimal (binary/hexadecimal-of bytes)) bytes)))
 (property "base64" (bytes (any-buffer))
-  (assert (= (parse-base64 (base64-of bytes)) bytes))
-  (assert (= (parse-base64-url (base64-url-of bytes)) bytes)))
+  (assert (= (binary/parse-base64 (binary/base64-of bytes)) bytes))
+  (assert (= (binary/parse-base64-url (binary/base64-url-of bytes)) bytes)))
 
 (define format
   [:small :integer-8
@@ -32,9 +36,9 @@
              :flag-count (length flags)
              :flags flags))))
 (property "binary records" (record (any-record))
-  (let (bytes (binary-of format record))
-    (assert (= (length bytes) (binary-size format record)))
-    (assert (= (parse-binary format bytes) record))))
+  (let (bytes (binary/of format record))
+    (assert (= (length bytes) (binary/size format record)))
+    (assert (= (binary/parse format bytes) record))))
 
 ; JSON has no keywords as values, and a key of an object is a string there.
 (define any-json
@@ -44,8 +48,8 @@
       ((any-element
          (if (= depth 0)
            simple
-           (concatenate simple
-                        [(function () (any-vector inner 0 5))
-                         (function () (any-table any-string inner))])))))))
+           (sequences/concatenate simple
+                                  [(function () (any-vector inner 0 5))
+                                   (function () (any-table any-string inner))])))))))
 (property "JSON" (value (any-json 3))
-  (assert (= (parse-json (json-of value)) value)))
+  (assert (= (json/parse (json/of value)) value)))

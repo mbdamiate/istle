@@ -1,3 +1,5 @@
+(use standard-streams print)
+
 ; Texts in define (ADR-050), and those of the built-in names.
 (define area
   "The area of a rectangle.

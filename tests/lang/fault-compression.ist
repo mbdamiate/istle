@@ -1,4 +1,7 @@
+(use compression)
+(use standard-streams print)
+
 ; The levels are those of the commands, so another one is a defect of the program.
-(print (string (decompress (compress (buffer "text") :zstd (table :level 19)) :zstd)))
-(print (compress (buffer "text") :gzip (table :level 19)))
+(print (string (compression/decompress (compression/compress (buffer "text") :zstd (table :level 19)) :zstd)))
+(print (compression/compress (buffer "text") :gzip (table :level 19)))
 (print "not reached")

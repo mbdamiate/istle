@@ -1,3 +1,7 @@
+(use command-line)
+(use standard-streams print)
+(use system)
+
 ; A program that reads its command line, with the environment, and ends with a status.
 (define command
   (table :name "backup"
@@ -8,8 +12,8 @@
                           :description "Shows each file")]
          :arguments [(table :name :source :description "What to copy")]))
 
-(match (parse-arguments command program-arguments environment-variable)
-  (error :invalid-arguments message) (do (print-to standard-error (string "backup: " message))
+(match (command-line/parse-arguments command program-arguments system/environment-variable)
+  (error :invalid-arguments message) (do (print-to standard-streams/error (string "backup: " message))
                                          (exit 2))
-  (table :help true) (print (command-help command))
+  (table :help true) (print (command-line/help command))
   (table :source source :retries retries :verbose verbose) (print source retries verbose))

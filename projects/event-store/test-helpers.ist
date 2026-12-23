@@ -1,23 +1,26 @@
 ; What the tests of the event store share.
 (export log-of store-path with-path with-store event texts kind size-of delete-store read-log-bytes
   write-log-bytes read-bytes write-bytes names-ending)
+(use files)
+(use randomness)
+(use text)
 (use "event-store" open-store close-store)
 
 ; Two runs of the tests can go at the same time in one directory, so each store has a name of its own.
 (define store-path
-  (function () (string "event-store-" (text-of (random-integer 0 1000000000000)) ".store")))
+  (function () (string "event-store-" (text/of (randomness/integer 0 1000000000000)) ".store")))
 
 (define log-of (function (path) (string path "/00000000000000000001.log")))
 (define event (function (text) (table :type "noted" :data (buffer text))))
 (define texts
   (function (events) (map (function (event) (string (get event :data))) (try events))))
 (define kind (function (value) (if (error? value) (get (error-data value) :kind) :no-error)))
-(define size-of (function (path) (get (try (file-details (log-of path))) :size)))
+(define size-of (function (path) (get (try (files/details (log-of path))) :size)))
 
-(define read-bytes (function (path) (read-all (try (open-file path)))))
+(define read-bytes (function (path) (read-all (try (files/open path)))))
 (define write-bytes
   (function (path bytes)
-    (let (file (try (open-file path :write)))
+    (let (file (try (files/open path :write)))
       (do (try (write-all file bytes)) (close file)))))
 (define read-log-bytes (function (path) (read-bytes (log-of path))))
 (define write-log-bytes (function (path bytes) (write-bytes (log-of path) bytes)))
@@ -26,15 +29,15 @@
 (define names-ending
   (function (path ending)
     (map (function (name) (string path "/" name))
-         (filter (function (name) (= (get (split name ".") 1) ending))
-                 (try (list-directory path))))))
+         (filter (function (name) (= (get (text/split name ".") 1) ending))
+                 (try (files/list-directory path))))))
 
 (define delete-store
   (function (path)
     (do
-      (try (each (function (name) (delete-file (string path "/" name)))
-                 (try (list-directory path))))
-      (delete-directory path))))
+      (try (each (function (name) (files/delete (string path "/" name)))
+                 (try (files/list-directory path))))
+      (files/delete-directory path))))
 
 ; Gives what the action gives for the path of a new store, which it closes. The store is deleted after
 ; the test, even when it faults.
@@ -42,7 +45,7 @@
   (function (action)
     (let (path (store-path))
       (do
-        (after-test (function () (when (not (error? (file-details path))) (delete-store path))))
+        (after-test (function () (when (not (error? (files/details path))) (delete-store path))))
         (action path)))))
 
 ; The same for the store itself, already open, which this closes.

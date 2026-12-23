@@ -1,4 +1,6 @@
 ; Tests that pass (ADR-042). Run as a program, this file does not know the name test.
+(use clock)
+(use text)
 (use "../modules/numbers" double)
 
 (define count (cell 0))
@@ -11,11 +13,11 @@
 ; A test can wait, and the fibers that it started end before it does.
 (define ended (channel 1))
 (test "waits for its fibers"
-  (start (function () (do (sleep 5) (send ended true) nil)))
-  (sleep 1))
+  (start (function () (do (clock/sleep 5) (send ended true) nil)))
+  (clock/sleep 1))
 
 ; The names can come from code, and what the body gives does not matter unless it is an error.
-(each (function (n) (test (string "made " (text-of n)) (assert (> n 0)) false)) [1 2])
+(each (function (n) (test (string "made " (text/of n)) (assert (> n 0)) false)) [1 2])
 
 (test "uses a module" (assert (= (double 4) 8)))
 (test "has no arguments" (assert (= program-arguments [])))
@@ -24,7 +26,7 @@
 
 ; A test that must fault. The text can be any part of the message.
 (test-fault "divides by zero" "zero" (quotient 1 0))
-(test-fault "faults in a fiber" "too late" (start (function () (do (sleep 1) (fault "too late")))) nil)
+(test-fault "faults in a fiber" "too late" (start (function () (do (clock/sleep 1) (fault "too late")))) nil)
 (test-fault "shows both sides" "got 2 and \"b\"" (assert (= (+ 1 1) "b")))
 (test-fault "refuses to exit" "cannot end the program" (exit 0))
 (test-fault "does not receive an error" "uncaught error" (start error :broken "nobody waits") nil)

@@ -1,3 +1,5 @@
+(use standard-streams print)
+
 ; A fault in any fiber ends the program.
 (define f (start (function () (first 1))))
 (print "before")

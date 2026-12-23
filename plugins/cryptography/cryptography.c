@@ -144,7 +144,7 @@ static istle_status get_algorithm(const struct caller *caller, istle_value value
 
 static istle_status digest(istle_context *context, size_t count, const istle_value *arguments,
                            istle_value *result) {
-    const struct caller caller = {context, "digest"};
+    const struct caller caller = {context, "cryptography/digest"};
     const char *algorithm = "";
     struct bytes data = {"", 0};
     unsigned char output[EVP_MAX_MD_SIZE];
@@ -165,7 +165,7 @@ static istle_status digest(istle_context *context, size_t count, const istle_val
 
 static istle_status authentication_code(istle_context *context, size_t count,
                                         const istle_value *arguments, istle_value *result) {
-    const struct caller caller = {context, "authentication-code"};
+    const struct caller caller = {context, "cryptography/authentication-code"};
     const char *algorithm = "";
     struct bytes key = {"", 0};
     struct bytes data = {"", 0};
@@ -192,7 +192,7 @@ static istle_status authentication_code(istle_context *context, size_t count,
 
 static istle_status same_bytes(istle_context *context, size_t count, const istle_value *arguments,
                                istle_value *result) {
-    const struct caller caller = {context, "same-bytes?"};
+    const struct caller caller = {context, "cryptography/same-bytes?"};
     struct bytes a = {"", 0};
     struct bytes b = {"", 0};
     if (count != 2 || !get_data(context, arguments[0], &a) ||
@@ -236,7 +236,7 @@ static bool derive(struct bytes key, struct bytes purpose, struct bytes salt, un
 
 static istle_status derive_key(istle_context *context, size_t count, const istle_value *arguments,
                                istle_value *result) {
-    const struct caller caller = {context, "derive-key"};
+    const struct caller caller = {context, "cryptography/derive-key"};
     struct bytes key = {"", 0};
     struct bytes purpose = {"", 0};
     struct bytes salt = {"", 0};
@@ -310,14 +310,14 @@ static istle_status get_message(const struct caller *caller, size_t count,
         return fault(caller, "what is associated with the data is a string or a buffer");
     }
     if (!get_buffer(context, arguments[0], key) || key->length != KEY_SIZE) {
-        return fault(caller, "the key is a buffer of 32 bytes, such as (random-buffer 32)");
+        return fault(caller, "the key is a buffer of 32 bytes, such as (randomness/buffer 32)");
     }
     return spend(context, associated->length, 0);
 }
 
 static istle_status encrypt_data(istle_context *context, size_t count, const istle_value *arguments,
                                  istle_value *result) {
-    const struct caller caller = {context, "encrypt"};
+    const struct caller caller = {context, "cryptography/encrypt"};
     struct bytes key = {"", 0};
     struct bytes data = {"", 0};
     struct bytes associated = {"", 0};
@@ -357,7 +357,7 @@ static istle_status encrypt_data(istle_context *context, size_t count, const ist
 
 static istle_status decrypt_data(istle_context *context, size_t count, const istle_value *arguments,
                                  istle_value *result) {
-    const struct caller caller = {context, "decrypt"};
+    const struct caller caller = {context, "cryptography/decrypt"};
     struct bytes key = {"", 0};
     struct bytes message = {"", 0};
     struct bytes associated = {"", 0};
@@ -433,8 +433,8 @@ static istle_status finish_password(istle_context *context, size_t count,
     }
     const struct password_hash *hash = password_result(request->job);
     if (hash == NULL) {
-        const struct caller caller = {context,
-                                      request->checking ? "password-matches?" : "hash-password"};
+        const struct caller caller = {context, request->checking ? "cryptography/password-matches?"
+                                                                 : "cryptography/hash-password"};
         return openssl_fault(&caller);
     }
     if (request->checking) {
@@ -466,7 +466,7 @@ static istle_status start_password(istle_context *context, struct bytes password
 
 static istle_status hash_password(istle_context *context, size_t count,
                                   const istle_value *arguments, istle_value *result) {
-    const struct caller caller = {context, "hash-password"};
+    const struct caller caller = {context, "cryptography/hash-password"};
     struct bytes password = {"", 0};
     struct password_hash hash;
     if (count != 1 || !get_data(context, arguments[0], &password)) {
@@ -481,13 +481,14 @@ static istle_status hash_password(istle_context *context, size_t count,
 
 static istle_status password_matches(istle_context *context, size_t count,
                                      const istle_value *arguments, istle_value *result) {
-    const struct caller caller = {context, "password-matches?"};
+    const struct caller caller = {context, "cryptography/password-matches?"};
     struct bytes password = {"", 0};
     struct bytes text = {"", 0};
     struct password_hash hash;
     if (count != 2 || !get_data(context, arguments[0], &password) ||
         istle_type_of(arguments[1]) != ISTLE_STRING || !get_data(context, arguments[1], &text)) {
-        return fault(&caller, "expected a password and a string that hash-password gave");
+        return fault(&caller,
+                     "expected a password and a string that cryptography/hash-password gave");
     }
     if (!password_read(text.start, text.length, &hash)) {
         ERR_clear_error();
@@ -507,29 +508,35 @@ istle_status istle_cryptography_init(istle_context *context) {
         const char *documentation;
     } functions[] = {
         {"digest", digest,
-         "`(digest algorithm data)`: a buffer with the SHA-2 digest of a string or a buffer. The "
-         "algorithm is `:sha-256` or `:sha-512`. For passwords, use `hash-password`."},
+         "`(cryptography/digest algorithm data)`: a buffer with the SHA-2 digest of a string or a "
+         "buffer. The "
+         "algorithm is `:sha-256` or `:sha-512`. For passwords, use `cryptography/hash-password`."},
         {"authentication-code", authentication_code,
-         "`(authentication-code algorithm key data)`: a buffer with the HMAC of the data, which "
+         "`(cryptography/authentication-code algorithm key data)`: a buffer with the HMAC of the "
+         "data, which "
          "only who has the key can make. The algorithm is `:sha-256` or `:sha-512`."},
         {"derive-key", derive_key,
-         "`(derive-key key count purpose salt)`: a new key of as many bytes as the count, made "
+         "`(cryptography/derive-key key count purpose salt)`: a new key of as many bytes as the "
+         "count, made "
          "from another one for a purpose, with HKDF. The salt is optional."},
         {"encrypt", encrypt_data,
-         "`(encrypt key data associated)`: a buffer with the data encrypted, which `decrypt` "
+         "`(cryptography/encrypt key data associated)`: a buffer with the data encrypted, which "
+         "`cryptography/decrypt` "
          "reads with the same key, a buffer of 32 bytes. What is associated with the data, "
          "optional, is protected from changes, but not included."},
         {"decrypt", decrypt_data,
-         "`(decrypt key bytes associated)`: a buffer with the data that `encrypt` received, or "
+         "`(cryptography/decrypt key bytes associated)`: a buffer with the data that "
+         "`cryptography/encrypt` received, or "
          "an error if anything is not the same."},
         {"hash-password", hash_password,
-         "`(hash-password password)`: a string to keep in place of a password, which "
-         "`password-matches?` reads. It is slow on purpose, and pauses the fiber."},
+         "`(cryptography/hash-password password)`: a string to keep in place of a password, which "
+         "`cryptography/password-matches?` reads. It is slow on purpose, and pauses the fiber."},
         {"password-matches?", password_matches,
-         "`(password-matches? password hash)`: whether the password is the one that "
-         "`hash-password` received. It pauses the fiber."},
+         "`(cryptography/password-matches? password hash)`: whether the password is the one that "
+         "`cryptography/hash-password` received. It pauses the fiber."},
         {"same-bytes?", same_bytes,
-         "`(same-bytes? a b)`: whether two strings or buffers have the same bytes, in a time that "
+         "`(cryptography/same-bytes? a b)`: whether two strings or buffers have the same bytes, in "
+         "a time that "
          "does not tell where they differ."},
     };
     if (istle_plugin_declare(context, "cryptography", ISTLE_ABI_VERSION) != ISTLE_OK) {

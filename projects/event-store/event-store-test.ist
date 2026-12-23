@@ -1,4 +1,6 @@
 ; The functions of the event store, with one fiber (ADR-040).
+(use clock)
+(use sequences)
 (use "event-store"
   open-store close-store append-events read-history read-events)
 (use "test-helpers" store-path with-path with-store event texts kind delete-store)
@@ -16,7 +18,7 @@
     (try (append-events store "ada" 0 [(event "a1") (event "a2") (event "a3")]))
     (let (refused (append-events store "ada" 2 [(event "never")]))
       (assert (= (kind refused) :wrong-version))
-      (assert (= (get-in (error-data refused) [:context :version]) 3)))
+      (assert (= (sequences/get-in (error-data refused) [:context :version]) 3)))
     (assert (= (kind (append-events store "new" 1 [(event "never")])) :wrong-version))
     (assert (= (texts (read-events store 0 10)) ["a1" "a2" "a3"]))))
 
@@ -61,7 +63,7 @@
       (assert (= (get last :version) 3))
       (assert (= (get last :position) 4))
       (assert (= (get last :type) "noted"))
-      (assert (<= (get last :time) (current-time))))))
+      (assert (<= (get last :time) (clock/current-time))))))
 
 (test "keeps any bytes, and names that are not ASCII"
   (with-store store
@@ -114,7 +116,7 @@
 ; A wrong argument is a fault, which says where the program made it. A test that faults cannot
 ; delete its store afterwards, so this one does it before, with the file still open.
 (test-fault "refuses data that is not a buffer, and points to the program"
-  "event-store-test.ist:121:5: the :data of an event must be a buffer"
+  "event-store-test.ist:123:5: the :data of an event must be a buffer"
   (let (path (store-path)
         store (try (open-store path)))
     (try (delete-store path))

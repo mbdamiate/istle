@@ -94,7 +94,7 @@ Remembering the function that each place of a call found, so that the next call 
 
 ### Direct calls to plugins
 
-Calling a function of a plugin without reading the value of its global name each time, and checking the count of its arguments in `istle check`. It needs names of plugins that nothing can define again, such as `text/slice`, which the names with a prefix that ADR-027 left out could give. Not measured yet; `make bench` would show whether it is worth it. Related to *Caches at calls*.
+Calling a function of a plugin without reading the value of its global name each time, and checking the count of its arguments in `istle check`. Nothing can define a name of a plugin again since ADR-073, so its value can be found when the code is compiled. Not measured yet; `make bench` would show whether it is worth it. Related to *Caches at calls*.
 
 ### Faster dispatch
 
@@ -114,7 +114,7 @@ Letting a function in C go on in a function in Istle without growing the stack (
 
 ### Many fibers on one descriptor
 
-A fiber that waits for a descriptor walks through all the others that wait for it, so a thousand fibers that call `persist-file` on one file take a million steps. The event store of ADR-040 avoids it with a single fiber that reaches the disk.
+A fiber that waits for a descriptor walks through all the others that wait for it, so a thousand fibers that call `files/persist` on one file take a million steps. The event store of ADR-040 avoids it with a single fiber that reaches the disk.
 
 ### Priorities of fibers
 
@@ -188,7 +188,7 @@ Putting a program, its modules and its plugins into one file that runs by itself
 
 ### More from isolated code
 
-A limit of time for the code of `evaluate-isolated`, spending only the steps that it took, which needs a function in `include/istle.h` that says how many are left, and keeping a context for several calls, which P52 left out (ADR-056).
+A limit of time for the code of `isolation/evaluate`, spending only the steps that it took, which needs a function in `include/istle.h` that says how many are left, and keeping a context for several calls, which P52 left out (ADR-056).
 
 ### Interrupting from outside
 
@@ -214,11 +214,11 @@ Reading rows one at a time, for results that do not fit in memory, statements pr
 
 ### More from compression
 
-Pushing out what a `compressed-writer` still keeps, for logs and long connections, dictionaries of zstd for many small messages, deflate without gzip, as other formats have inside, the levels of zstd from 20 on, reading compressed what a stream gives, and compressing in threads, which P60 left out (ADR-064).
+Pushing out what a `compression/writer` still keeps, for logs and long connections, dictionaries of zstd for many small messages, deflate without gzip, as other formats have inside, the levels of zstd from 20 on, reading compressed what a stream gives, and compressing in threads, which P60 left out (ADR-064).
 
 ### More from cryptography
 
-Signatures, such as Ed25519, exchanging keys, encrypting a stream in pieces, digests computed in pieces, messages encrypted by other programs whose nonce is kept elsewhere, hashes of passwords with Argon2, once every system has OpenSSL 3.2, a cost of `hash-password` that programs choose, and the old MD5 and SHA-1 that some protocols still ask for, which P53 left out (ADR-057).
+Signatures, such as Ed25519, exchanging keys, encrypting a stream in pieces, digests computed in pieces, messages encrypted by other programs whose nonce is kept elsewhere, hashes of passwords with Argon2, once every system has OpenSSL 3.2, a cost of `cryptography/hash-password` that programs choose, and the old MD5 and SHA-1 that some protocols still ask for, which P53 left out (ADR-057).
 
 ### More from WebSockets
 
@@ -246,7 +246,7 @@ Reading and writing CSV, TOML and YAML, as JSON is (ADR-026), for files of confi
 
 ### More networking
 
-What P68 left out (ADR-072): broadcast and multicast, datagrams over Unix sockets, names of Unix sockets without a file, on Linux, handing descriptors to other processes, and `request-http` and `open-websocket` over a Unix socket. Asking DNS for other records than addresses, such as MX and TXT, can be a module in Istle over datagrams.
+What P68 left out (ADR-072): broadcast and multicast, datagrams over Unix sockets, names of Unix sockets without a file, on Linux, handing descriptors to other processes, and `http/request` and `websockets/open` over a Unix socket. Asking DNS for other records than addresses, such as MX and TXT, can be a module in Istle over datagrams.
 
 ### Identifiers and fast hashes
 
@@ -300,7 +300,7 @@ Updating a cell with a function, which P17 left out (ADR-025), and waiting to se
 
 ### More from modules
 
-A search path, names with a prefix or another name, exporting again a name brought in, bringing in every name, and reloading a module in the REPL, which P19 left out (ADR-027). A way for a program or a module to know the directory of its own source would let it bring files along, such as the style of the static site generator, which has to be a string in a module (ADR-069).
+A search path, names of modules with a prefix or another name, exporting again a name brought in, bringing in every name, and reloading a module in the REPL, which P19 left out (ADR-027). A way for a program or a module to know the directory of its own source would let it bring files along, such as the style of the static site generator, which has to be a string in a module (ADR-069).
 
 ### More from files
 

@@ -509,7 +509,7 @@ static istle_status parsing_error(const struct reader *reader, istle_value *resu
 
 static istle_status parse_binary(istle_context *context, size_t count, const istle_value *arguments,
                                  istle_value *result) {
-    struct caller caller = {context, "parse-binary"};
+    struct caller caller = {context, "binary/parse"};
     struct reader reader = {.context = context};
     const char *bytes;
     int64_t start = 0;
@@ -779,7 +779,7 @@ static istle_status write_format(struct writer *writer, const struct format *for
 
 static istle_status binary_of(istle_context *context, size_t count, const istle_value *arguments,
                               istle_value *result) {
-    struct writer writer = {.caller = {context, "binary-of"}};
+    struct writer writer = {.caller = {context, "binary/of"}};
     if (count != 2 || istle_type_of(arguments[1]) != ISTLE_TABLE) {
         return fault(&writer.caller, "expected a format and a table");
     }
@@ -798,7 +798,7 @@ static istle_status binary_of(istle_context *context, size_t count, const istle_
 
 static istle_status binary_size(istle_context *context, size_t count, const istle_value *arguments,
                                 istle_value *result) {
-    struct writer writer = {.caller = {context, "binary-size"}, .counting = true};
+    struct writer writer = {.caller = {context, "binary/size"}, .counting = true};
     if (count < 1 || count > 2 || (count == 2 && istle_type_of(arguments[1]) != ISTLE_TABLE)) {
         return fault(&writer.caller, "expected a format and maybe a table");
     }
@@ -824,7 +824,7 @@ static istle_status binary_size(istle_context *context, size_t count, const istl
 
 static istle_status checksum(istle_context *context, size_t count, const istle_value *arguments,
                              istle_value *result) {
-    struct caller caller = {context, "checksum"};
+    struct caller caller = {context, "binary/checksum"};
     const char *bytes;
     size_t length;
     int64_t previous = 0;
@@ -906,32 +906,34 @@ static istle_status decode(istle_context *context, const char *function, encodin
 
 static istle_status hexadecimal_of(istle_context *context, size_t count,
                                    const istle_value *arguments, istle_value *result) {
-    return encode(context, "hexadecimal-of", ENCODING_HEXADECIMAL, count, arguments, result);
+    return encode(context, "binary/hexadecimal-of", ENCODING_HEXADECIMAL, count, arguments, result);
 }
 
 static istle_status base64_of(istle_context *context, size_t count, const istle_value *arguments,
                               istle_value *result) {
-    return encode(context, "base64-of", ENCODING_BASE64, count, arguments, result);
+    return encode(context, "binary/base64-of", ENCODING_BASE64, count, arguments, result);
 }
 
 static istle_status base64_url_of(istle_context *context, size_t count,
                                   const istle_value *arguments, istle_value *result) {
-    return encode(context, "base64-url-of", ENCODING_BASE64_URL, count, arguments, result);
+    return encode(context, "binary/base64-url-of", ENCODING_BASE64_URL, count, arguments, result);
 }
 
 static istle_status parse_hexadecimal(istle_context *context, size_t count,
                                       const istle_value *arguments, istle_value *result) {
-    return decode(context, "parse-hexadecimal", ENCODING_HEXADECIMAL, count, arguments, result);
+    return decode(context, "binary/parse-hexadecimal", ENCODING_HEXADECIMAL, count, arguments,
+                  result);
 }
 
 static istle_status parse_base64(istle_context *context, size_t count, const istle_value *arguments,
                                  istle_value *result) {
-    return decode(context, "parse-base64", ENCODING_BASE64, count, arguments, result);
+    return decode(context, "binary/parse-base64", ENCODING_BASE64, count, arguments, result);
 }
 
 static istle_status parse_base64_url(istle_context *context, size_t count,
                                      const istle_value *arguments, istle_value *result) {
-    return decode(context, "parse-base64-url", ENCODING_BASE64_URL, count, arguments, result);
+    return decode(context, "binary/parse-base64-url", ENCODING_BASE64_URL, count, arguments,
+                  result);
 }
 
 istle_init istle_binary_init;
@@ -942,32 +944,36 @@ istle_status istle_binary_init(istle_context *context) {
         istle_function *function;
         const char *documentation;
     } functions[] = {
-        {"parse-binary", parse_binary,
-         "`(parse-binary format buffer start)`: the table that the bytes stand for, from a "
+        {"parse", parse_binary,
+         "`(binary/parse format buffer start)`: the table that the bytes stand for, from a "
          "position on. The start is optional and defaults to 0."},
-        {"binary-of", binary_of,
-         "`(binary-of format table)`: a buffer with the table written as bytes."},
-        {"binary-size", binary_size,
-         "`(binary-size format table)`: how many bytes the table takes. The table is optional when "
+        {"of", binary_of, "`(binary/of format table)`: a buffer with the table written as bytes."},
+        {"size", binary_size,
+         "`(binary/size format table)`: how many bytes the table takes. The table is optional when "
          "the format has a fixed size."},
         {"checksum", checksum,
-         "`(checksum buffer previous)`: the CRC-32C of the bytes. The previous one, optional, is "
+         "`(binary/checksum buffer previous)`: the CRC-32C of the bytes. The previous one, "
+         "optional, is "
          "that of the bytes that come before them."},
         {"hexadecimal-of", hexadecimal_of,
-         "`(hexadecimal-of data)`: the bytes of a buffer or a string as text, two lowercase "
+         "`(binary/hexadecimal-of data)`: the bytes of a buffer or a string as text, two lowercase "
          "hexadecimal digits for each."},
         {"parse-hexadecimal", parse_hexadecimal,
-         "`(parse-hexadecimal text)`: a buffer with the bytes that hexadecimal digits stand for."},
+         "`(binary/parse-hexadecimal text)`: a buffer with the bytes that hexadecimal digits stand "
+         "for."},
         {"base64-of", base64_of,
-         "`(base64-of data)`: the bytes of a buffer or a string as text in base64, completed with "
+         "`(binary/base64-of data)`: the bytes of a buffer or a string as text in base64, "
+         "completed with "
          "`=`."},
         {"parse-base64", parse_base64,
-         "`(parse-base64 text)`: a buffer with the bytes that a text in base64 stands for."},
+         "`(binary/parse-base64 text)`: a buffer with the bytes that a text in base64 stands for."},
         {"base64-url-of", base64_url_of,
-         "`(base64-url-of data)`: the bytes of a buffer or a string as text in the base64 of URLs, "
+         "`(binary/base64-url-of data)`: the bytes of a buffer or a string as text in the base64 "
+         "of URLs, "
          "with `-` and `_` and without `=`."},
         {"parse-base64-url", parse_base64_url,
-         "`(parse-base64-url text)`: a buffer with the bytes that a text in the base64 of URLs "
+         "`(binary/parse-base64-url text)`: a buffer with the bytes that a text in the base64 of "
+         "URLs "
          "stands for."},
     };
     if (istle_plugin_declare(context, "binary", ISTLE_ABI_VERSION) != ISTLE_OK) {

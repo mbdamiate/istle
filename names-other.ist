@@ -1,3 +1,0 @@
-(export shared-name)
-(define shared-name 1)
-(define secret-name 2)

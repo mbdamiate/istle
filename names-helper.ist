@@ -1,3 +1,0 @@
-(export greet)
-; é
-(define 😀 1) (define greet (function (who) who))

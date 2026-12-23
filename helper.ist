@@ -1,3 +1,0 @@
-(export greet)
-(define greet (function (who) (print who)))
-(define hidden 1)

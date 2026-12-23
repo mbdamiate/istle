@@ -134,6 +134,34 @@ check test-without-path command-line/usage.expected test --name one --time 5
 check test-time-invalid command-line/test-time-invalid.expected test --time 0 \
     command-line/passing-test.ist
 
+# Properties (ADR-071). With a seed, their inputs are always the same.
+check property-passing command-line/property-passing-test.expected test \
+    command-line/property-passing-test.ist
+check property-failing command-line/property-failing-test.expected test --seed 1 --runs 1000 \
+    command-line/property-failing-test.ist
+check property-runs command-line/property-runs-test.expected test --runs 2 --name "says when" \
+    command-line/property-runs-test.ist
+check property-time command-line/property-time.expected test --seed 1 --time 2000 \
+    command-line/property-time-test.ist
+check property-invalid command-line/property-invalid-test.expected test \
+    command-line/property-invalid-test.ist
+check property-check command-line/property-check.expected check \
+    command-line/property-passing-test.ist command-line/round-trip-test.ist
+check property-lint command-line/property-lint.expected lint command-line/property-passing-test.ist \
+    command-line/round-trip-test.ist
+check round-trip command-line/round-trip-test.expected test command-line/round-trip-test.ist
+check test-runs-invalid command-line/test-runs-invalid.expected test --runs 0 \
+    command-line/passing-test.ist
+check test-seed-invalid command-line/test-seed-invalid.expected test --seed x \
+    command-line/passing-test.ist
+check test-seed-without-value command-line/usage.expected test --seed
+# A failure without a seed shows one that repeats it.
+"$istle" test --name "only small" command-line/property-failing-test.ist >"$output/seed.expected"
+seed=$(sed -n 's/^  repeat with: --seed //p' "$output/seed.expected")
+echo "exit status 1" >>"$output/seed.expected"
+check test-seed "$output/seed.expected" test --seed "$seed" --runs 1 --name "only small" \
+    command-line/property-failing-test.ist
+
 # The files of tests in a directory, which has others too.
 rm -rf "$output/tests" && mkdir -p "$output/tests/first/inner" "$output/tests/.hidden" \
     "$output/tests/nothing" "$output/tests/directory-test.ist"

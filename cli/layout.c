@@ -31,11 +31,11 @@ struct level {
     enum style style;
     size_t line; /* where it opens, to say when it is never closed */
     size_t source_column;
-    size_t column;         /* of the opening character, in the result, from 0 */
-    size_t count;          /* of the elements so far */
-    size_t first_line;     /* of the first element, in the result */
-    size_t argument;       /* the column of the first argument, or 0 when it starts a line */
-    bool second_has_names; /* as in let, where a list of names comes second */
+    size_t column;     /* of the opening character, in the result, from 0 */
+    size_t count;      /* of the elements so far */
+    size_t first_line; /* of the first element, in the result */
+    size_t argument;   /* the column of the first argument, or 0 when it starts a line */
+    size_t names;      /* which element is a list of names, as the second one in let, or 0 */
 };
 
 enum previous { PREVIOUS_NONE, PREVIOUS_OPENING, PREVIOUS_FORM, PREVIOUS_COMMENT };
@@ -236,10 +236,15 @@ static bool is_word(const char *bytes, size_t length, const char *word) {
     return length == strlen(word) && memcmp(bytes, word, length) == 0;
 }
 
-/* Whether a list of names comes after this one. */
-static bool has_names_second(const char *name, size_t length) {
+/* Which element of a form with this name is a list of names, counted from 1, or 0 without one. */
+static size_t names_position(const char *name, size_t length) {
+    if (is_word(name, length, "property")) {
+        return 3;
+    }
     return is_word(name, length, "let") || is_word(name, length, "loop") ||
-           is_word(name, length, "function") || is_word(name, length, "macro");
+                   is_word(name, length, "function") || is_word(name, length, "macro")
+               ? 2
+               : 0;
 }
 
 /* Whether what follows the name is a body, or reads as one. */
@@ -247,7 +252,7 @@ static bool has_body(const char *name, size_t length) {
     static const char *const names[] = {"define", "if",     "match", "when",      "unless",
                                         "use",    "export", "test",  "test-fault"};
     static const char prefix[] = "with-"; /* of functions that give something to another */
-    if (has_names_second(name, length) ||
+    if (names_position(name, length) > 0 ||
         (length > sizeof prefix - 1 && memcmp(name, prefix, sizeof prefix - 1) == 0)) {
         return true;
     }
@@ -279,16 +284,13 @@ static enum style count_element(struct layout *layout, enum first kind, const ch
             level->style = kind == FIRST_OTHER ? STYLE_ELEMENTS : STYLE_CALL;
             if (kind == FIRST_NAME) {
                 level->style = has_body(name, length) ? STYLE_BODY : STYLE_CALL;
-                level->second_has_names = has_names_second(name, length);
+                level->names = names_position(name, length);
             }
         }
-    } else if (level->count == 2) {
-        if (level->first_line == layout->result_line) {
-            level->argument = layout->result_column;
-        }
-        return level->second_has_names ? STYLE_ELEMENTS : STYLE_UNKNOWN;
+    } else if (level->count == 2 && level->first_line == layout->result_line) {
+        level->argument = layout->result_column;
     }
-    return STYLE_UNKNOWN;
+    return level->count == level->names ? STYLE_ELEMENTS : STYLE_UNKNOWN;
 }
 
 static void open_level(struct layout *layout) {

@@ -292,7 +292,8 @@ static int show_usage(void) {
     fprintf(stderr, "usage: istle [file.ist [argument ...]]\n"
                     "       istle [--memory bytes] [--steps count] [--time milliseconds] file.ist "
                     "[argument ...]\n"
-                    "       istle test [--name text] [--time milliseconds] path ...\n"
+                    "       istle test [--name text] [--time milliseconds] [--runs count] "
+                    "[--seed number] path ...\n"
                     "       istle check file.ist ...\n"
                     "       istle lint file.ist ...\n"
                     "       istle format [--check] file.ist ...\n");
@@ -359,17 +360,22 @@ static int read_limits(int argc, char **argv, struct limits *limits) {
     return i < argc ? i : 0;
 }
 
-/* istle test: reads the options before the paths, and runs the tests (ADR-063). */
+/* istle test: reads the options before the paths, and runs the tests (ADR-063, ADR-071). */
 static int run_tests(int argc, char **argv) {
-    struct cli_test_options options = {istle_allocate((size_t)argc * sizeof *options.names), 0, 0};
+    struct cli_test_options options = {istle_allocate((size_t)argc * sizeof *options.names), 0, 0,
+                                       0, 0};
     int i = 2;
     bool is_valid = true;
     for (; is_valid && i < argc && argv[i][0] == '-'; i += 2) {
         if (i + 1 < argc && strcmp(argv[i], "--name") == 0) {
             options.names[options.name_count++] = argv[i + 1];
         } else {
-            is_valid = i + 1 < argc && strcmp(argv[i], "--time") == 0 &&
-                       read_limit_option(argv[i], argv[i + 1], false, &options.time);
+            int64_t *number = strcmp(argv[i], "--time") == 0   ? &options.time
+                              : strcmp(argv[i], "--runs") == 0 ? &options.runs
+                              : strcmp(argv[i], "--seed") == 0 ? &options.seed
+                                                               : NULL;
+            is_valid = number != NULL && i + 1 < argc &&
+                       read_limit_option(argv[i], argv[i + 1], false, number);
         }
     }
     int exit_status =

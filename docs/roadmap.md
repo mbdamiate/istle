@@ -77,6 +77,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P64 Terminal | P61, ADR-068 | **Done (2026-12-22)** |
 | P65 Static site generator | P57, ADR-069 | **Done (2026-12-22)** |
 | P66 JSON performance | P62, ADR-070 | **Done (2026-12-22)** |
+| P67 Property tests | P59, ADR-071 | **Done (2026-12-22)** |
 | P68 More networking | P14, P29, ADR-072 | **Done (2026-12-22)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
@@ -1457,6 +1458,29 @@ Reading `docs/adrs.md`, of 189 KB, and writing its HTML takes 1.80 billion instr
 - `make test`, `make stress`, `make fuzz`, `make tidy` and `make format-check` pass.
 
 Reading executes 61% fewer instructions for a large document, 52% for an answer and 31% for a request; writing, 35%, 36% and 38%. `json.ist` executes 48% fewer, and no program over 0.6% more. *Istle Benchmarks* has the numbers.
+
+## P67 Property tests
+
+**Goal:** under `istle test`, a program says what holds for any input of some shape, and a failure comes with a small input and with what repeats it (ADR-071).
+
+**Scope:**
+
+- `property`, and generators of integers, floats, booleans, strings, keywords, buffers, vectors, tables and choices, which functions of a program combine.
+- A search for a smaller input among the choices that the generators took.
+- `--runs count` and `--seed number`, with a new seed each time unless given.
+- `istle check`, `istle lint`, `istle format`, the language server and the indentation of the editors know the new names.
+- Properties of the plugins `binary` and `json`: what they write, they read back.
+- `core/` and `include/istle.h` do not change, and the ABI stays at 3.
+- Left out: *More from properties* in *Istle Ideas*.
+
+**Done when:**
+
+- Each generator, option, way to fail and wrong command line has a test, on both evaluators.
+- Tests show that a failure gives a small input, that its seed repeats it, and that a property that holds passes.
+- Fibers, `after-test`, `--name` and the limits of time work as in other tests.
+- `make editors-test` finds nothing new, and `make tidy` and `make format-check` pass.
+
+A hundred runs of a property over vectors of integers execute 35 million instructions more than one run, less than the 59 million that `istle test` takes with one. A failure of the same property whose search takes 88 runs executes 654 million, since each attempt that fails evaluates the file again. The names wait for their first use (ADR-062), so a file without properties executes as much as before, within 1%. `make editors-test` finds one line whose indentation is wrong in Vim, as it did before this phase: line 51 of `tests/lang/command-line/rename.ist`, after a string of many lines that has code in it.
 
 ## P68 More networking
 

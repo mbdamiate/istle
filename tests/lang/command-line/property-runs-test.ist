@@ -1,0 +1,5 @@
+; How many times a property runs, and what comes after each run (ADR-071).
+(after-test (function () (print "after the file")))
+(property "says when it runs" (value (any-boolean))
+  (after-test (function () (print "after a run")))
+  (print "a run" (= (type-of value) :boolean)))

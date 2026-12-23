@@ -56,6 +56,10 @@ static void test_bodies(void) {
     CHECK(gives("(define f\n(function (x)\n(if x\n1\n2)))",
                 "(define f\n  (function (x)\n    (if x\n      1\n      2)))\n"));
     CHECK(gives("(test \"a\"\n(b))", "(test \"a\"\n  (b))\n"));
+    CHECK(gives("(property \"a\" (b\n(c)\nd (e))\n(f))",
+                "(property \"a\" (b\n               (c)\n               d (e))\n  (f))\n"));
+    CHECK(gives("(property \"a\"\n(b (c)\nd (e))\n(f))",
+                "(property \"a\"\n  (b (c)\n   d (e))\n  (f))\n"));
     CHECK(gives("(match x\n1 2\ny z)", "(match x\n  1 2\n  y z)\n"));
     CHECK(gives("(use \"a\" b\nc)", "(use \"a\" b\n  c)\n"));
     CHECK(gives("(with-store path\n(function (s) s))", "(with-store path\n  (function (s) s))\n"));

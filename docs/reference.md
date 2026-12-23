@@ -2088,7 +2088,7 @@ The options are a table:
 
 ## Tests
 
-`istle test [--name text] [--time milliseconds] path ...` runs the tests of files and directories. These names exist only there:
+`istle test [--name text] [--time milliseconds] [--runs count] [--seed number] path ...` runs the tests of files and directories. These names exist only there:
 
 | Name | Meaning |
 | --- | --- |
@@ -2096,6 +2096,7 @@ The options are a table:
 | `test-fault` | `(test-fault name text body...)`: a test that passes only if the body ends in a fault whose message contains the text |
 | `after-test` | `(after-test function)`: calls the function, without arguments, when the test has ended, even by a fault |
 | `limit-test-time` | `(limit-test-time milliseconds)`: gives the test this much time from now on, in place of its limit |
+| `property` | `(property name (input generator ...) body...)`: a test that runs its body with many random inputs, as [Properties](#properties) describes |
 
 ```lisp test
 (define share
@@ -2178,6 +2179,78 @@ A fault ends the body of a test, so what cleans up goes to `after-test`, as soon
 - A function in C that blocks is not interrupted before it returns.
 - A module that uses these names works only under `istle test`. `istle check` and `istle lint` know them in files whose names start with `test-`, such as `test-helpers.ist`, which `istle test` does not run by itself.
 
+### Properties
+
+A property says what holds for any input of some shape. It runs its body 100 times, each with other random inputs, and fails if one of the runs does. The names of the inputs come in a list, as in `let`, each followed by what gives it:
+
+```lisp test
+(define encode
+  (function (text)
+    (map (function (group) [(first group) (length group)])
+      (reduce (function (groups byte)
+                (let (latest (if (empty? groups) [] (get groups (- (length groups) 1))))
+                  (if (= (first latest) byte)
+                    (put groups (- (length groups) 1) (append latest byte))
+                    (append groups [byte]))))
+        []
+        text))))
+(define decode
+  (function (groups)
+    (reduce concatenate
+      []
+      (map (function ([byte count]) (map (function (unused-index) byte) (range 0 count)))
+        groups))))
+
+(define any-byte (function () (any-integer 0 256)))
+(property "decoding gives back what was encoded" (bytes (any-vector any-byte))
+  (assert (= (decode (encode bytes)) bytes)))
+(property "an element is in the sequence"
+  (numbers (any-vector any-integer 1 10)
+   chosen (any-element numbers))
+  (assert (not (empty? (filter (function (number) (= number chosen)) numbers)))))
+```
+
+```output
+2 tests, 0 failures
+```
+
+When a run fails, the command looks for a smaller input that fails in the same place, and shows it:
+
+```text
+failed: small-test.ist: every number is small
+  small-test.ist:2:31: in macro assert: assertion failed: (< number 100): got 100 and 100
+    in function, called at small-test.ist:2:3
+  numbers: [100]
+  repeat with: --seed 48213
+```
+
+These functions are generators, and exist only where `property` does:
+
+| Name | Meaning |
+| --- | --- |
+| `any-integer` | `(any-integer start end)`: an integer from the start up to the end, without the end. Without both, any integer |
+| `any-float` | `(any-float start end)`: a float, in the same way |
+| `any-boolean` | `(any-boolean)`: `true` or `false` |
+| `any-string` | `(any-string start end)`: a string of any characters. Its count of characters goes from the start up to the end, without the end, and both are optional |
+| `any-buffer` | `(any-buffer start end)`: a buffer of any bytes, whose length goes in the same way |
+| `any-keyword` | `(any-keyword)`: a keyword of lowercase letters, digits and hyphens |
+| `any-vector` | `(any-vector generator start end)`: a vector whose elements the generator gives, and whose length goes in the same way |
+| `any-table` | `(any-table key-generator value-generator)`: a table whose keys and values the two generators give |
+| `any-element` | `(any-element sequence)`: one of the elements of a list or a vector |
+| `any-of` | `(any-of generator ...)`: what one of the generators gives |
+
+- A function without arguments that calls generators is a generator too, such as `any-byte` above. The functions that receive a generator receive the function: `(any-vector any-integer)`, not `(any-vector (any-integer))`. The list of inputs has calls: `(number (any-integer))`.
+- Only what gives the inputs can call a generator, as the inputs are all that a failure shows. Anywhere else it is a fault. An input can use the ones before it, and its name can be a pattern, as in `let`.
+- Without limits, sizes are 7 on average. Small numbers are more likely than large ones, and the largest ones come now and then. The first element of `any-element`, and the first generator of `any-of`, count as the simplest.
+- A property fails as a test does, by a fault or an error, never because its body gives `false`: use `assert`.
+- `--runs count` runs each property this many times.
+- `--seed number` gives the seed of the first run, and each run after it has the next one. The seed that a failure shows is that of the run that failed, so it fails at once with it. Without the option, the seed is a new one each time. A seed gives the same inputs as long as neither the generators nor the version of `istle` change.
+- The runs of a property share the file, evaluated once: a cell of the top level keeps what the run before put in it. After a run that fails, the next one evaluates the file again. A failure that does not happen again alone gets no smaller input, and a line says that it depends on the runs before it, or on something outside, such as a clock.
+- Each run waits for its fibers and then calls what it gave to `after-test`, before the next one. What it prints shows, also while looking for a smaller input.
+- The limit of time of a test is for all the runs and the search together. When it is over during the search, the smallest input so far shows. A run that takes all the time that is left fails with its input as it was.
+- A control character, which source code has no way to write, shows as `\x00`, with its number in hexadecimal, and a long input shows only its start.
+- ADR-071 in *Istle ADRs* explains the rest.
+
 ## Checking
 
 `istle check file.ist ...` reads, expands and compiles one or more files without running them, and shows what would fault if they ran. Given `greet.ist`:
@@ -2202,7 +2275,7 @@ greet.ist:4:8: undefined name: later
 - A call at the top level is checked against the function that the name holds then. A call inside a function is checked only when the name has one definition: a single `define`, or a function of a plugin that the program never defines again. Functions in C check their own arguments when they run.
 - Nothing runs but the `define` of a macro, of a `function` and of a fixed value, alone or in a `do`, so that macros can expand. The macros of the program run as they would. A macro that needs a value that only running gives, such as that of `(define factor (+ 1 2))`, leaves its form *not checked*, which shows and is not a problem.
 - The problems show in the order of their places, and those of a module once, with its own place. A file with an `export` is checked as a module.
-- A file whose name ends in `-test.ist`, or starts with `test-`, has `test`, `test-fault`, `after-test` and `limit-test-time`, as under `istle test`, and every file has `exit`, `check-source`, `lint-source`, `names-in-source`, `source-files`, `format-source` and `program-arguments`.
+- A file whose name ends in `-test.ist`, or starts with `test-`, has `test`, `test-fault`, `property`, its generators, `after-test` and `limit-test-time`, as under `istle test`, and every file has `exit`, `check-source`, `lint-source`, `names-in-source`, `source-files`, `format-source` and `program-arguments`.
 - A value of a wrong type, and everything else that depends on what running computes, still faults only when it runs. A name used in a branch that never runs is a problem all the same.
 - The exit status is 0 without problems, 1 when there are any, including a file that cannot be read, and 2 for a wrong command line. A program in a file named `check` runs as `./check`.
 - `check-source` does the same from a program, `names-in-source` gives the definitions and the uses of names that the check finds, and *Istle Language Server* shows both in editors.

@@ -59,6 +59,8 @@ struct cli_test_options {
     const char **names; /* a test runs if its name contains one of these, or if there are none */
     size_t name_count;
     int64_t time; /* the limit of each test in milliseconds, or 0 for the usual one */
+    int64_t runs; /* of each property (ADR-071), or 0 for the usual ones */
+    int64_t seed; /* of the first run of each property, or 0 for a new one */
 };
 
 /*

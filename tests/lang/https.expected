@@ -14,4 +14,13 @@
 nil
 -- the server goes on
 200 GET /f  from 127.0.0.1
+-- connections that are used again, with forms and compressed responses
+true
+200 in a form
+1174 1
+a server that closed it, and an origin with other authorities
+200 again
+2
+:untrusted-certificate
+nil
 nil

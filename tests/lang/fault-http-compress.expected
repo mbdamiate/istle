@@ -1,0 +1,2 @@
+fault-http-compress.ist:8:16: http/serve: the :compress of a response must be true or false
+exit status 1

@@ -1,6 +1,7 @@
 ; The http plugin over TLS: a server and its clients in the same program, with the certificates of
 ; tests/tls.
 
+(use clock)
 (use files)
 (use http)
 (use networking)
@@ -67,6 +68,39 @@
 
 (print "-- the server goes on")
 (show (http/request (table :url (string base "/f") :trust trust)))
+
+(print "-- connections that are used again, with forms and compressed responses")
+(define ports (cell (table)))
+(define twice (buffer certificate certificate))
+(define keeping (networking/listen "127.0.0.1" 0 100))
+(define keeping-base (string "https://localhost:" (text/of (networking/listening-port keeping)) "/"))
+(define keeping-server
+  (start http/serve keeping
+         (function (request)
+           (do
+             (set-cell ports (put (cell-value ports) (get request :port) true))
+             (if (= (get request :method) "POST")
+               (let ([part] (try (http/parse-multipart request)))
+                 (table :status 200 :body (get part :body)))
+               (table :status 200 :compress true :body twice))))
+         (table :tls (table :certificate "../tls/server.pem" :key "../tls/server-key.pem"))))
+(define pool (http/connections))
+(define ask
+  (function (options)
+    (http/request (reduce (function (request name) (put request name (get options name)))
+                          (table :url keeping-base :trust trust :connections pool)
+                          (keys options)))))
+(print (= (get (ask (table :decompress true)) :body) twice))
+(show (ask (put (http/multipart-of [(table :name "a" :body "in a form")]) :method "POST")))
+(print (length (get (ask (table)) :body)) (length (keys (cell-value ports))))
+(print "a server that closed it, and an origin with other authorities")
+(clock/sleep 200)
+(show (ask (put (http/multipart-of [(table :name "a" :body "again")]) :method "POST")))
+(print (length (keys (cell-value ports))))
+(show (ask (table :trust nil)))
+(close pool)
+(close keeping)
+(print (wait keeping-server))
 
 (close listener)
 (print (wait server))

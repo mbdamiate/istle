@@ -320,7 +320,7 @@ Changing the environment of the process, creating parent directories, deleting w
 
 ### More from HTTP
 
-Saying the size of a body that is a stream, a client that reads the response while it still sends, a pool of client connections, multipart bodies, ranges, proxies and compression, which P20 and P54 left out (ADR-028, ADR-058).
+Saying the size of a body that is a stream, a client that reads the response while it still sends, ranges and proxies, which P20 and P54 left out (ADR-028, ADR-058). Sending a form with parts that are streams, compressing responses that are streams, which depends on pushing out what a `compression/writer` keeps (*More from compression*), and compressed requests, which P73 left out (ADR-076).
 
 ### More from TLS
 

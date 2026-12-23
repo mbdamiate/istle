@@ -1008,6 +1008,89 @@ static void test_http_streams(void) {
 }
 
 /*
+ * Thousands of requests by a few fibers that share connections, which stay as few as the fibers and
+ * leave nothing open. Then a form with a file of 300 MB, read from the disk and received in parts
+ * by a context that cannot use more than 32 MiB: one that is counted, and one that is skipped.
+ */
+static void test_http_reuse(void) {
+    static const char head[] = "--b\r\nContent-Disposition: form-data; name=\"file\"\r\n\r\n";
+    static const char tail[] = "\r\n--b--\r\n";
+    enum { FILE_SIZE = 300000000 };
+    istle_context *context = start();
+    int before = count_descriptors();
+    CHECK(gives(context,
+                "(define ports (cell (table)))"
+                "(define listener (networking/listen \"127.0.0.1\" 0 30000))"
+                "(define server"
+                "  (start http/serve listener"
+                "         (function (request)"
+                "           (do"
+                "             (set-cell ports (put (cell-value ports) (get request :port) true))"
+                "             (table :status 200 :body (get request :path))))))"
+                "(define base (string \"http://127.0.0.1:\""
+                "                     (text/of (networking/listening-port listener)) \"/\"))"
+                "(define pool (http/connections))"
+                "(define ask"
+                "  (function (i)"
+                "    (= (string (get (http/request (table :url (string base (text/of i))"
+                "                                         :connections pool)) :body))"
+                "       (string \"/\" (text/of i)))))"
+                "(define fibers"
+                "  (map (function (i) (start (function () (map ask (sequences/range 0 500)))))"
+                "       (sequences/range 0 10)))"
+                "(define answers (reduce sequences/concatenate [] (map wait fibers)))"
+                "(close pool)"
+                "(close listener)"
+                "(wait server)"
+                "[(length (filter (function (good) good) answers))"
+                " (<= (length (keys (cell-value ports))) 10)]",
+                "[5000 true]"));
+    CHECK(gives(context, "(clock/sleep 100)", "nil"));
+    CHECK(count_descriptors() == before);
+    FILE *file = fopen("form", "wb");
+    CHECK(file != NULL && fwrite(head, 1, sizeof head - 1, file) == sizeof head - 1 &&
+          fseek(file, FILE_SIZE, SEEK_CUR) == 0 &&
+          fwrite(tail, 1, sizeof tail - 1, file) == sizeof tail - 1 && fclose(file) == 0);
+    CHECK(istle_limit_set(context, ISTLE_LIMIT_MEMORY, 32 * 1024 * 1024) == ISTLE_OK);
+    CHECK(gives(
+        context,
+        "(define count-bytes"
+        "  (function (stream)"
+        "    (loop (total 0)"
+        "      (let (bytes (try (read stream)))"
+        "        (if bytes (again (+ total (length bytes))) total)))))"
+        "(define listener (networking/listen \"127.0.0.1\" 0 30000))"
+        "(define server"
+        "  (start http/serve listener"
+        "         (function (request)"
+        "           (table :status 200"
+        "                  :body (text/of (try (http/receive-parts request"
+        "                                        (function (part)"
+        "                                          (if (= (get request :path) \"/count\")"
+        "                                            (count-bytes (get part :body))"
+        "                                            (get part :name))))))))"
+        "         (table :stream true)))"
+        "(define send-form"
+        "  (function (path)"
+        "    (string (get (http/request"
+        "                   (table :url (string \"http://127.0.0.1:\""
+        "                                       (text/of (networking/listening-port listener))"
+        "                                       path)"
+        "                          :method \"POST\""
+        "                          :headers (table \"content-type\""
+        "                                          \"multipart/form-data; boundary=b\")"
+        "                          :body (files/open \"form\" :read)))"
+        "                 :body))))"
+        "(define sent [(send-form \"/count\") (send-form \"/skip\")])"
+        "(close listener)"
+        "(wait server)"
+        "sent",
+        "[\"[300000000]\" \"[\\\"file\\\"]\"]"));
+    istle_context_destroy(context);
+    CHECK(unlink("form") == 0);
+}
+
+/*
  * A hundred websockets open at once, each with several fibers that send, a message of 60 MB in each
  * direction, and many that are cancelled in the middle, which leave nothing open.
  */
@@ -1451,6 +1534,7 @@ int main(void) {
     RUN_SHOWING_TIME(test_modules);
     RUN_SHOWING_TIME(test_http);
     RUN_SHOWING_TIME(test_http_streams);
+    RUN_SHOWING_TIME(test_http_reuse);
     RUN_SHOWING_TIME(test_websockets);
     RUN_SHOWING_TIME(test_tls);
     RUN_SHOWING_TIME(test_processes);

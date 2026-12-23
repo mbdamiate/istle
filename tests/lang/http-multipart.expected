@@ -1,0 +1,72 @@
+-- what is written reads back the same
+[["title" nil (table)] ["photo" "a b.png" (table "content-type" "image/png")] ["empty" nil (table)]]
+true
+[]
+62 false
+[["a%22%0D%0Ab\\" "é%22;=.txt" (table) "x"]]
+-- what other programs write
+[["plain" "" (table "x-y" "1, 2") "1\r\n--a c"]]
+[["a;b=c" "C:\\d\\e.txt" (table) "1"] ["../x" nil (table) "\r\r\n\r\n--\r\n--a"]]
+-- piece by piece
+[["a" nil (table) "1\r\n--"] ["b" nil (table) ""]]
+-- malformed
+:invalid-multipart the multipart body is not accepted: it ends before its last delimiter
+:invalid-multipart the multipart body is not accepted: it ends before its last delimiter
+:invalid-multipart the multipart body is not accepted: it ends before its last delimiter
+:invalid-multipart the multipart body is not accepted: it ends in the middle of the headers of a part
+[]
+:invalid-multipart the multipart body is not accepted: a delimiter does not end its line
+:invalid-multipart the multipart body is not accepted: a part has no name
+:invalid-multipart the multipart body is not accepted: a header of a part is not valid
+:invalid-multipart the multipart body is not accepted: it ends before its last delimiter
+:invalid-multipart the multipart body is not accepted: it ends before its last delimiter
+:invalid-multipart the multipart body is not accepted: it ends before its last delimiter
+:invalid-multipart the multipart body is not accepted: it ends before its last delimiter
+:invalid-multipart the multipart body is not accepted: a part has no name
+:invalid-multipart the multipart body is not accepted: a part has no name
+:invalid-multipart the multipart body is not accepted: a part has no name
+:invalid-multipart the multipart body is not accepted: a part has no name
+:invalid-multipart the multipart body is not accepted: a part has no name
+:invalid-multipart the multipart body is not accepted: a part has no name
+:invalid-multipart the multipart body is not accepted: a part has no name
+:invalid-multipart the multipart body is not accepted: a header of a part is not valid
+:invalid-multipart the multipart body is not accepted: the headers of a part are larger than 8 KiB
+:invalid-multipart the multipart body is not accepted: a delimiter does not end its line
+:invalid-multipart the multipart body is not accepted: the content-type is not multipart/form-data with a boundary
+:invalid-multipart the multipart body is not accepted: the content-type is not multipart/form-data with a boundary
+:invalid-multipart the multipart body is not accepted: the content-type is not multipart/form-data with a boundary
+:invalid-multipart the multipart body is not accepted: the content-type is not multipart/form-data with a boundary
+:invalid-multipart the multipart body is not accepted: its boundary must have from 1 to 70 bytes
+:invalid-multipart the multipart body is not accepted: its boundary must have from 1 to 70 bytes
+:invalid-multipart the multipart body is not accepted: the content-type is not multipart/form-data with a boundary
+-- limits
+100 :too-many-parts
+:too-many-parts the multipart body has more than 2 parts
+3
+:part-too-large the multipart body is not accepted: a part is larger than the limit
+:part-too-large the multipart body is not accepted: a part is larger than the limit
+-- parts as streams
+[["a" 3] ["b" 360000] ["c" 5]]
+[["a" 3] ["b" 360000] ["c" 5]]
+what is not read is skipped, and an error ends it
+[:skipped 4096 :skipped]
+(error :enough "enough") ["a" "b"]
+an error that the action drops comes back
+:invalid-multipart the multipart body is not accepted: it ends before its last delimiter
+-- in a server
+[200 "[[\"a\" 3] [\"b\" 360000] [\"c\" 5]]"]
+[400 ""]
+[413 ""]
+[400 ""]
+nil
+[200 "[[\"a\" 3] [\"b\" 360000] [\"c\" 5]]"]
+the connection goes on after a form that was read whole
+[200 "[[\"a\" 3] [\"b\" 360000] [\"c\" 5]]"]
+[400 ""]
+nil
+-- limits of a server, with what is too large already read
+[200 "[[\"a\" 5]]"]
+[413 ""]
+[200 "[[\"a\" 1]]"]
+[413 ""]
+nil

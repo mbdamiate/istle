@@ -2301,6 +2301,10 @@ static const char *const http_pieces[] = {
     "\xC3\xA9",
     "\xFF",
     "",
+    "Accept-Encoding: gzip;q=",
+    "Accept-Encoding: zstd, *;q=0.1",
+    "Content-Encoding: gzip",
+    "Content-Encoding: zstd\r\n",
 };
 
 /* Random pieces next to each other. */
@@ -2338,7 +2342,9 @@ static istle_context *create_http_context(void) {
                 load_and_use(context, istle_networking_init, "networking") == ISTLE_OK &&
                 load_and_use(context, istle_text_init, "text") == ISTLE_OK &&
                 istle_plugin_load(context, istle_prelude_init) == ISTLE_OK &&
-                load_and_use(context, istle_http_init, "http") == ISTLE_OK,
+                load_and_use(context, istle_http_init, "http") == ISTLE_OK &&
+                load_and_use(context, istle_compression_init, "compression") == ISTLE_OK &&
+                load_and_use(context, istle_sequences_init, "sequences") == ISTLE_OK,
             "cannot load http");
     return context;
 }
@@ -2364,7 +2370,8 @@ static void run_http(void) {
     static const char source[] =
         "(let (listener (networking/listen \"127.0.0.1\" 0 50)"
         "      server (start http/serve listener"
-        "                    (function (request) (table :status 200 :body (get request :body)))"
+        "                    (function (request)"
+        "                      (table :status 200 :compress true :body (get request :body)))"
         "                    (table :body-limit 64 :stream streaming))"
         "      connection (networking/connect \"127.0.0.1\" (networking/listening-port listener) "
         "2000)"
@@ -2384,7 +2391,8 @@ static void run_http(void) {
 
 /*
  * A response of random pieces, most of them after a head that is valid: http/request gives a
- * response or an error, whether it reads the body as a stream or not.
+ * response or an error, whether it reads the body as a stream or not, decompresses it or not, and
+ * uses the connection again or not.
  */
 static void run_http_response(void) {
     static const char *const heads[] = {
@@ -2399,9 +2407,12 @@ static void run_http_response(void) {
                           sizeof bytes - length);
     require(istle_global_define(context, "response", istle_buffer(context, bytes, length)) ==
                     ISTLE_OK &&
+                istle_global_define(context, "decompressing", istle_boolean(context, below(2))) ==
+                    ISTLE_OK &&
                 istle_global_define(context, "streaming", istle_boolean(context, below(2))) ==
                     ISTLE_OK,
             "cannot define");
+    /* It answers twice in each connection, which the client keeps when it can. */
     static const char source[] =
         "(let (listener (networking/listen \"127.0.0.1\" 0 500)"
         "      answer (function ()"
@@ -2409,23 +2420,114 @@ static void run_http_response(void) {
         "                 (let (connection (networking/accept listener))"
         "                   (if (or (not connection) (error? connection))"
         "                     nil"
-        "                     (let (request (read connection)"
-        "                           written (write-all connection response)"
+        "                     (let (served (loop (left 2)"
+        "                                    (if (and (> left 0) (= (type-of (read connection)) "
+        ":buffer)"
+        "                                             (= (write-all connection response) nil))"
+        "                                      (again (- left 1))"
+        "                                      nil))"
         "                           closed (close connection))"
         "                       (again))))))"
         "      server (start answer)"
         "      port (text/of (networking/listening-port listener))"
-        "      got (http/request (table :url (string \"http://127.0.0.1:\" port \"/a/b\")"
-        "                               :stream streaming :body-limit 64 :redirects 2"
-        "                               :limit 500))"
-        "      body (if (error? got) nil (get got :body))"
-        "      all (if (and streaming body) (read-all body) body)"
-        "      ended (if (and streaming body) (close body) nil)"
+        "      pool (http/connections)"
+        "      ask (function ()"
+        "            (let (got (http/request (table :url (string \"http://127.0.0.1:\" port "
+        "\"/a/b\")"
+        "                                           :stream streaming :body-limit 64 :redirects 2"
+        "                                           :decompress decompressing :connections pool"
+        "                                           :limit 500))"
+        "                  body (if (error? got) nil (get got :body))"
+        "                  all (if (and streaming body) (read-all body) body)"
+        "                  ended (if (and streaming body) (close body) nil))"
+        "              (or (error? got) (error? all) (<= (length all) 64))))"
+        "      first-good (ask)"
+        "      second-good (ask)"
+        "      emptied (close pool)"
         "      closed (close listener)"
         "      served (wait server))"
-        "  (if (or (error? got) (error? all) (<= (length all) 64)) :valid :invalid))";
+        "  (if (and first-good second-good) :valid :invalid))";
     require(strcmp(keyword_of(context, source, bytes, length), "valid") == 0,
             "request-http gave more than its limit");
+    istle_context_destroy(context);
+}
+
+/*
+ * A form of random pieces, valid and not: it gives the same parts, or the same error, whole and as
+ * a stream that comes in pieces of any size. A form written from random parts reads back the same.
+ */
+static void run_multipart(void) {
+    static const char *const pieces[] = {
+        "--b",
+        "--b\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n",
+        "\r\n--b\r\nContent-Disposition: form-data; name=\"a\"; filename=\"b\"\r\n\r\n",
+        "\r\n--b--",
+        "\r\n--b",
+        "\r\n",
+        "\r\n\r\n",
+        "\r",
+        "\n",
+        "-",
+        "--",
+        " ",
+        "Content-Disposition: ",
+        "form-data",
+        "; name=",
+        ";",
+        "\"",
+        "name",
+        "=",
+        "\\",
+        "x: y",
+        ":",
+        "hello",
+        "\xC3\xA9",
+        "\xFF",
+    };
+    istle_context *context = create_http_context();
+    char bytes[1024];
+    size_t length = join_pieces(pieces, sizeof pieces / sizeof pieces[0], bytes, sizeof bytes);
+    require(istle_global_define(context, "form", istle_buffer(context, bytes, length)) ==
+                    ISTLE_OK &&
+                istle_global_define(context, "size", istle_integer(context, below(40) + 1)) ==
+                    ISTLE_OK &&
+                istle_global_define(context, "part-limit", istle_integer(context, below(30))) ==
+                    ISTLE_OK,
+            "cannot define");
+    static const char source[] =
+        "(define request"
+        "  (function (body)"
+        "    (table :headers (table \"content-type\" \"multipart/form-data; boundary=b\") :body "
+        "body)))"
+        "(define outcome"
+        "  (function (parts) (if (error? parts) (get (error-data parts) :kind) parts)))"
+        "(define options (table :part-limit part-limit :count-limit 3))"
+        "(define listener (networking/listen \"127.0.0.1\" 0))"
+        "(define connecting"
+        "  (start networking/connect \"127.0.0.1\" (networking/listening-port listener)))"
+        "(define stream (networking/accept listener))"
+        "(define writing (wait connecting))"
+        "(close listener)"
+        "(start (function ()"
+        "         (loop (left form)"
+        "           (let (some (if (< (length left) size) (length left) size)"
+        "                 sent (if (= some 0) nil (write-all writing (text/slice left 0 some))))"
+        "             (pause)"
+        "             (if (or (= some 0) (error? sent))"
+        "               (let (closed (close writing)) nil)"
+        "               (again (text/slice left some)))))))"
+        "(define whole (outcome (http/parse-multipart (request form) options)))"
+        "(define pieces (outcome (http/parse-multipart (request stream) options)))"
+        "(close stream)"
+        "(define parts [(table :name \"x\" :headers (table \"x\" \"y\") :body form)"
+        "               (table :name \"y\" :file-name \"z\" :headers (table) :body (buffer))])"
+        "(define back (http/parse-multipart (http/multipart-of parts)))"
+        "(if (= whole pieces) (if (= back parts) :valid :not-read-back) :different)";
+    const char *kind = keyword_of(context, source, bytes, length);
+    if (strcmp(kind, "valid") != 0) {
+        fprintf(stderr, "%s\n%.*s\n", kind, (int)length, bytes);
+        require(false, "a form was not read the same");
+    }
     istle_context_destroy(context);
 }
 
@@ -3354,6 +3456,7 @@ static void run_seed(uint64_t seed, bool verbose) {
         run_http();
         run_datagram();
         run_http_response();
+        run_multipart();
         run_urls();
         run_websocket();
         run_tls();

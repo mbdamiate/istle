@@ -166,6 +166,8 @@ C has the LLVM style with 4-space indentation and 100 columns. `make format-chec
 
 Code in Istle has the layout of `istle format` (ADR-053). `make format` and `make format-check` build `istle` and run it on every `.ist` file but `fault-syntax.ist` and `fault-read-depth.ist` in `tests/lang/`, which test what cannot be read.
 
+Claude Code runs `.claude/hooks/after-edit.sh` after each edit that it makes with its Edit and Write tools, as `.claude/settings.json` says. The hook lays out the file, C or Istle, and runs `istle check` and `istle lint` on code in Istle outside `tests/lang/` and `editors/test/`, where much is wrong on purpose; Claude sees what they find. It needs `jq`, and uses the `build/istle` of the checkout that holds the file: without a build it does nothing, and an old one may not know new names, until `make` runs. It misses edits made from a shell, so `make format-check` still decides.
+
 ## Static analysis
 
 `make tidy` runs clang-tidy over `core/`, `plugins/` and `cli/`, one file at a time, so `make -j` runs them at once. It requires major version 22, from the `PATH` or else Homebrew's `llvm@22`, which ships it. `.clang-tidy` turns on `clang-analyzer-*`, `bugprone-*`, `performance-*` and `portability-*`, and every warning is an error. Linenoise and the headers of OpenSSL and of the system are left out.

@@ -1,0 +1,51 @@
+; What the plugins write, they read back (ADR-071).
+(property "hexadecimal" (bytes (any-buffer))
+  (assert (= (parse-hexadecimal (hexadecimal-of bytes)) bytes)))
+(property "base64" (bytes (any-buffer))
+  (assert (= (parse-base64 (base64-of bytes)) bytes))
+  (assert (= (parse-base64-url (base64-url-of bytes)) bytes)))
+
+(define format
+  [:small :integer-8
+   :large :integer-64
+   :count :unsigned-16
+   :ratio :float-64
+   :size :unsigned-8
+   :name [:string :size]
+   :rest-size :unsigned-32
+   :rest [:buffer :rest-size]
+   :flag-count :unsigned-8
+   :flags [:repeat :flag-count :integer-16]])
+(define any-record
+  (function ()
+    (let (name (any-string 0 40)
+          others (any-buffer)
+          flags (any-vector (function () (any-integer -32768 32768))))
+      (table :small (any-integer -128 128)
+             :large (any-integer)
+             :count (any-integer 0 65536)
+             :ratio (any-float)
+             :size (length name)
+             :name name
+             :rest-size (length others)
+             :rest others
+             :flag-count (length flags)
+             :flags flags))))
+(property "binary records" (record (any-record))
+  (let (bytes (binary-of format record))
+    (assert (= (length bytes) (binary-size format record)))
+    (assert (= (parse-binary format bytes) record))))
+
+; JSON has no keywords as values, and a key of an object is a string there.
+(define any-json
+  (function (depth)
+    (let (simple [(function () nil) any-boolean any-integer any-float any-string]
+          inner (function () (any-json (- depth 1))))
+      ((any-element
+         (if (= depth 0)
+           simple
+           (concatenate simple
+                        [(function () (any-vector inner 0 5))
+                         (function () (any-table any-string inner))])))))))
+(property "JSON" (value (any-json 3))
+  (assert (= (parse-json (json-of value)) value)))

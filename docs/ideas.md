@@ -368,9 +368,9 @@ Recording calls and switches between fibers, to see what a concurrent program di
 
 Running tests in parallel, which P59 left out (ADR-063): the tests of a project share files and ports, and what they print would mix.
 
-### Property tests
+### More from properties
 
-Generating random inputs for functions in Istle and shrinking the ones that fail, as QuickCheck does, with what the fuzzer already has.
+What P67 left out (ADR-071): a generator of any nested data, a property that expects a fault, and testing sequences of operations against a simple model of a state, which a vector of operations as an input already does by hand.
 
 ### Coverage of programs
 

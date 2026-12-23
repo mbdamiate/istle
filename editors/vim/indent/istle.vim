@@ -19,7 +19,10 @@ set cpo&vim
 
 " The names after which istle format indents a body, as cli/layout.c lists them.
 let s:body = '^\%(define\|function\|macro\|let\|loop\|if\|match\|when\|unless\|use\|export\|test'
-      \ . '\|test-fault\|with-.*\)$'
+      \ . '\|test-fault\|property\|with-.*\)$'
+
+" A property up to its names, which come after its text.
+let s:property = '(property\s\+"\%(\\.\|[^"\\]\)*"\s*$'
 
 " The lists and vectors still open where the row starts, from the outermost to the innermost, or a
 " single -1 when it starts inside a string. Each one has the row and the column where it opens, both
@@ -66,9 +69,14 @@ function! IstleIndent(row) abort
   let l:text = getline(l:around.row)
   let l:inside = virtcol([l:around.row, l:around.column])
   let l:rest = l:text[l:around.column :]
+  let l:before = strpart(l:text, 0, l:around.column - 1)
+  if l:before =~# '^\s*$' && l:around.row > 1
+    let l:before = getline(l:around.row - 1)
+  endif
   " A vector, the parameters of a function, the names of a let or a loop, or a list of fixed values.
   if l:text[l:around.column - 1] ==# '[' || l:rest =~# '^\s*\%($\|[]:";)[]\|-\=\d\)'
         \ || strpart(l:text, 0, l:around.column - 1) =~# '(\%(function\|macro\|let\|loop\)\s\+$'
+        \ || l:before =~# s:property
     return l:inside
   endif
   if l:rest[0] ==# '('

@@ -1,0 +1,10 @@
+failed: command-line/property-time-test.ist: fails slowly
+  command-line/property-time-test.ist:4:3: too slow to shrink
+  value: 119
+  repeat with: --seed 1
+failed: command-line/property-time-test.ist: does not end
+  command-line/property-time-test.ist:5:56: the limit of time was reached
+  value: 119
+  repeat with: --seed 1
+2 tests, 2 failures
+exit status 1

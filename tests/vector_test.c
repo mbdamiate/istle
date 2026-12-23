@@ -115,6 +115,33 @@ static void test_queue(void) {
     core_release_object(context, queue);
 }
 
+/* A vector made at once is the one made item by item, and goes on as it does. */
+static void test_from_elements(void) {
+    enum { MOST = 100 };
+    istle_scope scope = istle_scope_open(context);
+    istle_value elements[MOST];
+    for (int64_t i = 0; i < MOST; i++) {
+        elements[i] = istle_integer(context, i);
+    }
+    for (size_t count = 0; count <= MOST; count++) {
+        struct vector *vector = core_vector_from(context, count, elements);
+        struct vector *expected = core_vector_new(context);
+        for (size_t i = 0; i < count; i++) {
+            expected = core_vector_append(context, expected, core_integer((int64_t)i));
+        }
+        CHECK(vector->length == count &&
+              core_equal(context, core_vector(vector), core_vector(expected)));
+        for (int64_t i = 0; i < 40; i++) {
+            vector = core_vector_append(context, vector, core_integer(i));
+            expected = core_vector_append(context, expected, core_integer(i));
+        }
+        CHECK(core_equal(context, core_vector(vector), core_vector(expected)));
+        core_release_object(context, vector);
+        core_release_object(context, expected);
+    }
+    istle_scope_close(context, scope);
+}
+
 static void test_deep_vectors(void) {
     struct value deep[2] = {core_integer(1), core_integer(1)};
     for (int i = 0; i < 200000; i++) {
@@ -135,6 +162,7 @@ int main(void) {
     RUN(test_reuse);
     RUN(test_rest);
     RUN(test_queue);
+    RUN(test_from_elements);
     RUN(test_deep_vectors);
     istle_context_destroy(context);
     return test_report("vector");

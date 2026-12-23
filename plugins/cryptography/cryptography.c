@@ -1,26 +1,14 @@
-#define _DEFAULT_SOURCE          /* glibc hides getentropy from -std=c11 */
-#define OPENSSL_API_COMPAT 30000 /* only what OpenSSL 3.0 does not deprecate (ADR-029) */
-#define OPENSSL_NO_DEPRECATED
-
+#define _DEFAULT_SOURCE /* glibc hides getentropy from -std=c11 */
 #include "istle.h"
 
+#include "../openssl/openssl.h"
 #include "password.h"
 
 #include <limits.h>
-#include <openssl/core_names.h>
-#include <openssl/crypto.h>
-#include <openssl/err.h>
-#include <openssl/evp.h>
-#include <openssl/kdf.h>
-#include <pthread.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/random.h>
 #include <unistd.h>
-
-#if OPENSSL_VERSION_NUMBER < 0x30000000L
-#error "the cryptography plugin needs OpenSSL 3.0 or later"
-#endif
 
 /*
  * The cryptography plugin: digests, authentication codes, keys made from others, authenticated
@@ -39,33 +27,6 @@ enum {
 
 /* The most bytes that AES-GCM encrypts under one nonce: 2^36 - 32. */
 #define LARGEST_MESSAGE UINT64_C(68719476704)
-
-/* --- Memory --- */
-
-static void *allocate(size_t size, const char *file, int line) {
-    (void)file;
-    (void)line;
-    return istle_allocate(size);
-}
-
-static void *reallocate(void *memory, size_t size, const char *file, int line) {
-    (void)file;
-    (void)line;
-    return istle_reallocate(memory, size);
-}
-
-static void release_memory(void *memory, const char *file, int line) {
-    (void)file;
-    (void)line;
-    istle_free(memory);
-}
-
-/* OpenSSL refuses this once it has allocated. The tls plugin gives it the same allocator. */
-static void use_core_allocator(void) {
-    CRYPTO_set_mem_functions(allocate, reallocate, release_memory);
-}
-
-static pthread_once_t allocator_once = PTHREAD_ONCE_INIT;
 
 /* --- Arguments and faults --- */
 
@@ -156,6 +117,9 @@ static istle_status digest(istle_context *context, size_t count, const istle_val
         spend(context, data.length, 0) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
+    if (openssl_require(context, caller.name, OPENSSL_CRYPTO) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
     if (EVP_Q_digest(NULL, algorithm, NULL, data.start, data.length, output, &length) != 1) {
         return openssl_fault(&caller);
     }
@@ -182,6 +146,9 @@ static istle_status authentication_code(istle_context *context, size_t count,
     if (key.length == 0) {
         return fault(&caller, "the key is empty");
     }
+    if (openssl_require(context, caller.name, OPENSSL_CRYPTO) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
     if (EVP_Q_mac(NULL, "HMAC", NULL, algorithm, NULL, key.start, key.length, unsigned_bytes(data),
                   data.length, output, sizeof output, &length) == NULL) {
         return openssl_fault(&caller);
@@ -200,6 +167,9 @@ static istle_status same_bytes(istle_context *context, size_t count, const istle
         return fault(&caller, "expected two strings or buffers");
     }
     if (spend(context, a.length, 0) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    if (openssl_require(context, caller.name, OPENSSL_CRYPTO) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     *result = istle_boolean(context,
@@ -262,6 +232,9 @@ static istle_status derive_key(istle_context *context, size_t count, const istle
     }
     if (spend(context, key.length, 0) != ISTLE_OK || spend(context, salt.length, 0) != ISTLE_OK ||
         spend(context, (size_t)length, (size_t)length) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    if (openssl_require(context, caller.name, OPENSSL_CRYPTO) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     unsigned char output[LARGEST_DERIVED];
@@ -331,6 +304,9 @@ static istle_status encrypt_data(istle_context *context, size_t count, const ist
     if (data.length > LARGEST_MESSAGE) {
         return fault(&caller, "the data has more than 68719476704 bytes");
     }
+    if (openssl_require(context, caller.name, OPENSSL_CRYPTO) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
     size_t length = NONCE_SIZE + data.length + TAG_SIZE;
     if (spend(context, data.length, length) != ISTLE_OK) {
         return ISTLE_FAULT;
@@ -367,6 +343,9 @@ static istle_status decrypt_data(istle_context *context, size_t count, const ist
     }
     if (get_message(&caller, count, arguments, &key, &associated) != ISTLE_OK ||
         spend(context, message.length, message.length) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    if (openssl_require(context, caller.name, OPENSSL_CRYPTO) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     bool genuine = false;
@@ -472,6 +451,9 @@ static istle_status hash_password(istle_context *context, size_t count,
     if (count != 1 || !get_data(context, arguments[0], &password)) {
         return fault(&caller, "expected a password, a string or a buffer");
     }
+    if (openssl_require(context, caller.name, OPENSSL_CRYPTO) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
     password_choose_cost(&hash);
     if (getentropy(hash.salt, hash.salt_length) != 0) {
         return fault(&caller, "the operating system gave no random bytes");
@@ -490,6 +472,9 @@ static istle_status password_matches(istle_context *context, size_t count,
         return fault(&caller,
                      "expected a password and a string that cryptography/hash-password gave");
     }
+    if (openssl_require(context, caller.name, OPENSSL_CRYPTO) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
     if (!password_read(text.start, text.length, &hash)) {
         ERR_clear_error();
         return istle_error(context, "invalid-password-hash",
@@ -501,7 +486,6 @@ static istle_status password_matches(istle_context *context, size_t count,
 istle_init istle_cryptography_init;
 
 istle_status istle_cryptography_init(istle_context *context) {
-    pthread_once(&allocator_once, use_core_allocator);
     static const struct {
         const char *name;
         istle_function *function;

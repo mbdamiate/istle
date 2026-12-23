@@ -1533,7 +1533,7 @@ An empty program executes 47.1 million instructions to start where it executed 4
 - `make test`, `make stress`, `make fuzz`, `make tidy` and `make format-check` pass.
 - A request of `http` without the additions, the start and each program of `make bench` execute at most 1% more instructions.
 
-A request and its answer execute 0.65% more instructions than before, and an empty program 0.29% more. The programs of `make bench` stay within what they vary from one run to the next. The first use of `http` in a program costs 3.4% more, since its source is longer. In the framework, choosing among ten routes that start alike takes 162,000 instructions, a row of a table with three cells and a link 223,000, and signing or checking a cookie about 120,000. These are measured on macOS.
+A request and its answer execute 0.6% more instructions than before, and an empty program 0.9% more, 20.06 million where it executed 19.89. The programs of `make bench` stay within what they vary from one run to the next. The source of `http` is longer, so a program that uses it executes 1.9% more until its first request, 45.1 million where it executed 44.2. In the framework, choosing among ten routes that start alike takes 162,000 instructions, a row of a table with three cells and a link 226,000, and signing or checking a cookie from 116,000 to 142,000. These are measured on macOS.
 
 ## P70 Names of plugins
 

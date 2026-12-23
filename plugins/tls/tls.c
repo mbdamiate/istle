@@ -1,20 +1,12 @@
-#define OPENSSL_API_COMPAT 30000 /* only what OpenSSL 3.0 does not deprecate (ADR-029) */
-#define OPENSSL_NO_DEPRECATED
-
 #include "istle.h"
 
+#include "../openssl/openssl.h"
+
 #include <limits.h>
-#include <openssl/err.h>
-#include <openssl/ssl.h>
-#include <openssl/x509v3.h>
 #include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
-
-#if OPENSSL_VERSION_NUMBER < 0x30000000L
-#error "the tls plugin needs OpenSSL 3.0 or later"
-#endif
 
 /*
  * The tls plugin: TLS streams over other streams, with OpenSSL (ADR-029).
@@ -49,33 +41,6 @@ struct tls {
     char *pending;
     size_t pending_length;
 };
-
-/* --- Memory --- */
-
-static void *allocate(size_t size, const char *file, int line) {
-    (void)file;
-    (void)line;
-    return istle_allocate(size);
-}
-
-static void *reallocate(void *memory, size_t size, const char *file, int line) {
-    (void)file;
-    (void)line;
-    return istle_reallocate(memory, size);
-}
-
-static void release_memory(void *memory, const char *file, int line) {
-    (void)file;
-    (void)line;
-    istle_free(memory);
-}
-
-/* OpenSSL refuses this once it has allocated, as when whoever embeds Istle uses it too. */
-static void use_core_allocator(void) {
-    CRYPTO_set_mem_functions(allocate, reallocate, release_memory);
-}
-
-static pthread_once_t allocator_once = PTHREAD_ONCE_INIT;
 
 /* --- Errors --- */
 
@@ -592,6 +557,9 @@ static istle_status tls_client(istle_context *context, size_t count, const istle
          get_path(context, "tls/client", arguments[2], "trust", &trust) != ISTLE_OK)) {
         return ISTLE_FAULT;
     }
+    if (openssl_require(context, "tls/client", OPENSSL_SSL) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
     if (trust == NULL) {
         pthread_once(&shared_client_once, create_shared_client);
         if (shared_client == NULL) {
@@ -629,6 +597,9 @@ static istle_status tls_server(istle_context *context, size_t count, const istle
     if (certificate == NULL || key == NULL) {
         return istle_fault(context, "tls/server: expected the options :certificate and :key");
     }
+    if (openssl_require(context, "tls/server", OPENSSL_SSL) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
     SSL_CTX *configuration = create_configuration(true);
     if (configuration == NULL) {
         return istle_fault(context, "tls/server: out of memory");
@@ -653,7 +624,6 @@ static istle_status tls_server(istle_context *context, size_t count, const istle
 istle_init istle_tls_init;
 
 istle_status istle_tls_init(istle_context *context) {
-    pthread_once(&allocator_once, use_core_allocator);
     static const struct {
         const char *name;
         istle_function *function;

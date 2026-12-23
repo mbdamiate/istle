@@ -8,7 +8,8 @@ ISTLE_CFLAGS := -std=c11 -Wall -Wextra -Wpedantic -Werror -Iinclude -Icore -pthr
 SANITIZE := -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -g -O1
 
 CORE_SRCS := $(wildcard core/*.c)
-PLUGIN_SRCS := $(wildcard plugins/*/*.c)
+# plugins/openssl/libraries.c only helps the build.
+PLUGIN_SRCS := $(filter-out plugins/openssl/libraries.c, $(wildcard plugins/*/*.c))
 CLI_SRCS := $(wildcard cli/*.c)
 TEST_SRCS := $(wildcard tests/*_test.c)
 FORMAT_SRCS := $(wildcard core/*.[ch] include/*.h plugins/*/*.[ch] cli/*.[ch] tests/*.[ch] tests/bench/*.c)
@@ -84,7 +85,8 @@ SQLITE_LIBS ?= -lsqlite3
 ZLIB_CFLAGS ?=
 ZLIB_LIBS ?= -lz
 
-LIBS := $(OPENSSL_LIBS) $(SQLITE_LIBS) $(ZSTD_LIBS) $(ZLIB_LIBS) -lm
+# -ldl is for the systems whose C library does not have dlopen itself.
+LIBS := $(SQLITE_LIBS) $(ZSTD_LIBS) $(ZLIB_LIBS) -ldl -lm
 
 # Each output exists only once its sources do.
 TARGETS :=
@@ -133,6 +135,20 @@ $(BUILD)/obj/core/machine.o: ISTLE_CFLAGS += -falign-functions=64
 $(BUILD)/obj/plugins/repl/line_editor.o $(BUILD)/test/obj/plugins/repl/line_editor.o: \
 	ISTLE_CFLAGS += -w
 
+# OpenSSL is loaded when a program first uses it (ADR-079), so nothing links with it but this small
+# program, which never runs and tells the names of its libraries.
+$(BUILD)/generated/openssl_libraries: plugins/openssl/libraries.c
+	@mkdir -p $(@D)
+	$(CC) $(OPENSSL_CFLAGS) -MD -MP -MF $@.d $< $(LDFLAGS) $(OPENSSL_LIBS) -o $@
+
+$(BUILD)/generated/openssl_libraries.inc: plugins/openssl/libraries.sh $(BUILD)/generated/openssl_libraries
+	sh $^ > $@.new
+	mv $@.new $@
+
+$(BUILD)/obj/plugins/openssl/openssl.o $(BUILD)/test/obj/plugins/openssl/openssl.o: \
+	$(BUILD)/generated/openssl_libraries.inc
+$(BUILD)/obj/plugins/openssl/%.o $(BUILD)/test/obj/plugins/openssl/%.o: \
+	ISTLE_CFLAGS += $(OPENSSL_CFLAGS) -I$(BUILD)/generated
 $(BUILD)/obj/plugins/tls/%.o $(BUILD)/test/obj/plugins/tls/%.o: ISTLE_CFLAGS += $(OPENSSL_CFLAGS)
 $(BUILD)/obj/plugins/cryptography/%.o $(BUILD)/test/obj/plugins/cryptography/%.o: \
 	ISTLE_CFLAGS += $(OPENSSL_CFLAGS)
@@ -164,6 +180,20 @@ $(foreach plugin,$(ISTLE_PLUGINS),$(eval $(call ISTLE_PLUGIN,$(plugin))))
 
 $(BUILD)/test/%_test: $(BUILD)/test/obj/tests/%_test.o $(TEST_LIB_OBJS)
 	$(CC) $(SANITIZE) $(LDFLAGS) -pthread $^ $(LIBS) -o $@
+
+# Libraries that openssl_test.c opens in place of OpenSSL: of an old version, of one that does not
+# exist yet, and of the right one with functions missing.
+$(BUILD)/test/openssl/old.so: ISTLE_CFLAGS += -DVERSION=0x1010117fUL
+$(BUILD)/test/openssl/new.so: ISTLE_CFLAGS += -DVERSION=0xf0000000UL
+$(BUILD)/test/openssl/%.so: tests/openssl_library.c
+	@mkdir -p $(@D)
+	$(CC) $(ISTLE_CFLAGS) $(OPENSSL_CFLAGS) -fPIC -shared $< -MF $@.d -o $@
+
+$(BUILD)/test/openssl_test: | $(BUILD)/test/openssl/old.so $(BUILD)/test/openssl/new.so \
+	$(BUILD)/test/openssl/incomplete.so
+$(BUILD)/test/obj/tests/openssl_test.o: $(BUILD)/generated/openssl_libraries.inc
+$(BUILD)/test/obj/tests/openssl_test.o: ISTLE_CFLAGS += $(OPENSSL_CFLAGS) -I$(BUILD)/generated \
+	-DTEST_LIBRARIES='"$(BUILD)/test/openssl"'
 
 # The layout of istle format is in cli/, not in the core.
 $(BUILD)/test/layout_test $(BUILD)/test/fuzz_test: $(BUILD)/test/obj/cli/layout.o
@@ -238,6 +268,8 @@ $(BUILD)/tidy/%.stamp: %.c .clang-tidy $(wildcard core/*.h include/*.h plugins/*
 $(foreach plugin,$(ISTLE_PLUGINS),\
 	$(eval $(BUILD)/tidy/plugins/$(plugin)/$(subst -,_,$(plugin)).stamp: $(BUILD)/generated/$(subst -,_,$(plugin))_source.inc))
 
+$(BUILD)/tidy/plugins/openssl/openssl.stamp: $(BUILD)/generated/openssl_libraries.inc
+
 check-clang-tidy:
 	@test -n "$(CLANG_TIDY)" || { echo "clang-tidy $(CLANG_TIDY_MAJOR) not found" >&2; exit 1; }
 	@$(CLANG_TIDY) --version | grep -q "version $(CLANG_TIDY_MAJOR)\." || \
@@ -288,4 +320,5 @@ ci-runner:
 	@sh ci/runner.sh $(ARGS)
 
 -include $(CORE_OBJS:.o=.d) $(PLUGIN_OBJS:.o=.d) $(CLI_OBJS:.o=.d) $(TEST_LIB_OBJS:.o=.d) \
-	$(TEST_CLI_OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(BUILD)/test/obj/tests/stress.d
+	$(TEST_CLI_OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(BUILD)/test/obj/tests/stress.d \
+	$(BUILD)/generated/openssl_libraries.d

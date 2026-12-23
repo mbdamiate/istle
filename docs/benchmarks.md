@@ -96,8 +96,21 @@ P58 made the plugins written in Istle wait until a program uses them (ADR-062). 
 
 - `hello.ist` takes 5.3 ms of processor instead of 8.2 ms, the median of 200 runs that alternated the versions, and 1.3 MB of memory instead of 3.2 MB. Isolated code takes 0.07 ms for each call instead of 1 ms, and each test 2.6 ms instead of 5.7 ms, start included.
 - Before, the 28 million instructions of the plugins went to `http` (11 million), `command-line` (6.6), `dates` (3.9), `sequences` (3), `prelude` (2) and the rest. A third went to compiling, a quarter to reading, a quarter to expanding, and the rest almost all to freeing what was read.
-- Of the 46 million that are left, about 9 are those of a process that does nothing, and 27 load the libraries of OpenSSL.
+- Of the 46 million that are left, about 9 are those of a process that does nothing, and 27 load the libraries of OpenSSL, which P76 puts off.
 - In `make bench`, each program executes 25 to 103 million instructions fewer, up to 4%.
+
+P76 made the libraries of OpenSSL wait until a program uses them (ADR-079). On December 23, 2026, on the same machine, the smallest of seven counts of instructions on macOS, and on Linux those that callgrind counts in the container of CI, which leave out the kernel, so the two systems do not compare:
+
+| Program | macOS, before | macOS, P76 | Linux, before | Linux, P76 |
+| --- | --- | --- | --- | --- |
+| One expression | 47.1 million | 19.9 million | 2.46 million | 1.74 million |
+| One `cryptography/digest` | 53.4 million | 44.0 million | 9.04 million | 8.60 million |
+| One `tls/server` whose certificate is missing | 59.5 million | 59.9 million | 15.60 million | 15.70 million |
+
+- A start takes about 2.8 ms instead of 5.0 ms on macOS, and 0.85 ms instead of 1.08 ms on Linux, measured with a prototype.
+- A digest takes fewer since it loads only `libcrypto`.
+- A program that uses OpenSSL takes about 0.6 MB more memory on macOS, and one that does not a little less.
+- In `make bench`, `event-store.ist` executes 0.2% more and every other program fewer, up to 4.7%. The counts of `json-messages.ist` vary by a tenth from one run to the next in both versions.
 
 ## Combined instructions
 
@@ -157,21 +170,21 @@ The programs of `make bench`, in millions, as the smallest of three counts:
 
 ## Names on the stack
 
-P75 made calls of functions written in Istle cheaper (ADR-078). On December 23, 2026, on the same machine, busy with other work, the smallest of three counts of instructions, in millions, with the versions taken in turns:
+P75 made calls of functions written in Istle cheaper (ADR-078). On December 23, 2026, on the same machine, busy with other work, against the runtime of P76, the smallest of three counts of instructions, in millions, with the versions taken in turns. Those of `json-messages.ist` are of 25, since each run of it falls around one of two values 5% apart, in every version:
 
 | Program | Before | P75 | Change |
 | --- | --- | --- | --- |
-| `calls.ist` | 1,713 | 1,232 | 28% fewer |
-| `grouping.ist` | 8,229 | 6,700 | 19% fewer |
-| `event-store.ist` | 7,557 | 6,738 | 11% fewer |
-| `text.ist` | 515 | 478 | 7% fewer |
-| `loop.ist` | 1,204 | 1,148 | 5% fewer |
-| `fibers.ist` | 2,536 | 2,433 | 4% fewer |
-| `collections.ist` | 1,107 | 1,069 | 3% fewer |
-| `text-patterns.ist` | 1,281 | 1,274 | the same |
-| `json.ist` | 2,692 | 2,688 | the same |
-| `json-messages.ist` | 3,394 | 3,416 | 0.6% more |
-| An empty program | 47.2 | 47.2 | the same |
+| `calls.ist` | 1,685 | 1,204 | 29% fewer |
+| `grouping.ist` | 8,201 | 6,668 | 19% fewer |
+| `event-store.ist` | 7,512 | 6,710 | 11% fewer |
+| `text.ist` | 491 | 447 | 9% fewer |
+| `loop.ist` | 1,176 | 1,121 | 5% fewer |
+| `fibers.ist` | 2,507 | 2,405 | 4% fewer |
+| `collections.ist` | 1,082 | 1,041 | 4% fewer |
+| `text-patterns.ist` | 1,251 | 1,246 | the same |
+| `json.ist` | 2,658 | 2,653 | the same |
+| `json-messages.ist` | 3,354 | 3,359 | the same |
+| An empty program | 19.9 | 19.8 | the same |
 
 A loop of a million turns that calls one function, less the same loop without the call, gives the instructions of each call:
 

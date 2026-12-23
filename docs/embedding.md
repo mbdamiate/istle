@@ -4,13 +4,20 @@ How to run Istle inside a program in C, how to run code that nobody can trust, a
 
 ## Building
 
-`make` gives `build/libistle.a`, which is the core, and one or more object files for each plugin, in `build/obj/plugins/<name>/`. A program links the core with the plugins that it loads, with OpenSSL only if it loads `tls`, `cryptography` or `websockets`, with SQLite only if it loads `sqlite`, and with zlib and zstd only if it loads `compression`:
+`make` gives `build/libistle.a`, which is the core, and one or more object files for each plugin, in `build/obj/plugins/<name>/`. A program links the core with the plugins that it loads, with `build/obj/plugins/openssl/openssl.o` only if it loads `tls`, `cryptography` or `websockets`, with SQLite only if it loads `sqlite`, and with zlib and zstd only if it loads `compression`:
 
 ```sh
 cc -std=c11 -Iinclude host.c build/libistle.a build/obj/plugins/text/text.o \
     build/obj/plugins/prelude/prelude.o build/obj/plugins/sequences/sequences.o \
     build/obj/plugins/json/json.o -lm -o host
 ```
+
+`openssl.o` is not a plugin: it opens the shared libraries of OpenSSL when code first calls a function that needs them (ADR-079), so the program does not link with OpenSSL. A C library older than glibc 2.34 also needs `-ldl`. What to know about it:
+
+- **Which libraries.** Those that `make` found, by the path that they declare on macOS, and by their name with its version on Linux, such as `libssl.so.3`, wherever the system looks for the libraries of the program.
+- **When they cannot be loaded,** because they are missing or are not of the major version of the build, the functions that need them are faults that say why, in every context and until the process ends. The others work.
+- **A program that uses OpenSSL itself** shares it with Istle when it is the same shared library. Istle gives OpenSSL the allocator of the core only if nothing has used it before. A copy linked statically stays apart from the one that Istle opens.
+- **Loading** happens once for the process, in the thread that comes first, and the libraries are never closed.
 
 ## A program that runs code
 

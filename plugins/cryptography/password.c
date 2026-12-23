@@ -1,15 +1,12 @@
 #define _DEFAULT_SOURCE  /* glibc hides parts of POSIX from -std=c11 */
 #define _DARWIN_C_SOURCE /* and so does macOS */
-#define OPENSSL_API_COMPAT 30000
-#define OPENSSL_NO_DEPRECATED
-
 #include "password.h"
 
 #include "istle.h"
 
+#include "../openssl/openssl.h"
+
 #include <fcntl.h>
-#include <openssl/crypto.h>
-#include <openssl/evp.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdatomic.h>

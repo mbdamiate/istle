@@ -42,6 +42,7 @@ It does not check addresses of other sites.
 - **It never deletes a file.** When a document is gone, its page stays, and the program says so: `old.html: no longer part of the site`.
 - It only replaces files that it wrote itself, whose names it keeps in `.static-site-generator.json`, in the directory of the site. If another file is where one of its own would go, it says which one and writes nothing.
 - The site cannot be inside the directory of the documents.
+- A symbolic link to a file is read as that file. One to a directory is left out, as it could lead back to where it is.
 - Two files that would have the same path, such as `a.md` and `a.html`, or a `style.css` of yours, are an error. To have your own style, use `--style`.
 
 ## The Markdown that it reads

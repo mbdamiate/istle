@@ -85,6 +85,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P73 HTTP uploads and connections | P54, P60, ADR-076 | **Done (2026-12-23)** |
 | P75 Cheaper calls | P62, ADR-078 | **Done (2026-12-23)** |
 | P76 OpenSSL when it is used | P53, P58, P61, ADR-079 | **Done (2026-12-23)** |
+| P77 File trees and links | P30, P65, ADR-080 | **Done (2026-12-23)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -1650,3 +1651,25 @@ A request and its answer, with the client and the server in the same program, ex
 - `make test`, `make stress`, `make fuzz`, `make tidy` and `make format-check` pass on macOS and Linux.
 
 A program of one expression executes 19.9 million instructions on macOS where it executed 47.1, and 1.74 million on Linux, outside the kernel, where it executed 2.46. One digest takes 44.0 million instead of 53.4, and a server of TLS whose certificate is missing 59.9 instead of 59.5, 0.6% more. *Istle Benchmarks* has the numbers.
+
+## P77 File trees and links
+
+**Goal:** programs create a directory with the parents it lacks, delete a whole tree safely, and tell a symbolic link from what it points to (ADR-080).
+
+**Scope:**
+
+- `files/create-directories`, `files/delete-tree` and the option `:itself` of `files/details`, in the `files` plugin.
+- The static site generator and the tests of the projects use them, and their own versions are gone. The generator no longer goes into symbolic links to directories, which made it fail when they went in circles.
+- `core/` and `include/istle.h` do not change, and the ABI stays at 4.
+- Left out: permissions, owners, times other than the last change, other kinds of lock, creating and reading symbolic links, copying trees, watching files and temporary files.
+
+**Done when:**
+
+- No test finds a way for deleting a tree to reach outside it: through symbolic links at any depth and at the root, through directories replaced after each step of the deletion, and with another process that exchanges them all the time.
+- Failures, trees of 600 levels and paths longer than the system takes, names that are not UTF-8, limits and cancelling have tests on both evaluators, on macOS and Linux.
+- Other fibers run while a large tree is deleted, and no descriptor stays open.
+- Tests delete only inside directories that they made.
+- `make test`, `make stress`, `make fuzz`, `make tidy` and `make format-check` pass.
+- An empty program and each program of `make bench` execute at most 1% more instructions.
+
+An empty program executes 19.8 million instructions to start where it executed 19.7, 0.5% more, and each program of `make bench` at most 0.9% more. These are medians on macOS, with the versions taken in turns. Each function of the system that the executable did not use before adds up to 0.1 million to its start there, so the plugin does without two that it could use. Deleting 50,000 files takes about 2 s on macOS, 40 µs for each, almost all of it in the system. A disk image mounted inside a tree, which no test does, was tried by hand on macOS: the deletion stopped before it.

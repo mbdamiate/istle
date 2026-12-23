@@ -394,12 +394,135 @@ static void test_details(void) {
     istle_context_destroy(context);
 }
 
+/* A symbolic link described as itself, also when it leads nowhere. */
+static void test_symbolic_link_details(void) {
+    istle_context *context = create_context();
+    CHECK(gives(context, "(files/create-directory \"d\")", "nil"));
+    CHECK(symlink("d", "link") == 0 && symlink("none", "broken") == 0);
+    CHECK(gives(context,
+                "(map (function (path) (get (files/details path :itself) :kind)) "
+                "[\"d\" \"link\" \"broken\" \"/dev/null\"])",
+                "[:directory :symbolic-link :symbolic-link :other]"));
+    CHECK(gives(context, "(get (files/details \"link\") :kind)", ":directory"));
+    CHECK(gives(context, "(get (error-data (files/details \"broken\")) :kind)", ":not-found"));
+    CHECK(
+        gives(context, "(get (error-data (files/details \"none\" :itself)) :kind)", ":not-found"));
+    CHECK(gives(context,
+                "[(files/delete \"link\") (files/delete \"broken\") "
+                "(files/delete-directory \"d\")]",
+                "[nil nil nil]"));
+    istle_context_destroy(context);
+}
+
+static void test_create_directories(void) {
+    istle_context *context = create_context();
+    CHECK(gives(context,
+                "[(files/create-directories \"a/b//c/\") (files/create-directories \"a/b/c\") "
+                "(files/create-directories \"a/d/../e\") (files/create-directories \"/\") "
+                "(files/create-directories \".\")]",
+                "[nil nil nil nil nil]"));
+    CHECK(gives(context, "[(files/list-directory \"a\") (files/list-directory \"a/b\")]",
+                "[[\"b\" \"d\" \"e\"] [\"c\"]]"));
+    CHECK(gives(context, "(close (files/open \"file\" :write))", "nil"));
+    CHECK(gives(context, "(files/create-directories \"file\")",
+                "(error :not-directory \"cannot create file: Not a directory\" "
+                "(table :path \"file\"))"));
+    CHECK(gives(context, "(get (error-data (files/create-directories \"file/x/y\")) :context)",
+                "(table :path \"file\")"));
+    /* A link to a directory is one, and what leads nowhere is in the way. */
+    CHECK(symlink("a", "link") == 0 && symlink("none", "broken") == 0);
+    CHECK(gives(context,
+                "[(files/create-directories \"link\") (files/create-directories \"link/f/g\") "
+                "(get (files/details \"a/f/g\") :kind)]",
+                "[nil nil :directory]"));
+    CHECK(gives(context, "(get (error-data (files/create-directories \"broken/x\")) :kind)",
+                ":not-directory"));
+    CHECK(gives(context, "(get (error-data (files/create-directories \"\")) :kind)", ":not-found"));
+    CHECK(gives(context,
+                "(get (error-data (files/create-directories (string (buffer 97 0)))) :kind)",
+                ":invalid-path"));
+    /* What was created before a failure stays. */
+    static char source[600];
+    int length = snprintf(source, sizeof source,
+                          "[(get (error-data (files/create-directories \"kept/%0300d/x\")) :kind) "
+                          "(files/list-directory \"kept\")]",
+                          0);
+    CHECK(length > 0 && (size_t)length < sizeof source);
+    CHECK(gives(context, source, "[:create-failed []]"));
+    if (geteuid() != 0) { /* the system refuses nothing to root */
+        CHECK(chmod("kept", 0555) == 0);
+        CHECK(gives(context, "(get (error-data (files/create-directories \"kept/x/y\")) :kind)",
+                    ":permission-denied"));
+        CHECK(chmod("kept", 0777) == 0);
+    }
+    CHECK(gives(context,
+                "[(files/delete \"link\") (files/delete \"broken\") (files/delete \"file\") "
+                "(files/delete-tree \"kept\") (files/delete-tree \"a\")]",
+                "[nil nil nil nil nil]"));
+    istle_context_destroy(context);
+}
+
+static void test_delete_tree(void) {
+    istle_context *context = create_context();
+    CHECK(gives(context, "(files/create-directories \"t/a/b\")", "nil"));
+    CHECK(gives(context, "(close (files/open \"t/a/x\" :write))", "nil"));
+    CHECK(gives(context, "(close (files/open \"kept\" :write))", "nil"));
+    CHECK(symlink("../../kept", "t/a/link") == 0 && symlink("t", "link") == 0);
+    CHECK(gives(context, "(files/delete-tree \"link/\")",
+                "(error :not-directory \"cannot delete link: Not a directory\" "
+                "(table :path \"link\"))"));
+    CHECK(
+        gives(context, "(get (error-data (files/delete-tree \"kept\")) :kind)", ":not-directory"));
+    CHECK(gives(context, "(files/delete-tree \"t/\")", "nil"));
+    CHECK(gives(context, "(files/list-directory \".\")", "[\"kept\" \"link\"]"));
+    CHECK(gives(context, "[(files/delete \"kept\") (files/delete \"link\")]", "[nil nil]"));
+    CHECK(gives(context,
+                "(map (function (path) (get (error-data (files/delete-tree path)) :kind)) "
+                "[\"t\" \"none/t\" \"\" \"/\" \".\" \"t/..\" (string (buffer 97 0))])",
+                "[:not-found :not-found :invalid-path :invalid-path :invalid-path :invalid-path "
+                ":invalid-path]"));
+    if (geteuid() != 0) {
+        CHECK(gives(context, "(files/create-directories \"t/é/b\")", "nil"));
+        CHECK(chmod("t/é", 0555) == 0);
+        CHECK(gives(context, "(files/delete-tree \"t\")",
+                    "(error :permission-denied \"cannot delete t/é/b: Permission denied\" "
+                    "(table :path \"t/é/b\"))"));
+        CHECK(chmod("t/é", 0777) == 0);
+        CHECK(gives(context, "(files/delete-tree \"t\")", "nil"));
+    }
+#ifdef __linux__ /* macOS refuses such names */
+    CHECK(mkdir("t", 0777) == 0 && mkdir("t/a", 0777) == 0 && mkdir("t/a/\xff", 0777) == 0);
+    CHECK(mkdir("t/a/\xff/b", 0777) == 0);
+    if (geteuid() != 0) { /* the error has the closest path that is text */
+        CHECK(chmod("t/a/\xff", 0555) == 0);
+        CHECK(gives(context, "(files/delete-tree \"t\")",
+                    "(error :permission-denied \"cannot delete t/a: Permission denied\" "
+                    "(table :path \"t/a\"))"));
+        CHECK(chmod("t/a/\xff", 0777) == 0);
+    }
+    CHECK(gives(context, "(files/delete-tree \"t\")", "nil"));
+#endif
+    istle_context_destroy(context);
+}
+
 static void test_new_faults(void) {
     istle_context *context = create_context();
     CHECK(gives(context, "(files/list-directory)", "t:1:1: files/list-directory: expected a path"));
     CHECK(gives(context, "(files/details 1)",
                 "t:1:1: files/details: expected a string, got an integer"));
     CHECK(gives(context, "(files/rename \"a\")", "t:1:1: files/rename: expected two paths"));
+    CHECK(gives(context, "(files/details)",
+                "t:1:1: files/details: expected a path and, optionally, :itself"));
+    CHECK(gives(context, "(files/details \"a\" :other)",
+                "t:1:1: files/details: expected the option :itself"));
+    CHECK(gives(context, "(files/details \"a\" 1)",
+                "t:1:1: files/details: expected a keyword, got an integer"));
+    CHECK(gives(context, "(files/create-directories)",
+                "t:1:1: files/create-directories: expected a path"));
+    CHECK(gives(context, "(files/delete-tree \"a\" \"b\")",
+                "t:1:1: files/delete-tree: expected a path"));
+    CHECK(gives(context, "(files/delete-tree 1)",
+                "t:1:1: files/delete-tree: expected a string, got an integer"));
     istle_context_destroy(context);
 }
 
@@ -526,6 +649,39 @@ static bool descriptors_return_to(int expected) {
         usleep(10000);
     }
     return next_descriptor() <= expected;
+}
+
+static void make_large_tree(void) {
+    CHECK(mkdir("large", 0777) == 0);
+    for (int i = 0; i < 8000; i++) {
+        char path[32];
+        snprintf(path, sizeof path, "large/%d", i);
+        CHECK(close(open(path, O_WRONLY | O_CREAT, 0666)) == 0);
+    }
+}
+
+/* Other fibers run meanwhile, and one that is cancelled or out of steps deletes nothing more. */
+static void test_large_tree(void) {
+    make_large_tree();
+    istle_context *context = create_context();
+    int before = next_descriptor();
+    CHECK(gives(context,
+                "(define left (function () (length (files/list-directory \"large\"))))"
+                "(define fiber (start files/delete-tree \"large\")) (pause)"
+                "(define first-left (left)) (pause) (define next-left (left))"
+                "(cancel fiber) (pause) (pause)"
+                "[(> 8000 first-left) (> first-left next-left) (> next-left 0) "
+                "(= (left) next-left)]",
+                "[true true true true]"));
+    CHECK(gives(context, "(define fiber nil)", "nil"));
+    CHECK(descriptors_return_to(before));
+    CHECK(istle_limit_set(context, ISTLE_LIMIT_STEPS, 100) == ISTLE_OK);
+    CHECK(gives(context, "(files/delete-tree \"large\")", "t:1:1: the limit of steps was reached"));
+    CHECK(istle_limit_set(context, ISTLE_LIMIT_STEPS, 0) == ISTLE_OK);
+    CHECK(gives(context, "(> (left) 0)", "true"));
+    CHECK(descriptors_return_to(before));
+    CHECK(gives(context, "(files/delete-tree \"large\")", "nil"));
+    istle_context_destroy(context);
 }
 
 static void test_persist(void) {
@@ -747,6 +903,10 @@ int main(void) {
     RUN(test_rename);
     RUN(test_details);
     RUN(test_new_faults);
+    RUN(test_symbolic_link_details);
+    RUN(test_create_directories);
+    RUN(test_delete_tree);
+    RUN(test_large_tree);
     RUN(test_create_and_update);
     RUN(test_positions);
     RUN(test_large_read_at);

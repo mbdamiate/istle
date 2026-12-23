@@ -2857,10 +2857,14 @@ static void run_tls(void) {
 
 /* --- Files and processes --- */
 
+#define DELETE_TREE "files/delete-tree"
+
 static const char *const system_functions[] = {
     "files/list-directory",
     "files/create-directory",
     "files/delete-directory",
+    "files/create-directories",
+    DELETE_TREE,
     "files/rename",
     "files/details",
     "files/exists?",
@@ -2886,6 +2890,7 @@ static const char *const system_functions[] = {
 static const char *const system_arguments[] = {
     "\"a\"",
     "\"a/b\"",
+    "\"a/b/c/d\"",
     "\"b\"",
     "\"\"",
     "\".\"",
@@ -2916,6 +2921,7 @@ static const char *const system_arguments[] = {
     "-1",
     "70000",
     ":force",
+    ":itself",
     ":process",
     ":output",
     ":error",
@@ -2952,11 +2958,14 @@ static bool remove_tree(const char *path) {
 
 /*
  * Random calls to the functions of files and processes, in a directory of their own, whose
- * results become the arguments of the next calls. They give errors or fault, and never crash.
+ * results become the arguments of the next calls. They give errors or fault, and never crash. A
+ * tree is deleted only by one of the paths above, all inside the directory, since a result can be
+ * any path, such as what HOME has.
  */
 static void run_system(void) {
     char directory[] = "/tmp/istle-fuzz-XXXXXX";
     require(mkdtemp(directory) != NULL && chdir(directory) == 0, "cannot use a directory");
+    require(setenv("HOME", directory, 1) == 0, "cannot set HOME");
     istle_context *context = istle_context_create(NULL);
     require(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK &&
                 istle_plugin_load(context, istle_prelude_init) == ISTLE_OK &&
@@ -2973,11 +2982,12 @@ static void run_system(void) {
         istle_scope scope = istle_scope_open(context);
         char source[512];
         size_t size = sizeof source;
-        size_t length = (size_t)snprintf(
-            source, size, "(%s",
-            system_functions[below(sizeof system_functions / sizeof system_functions[0])]);
+        const char *function =
+            system_functions[below(sizeof system_functions / sizeof system_functions[0])];
+        bool only_known = strcmp(function, DELETE_TREE) == 0;
+        size_t length = (size_t)snprintf(source, size, "(%s", function);
         for (size_t count = below(4); count > 0; count--) {
-            if (below(3) == 0) {
+            if (!only_known && below(3) == 0) {
                 length += (size_t)snprintf(source + length, size - length, " v%zu", below(VALUES));
             } else {
                 length += (size_t)snprintf(

@@ -1,5 +1,6 @@
 ; A second program cannot open a store, until the first one ends without closing it (ADR-040).
 ; The first argument is the istle executable, and the second, when it is there, the store.
+(use files)
 (use sequences)
 (use standard-streams print)
 (use system)
@@ -7,7 +8,7 @@
 (use "../../../projects/event-store/event-store"
   open-store close-store append-events read-history read-events follow-events)
 (use "../../../projects/event-store/test-helpers"
-  log-of store-path event texts kind size-of delete-store read-log-bytes write-log-bytes)
+  log-of store-path event texts kind size-of read-log-bytes write-log-bytes)
 
 ; The child says what happened, and waits for its input to end. The store has a global name, so that
 ; it stays open meanwhile: a file closes when nothing refers to it anymore.
@@ -53,4 +54,4 @@
 (let (store (try (open-store path)))
   (print (texts (read-events store 0 10)))
   (try (close-store store)))
-(try (delete-store path))
+(try (files/delete-tree path))

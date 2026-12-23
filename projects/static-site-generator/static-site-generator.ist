@@ -54,7 +54,8 @@
       (table :parts (table :name name)) name)))
 
 ; The paths of the files in a directory and in those inside it, in the order of their names. Names
-; that start with a dot are left out, and so is what is neither a file nor a directory.
+; that start with a dot are left out, and so is what is neither a file nor a directory. A symbolic
+; link to a file is read as that file, and one to a directory is left out, as it could lead back here.
 (define files-in
   (function (root path)
     (reduce
@@ -62,9 +63,12 @@
         (let (path (if (= path "") name (string path "/" name)))
           (if (= (text/position-of name ".") 0)
             found
-            (match (get (try (files/details (inside root path))) :kind)
+            (match (get (try (files/details (inside root path) :itself)) :kind)
               :directory (sequences/concatenate found (try (files-in root path)))
               :file (append found path)
+              :symbolic-link (if (= (get (try (files/details (inside root path))) :kind) :file)
+                               (append found path)
+                               found)
               other found))))
       []
       (try (files/list-directory (inside root path))))))
@@ -261,10 +265,11 @@
              other (error :invalid-list "the list of the files written before cannot be read"
                           (table :path (inside output list-name)))))))
 
-; Whether something is at a path, or an error when that cannot be known.
+; Whether something is at a path, or an error when that cannot be known. A symbolic link that leads
+; nowhere is something, as writing there would create what it points to.
 (define taken?
   (function (path)
-    (match (files/details path)
+    (match (files/details path :itself)
       (error :not-found) false
       (where failure (error? failure)) failure
       other true)))
@@ -274,14 +279,6 @@
     (let (file (try (files/open path :write)))
       (try (write-all file bytes))
       (close file))))
-
-; Creates the directories of a path that are not there.
-(define create-directories
-  (function (output path)
-    (each (function (count)
-            (let (directory (inside output (path-of (sequences/take count (parts-of path)))))
-              (if (try (taken? directory)) nil (files/create-directory directory))))
-          (sequences/range 0 (length (parts-of path))))))
 
 ; Gives an error when two files would have the same path in the site.
 (define check-paths
@@ -350,9 +347,11 @@
                             before))
           layout (or (get options :layout) page-html))
       ; The list goes first, so that a run cut short does not leave files that the next one refuses.
-      (try (create-directories output "."))
+      (try (files/create-directories output))
       (try (write-file (inside output list-name) (buffer (json/of (sequences/sort < (sequences/concatenate outputs left))) "\n")))
-      (try (each (function (path) (create-directories output path)) outputs))
+      (try (each (function (path)
+                   (files/create-directories (inside output (path-of (without-last (parts-of path))))))
+                 outputs))
       (try (write-file (inside output "style.css") (buffer (or (get options :style) style))))
       (try (each (function (page)
                    (write-file (inside output (get page :output))

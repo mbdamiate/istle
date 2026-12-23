@@ -679,9 +679,11 @@ The `files` plugin adds these functions.
 | `files/exists?` | `(files/exists? path)`: whether there is a file at the path |
 | `files/list-directory` | `(files/list-directory path)`: a vector with the names in a directory, sorted by their bytes, without `.` and `..` |
 | `files/create-directory` | `(files/create-directory path)`: creates a directory, whose parent must exist, and gives `nil` |
+| `files/create-directories` | `(files/create-directories path)`: creates a directory and those above it that are missing, and gives `nil`, also when it is already there |
 | `files/delete-directory` | `(files/delete-directory path)`: deletes an empty directory and gives `nil` |
+| `files/delete-tree` | `(files/delete-tree path)`: deletes a directory with everything inside, without following symbolic links, and gives `nil` |
 | `files/rename` | `(files/rename from to)`: gives a file or a directory another path, in the same file system, replacing a file that is there, and gives `nil` |
-| `files/details` | `(files/details path)`: a table with the `:kind` of a file, `:file`, `:directory` or `:other`, its `:size` in bytes and when it last `:modified`, in milliseconds since the start of 1970 |
+| `files/details` | `(files/details path)`: a table with the `:kind` of a file, `:file`, `:directory` or `:other`, its `:size` in bytes and when it last `:modified`, in milliseconds since the start of 1970. `(files/details path :itself)` describes a symbolic link, of the kind `:symbolic-link`, instead of what it points to |
 | `files/read-at` | `(files/read-at file position count)`: a buffer with up to as many bytes as the count, from a position counted in bytes from zero; fewer only at the end of the file, and `nil` when there are none |
 | `files/write-at` | `(files/write-at file position buffer)`: writes the whole buffer at a position, and gives `nil` |
 | `files/resize` | `(files/resize file size)`: cuts a file to a size in bytes, or fills it with zeros up to it, and gives `nil` |
@@ -749,8 +751,36 @@ This one keeps a log in which every record ends in a new line. It drops the last
 (buffer "second\nthird")
 ```
 
+A directory with others inside, and its deletion:
+
+```lisp
+(use files)
+(use standard-streams print)
+
+(try (files/create-directories "site/guide/images"))
+(try (write-all (try (files/open "site/guide/start.md" :write)) (buffer "# Start\n")))
+(print (files/list-directory "site/guide"))
+(print (get (try (files/details "site/guide" :itself)) :kind))
+
+(try (files/delete-tree "site"))
+(print (get (error-data (files/details "site")) :kind))
+```
+
+```output
+["images" "start.md"]
+:directory
+:not-found
+```
+
 - The errors have the kinds `:not-found`, also for a path through something that is not a directory, `:permission-denied`, `:is-directory`, `:already-exists`, `:not-empty` and `:invalid-path`, for a path with a null byte. Anything else gives a kind named after what failed, such as `:open-failed` or `:rename-failed`. Their context has the `:path`.
-- `files/details` follows links, so it describes the file that a link points to. A name in a directory that is not valid UTF-8 gives `:invalid-text` in `files/list-directory`.
+- `files/create-directories` and `files/delete-tree` also give `:not-directory`, when something that is not a directory is where one has to be. The `:path` is then that of what is in the way, and in any other failure that of what could not be created or deleted.
+- `files/details` follows symbolic links, so it describes what one points to, and gives `:not-found` for one that leads nowhere. With `:itself` it follows none in the last part of the path, so it tells whether there is one. The other functions follow them too, except `files/delete`, `files/delete-directory`, `files/rename` and `files/delete-tree`.
+- A name in a directory that is not valid UTF-8 gives `:invalid-text` in `files/list-directory`.
+- `files/create-directories` counts a symbolic link to a directory as one. What it created before a failure stays.
+- `files/delete-tree` deletes a symbolic link inside the tree, and never what it points to, also when another program puts one there meanwhile. When the path itself is a symbolic link, it gives `:not-directory` and deletes nothing: `files/delete` deletes the link. A path that is empty, `/`, or ends in `.` or `..` gives `:invalid-path`.
+- `files/delete-tree` stops at the first failure, and what it deleted before is gone. Calling it again goes on. It also stops at a directory of another file system, such as a disk mounted inside the tree, and at one that another program moved elsewhere. What another program deletes first counts as deleted.
+- `files/delete-tree` lets the other fibers run every few milliseconds, and takes a step for each file and directory. Cancelling its fiber stops it, with the rest of the tree in place.
+- `files/delete-tree` cannot know that another program moves a directory out of the tree while it deletes what is inside, and then goes on in that directory. A directory of the same file system that is mounted inside the tree, as Linux allows, is part of it.
 - `:write` creates the file, or removes what it had. `:append` creates it if needed and writes at the end. `:create` creates it to write, and gives `:already-exists` if it is there. `:update` opens a file that is there to read and write from its start, and removes nothing. Any other mode is a fault.
 - A path is a string. When it is relative, it starts at the directory where the program was run, not at that of its source.
 - A file is closed when nothing refers to it anymore. Use `close` to do it earlier, or to see an error of closing.

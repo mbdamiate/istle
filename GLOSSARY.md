@@ -171,6 +171,14 @@ _Avoid_: Server, server socket, acceptor
 A way for programs of the same machine to connect, at the path of a file in place of a host and a port.
 _Avoid_: Local socket, domain socket, named pipe
 
+**Symbolic link**:
+A file that holds the path of another, which the system reads in its place.
+_Avoid_: Link, which is of HTML, symlink, shortcut
+
+**Tree**:
+A directory with everything inside it, at any depth.
+_Avoid_: Folder, hierarchy
+
 **Datagram**:
 A **buffer** sent by itself over UDP, which arrives whole, more than once or never, and possibly after a later one.
 _Avoid_: Packet, message, frame

@@ -1902,7 +1902,7 @@ Bringing in the names without a prefix by default would keep the calls short, bu
 - **The pattern inside.** Any pattern of `match`, as in `(type :vector [a b])`, which no list fits. Without one, as in `(type :nil)`, the pattern only asks for the type.
 - **Nesting.** It can be wherever another pattern can: in a vector, as the value of a key, in an error or in another pattern by type. `where` still goes only around the whole pattern.
 - **Mistakes.** A type that does not exist is a fault when the form runs, as other mistakes in patterns, even if another pattern would fit. `istle check` finds it before.
-- **Only in `match`.** `let`, `loop`, `function` and `macro` choose nothing, so there it would only check arguments, which contracts do.
+- **Only in `match`.** `let`, `loop`, `function` and `macro` choose nothing, so there it would only check arguments, which `assert` does.
 
 Macro expansion takes it out as it does the others: the function that compares the value with the pattern also asks for the type, and a name inside stands for the value itself, with nothing more to run. The machine, the compiler and `include/istle.h` do not change.
 

@@ -180,18 +180,18 @@ The versions in the other languages are written as people write them in those la
 - In `loop`, Janet numbers are all floats.
 - `json` has no versions in the other languages, because neither has JSON in its standard library.
 
-`make bench`, on the same machine and in the same run as the results above: Lua 5.5.1 and Janet 1.43.1 from Homebrew. A program that only prints a number takes 5 ms in Istle, 2 ms in Lua and 4 ms in Janet, so starting does not change the comparison.
+`make bench` with `BENCH_RUNS=15`, on December 22, 2026, after P62 and P63, on the same machine with macOS 27.3: Lua 5.5.1 and Janet 1.43.1 from Homebrew. The times of Istle are lower than in *Results*, which holds those after P28. A program that only prints a number takes 4 ms in Istle, 2 ms in Lua and 3 ms in Janet, so starting does not change the comparison.
 
 | Program | Istle | Lua | Janet | Istle against Lua | Istle against Janet |
 | --- | --- | --- | --- | --- | --- |
-| `calls` | 0.154 s | 0.037 s | 0.062 s | 4.2 times slower | 2.5 times slower |
-| `loop` | 0.127 s | 0.022 s | 0.067 s | 5.8 times slower | 1.9 times slower |
-| `fibers` | 0.211 s | 0.134 s | 0.163 s | 1.6 times slower | 1.3 times slower |
-| `collections` | 0.123 s | 0.010 s | 0.048 s | 12 times slower | 2.6 times slower |
-| `text` | 0.045 s | 0.046 s | 0.043 s | about the same | about the same |
+| `calls` | 0.108 s | 0.036 s | 0.061 s | 3.0 times slower | 1.8 times slower |
+| `loop` | 0.068 s | 0.021 s | 0.067 s | 3.2 times slower | about the same |
+| `fibers` | 0.139 s | 0.128 s | 0.164 s | 1.1 times slower | 15% less time |
+| `collections` | 0.091 s | 0.010 s | 0.046 s | 9 times slower | 2.0 times slower |
+| `text` | 0.034 s | 0.044 s | 0.044 s | 23% less time | 23% less time |
 
-- In `calls` and `loop`, Istle is now two to two and a half times slower than Janet, where it was three to four times after P27 and ten times before P26.
-- In `collections`, updates in place at the last use of a name took most of the gap away; what is left comes from the persistent structures, which the other languages do not build.
+- Against Janet after P28, Istle was 2.5 times slower in `calls` and 1.9 times slower in `loop`. The instructions that calculate by themselves (ADR-066) are the main change since then in what these two programs run.
+- In `collections`, what is left comes mostly from the persistent structures, which the other languages do not build.
 
 ## Where the time goes
 

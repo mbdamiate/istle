@@ -741,7 +741,8 @@ static istle_status delete_directory(istle_context *context, size_t count,
     if (path == NULL) {
         return ISTLE_OK; /* the result is the error */
     }
-    if (rmdir(path) != 0) {
+    /* As rmdir does, which would be one more function for each start to look up. */
+    if (unlinkat(AT_FDCWD, path, AT_REMOVEDIR) != 0) {
         if (errno == EEXIST) {
             errno = ENOTEMPTY; /* POSIX allows either */
         }

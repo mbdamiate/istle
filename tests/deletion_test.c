@@ -9,7 +9,9 @@
 #include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/un.h>
 #include <unistd.h>
 
 /*
@@ -289,9 +291,18 @@ static void test_wide_trees(void) {
     CHECK(delete_all("tree") == 0 && !exists("tree"));
 }
 
-/* Named pipes, which opening could wait for, and names that start with dots. */
+/*
+ * Named pipes, which opening could wait for, sockets, files that nobody can read, and names that
+ * start with dots.
+ */
 static void test_other_entries(void) {
     CHECK(mkdir("tree", 0777) == 0 && mkfifo("tree/pipe", 0666) == 0);
+    struct sockaddr_un address = {.sun_family = AF_UNIX, .sun_path = "tree/socket"};
+    int socket_descriptor = socket(AF_UNIX, SOCK_STREAM, 0);
+    CHECK(bind(socket_descriptor, (struct sockaddr *)&address, sizeof address) == 0);
+    close(socket_descriptor);
+    make_file("tree/closed");
+    CHECK(chmod("tree/closed", 0) == 0);
     make_file("tree/.hidden");
     make_file("tree/...");
     CHECK(mkdir("tree/..a", 0777) == 0);

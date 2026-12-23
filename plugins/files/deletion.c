@@ -180,39 +180,42 @@ static bool enter(struct deletion *deletion, const char *name, int descriptor) {
     return true;
 }
 
+/* Whether opening an entry as a directory failed because it is something else. */
+static bool is_no_directory(int failure) {
+    /* A symbolic link gives one of the first two, and macOS gives the others for sockets. */
+    return failure == ENOTDIR || failure == ELOOP || failure == EOPNOTSUPP || failure == ENXIO;
+}
+
 /* Deletes an entry of a directory, or goes into it when it is a directory. */
 static bool delete_entry(struct deletion *deletion, int directory, const char *name) {
     bool forbidden = false;
     for (int i = 0; i < TRIES; i++) {
-        struct stat status;
-        if (fstatat(directory, name, &status, AT_SYMLINK_NOFOLLOW) != 0) {
-            bool gone = errno == ENOENT && deletion->depth > 0;
-            return gone ? true : fail_with(deletion, name, errno);
+        /* Opening it as a directory tells what it is, and opens nothing else. */
+        int descriptor = open_directory(directory, name);
+        if (descriptor >= 0) {
+            return enter(deletion, name, descriptor);
         }
-        if (S_ISDIR(status.st_mode)) {
-            int descriptor = open_directory(directory, name);
-            if (descriptor >= 0) {
-                return enter(deletion, name, descriptor);
-            }
-            int failure = errno;
-            if (failure == EACCES && unlinkat(directory, name, AT_REMOVEDIR) == 0) {
-                return true; /* it was empty, which needs no permission to read it */
-            }
-            if (failure != ENOENT && failure != ENOTDIR && failure != ELOOP) {
-                return fail_with(deletion, name, failure);
-            }
-        } else if (deletion->depth == 0) {
-            return fail_with(deletion, name, ENOTDIR);
-        } else {
-            if (unlinkat(directory, name, 0) == 0 || errno == ENOENT) {
-                return true;
-            }
-            /* The two that a directory gives, if one took the place of the entry. */
-            if (errno != EISDIR && errno != EPERM) {
-                return fail_with(deletion, name, errno);
-            }
-            forbidden = errno == EPERM;
+        int failure = errno;
+        if (deletion->depth == 0) {
+            return fail_with(deletion, name, is_no_directory(failure) ? ENOTDIR : failure);
         }
+        if (failure == ENOENT) {
+            return true;
+        }
+        if (failure == EACCES && unlinkat(directory, name, AT_REMOVEDIR) == 0) {
+            return true; /* it was empty, which needs no permission to read it */
+        }
+        if (!is_no_directory(failure)) {
+            return fail_with(deletion, name, failure);
+        }
+        if (unlinkat(directory, name, 0) == 0 || errno == ENOENT) {
+            return true;
+        }
+        /* The two that a directory gives, if one took the place of the entry. */
+        if (errno != EISDIR && errno != EPERM) {
+            return fail_with(deletion, name, errno);
+        }
+        forbidden = errno == EPERM;
     }
     return fail_with(deletion, name, forbidden ? EPERM : EBUSY);
 }
@@ -255,8 +258,13 @@ static bool read_names(struct deletion *deletion, struct level *level) {
                 return true;
             }
             /* Deleting while reading can hide names, so only a pass without any is the last. */
-            deletion->changed = false;
-            rewinddir(deletion->current);
+            int again = open_directory(deletion->inside, ".");
+            if (again < 0 && errno == ENOENT) {
+                return true; /* another program deleted it */
+            }
+            if (again < 0 || !set_current(deletion, again)) {
+                return false;
+            }
             continue;
         }
         if (is_dots(entry->d_name, strlen(entry->d_name))) {

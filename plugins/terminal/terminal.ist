@@ -6,6 +6,8 @@
 ; it anymore, and releasing it gives the terminal back, even if other fibers still have the
 ; terminal.
 
+(use terminal)
+
 (let (step terminal/take)
   (function (action (rest options))
     (let ([terminal hold] (try (step :take action options))

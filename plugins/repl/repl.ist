@@ -1,6 +1,7 @@
 ; The describe of the repl plugin (ADR-051). The C part gives repl/name-description. The documentation is
 ; read where the name is written, so a name that is not defined is a fault there.
 
+(use repl)
 (use standard-streams)
 
 (define describe

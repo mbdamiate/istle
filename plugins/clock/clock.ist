@@ -5,6 +5,8 @@
 ; at least a millisecond, so other fibers always run in between, and the times that pass while the
 ; action runs are skipped.
 
+(use clock)
+
 (let (check-arguments clock/every)
   (function (milliseconds action)
     (do

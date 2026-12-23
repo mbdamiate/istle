@@ -2297,6 +2297,8 @@ static const char *const http_pieces[] = {
     "HTTP/1.1 200 OK\r\n",
     "HTTP/1.1 302 Found\r\n",
     "Transfer-Encoding: chunked\r\n\r\n",
+    "Set-Cookie: a=1; Expires=Wed, 09 Jun 2027 10:00:00 GMT\r\n",
+    "set-cookie:",
     "Location: /next?a#b",
     "5\r\nhello\r\n",
     "0\r\n\r\n",

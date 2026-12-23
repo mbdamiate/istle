@@ -1,0 +1,187 @@
+(use json)
+(use text)
+(use "cookies" with-cookie)
+(use "web-framework" handler-of form-of page redirect-to)
+
+(define kind (function (value) (if (error? value) (get (error-data value) :kind) value)))
+(define named
+  (function (name)
+    (function (request) (table :status 200 :body [name (get request :parameters)]))))
+(define request-for
+  (function (method path)
+    (table :method method :path path :query nil :headers (table "host" "example.com") :body (buffer))))
+(define with-headers
+  (function (request pairs)
+    (put request :headers
+         (reduce (function (headers [name value]) (put headers name value))
+                 (get request :headers) pairs))))
+
+(define routes
+  [["GET" [] (named :home)]
+   ["GET" ["users" "new"] (named :new)]
+   ["GET" ["users" :name] (named :show)]
+   ["POST" ["users" :name] (named :change)]
+   ["DELETE" ["users" :name] (named :delete)]
+   ["GET" ["users" :name "files" :file] (named :file)]
+   (list "GET" (list "slash" "") (named :slash))
+   ["POST" ["only"] (named :only)]])
+(define handle (handler-of routes))
+(define answer-of
+  (function (method path)
+    (let ((table :status status :body body) (handle (request-for method path)))
+      (if (= status 200) body status))))
+
+(test "gives each request to the first route that fits"
+  (each (function ([method path expected])
+          (assert (= (answer-of method path) expected) (string method " " path)))
+        [["GET" "/" [:home (table)]]
+         ["GET" "/users/new" [:new (table)]]
+         ["GET" "/users/ana" [:show (table :name "ana")]]
+         ["HEAD" "/users/ana" [:show (table :name "ana")]]
+         ["POST" "/users/new" [:change (table :name "new")]]
+         ["GET" "/users/Ana%20Mar%C3%ADa" [:show (table :name "Ana María")]]
+         ["GET" "/users/a%2Fb" [:show (table :name "a/b")]]
+         ["GET" "/users/a/files/.." [:file (table :name "a" :file "..")]]
+         ["GET" "/slash/" [:slash (table)]]
+         ["GET" "/slash" 404]
+         ["GET" "/users" 404]
+         ["GET" "/users/" 404]
+         ["GET" "/users//files/a" 404]
+         ["GET" "//users/new" 404]
+         ["GET" "/Users/new" 404]
+         ["PUT" "/other" 404]
+         ["PUT" "/users/ana" 405]
+         ["get" "/users/ana" 405]
+         ["HEAD" "/only" 405]
+         ["GET" "/users/%zz" 400]
+         ["GET" "/users/%ff" 400]]))
+
+(test "says which methods there are"
+  (let (allow (function (method path)
+                (get (get (handle (request-for method path)) :headers) "allow")))
+    (assert (= (allow "PUT" "/users/ana") "GET, HEAD, POST, DELETE"))
+    (assert (= (allow "OPTIONS" "/users/new") "GET, HEAD, POST, DELETE"))
+    (assert (= (allow "GET" "/only") "POST"))))
+
+(test-fault "refuses a route that is never reached"
+  "the route GET [\"users\" \"new\"] is never reached, since GET [\"users\" :name] comes before it"
+  (handler-of [["GET" ["users" :name] first] ["GET" ["users" "new"] first]]))
+(test-fault "refuses a route for HEAD after that of GET" "the route HEAD [] is never reached"
+  (handler-of [["GET" [] first] ["HEAD" [] first]]))
+(test-fault "refuses a route that repeats" "the route GET [:b] is never reached"
+  (handler-of [["GET" [:a] first] ["POST" [:a] first] ["GET" [:b] first]]))
+(test-fault "refuses a route without a handler" "a route is a vector with a method"
+  (handler-of [["GET" []]]))
+(test-fault "refuses a path in a string" "a route is a vector with a method"
+  (handler-of [["GET" "/users/:name" first]]))
+(test-fault "refuses a path with something else" "only strings and keywords"
+  (handler-of [["GET" ["users" 1] first]]))
+(test-fault "refuses a method in lower case" "written in capitals" (handler-of [["get" [] first]]))
+(test-fault "refuses a parameter that repeats" "a parameter repeats"
+  (handler-of [["GET" [:a :a] first]]))
+(test-fault "refuses origins that are not in a vector" ":origins must be :any or a vector"
+  (handler-of [] (table :origins "https://example.com")))
+(test "accepts routes that both can be reached"
+  (handler-of [["GET" ["a" :b] first] ["GET" [:a "b"] first] ["GET" [:a :b] first]
+               ["GET" ["users" ""] first]
+               ["HEAD" ["x"] first] ["GET" ["x"] first]]))
+
+(test "keeps the order of routes that start with a text and with a parameter"
+  (let (handle (handler-of [["GET" ["a" "b"] (named 1)] ["GET" [:x "c"] (named 2)]
+                            ["GET" ["a" :y] (named 3)] ["GET" [:x :y] (named 4)]
+                            ["POST" ["d" "e"] (named 5)]])
+        chosen (function (path) (first (get (handle (request-for "GET" path)) :body))))
+    (assert (= (map chosen ["/a/b" "/a/c" "/a/d" "/e/c" "/e/d" "/d/e"]) [1 2 3 2 4 4]))
+    (assert (= (get (handle (request-for "GET" "//c")) :status) 404))))
+
+(test "refuses what a page of another site sends"
+  (let (status (function (method options pairs)
+                 (get ((handler-of routes options) (with-headers (request-for method "/users/ana") pairs))
+                      :status))
+        post (function (pairs) (status "POST" (table) pairs)))
+    (assert (= (map post [[]
+                          [["sec-fetch-site" "same-origin"]]
+                          [["sec-fetch-site" "none"]]
+                          [["origin" "https://example.com"]]
+                          [["origin" "HTTP://EXAMPLE.COM"]]])
+               [200 200 200 200 200]))
+    (assert (= (map post [[["sec-fetch-site" "cross-site"]]
+                          [["sec-fetch-site" "same-site"]]
+                          [["sec-fetch-site" "same-origin, cross-site"]]
+                          [["sec-fetch-site" "cross-site"] ["origin" "https://example.com"]]
+                          [["origin" "null"]]
+                          [["origin" ""]]
+                          [["origin" "https://evil.com"]]
+                          [["origin" "https://example.com.evil.com"]]
+                          [["origin" "https://example.com:81"]]])
+               [403 403 403 403 403 403 403 403 403]))
+    (assert (= (status "DELETE" (table) [["origin" "null"]]) 403))
+    (assert (= (status "GET" (table) [["sec-fetch-site" "cross-site"]]) 200))
+    (let (evil [["sec-fetch-site" "cross-site"] ["origin" "https://Evil.com"]])
+      (assert (= (status "POST" (table :origins ["https://evil.com"]) evil) 200))
+      (assert (= (status "POST" (table :origins ["https://other.com"]) evil) 403))
+      (assert (= (status "POST" (table :origins :any) evil) 200)))))
+
+(define form-request
+  (function (body type)
+    (with-headers (put (request-for "POST" "/") :body body) [["content-type" type]])))
+(define form-type "application/x-www-form-urlencoded")
+
+(test "reads forms"
+  (assert (= (form-of (form-request (buffer "a=1&b=two+words&c=%C3%A9&a=2") form-type))
+             (table "a" "2" "b" "two words" "c" "é")))
+  (assert (= (form-of (form-request (buffer "a=1") (string "Application/X-WWW-Form-Urlencoded; charset=utf-8")))
+             (table "a" "1")))
+  (assert (= (form-of (form-request (buffer) form-type)) (table)))
+  (assert (= (kind (form-of (form-request (buffer "a=%zz") form-type))) :invalid-form))
+  (assert (= (kind (form-of (form-request (buffer 97 61 255) form-type))) :invalid-form))
+  (assert (= (kind (form-of (form-request (buffer "{}") "application/json"))) :invalid-form))
+  (assert (= (kind (form-of (request-for "POST" "/"))) :invalid-form)))
+
+(test "answers 400 to a form that is not valid, and gives other errors as they are"
+  (let (handle (handler-of [["POST" [] (function (request) (try (form-of request)))]
+                            ["GET" [] (function (request) (error :broken "x"))]]))
+    (assert (= (get (handle (form-request (buffer "%") form-type)) :status) 400))
+    (assert (= (kind (handle (request-for "GET" "/"))) :broken))))
+
+(test "makes pages"
+  (let (response (page [:html [:p "<b>"]]))
+    (assert (= response
+               (table :status 200 :headers (table "content-type" "text/html; charset=utf-8")
+                      :body "<!DOCTYPE html>\n<html><p>&lt;b&gt;</p></html>"))))
+  (assert (= (kind (page [:p (json/parse "{}") (json/parse "{}")])) :invalid-html))
+  (assert (= (kind (with-cookie (page [:p "a" (table)]) "a" "1")) :invalid-html)))
+
+(define location (function (response) (get (get response :headers) "location")))
+
+(test "sends only to pages of the same site"
+  (assert (= (get (redirect-to []) :status) 303))
+  (each (function ([parts expected])
+          (assert (= (location (redirect-to parts)) expected) (text/of parts)))
+        [[[] "/"]
+         [["users" "Ana María"] "/users/Ana%20Mar%C3%ADa"]
+         [["" "evil.com"] "/.//evil.com"]
+         [["" "" "evil.com"] "/.///evil.com"]
+         [["/evil.com"] "/%2Fevil.com"]
+         [["\\evil.com"] "/%5Cevil.com"]
+         [["https://evil.com"] "/https%3A%2F%2Fevil.com"]
+         [["a\r\nset-cookie: b=1"] "/a%0D%0Aset-cookie%3A%20b%3D1"]
+         [["users" ""] "/users/"]])
+  (assert (= (location (redirect-to ["search"] (table "q" "a&b\r\n#"))) "/search?q=a%26b%0D%0A%23"))
+  (each (function (value) (assert (= (kind (redirect-to ["users" value])) :invalid-address)))
+        [nil 1 "." ".." (table) ["a"]])
+  (assert (= (kind (redirect-to [] (table "q" nil))) :invalid-address)))
+
+(property "no path of a redirect leaves the site" (parts (any-vector any-string))
+  (let (response (redirect-to parts))
+    (when (not (error? response))
+      (let (address (location response))
+        (do
+          (assert (= (text/position-of address "/") 0))
+          (assert (not (= (text/position-of address "//") 0)))
+          (assert (not (text/position-of address "\\")))
+          (assert (not (text/position-of address "\n"))))))))
+
+(property "no path makes the routes fault" (path (any-string))
+  (let (response (handle (request-for "GET" (string "/" path))))
+    (assert (not (error? response)))))

@@ -1,0 +1,149 @@
+; Cookies: the text of set-cookie, with safe defaults, and what the cookies of a request say.
+;
+; A signed value is written value.expiry.signature. The value has no secret: whoever has the cookie
+; can read it, and the signature only shows that this program wrote it, for this name.
+(export cookie-of with-cookie without-cookie)
+(use binary)
+(use clock)
+(use cryptography)
+(use http)
+(use text)
+(use text-patterns)
+
+; What browsers accept in a name and its value.
+(define size-limit 4096)
+(define cookie-name [:one-or-more [:one-of :letter :digit "!#$%&'*+-.^_`|~"]])
+(define attribute-text [:one-or-more [:one-of :letter :digit "-._~/%:@!$&'()*+="]])
+
+(define options-of (function (options) (if (empty? options) (table) (first options))))
+(define now (function () (quotient (clock/current-time) 1000)))
+
+(define check-name
+  (function (name)
+    (unless (and (= (type-of name) :string) (text-patterns/match name cookie-name))
+      (fault (string "the name of a cookie must have only ASCII letters, digits and marks such as "
+                     "- and _, got " (text/of name))))))
+
+; --- Values ---
+
+(define encode (function (value) (text/slice (http/url-path-of [value]) 1)))
+
+; What a value says. One that another program wrote may not be encoded, and stays as it is.
+(define decode
+  (function (written)
+    (let (parts (http/parse-url-path (string "/" written)))
+      (if (error? parts) written (text/join parts "/")))))
+
+(define signature-of
+  (function (key name signed)
+    (binary/base64-url-of
+      (cryptography/authentication-code :sha-256 key (string "cookie " name "=" signed)))))
+
+(define sign
+  (function (key name written expiry)
+    (let (signed (string written "." expiry))
+      (string signed "." (signature-of key name signed)))))
+
+; What was signed for this name, still encoded, or nil if it was not, or no longer holds.
+(define verify
+  (function (key name written)
+    (let (parts (text/split written ".")
+          count (length parts))
+      (if (< count 3)
+        nil
+        (let (signature (get parts (- count 1))
+              expiry (get parts (- count 2))
+              signed (text/slice written 0 (- (length written) (length signature) 1)))
+          (if (and (cryptography/same-bytes? (signature-of key name signed) signature)
+                   (or (empty? expiry) (< (now) (text/number expiry))))
+            (text/slice signed 0 (- (length signed) (length expiry) 1))
+            nil))))))
+
+; --- Reading ---
+
+(define cookie-of
+  "The value of a cookie of a request, or `nil`: `(cookie-of request name options)`.
+
+  With a `:key` in the options, only a value that `with-cookie` signed with it counts."
+  (function (request name (rest options))
+    (do
+      (check-name name)
+      (let ((table :key key) (options-of options)
+            start (string name "=")
+            sent (map text/trim (text/split (or (get (get request :headers) "cookie") "") ";"))
+            values (map (function (cookie) (text/slice cookie (length start)))
+                        (filter (function (cookie) (= (text/position-of cookie start) 0)) sent))
+            ; Another site under the same domain can add one with this name, which does not hide ours.
+            values (if key
+                     (filter (function (value) value)
+                             (map (function (value) (verify key name value)) values))
+                     values))
+        (if (empty? values) nil (decode (first values)))))))
+
+; --- Writing ---
+
+(define attribute
+  (function (name value)
+    (if (= value nil)
+      ""
+      (if (and (= (type-of value) :string) (text-patterns/match value attribute-text))
+        (string "; " name "=" value)
+        (fault (string "with-cookie: not valid as the " name " of a cookie: " (text/of value)))))))
+
+(define same-site-of
+  (function (options)
+    (match (or (get options :same-site) :lax)
+      :lax "Lax"
+      :strict "Strict"
+      :none (if (= (get options :secure) false)
+              (fault "with-cookie: with :same-site :none, a cookie has to be :secure")
+              "None")
+      other (fault (string "with-cookie: :same-site must be :lax, :strict or :none, got "
+                           (text/of other))))))
+
+(define attributes-of
+  (function (options)
+    (let ((table :max-age age :path path :domain domain) options)
+      (string (attribute "Path" (or path "/"))
+              (attribute "Domain" domain)
+              (if (= age nil) "" (string "; Max-Age=" (text/of age)))
+              (if (= (get options :http-only) false) "" "; HttpOnly")
+              (if (= (get options :secure) false) "" "; Secure")
+              "; SameSite=" (same-site-of options)))))
+
+(define with-cookie
+  "The response with one more cookie: `(with-cookie response name value options)`.
+
+  Scripts cannot read it, and it only goes over `https`, unless the options say otherwise. A `:key` in
+  them signs it. An error in place of the response is given as it is."
+  (function (response name value (rest options))
+    (let (options (options-of options)
+          (table :max-age age :key key) options)
+      (do
+        (check-name name)
+        (unless (or (= age nil) (= (type-of age) :integer))
+          (fault (string "with-cookie: :max-age must be an integer, in seconds, got " (text/of age))))
+        (if (error? response)
+          response
+          (if (not (= (type-of value) :string))
+            (error :invalid-cookie (string "the value of a cookie must be a string, got "
+                                           (text/of (type-of value))))
+            (let (written (encode value)
+                  written (if key
+                            (sign key name written (if age (text/of (+ (now) age)) ""))
+                            written)
+                  attributes (attributes-of options))
+              (if (> (+ (length name) (length written)) size-limit)
+                (error :cookie-too-large (string "browsers refuse a cookie with more than "
+                                                 (text/of size-limit) " bytes")
+                       (table :name name))
+                (put response :set-cookies
+                     (append (or (get response :set-cookies) [])
+                             (string name "=" written attributes)))))))))))
+
+(define without-cookie
+  "The response that makes the browser forget a cookie: `(without-cookie response name options)`.
+
+  The `:path` and the `:domain` have to be those that the cookie was written with."
+  (function (response name (rest options))
+    (with-cookie response name "" (remove (put (options-of options) :max-age 0) :key))))

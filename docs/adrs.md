@@ -621,7 +621,7 @@ A server that gives the program each connection, or a stream for each body, woul
 - A client that sends a request in several pieces holds a fiber, not a thread, while the server waits for it.
 - The functions of the plugin are slower than in C, and they use global names such as `split` and `read-all`, so a program that gives those another value changes the plugin too.
 - A client opens a connection for each request.
-- ADR-029 adds TLS. ADR-058 adds bodies as streams, a limit for the client, redirects and decoding paths and queries. ADR-065 adds `Upgrade`. ADR-076 adds connections that clients use again, multipart bodies and compression.
+- ADR-029 adds TLS. ADR-058 adds bodies as streams, a limit for the client, redirects and decoding paths and queries. ADR-065 adds `Upgrade`. ADR-076 adds connections that clients use again, multipart bodies and compression. ADR-081 adds several cookies in a response.
 
 ## ADR-029 — TLS: OpenSSL, in a plugin of streams over streams
 
@@ -1963,6 +1963,56 @@ Keeping connections by default, in a state that nobody sees, would be faster for
 - The `http` plugin now takes random bytes from the operating system, for boundaries.
 - Compressing holds the other fibers back for each 64 KiB at most, as in `compression`.
 - Left out: parts that are streams when sending, compressing bodies that are streams, which needs a way to push out what was written (ADR-064), and compressed requests.
+
+## ADR-081 — Web framework: routes and HTML as data, and safe answers to what comes from outside
+
+**Status:** Accepted
+
+**Context.** `http/serve` gives every request to one handler (ADR-028). Each program chose by itself what to do with a method and a path, joined HTML as text, and wrote cookies by hand, which is where holes in security come from. A response could not even set two cookies: headers are a table of strings, and `set-cookie` is the one header whose values cannot be joined with a comma. A fault ends the whole program (ADR-014), so a value from outside that reaches one, such as a line break in a `location`, stops a server.
+
+**Decision.** Three small modules in `projects/web-framework/`, and one key more in the responses of `http`.
+
+*Cookies in `http`.*
+
+- **`:set-cookies`,** a vector of strings, in the responses of `http/serve` and of `http/request`. Each one is a header of its own. The server faults if the headers have `set-cookie` as well. The client always gives it, and still joins the values in the headers.
+- `:headers` stays a table of strings. Letting a value be a vector would have made every program that reads headers expect both.
+
+*Routes.*
+
+- **A route is data:** `["GET" ["users" :name] show-user]`. The path is a vector as `http/parse-url-path` gives it, with keywords as parameters, so there is no notation inside strings and nothing to parse.
+- **The first route that fits wins,** as in `match`. One that could never be reached is a fault when the handler is made, so that the order cannot hide a mistake.
+- **By itself** it answers 404, 405 with `allow`, and 400 for a path that is not valid. `HEAD` uses the route of `GET`.
+- **A middleware is a function** from a handler to a handler. The framework has nothing for it, since a call already joins them.
+- **Errors** of a handler pass as they are, for a middleware or for `http/serve`, except that of a form that is not valid, which is 400.
+- **Requests from other sites** that may change something receive 403, by what browsers say in `sec-fetch-site` or `origin`, with `:origins` for exceptions. It is on unless the program says otherwise, needs no token in the forms, and follows `websockets/accept` (ADR-065).
+
+*HTML.*
+
+- **Only data,** without templates in text. A vector that starts with a keyword is an element, so what comes from JSON, which has no keywords, never becomes one.
+- **Every text is escaped.** `[:raw text]` is the only way around it, easy to find in a program.
+- **An address** with a scheme other than `http`, `https` and `mailto` is left out with its attribute, and not a fault, as it may come from outside.
+- **Code,** in `script`, `style` and attributes such as `onclick`, cannot be made safe by escaping, so text there is a fault, which the program that wrote it sees at once.
+
+*Cookies.*
+
+- **`HttpOnly`, `Secure`, `SameSite=Lax` and `Path=/`** unless the options say otherwise. The value is encoded, so it can be any text.
+- **Signed** with `:key`: HMAC with SHA-256 over the name, the value and, with `:max-age`, when it ends. A value that does not hold is read as `nil`.
+
+*Redirects.* `redirect-to` receives the parts of a path, and not an address, so what comes from outside cannot lead to another site, nor break a header.
+
+*Errors and faults.* In all of the framework, what a request can cause is an error or an answer, never a fault. Faults are left for what only the source of the program can write: names, routes and options.
+
+Paths such as `"/users/:id"` would be shorter, but are a notation of their own. Letting text win over parameters whatever the order would be one more rule to remember. Tokens in forms work in browsers too old to say the origin, but every form has to carry one, and a program can forget it.
+
+**Consequences.**
+
+- Two modules that use the framework agree only on tables and functions, so any of the three modules can be replaced.
+- A route for `GET` that changes something is not protected from other sites, and neither are browsers that say no origin at all.
+- A signed cookie that was copied counts until it ends, even after signing out, since the server keeps nothing.
+- Images in `data:` need `[:raw text]`.
+- In development without `https`, Safari needs `:secure false`.
+- The modules are copied into each program, as modules have no search path (ADR-027), and the framework escapes HTML with a function of its own, as the static site generator does.
+- A program that compares or prints a whole response of `http/request` sees one key more.
 
 ## Open questions
 

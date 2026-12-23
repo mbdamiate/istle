@@ -92,6 +92,10 @@ The compiler finding that a value is always an integer or a float, and then givi
 
 Remembering the function that each place of a call found, so that the next call checks less.
 
+### Direct calls to plugins
+
+Calling a function of a plugin without reading the value of its global name each time, and checking the count of its arguments in `istle check`. It needs names of plugins that nothing can define again, such as `text/slice`, which the names with a prefix that ADR-027 left out could give. Not measured yet; `make bench` would show whether it is worth it. Related to *Caches at calls*.
+
 ### Faster dispatch
 
 Choosing the next instruction with computed goto where the compiler offers it, as Lua and CPython do, with plain C11 as the fallback.
@@ -139,6 +143,10 @@ Saving the state of a context and resuming it later, so that a program with a la
 ### Loading OpenSSL only when it is needed
 
 Every start of `istle` loads the libraries of OpenSSL, though few programs use TLS or cryptography. On macOS that takes 27 of the 46 million instructions of `hello.ist`, and about 2 ms; it was not measured on Linux. Linking it statically would save 23 million, but make the executable 5 MB larger and leave its fixes of security to each build of Istle. The linker of macOS can load it later, which saved little. Opening it with `dlopen` at the first use, for the about fifty functions that the plugins call, is the way to look at first.
+
+### Starting plugins only when they are used
+
+Running the init function of a plugin only when a file declares that it uses it, which needs the `use` of plugins that ADR-027 left out. ADR-062 already puts off evaluating the sources in Istle, so what is left to save is registering the functions in C, probably little and not measured yet. The declaration would also be a clear moment for *Loading OpenSSL only when it is needed*.
 
 ### Reloading while running
 

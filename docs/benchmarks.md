@@ -152,7 +152,8 @@ The programs of `make bench`, in millions, as the smallest of three counts:
 - **Memory.** The peak of `json.ist` went from 41 to 38 MB, since objects share the strings of their keys. After reading and dropping a document of 17 MB, a process at rest takes 94 MB instead of 66.
 - **Reading the text** without making any value took 33 thousand instructions for the answer of an API in a prototype, 44% of what reading takes. The rest is making strings, vectors and tables.
 - **Where the time of `json.ist` goes now,** sampled as below: 23% allocation, 7% reference counts, 8% handles and 62% the rest, half of it the plugin itself. After P28, allocation was 54%.
-- These are counts on macOS. Where `malloc` costs less, the pools save less.
+- **On Linux,** in the container of CI on the same machine, where `malloc` is another, `json.ist` takes 0.19 s of processor instead of 0.40, and `json-messages.ist` 0.20 instead of 0.39, as the fastest of seven runs that alternated the versions.
+- **The same results.** 40,000 random documents, many of them damaged, gave the same values, messages and positions as before.
 
 ## What P38 changed
 

@@ -1179,7 +1179,7 @@ Finding names in the forms as read, apart from the compiler, would have to know 
 - The language server completes names, goes to a definition and shows what a name is, with places that follow the expansion of macros.
 - The end of where a local name is seen is the start of the last element of its form, not its closing parenthesis; the server extends it to the end of that line.
 - A source that cannot be read gives no names, so the server keeps those of the last text that could be.
-- A name that a macro writes as the argument of another form is not a use, and has no place of its own.
+- A name that a macro writes as the argument of another form is not a use, and has no place of its own. Since ADR-067, one that the source writes among the operands of the macro keeps its place there, and the name of a macro is a use where it is called.
 
 ## ADR-050 — Documentation in code: a text in `define`
 
@@ -1630,6 +1630,58 @@ Writing SHA-1 here would spare OpenSSL to who embeds the plugin, but puts an alg
 - After a frame that is too large, the plugin drops what comes for up to 5 seconds, so that the other side can read why.
 - The check of the origin compares with the `Host` of the request, so a proxy that changes it needs `:origins`.
 - Compressing messages and streams of messages are left out (*More from WebSockets* in *Istle Ideas*).
+
+## ADR-066 — Combined instructions: the machine calculates with two numbers by itself
+
+**Status:** Accepted
+
+**Context.** Most of the time of code that calls functions goes to the machine (*Istle Benchmarks*). The sequence that runs most, in most of the programs of `make bench`, is a call of a function of the core with names and constants as arguments, which takes four instructions of the bytecode. Measured on prototypes, one instruction that did all four and still called the function saved 3% of the instructions of the processor at most. Doing the arithmetic in the machine, without the call, saved over a third in `calls.ist`.
+
+**Decision.**
+
+- **What is combined.** A direct call (ADR-034) of `+`, `-`, `*`, `/`, `remainder`, `<` or `=` with two arguments becomes one instruction when both arguments are simple, that is, a name or a constant; when only the last one is, it goes with the call; and when both are on the stack, the call alone changes. A comparison that an `if` follows jumps at once.
+- **The usual case.** The machine calculates if the name still holds the function of the core, both arguments are numbers, the result fits and the limits need no look. The types are checked each time it runs, and nothing is inferred.
+- **Everything else** goes through the original sequence. A pass over the finished bytecode changes only the operation of the first instruction of a sequence, and the others stay after it. So faults, their places, pauses and jumps into the middle come from the instructions that already existed, and a combined instruction never faults.
+- **One implementation.** The functions of the core and the machine calculate with the same code, in `core/arithmetic.h`.
+- **Steps.** A combined instruction takes the step of the call that it stands for (ADR-055), so limits stop programs where they did.
+- **Reading code.** `istle check` reads the bytecode (ADR-047), so it compiles without combining.
+- **More of them** need a measured gain, in instructions executed by the programs of `make bench`, that pays for the code they add to the machine. A combined call of any other function of the core did not have it.
+
+Choosing the instructions while the tree is written would leave out the original sequence, and the combined instructions would have to repeat its faults and pauses. An instruction for each function and kind of argument would save a few comparisons, but there would be dozens.
+
+**Consequences.**
+
+- Calls with arguments that are not numbers, such as `=` between keywords, check their types once more before the usual call.
+- The tree walker calls the functions of the core and so shares their arithmetic, which the oracle does not check. Their own tests do.
+- The code of a program takes the same memory, as no instruction is added or taken out.
+- A new instruction between a callee and its call has to keep the order that the pass looks for.
+
+## ADR-067 — References and renaming: what a name means in every file
+
+**Status:** Accepted
+
+**Context.** The language server goes to definitions with the uses that `names-in-source` gives (ADR-049). Finding every use of a name, and renaming it without changing what the program means, asks for more. Some uses were missing: a name alone among the operands of a macro, as in `(or found 1)`, and the name of a macro where it is called. The names of a `match` and those after `rest` were placed beside where they are written. The check also reports a source and the modules that it uses, but not the files that use that source.
+
+**Decision.** The check places those names, and the server joins what it reports of each file with the places where the text writes the name. Renaming refuses whatever it cannot be sure of.
+
+- **Names through macros.** Under `istle_check_names`, a name in the code that a macro gave, and that has no place of its own, takes that of the same name in the operands of the call, or else inside the lists and vectors among them. One written twice gives each place in turn. The name of a macro is a use where it is called. A name that is a whole pattern, or that comes after `rest`, has its own place. What a macro defines with `define` keeps the place of the call, and `istle lint` warns as before.
+- **What a name means.** A global is its file and its name, since the names of a file are its own (ADR-027), and a local name is its place. A name in a template, outside its gaps, is taken for the global of that file.
+- **Files.** A local name, and a global that its module does not export, are only in their document. One that is exported is looked for in all the `.ist` files of the folders of the editor and in the open documents. Only those that write the name are checked.
+- **`source-files`.** The executable defines `(source-files directory)`, which finds files as `istle test` does (ADR-063), without following links to directories. A program in Istle cannot tell such a link, which can lead back to where it is.
+- **Texts not saved.** `names-in-source` takes a third argument, a table of texts by path that take the place of the files of modules. The server passes its open documents, so a second renaming works before the first is saved.
+- **Refusals.** Renaming answers an error, with the reason and the place, for a built-in; a name that is not defined, that a macro defines or that is outside the folders; a new name that is not a name, that is a built-in, or that is already written in an affected file or, for a local name, in the same form at the top level; a place that means more than one thing, as a macro can copy it; a place whose meaning the check does not see, in a `quote` or in code that it could not check; and an affected file that cannot be read.
+- **Checking the result.** Before it answers, the server checks each changed text again, with the others in place of their files, and refuses unless every definition and every use is as before, but for the name.
+- **API.** `include/istle.h` does not change, and the ABI stays at 3.
+
+Finding the scopes in the server, from the forms as read, would have left the core alone, but it would repeat the rules of every special form and guess those of each macro. Refusing only new names that are really captured would refuse less, but the code that macros make can capture names that no text shows.
+
+**Consequences.**
+
+- Going to a definition and hover also work at those names.
+- Renaming refuses some changes that would be safe, as when an unrelated function of an affected file already has the new name.
+- Renaming an exported name checks each file that writes it twice. The most common names of this repository are in 28 of its 155 files, which take about 0.2 seconds to check once.
+- Comments, strings and other kinds of files, such as Markdown, are never changed.
+- A macro that shows the text of a name, without deciding anything by it, shows the new one, which the check does not see.
 
 ## ADR-068 — Terminal: taken for an action, keys as tables and whole screens
 

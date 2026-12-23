@@ -1,0 +1,446 @@
+; Finding every place that means the same name, and renaming it (ADR-067): what names-in-source
+; reports, joined with the places where the text writes the name. Lines and columns count from 1,
+; in code points.
+;
+; A workspace is a table with the :folders to look in and the :texts of the open documents by their
+; paths, which take the place of the files.
+(export references-of renamable-at rename-at)
+
+; --- Where a text writes a name ---
+
+(define delimiters (buffer " \t\r\n()[]{}\";"))
+
+(define continuation?
+  (function (byte) (and (not (< byte 128)) (< byte 192))))
+
+; How many code points a buffer has between two positions.
+(define points-between
+  (function (bytes start end)
+    (loop (index start count 0)
+      (if (< index end)
+        (again (+ index 1) (if (continuation? (get bytes index)) count (+ count 1)))
+        count))))
+
+(define name-end
+  (function (bytes start)
+    (loop (index start)
+      (let (byte (get bytes index))
+        (if (or (= byte nil) (position-of delimiters (buffer byte))) index (again (+ index 1)))))))
+
+; The position after a string that starts at a quote, how many lines it goes through, and where the
+; last of them starts.
+(define string-end
+  (function (bytes start line line-start)
+    (loop (index (+ start 1) line line line-start line-start)
+      (let (byte (get bytes index))
+        (if (= byte nil)
+          [index line line-start]
+          (if (= byte 34)
+            [(+ index 1) line line-start]
+            (if (= byte 10)
+              (again (+ index 1) (+ line 1) (+ index 1))
+              (again (+ index (if (= byte 92) 2 1)) line line-start))))))))
+
+(define quote-word (buffer "quote"))
+(define template-word (buffer "template"))
+(define use-word (buffer "use"))
+(define gap-words [(buffer "unquote") (buffer "unquote-splicing")])
+
+; What the elements of a list are, from what the list is inside of and its first name: :code, :use,
+; :quote, :template, or :template-quote for a quote in a template, whose gaps are code.
+(define inside-of
+  (function (outer word at-top)
+    (if (or (= outer :template) (= outer :template-quote))
+      (if (or (= word (get gap-words 0)) (= word (get gap-words 1)))
+        :code
+        (if (= word quote-word) :template-quote outer))
+      (if (= outer :code)
+        (if (= word quote-word)
+          :quote
+          (if (= word template-word)
+            :template
+            (if (and at-top (= word use-word)) :use :code)))
+        outer))))
+
+; Each place where a text writes one of the names, outside comments and strings, in order: a table
+; with its :name, :line, :column and :end column, its :start and :stop in the bytes, the number of
+; the :form at the top level that holds it, and what it is :inside of.
+(define written-names
+  (function (text names)
+    (let (bytes (buffer text)
+          wanted (table-from-pairs (map (function (name) [(buffer name) name]) names)))
+      (loop (index 0 line 1 line-start 0 form 0 around (list) head false found [])
+        (let (byte (get bytes index))
+          (if (= byte nil)
+            found
+            (if (= byte 32)
+              (again (+ index 1) line line-start form around head found)
+              (if (= byte 10)
+                (again (+ index 1) (+ line 1) (+ index 1) form around head found)
+                (if (or (= byte 40) (= byte 91))
+                  (again (+ index 1) line line-start (if (empty? around) (+ form 1) form)
+                         (prepend (if (empty? around) :code (first around)) around)
+                         (= byte 40) found)
+                  (if (or (= byte 41) (= byte 93))
+                    (again (+ index 1) line line-start form (if (empty? around) around (rest around))
+                           false found)
+                    (if (= byte 34)
+                      (let ([end line line-start] (string-end bytes index line line-start))
+                        (again end line line-start form around false found))
+                      (if (= byte 59)
+                        (again (or (position-of bytes (buffer "\n") index) (length bytes))
+                               line line-start form around head found)
+                        (if (position-of delimiters (buffer byte))
+                          (again (+ index 1) line line-start form around head found)
+                          (let (end (name-end bytes index)
+                                word (slice bytes index end)
+                                name (get wanted word)
+                                inside (if (empty? around) :code (first around)))
+                            (again end line line-start form
+                                   (if head
+                                     (prepend (inside-of inside word (empty? (rest around))) (rest around))
+                                     around)
+                                   false
+                                   (if name
+                                     (let (column (+ (points-between bytes line-start index) 1))
+                                       (append found
+                                               (table :name name :line line :column column
+                                                      :end (+ column (points-between bytes index end))
+                                                      :start index :stop end :form form :inside inside)))
+                                     found))))))))))))))))
+
+; --- What a name means ---
+
+; What a definition defines, the same for each place that means it. A global of a file is known by
+; its path and its name, as the names of a file are its own, and a local name by its place.
+(define target-of
+  (function (definition)
+    (let (kind (get definition :kind)
+          name (get definition :name)
+          path (get definition :source))
+      (if (= kind :built-in)
+        (table :kind :built-in :name name)
+        (if (or (= kind :parameter) (= kind :local))
+          (table :kind :local :name name :path path
+                 :place [(get definition :line) (get definition :column)])
+          (table :kind :global :name name :path path :exported (get definition :exported)))))))
+
+(define built-in?
+  (function (names name)
+    (not (empty? (filter (function (definition)
+                           (and (= (get definition :name) name) (= (get definition :kind) :built-in)))
+                         (get names :definitions))))))
+
+; What a use refers to. One without a definition is of a built-in or of a name not defined.
+(define target-of-use
+  (function (names entry)
+    (if (get entry :definition)
+      (target-of (get-in names [:definitions (get entry :definition)]))
+      (table :kind (if (built-in? names (get entry :name)) :built-in :undefined)
+             :name (get entry :name)))))
+
+(define place-of
+  (function (entry) [(get entry :line) (get entry :column)]))
+
+(define includes?
+  (function (sequence value)
+    (reduce (function (found element) (or found (= element value))) false sequence)))
+
+; The definitions, or the uses, of a name that the file at the path holds.
+(define entries-of
+  (function (names key path name)
+    (filter (function (entry) (and (= (get entry :name) name) (= (get entry :source) path)))
+            (get names key))))
+
+; The global that a name stands for in a file, outside any function: one that it defines, or that it
+; brings in with use; or nil.
+(define global-named
+  (function (names path name)
+    (let (defined (map target-of (entries-of names :definitions path name))
+          used (map (function (entry) (target-of-use names entry)) (entries-of names :uses path name))
+          globals (filter (function (target) (= (get target :kind) :global)) (concatenate defined used)))
+      (if (empty? globals) nil (first globals)))))
+
+; A text with its names, and each place that writes the name, or another one if it is given, with
+; what it :means: a vector of targets, empty where the check does not see the name. In a template,
+; the name is that of a global. A place means more than one thing when a macro copies it.
+(define look-at
+  (function (path text texts name other)
+    (let (names (names-in-source path text texts)
+          with-target (function (meanings place target)
+                        (let (known (or (get meanings place) []))
+                          (put meanings place (if (includes? known target) known (append known target)))))
+          defined (reduce (function (meanings definition)
+                            (with-target meanings (place-of definition) (target-of definition)))
+                          (table)
+                          (entries-of names :definitions path name))
+          meanings (reduce (function (meanings entry)
+                             (with-target meanings (place-of entry) (target-of-use names entry)))
+                           defined
+                           (entries-of names :uses path name))
+          global (global-named names path name)
+          written (written-names text (if other [name other] [name])))
+      (table :path path :text text :names names
+             :others (filter (function (place) (not (= (get place :name) name))) written)
+             :places (map (function (place)
+                            (put (put place :means
+                                      (or (get meanings (place-of place))
+                                          (if (and global (= (get place :inside) :template)) [global] [])))
+                                 :definition (has? defined (place-of place))))
+                          (filter (function (place) (= (get place :name) name)) written))))))
+
+(define means?
+  (function (place target) (includes? (get place :means) target)))
+
+; The place of a look that holds a column of a line, up to the end of its name, or nil.
+(define place-at
+  (function (look line column)
+    (let (here (filter (function (place)
+                         (and (= (get place :line) line)
+                              (not (< column (get place :column)))
+                              (not (< (get place :end) column))))
+                       (get look :places)))
+      (if (empty? here) nil (first here)))))
+
+; --- Files ---
+
+(define read-text
+  (function (path)
+    (let (file (try (open-file path :read))
+          bytes (read-all file))
+      (close file)
+      bytes)))
+
+; The text of a path, as it is open or on the disk, or nil when it cannot be read.
+(define text-at
+  (function (workspace path)
+    (let (text (or (get-in workspace [:texts path]) (read-text path)))
+      (if (error? text) nil text))))
+
+; The files that can mean a target: its own, and all of them when other files can bring it in.
+(define files-for
+  (function (workspace target)
+    (if (get target :exported)
+      (keys
+        (table-from-pairs
+          (map (function (path) [path true])
+               (concatenate
+                 (reduce (function (paths folder)
+                           (let (found (source-files folder))
+                             (if (error? found) paths (concatenate paths found))))
+                         [(get target :path)]
+                         (get workspace :folders))
+                 (keys (get workspace :texts))))))
+      [(get target :path)])))
+
+; A look at each file that writes the name of the target, in the order of their paths.
+(define looks-for
+  (function (workspace target other)
+    (let (name (get target :name))
+      (reduce
+        (function (looks path)
+          (let (text (text-at workspace path))
+            (if (and text (position-of (buffer text) (buffer name)))
+              (append looks (look-at path text (get workspace :texts) name other))
+              looks)))
+        []
+        (sort < (files-for workspace target))))))
+
+(define places-of
+  (function (look target)
+    (filter (function (place) (means? place target)) (get look :places))))
+
+(define references-of
+  "Every place that means what the name at a column of a line of a document means, as a vector with
+  a table for each file that has any: its `:path`, its `:text` and its `:places`. It is empty where
+  there is no name, and at a built-in."
+  (function (workspace path name line column)
+    (let (text (text-at workspace path)
+          look (and text (look-at path text (get workspace :texts) name nil))
+          place (and look (place-at look line column))
+          targets (if place (get place :means) [])
+          target (if (= (length targets) 1) (get targets 0) nil))
+      (if (and target (get target :path))
+        (filter (function (found) (not (empty? (get found :places))))
+                (map (function (look)
+                       (table :path (get look :path) :text (get look :text) :places (places-of look target)))
+                     (looks-for workspace target nil)))
+        []))))
+
+; --- Renaming ---
+
+(define refuse
+  (function ((rest parts))
+    (error :cannot-rename (reduce (function (text part) (string text part)) "" parts))))
+
+(define shown-place
+  (function (look place)
+    (string (get look :path) ":" (text-of (get place :line)) ":" (text-of (get place :column)))))
+
+(define in-folder?
+  (function (workspace path)
+    (reduce (function (found folder) (or found (= (position-of path (string folder "/")) 0)))
+            false
+            (get workspace :folders))))
+
+(define renamable-at
+  "What the name at a column of a line of a document means, as a table with its `:place` and its
+  `:target`, or an error that says why it cannot be renamed."
+  (function (workspace path name line column)
+    (let (text (text-at workspace path)
+          look (and text (look-at path text (get workspace :texts) name nil))
+          place (and look (place-at look line column)))
+      (if (= place nil)
+        (refuse "there is no name here to rename")
+        (if (not (get-in look [:names :readable]))
+          (refuse "cannot rename " name ": " path " cannot be read")
+          (let (built-in (built-in? (get look :names) name)
+                targets (get place :means)
+                target (if (= (length targets) 1) (get targets 0) nil)
+                kind (and target (get target :kind)))
+            ; A program that defines a name of a built-in again can mean both by it.
+            (if (and built-in (not (= kind :local)))
+              (refuse "cannot rename " name ": it is a built-in")
+              (if (= target nil)
+                (refuse "cannot rename " name ": what it means here is not known")
+                (if (= kind :undefined)
+                  (refuse "cannot rename " name ": it is not defined")
+                  (if (and (get target :exported) (empty? (get workspace :folders)))
+                    (refuse "cannot rename " name ": other files can use it, and the editor gave no folder")
+                    (if (and (get target :exported) (not (in-folder? workspace (get target :path))))
+                      (refuse "cannot rename " name ": " (get target :path) " is outside the workspace")
+                      (table :place place :target target))))))))))))
+
+; The first place that a function chooses in a vector, or nil.
+(define first-where
+  (function (chosen? places)
+    (let (found (filter chosen? places))
+      (if (empty? found) nil (first found)))))
+
+; Whether what a place writes could be the target although the check does not see it. A local name
+; is only in its own form at the top level, and never in a quote or a template.
+(define hidden?
+  (function (place target form)
+    (and (empty? (get place :means))
+         (or (= (get target :kind) :global)
+             (and (= (get place :form) form) (= (get place :inside) :code))))))
+
+; Why the places of a file do not allow renaming the target to the new name, as an error, or whether
+; the file has places to change. The form is that of a local name.
+(define check-file
+  (function (look target new-name form)
+    (let (name (get target :name)
+          names (get look :names)
+          own (= (get look :path) (get target :path))
+          local (= (get target :kind) :local)
+          places (get look :places)
+          brought (first-where (function (place) (= (get place :inside) :use)) places)
+          mixed (first-where (function (place) (and (means? place target) (< 1 (length (get place :means)))))
+                             places)
+          hidden (first-where (function (place) (hidden? place target form)) places)
+          other (first-where (function (place) (or (not local) (= (get place :form) form)))
+                             (get look :others))
+          start (string "cannot rename " name " to " new-name ": "))
+      (if (not (get names :readable))
+        (if (or own brought) (refuse start (get look :path) " cannot be read") false)
+        (if (and (not own) (empty? (places-of look target)))
+          ; Another name that is written the same, unless its use could not be followed.
+          (if (and brought (empty? (get brought :means)))
+            (refuse start "what it means at " (shown-place look brought) " is not known")
+            false)
+          (if mixed
+            (refuse start "it means more than one thing at " (shown-place look mixed))
+            (if hidden
+              (refuse start "what it means at " (shown-place look hidden) " is not known")
+              (if (built-in? names new-name)
+                (refuse start new-name " is a built-in")
+                (if other
+                  (refuse start new-name " is already written at " (shown-place look other))
+                  ; One that a macro defines, or that code made by a macro could mean.
+                  (if (or (global-named names (get look :path) new-name)
+                          (and (not local)
+                               (not (empty? (entries-of names :definitions (get look :path) new-name)))))
+                    (refuse start new-name " is already defined in " (get look :path))
+                    true))))))))))
+
+; The text of a look with the new name at some of its places, in order.
+(define renamed-text
+  (function (look places new-name)
+    (let (bytes (buffer (get look :text))
+          [pieces end] (reduce (function ([pieces end] place)
+                                 [(append (append pieces (slice bytes end (get place :start))) (buffer new-name))
+                                  (get place :stop)])
+                               [[] 0]
+                               places))
+      (join (append pieces (slice bytes end)) (buffer)))))
+
+; What the check sees in a text, but for the columns, which change with the length of a name: each
+; definition and each use, with the definition that it refers to. The names of the target show as
+; the new name.
+(define shape-of
+  (function (names target new-name)
+    (let (shown (function (found entry) (if (= found target) new-name (get entry :name))))
+      [(get names :readable)
+       (map (function (definition)
+              [(get definition :kind) (shown (target-of definition) definition) (get definition :source)
+               (get definition :line) (get definition :end-line) (get definition :exported)])
+            (filter (function (definition) (not (= (get definition :kind) :built-in)))
+                    (get names :definitions)))
+       (map (function (entry)
+              [(if (get entry :definition) (shown (target-of-use names entry) entry) (get entry :name))
+               (get entry :source) (get entry :line) (get entry :definition)])
+            (get names :uses))])))
+
+(define name?
+  (function (text)
+    (= (map (function (definition) (get definition :name))
+            (filter (function (definition) (= (get definition :source) "name"))
+                    (get (names-in-source "name" (string "(define " text " 1)")) :definitions)))
+       [text])))
+
+; The places to change in these looks, or the first reason against it. The texts with the new name
+; are checked again, and each must say the same as before.
+(define rename-in
+  (function (workspace looks target new-name form)
+    (let (changed (reduce (function (changed look)
+                            (if (error? changed)
+                              changed
+                              (let (change (check-file look target new-name form))
+                                (if (error? change) change (if change (append changed look) changed)))))
+                          []
+                          looks)
+          changed (try changed)
+          texts (reduce (function (texts look)
+                          (put texts (get look :path)
+                               (renamed-text look (places-of look target) new-name)))
+                        (get workspace :texts)
+                        changed)
+          different (first-where
+                      (function (look)
+                        (let (path (get look :path))
+                          (not (= (shape-of (get look :names) target new-name)
+                                  (shape-of (names-in-source path (get texts path) texts) nil new-name)))))
+                      changed))
+      (if different
+        (refuse "cannot rename " (get target :name) " to " new-name ": it would change what "
+                (get different :path) " means")
+        (map (function (look)
+               (table :path (get look :path) :text (get look :text) :places (places-of look target)))
+             changed)))))
+
+(define rename-at
+  "The places to change so that what the name at a column of a line of a document means gets a new
+  name everywhere, as `references-of` gives them, or an error that says why it cannot be done."
+  (function (workspace path name line column new-name)
+    (let (found (try (renamable-at workspace path name line column))
+          target (get found :target)
+          form (get-in found [:place :form]))
+      (if (= name new-name)
+        []
+        (if (not (or (name? new-name) (built-in? (names-in-source path "") new-name)))
+          (refuse "cannot rename " name ": \"" new-name "\" is not a name")
+          (let (looks (looks-for workspace target new-name))
+            (if (first-where (function (place) (and (get place :definition) (means? place target)))
+                             (reduce concatenate [] (map (function (look) (get look :places)) looks)))
+              (rename-in workspace looks target new-name form)
+              (refuse "cannot rename " name ": a macro defines it"))))))))

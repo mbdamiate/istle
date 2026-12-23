@@ -208,6 +208,10 @@ check format-source command-line/format-source.expected command-line/format-sour
 check language-server command-line/language-server.expected \
     ../../projects/language-server/main.ist <command-line/language-server.input
 
+# A program of several files that runs the same after its names change (ADR-067).
+rm -rf "$output/renamed"
+check rename command-line/rename.expected command-line/rename.ist "$istle" "$output/renamed"
+
 # A store that a second program opens.
 check event-store-programs command-line/event-store.expected command-line/event-store.ist "$istle"
 

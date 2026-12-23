@@ -14,7 +14,17 @@ Content-Length: 83
 
 {"jsonrpc": "2.0", "id": 7, "method": "textDocument/completion", "params": {"textDocument": {"uri": "file:///nowhere/my%20session.ist"}, "position": {"line": 1, "character": 9}}}Content-Length: 173
 
-{"jsonrpc": "2.0", "id": 9, "method": "textDocument/hover", "params": {"textDocument": {"uri": "file:///nowhere/my%20session.ist"}, "position": {"line": 1, "character": 9}}}Content-Length: 239
+{"jsonrpc": "2.0", "id": 9, "method": "textDocument/hover", "params": {"textDocument": {"uri": "file:///nowhere/my%20session.ist"}, "position": {"line": 1, "character": 9}}}Content-Length: 220
+
+{"jsonrpc": "2.0", "id": 10, "method": "textDocument/references", "params": {"textDocument": {"uri": "file:///nowhere/my%20session.ist"}, "position": {"line": 1, "character": 9}, "context": {"includeDeclaration": true}}}Content-Length: 187
+
+{"jsonrpc": "2.0", "id": 11, "method": "textDocument/documentHighlight", "params": {"textDocument": {"uri": "file:///nowhere/my%20session.ist"}, "position": {"line": 0, "character": 25}}}Content-Length: 183
+
+{"jsonrpc": "2.0", "id": 12, "method": "textDocument/prepareRename", "params": {"textDocument": {"uri": "file:///nowhere/my%20session.ist"}, "position": {"line": 0, "character": 10}}}Content-Length: 192
+
+{"jsonrpc": "2.0", "id": 13, "method": "textDocument/rename", "params": {"textDocument": {"uri": "file:///nowhere/my%20session.ist"}, "position": {"line": 1, "character": 9}, "newName": "é"}}Content-Length: 195
+
+{"jsonrpc": "2.0", "id": 14, "method": "textDocument/rename", "params": {"textDocument": {"uri": "file:///nowhere/my%20session.ist"}, "position": {"line": 1, "character": 9}, "newName": "print"}}Content-Length: 239
 
 {"jsonrpc": "2.0", "method": "textDocument/didChange", "params": {"textDocument": {"uri": "file:///nowhere/my%20session.ist", "version": 2}, "contentChanges": [{"text": "(print"}, {"text": "(define 😀 (function (x) x))\n(😀 1 2)\n"}]}}Content-Length: 216
 

@@ -1,6 +1,9 @@
 ; A server of the Language Server Protocol for .ist files: what check-source (ADR-048) and
 ; lint-source (ADR-054) find in each open document, going to definitions, hover and completion from
-; what names-in-source finds (ADR-049), and formatting with format-source (ADR-053).
+; what names-in-source finds (ADR-049), formatting with format-source (ADR-053), and finding and
+; renaming what a name means (ADR-067).
+(use "references" references-of renamable-at rename-at)
+
 (export take-message frame-message start-state handle-body diagnostics-of path-of uri-of serve)
 
 ; --- Messages ---
@@ -446,11 +449,94 @@
                                 :end (position last-line (character-of (get lines last-line) nil (get state :encoding))))
                   :newText formatted)])))))
 
+; --- References ---
+
+; The open documents and the folders of the editor, as references.ist takes them.
+(define workspace-of
+  (function (state)
+    (table :folders (get state :folders)
+           :texts (table-from-pairs (map (function (pair) [(path-of (get pair 0)) (get pair 1)])
+                                         (pairs (get state :documents)))))))
+
+; The URI that the editor gave an open document, or that of a file.
+(define uri-at
+  (function (state path)
+    (let (open (filter (function (uri) (= (path-of uri) path)) (keys (get state :documents))))
+      (if (empty? open) (uri-of path) (first open)))))
+
+(define range-of-place
+  (function (state place lines)
+    (let (index (- (get place :line) 1)
+          line (get lines index)
+          at (function (column) (position index (character-of line column (get state :encoding)))))
+      (table :start (at (get place :column)) :end (at (get place :end))))))
+
+; What a function gives for the workspace, the path, and the name, the line and the column of the
+; position of a request, or else the other value, where no name is written.
+(define at-name
+  (function (state uri parameters otherwise look)
+    (let ([line line-number column] (place-of state uri parameters)
+          word (word-at line column))
+      (if word (look (workspace-of state) (path-of uri) (get word 2) line-number column) otherwise))))
+
+(define references-request
+  (function (state uri parameters)
+    (let (declaration (value-at parameters ["context" "includeDeclaration"]))
+      (reduce
+        (function (locations found)
+          (let (uri (uri-at state (get found :path))
+                lines (lines-of (get found :text)))
+            (concatenate locations
+                         (map (function (place) (table :uri uri :range (range-of-place state place lines)))
+                              (filter (function (place) (or declaration (not (get place :definition))))
+                                      (get found :places))))))
+        []
+        (at-name state uri parameters [] references-of)))))
+
+; The places of the document alone, whose workspace has no other files.
+(define highlight-request
+  (function (state uri parameters)
+    (let (alone (put (put state :folders []) :documents
+                     (table uri (or (get-in state [:documents uri]) "")))
+          found (filter (function (found) (= (get found :path) (path-of uri)))
+                        (at-name alone uri parameters [] references-of)))
+      (if (empty? found)
+        []
+        (let (lines (lines-of (get (first found) :text)))
+          (map (function (place) (table :range (range-of-place state place lines)))
+               (get (first found) :places)))))))
+
+(define no-name (error :cannot-rename "there is no name here to rename"))
+
+(define prepare-rename-request
+  (function (state uri parameters)
+    (let (found (try (at-name state uri parameters no-name renamable-at))
+          place (get found :place))
+      (table :range (range-of-place state place (lines-of (get-in state [:documents uri])))
+             :placeholder (get place :name)))))
+
+(define rename-request
+  (function (state uri parameters)
+    (let (given (value-at parameters ["newName"])
+          new-name (if (= (type-of given) :string) given "")
+          changed (try (at-name state uri parameters no-name
+                                (function (workspace path name line column)
+                                  (rename-at workspace path name line column new-name)))))
+      (table :changes
+             (table-from-pairs
+               (map (function (found)
+                      (let (lines (lines-of (get found :text)))
+                        [(uri-at state (get found :path))
+                         (map (function (place)
+                                (table :range (range-of-place state place lines) :newText new-name))
+                              (get found :places))]))
+                    changed))))))
+
 ; --- Handling ---
 
 (define start-state
   "The state of a server that has received nothing yet, for `handle-body`."
-  (table :documents (table) :names (table) :shut-down false :encoding "utf-16" :exit nil))
+  (table :documents (table) :names (table) :folders [] :shut-down false :encoding "utf-16" :exit nil))
 
 ; The state with the text of a document, and its names unless the text cannot be read, when those
 ; of the last text that could be stay.
@@ -462,21 +548,57 @@
         (put-in state [:names uri] names)
         state))))
 
+; The paths of the folders that the editor has open, from what it sends to initialize: its folders,
+; or the root that older ones send.
+(define folders-of
+  (function (parameters)
+    (let (folders (value-at parameters ["workspaceFolders"])
+          root (value-at parameters ["rootUri"])
+          uris (if (and (= (type-of folders) :vector) (not (empty? folders)))
+                 (map (function (folder) (value-at folder ["uri"])) folders)
+                 [root]))
+      (map path-of (filter (function (uri) (= (type-of uri) :string)) uris)))))
+
 (define initialize
   (function (state id parameters)
     (let (offered (or (value-at parameters ["capabilities" "general" "positionEncodings"]) [])
           encoding (if (empty? (filter (function (name) (= name "utf-32")) offered))
                      "utf-16"
                      "utf-32"))
-      [(put state :encoding encoding)
+      [(put (put state :encoding encoding) :folders (folders-of parameters))
        [(response id
                   (table :capabilities (table :positionEncoding encoding
                                               :textDocumentSync (table :openClose true :change 1)
                                               :definitionProvider true
                                               :hoverProvider true
                                               :completionProvider (table)
+                                              :referencesProvider true
+                                              :documentHighlightProvider true
+                                              :renameProvider (if (value-at parameters ["capabilities" "textDocument" "rename"
+                                                                                        "prepareSupport"])
+                                                                (table :prepareProvider true)
+                                                                true)
                                               :documentFormattingProvider true)
                          :serverInfo (table :name "istle")))]])))
+
+; The requests about a document, each with the function that gives its result, or an error with the
+; message to answer.
+(define document-requests
+  (table "textDocument/definition" definition-request
+         "textDocument/hover" hover-request
+         "textDocument/completion" completion-request
+         "textDocument/formatting" (function (state uri parameters) (formatting-request state uri))
+         "textDocument/references" references-request
+         "textDocument/documentHighlight" highlight-request
+         "textDocument/prepareRename" prepare-rename-request
+         "textDocument/rename" rename-request))
+
+(define answer-document
+  (function (state id answer uri parameters)
+    (let (result (answer state uri parameters))
+      (if (error? result)
+        (error-response id -32803 (get (error-data result) :message))
+        (response id result)))))
 
 ; A message, as a table, gives the new state and the messages to write.
 (define handle-message
@@ -485,7 +607,8 @@
           id (get message "id")
           request (has? message "id")
           parameters (get message "params")
-          uri (value-at parameters ["textDocument" "uri"]))
+          uri (value-at parameters ["textDocument" "uri"])
+          answer (get document-requests method))
       (if (= method "exit")
         [(put state :exit (if (get state :shut-down) 0 1)) []]
         (if (and request (get state :shut-down))
@@ -507,17 +630,11 @@
                     (let (state (put (put state :documents (remove (get state :documents) uri))
                                      :names (remove (get state :names) uri)))
                       [state [(publish state uri)]])
-                    (if (and (= method "textDocument/definition") uri)
-                      [state [(response id (definition-request state uri parameters))]]
-                      (if (and (= method "textDocument/hover") uri)
-                        [state [(response id (hover-request state uri parameters))]]
-                        (if (and (= method "textDocument/completion") uri)
-                          [state [(response id (completion-request state uri parameters))]]
-                          (if (and (= method "textDocument/formatting") uri)
-                            [state [(response id (formatting-request state uri))]]
-                            (if request
-                              [state [(error-response id -32601 (string "method not found: " (text-of method)))]]
-                              [state []])))))))))))))))
+                    (if (and answer request uri)
+                      [state [(answer-document state id answer uri parameters)]]
+                      (if request
+                        [state [(error-response id -32601 (string "method not found: " (text-of method)))]]
+                        [state []]))))))))))))
 
 (define handle-body
   "Takes the body of a message, as bytes, and gives a vector with the new state and the messages to

@@ -1,0 +1,75 @@
+; Renames names in a program of three files, which then gives the same result (ADR-067). The first
+; argument is the istle executable, and the second a directory for the program.
+(use "../../../projects/language-server/references" rename-at)
+
+(define folder (get program-arguments 1))
+(define path-in (function (name) (string folder "/" name)))
+
+(define read-file
+  (function (path)
+    (let (file (try (open-file path :read))
+          bytes (try (read-all file)))
+      (try (close file))
+      bytes)))
+
+(define write-file
+  (function (path text)
+    (let (file (try (open-file path :write)))
+      (try (write-all file (buffer text)))
+      (try (close file)))))
+
+(define run
+  (function ()
+    (let (process (try (start-process (first program-arguments) [(path-in "main.ist")]))
+          written (try (read-all (get process :output))))
+      (print (string written) (wait-process (get process :process))))))
+
+; Writes the files with the new name, or prints why it cannot.
+(define rename
+  (function (path name line column new-name)
+    (let (changed (rename-at (table :folders [folder] :texts (table)) (path-in path) name line column new-name))
+      (if (error? changed)
+        (print (get (error-data changed) :message))
+        (each (function (found)
+                (let (bytes (buffer (get found :text))
+                      [pieces end] (reduce (function ([pieces end] place)
+                                             [(append (append pieces (slice bytes end (get place :start)))
+                                                      (buffer new-name))
+                                              (get place :stop)])
+                                           [[] 0]
+                                           (get found :places)))
+                  (try (write-file (get found :path) (join (append pieces (slice bytes end)) (buffer))))))
+              changed)))))
+
+(try (create-directory folder))
+(try (write-file (path-in "shapes.ist")
+                 "(export area each-side)
+(define double (function (n) (* n 2)))
+(define area (function ([width height]) (* width height)))
+; The macro calls double, which only this file has.
+(define each-side (macro (name shape body)
+  (template (map (function ((unquote name)) (double (unquote body))) (unquote shape)))))
+"))
+(try (write-file (path-in "totals.ist")
+                 "(use \"shapes\" area)
+(export total)
+(define total (function (shapes) (reduce (function (sum shape) (+ sum (area shape))) 0 shapes)))
+"))
+(try (write-file (path-in "main.ist")
+                 "(use \"shapes\" area each-side)
+(use \"totals\" total)
+(define shape [2 3])
+(print \"area\" (area shape) (total [shape [4 5]]))
+(print (each-side side shape (or (and (= side 2) side) 1)))
+(print (match shape [area (rest others)] [area others]))
+"))
+
+(run)
+(rename "main.ist" "area" 4 16 "size-of")
+(rename "shapes.ist" "double" 2 9 "twice")
+(rename "main.ist" "each-side" 5 9 "map-sides")
+(rename "main.ist" "side" 5 19 "length-of-side")
+(rename "totals.ist" "total" 3 9 "size-of-all")
+(rename "main.ist" "area" 6 22 "width")
+(run)
+(each (function (name) (print (string (read-file (path-in name))))) ["shapes.ist" "totals.ist" "main.ist"])

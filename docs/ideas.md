@@ -84,10 +84,6 @@ Writing C from the bytecode or from the intermediate tree of ADR-034, for progra
 
 Finding and freeing the rare cycles that reference counting never frees, such as those that plugins make. ADR-005 leaves it as an option, to decide with real measurements.
 
-### Instructions that do more
-
-Single instructions for sequences that come often, such as calling a function of the core with arguments held by local names, so that the machine chooses fewer instructions (ADR-033). *Istle Benchmarks* names it among the next targets.
-
 ### Inferring types
 
 The compiler finding that a value is always an integer or a float, and then giving arithmetic on it without checking its type each time, and without boxing the number. It would help the machine (ADR-033) and *Compiling to C* alike, and loops of arithmetic most.
@@ -350,7 +346,7 @@ Finding a plugin that keeps a value beyond its call without pinning it (ADR-010)
 
 ### More from the language server
 
-Formatting only a part of a document, changes sent in pieces, finding the references of a name and renaming it, which P43, P44 and P48 left out (ADR-048, ADR-049, ADR-053). The last two can use the uses that `istle_check_names` reports. Also colors by meaning, as semantic tokens that tell a macro, a function, a parameter and a local name apart, which P50 left out.
+Formatting only a part of a document and changes sent in pieces, which P43, P44 and P48 left out (ADR-048, ADR-049, ADR-053). Renaming from the command line, outside an editor, and references of built-ins, which P63 left out (ADR-067). Also colors by meaning, as semantic tokens that tell a macro, a function, a parameter and a local name apart, which P50 left out.
 
 ### Colors in Zed
 

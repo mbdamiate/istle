@@ -66,9 +66,8 @@ char *cli_read_file(const char *path, size_t *length) {
     return bytes;
 }
 
-/* Reads the file of a module that use asks for (ADR-027). */
-static istle_status read_module(istle_context *context, const char *path, void *data,
-                                istle_value *source) {
+istle_status cli_read_module(istle_context *context, const char *path, void *data,
+                             istle_value *source) {
     (void)data;
     size_t length;
     char *bytes = cli_read_file(path, &length);
@@ -164,7 +163,7 @@ istle_context *cli_create_context(istle_init *last_plugin, istle_status *status)
         return NULL;
     }
     istle_context *context = istle_context_create(seed);
-    istle_set_module_reader(context, read_module, NULL);
+    istle_set_module_reader(context, cli_read_module, NULL);
     *status = ISTLE_OK;
     for (size_t i = 0; i < sizeof plugins / sizeof *plugins && *status == ISTLE_OK; i++) {
         *status = istle_plugin_load(context, plugins[i]);

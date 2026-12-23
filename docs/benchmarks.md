@@ -168,6 +168,38 @@ The programs of `make bench`, in millions, as the smallest of three counts:
 - **On Linux,** in the container of CI on the same machine, where `malloc` is another, `json.ist` takes 0.19 s of processor instead of 0.40, and `json-messages.ist` 0.20 instead of 0.39, as the fastest of seven runs that alternated the versions.
 - **The same results.** 40,000 random documents, many of them damaged, gave the same values, messages and positions as before.
 
+## Names on the stack
+
+P75 made calls of functions written in Istle cheaper (ADR-078). On December 23, 2026, on the same machine, busy with other work, against the runtime of P76, the smallest of three counts of instructions, in millions, with the versions taken in turns. Those of `json-messages.ist` are of 25, since each run of it falls around one of two values 5% apart, in every version:
+
+| Program | Before | P75 | Change |
+| --- | --- | --- | --- |
+| `calls.ist` | 1,685 | 1,204 | 29% fewer |
+| `grouping.ist` | 8,201 | 6,668 | 19% fewer |
+| `event-store.ist` | 7,512 | 6,710 | 11% fewer |
+| `text.ist` | 491 | 447 | 9% fewer |
+| `loop.ist` | 1,176 | 1,121 | 5% fewer |
+| `fibers.ist` | 2,507 | 2,405 | 4% fewer |
+| `collections.ist` | 1,082 | 1,041 | 4% fewer |
+| `text-patterns.ist` | 1,251 | 1,246 | the same |
+| `json.ist` | 2,658 | 2,653 | the same |
+| `json-messages.ist` | 3,354 | 3,359 | the same |
+| An empty program | 19.9 | 19.8 | the same |
+
+A loop of a million turns that calls one function, less the same loop without the call, gives the instructions of each call:
+
+| Function | Before | P75 |
+| --- | --- | --- |
+| `(function (x) x)` | 472 | 283 |
+| `(function (x) (let (y x) y))` | 655 | 315 |
+| `(function (x) (function () x))`, which keeps its frame | 620 | 605 |
+
+- **The parts,** in prototypes. Names on the stack, with no reference to the code of a function that runs, took `calls.ist` to 22% fewer. The smaller changes to the call and to the loop of the machine made the rest.
+- **Which calls gain.** In `calls.ist`, `grouping.ist` and `json-messages.ist`, almost every call in Istle is of a function that makes no other, as are 97% in `event-store.ist`, and 96% to 99% in the tests of the programs in `projects/`.
+- **The loop of the machine is sensitive.** The same C, with an unlikely branch inside the loop or out of it, changed `calls.ist` by up to 5% and `loop.ist` by up to 6%, as the compiler ran out of registers. Measure after each change to it.
+- **Memory.** The peak of each program is the same, within 0.3 MB.
+- The comparison with Lua and Janet, below, is from before P75.
+
 ## What P38 changed
 
 P38 took patterns out during macro expansion (ADR-044), without touching the machine. Measured against the runtime of P37 on December 21, 2026, `loop.ist` was still 9% slower and `calls.ist` 5%. The instructions of `core/machine.c` were the same: the new code had only moved them in the executable, and unused functions added to the runtime of P37 changed its times too, by up to 3%.
@@ -264,7 +296,7 @@ The versions in the other languages are written as people write them in those la
 
 ## What comes next
 
-- **The machine** still takes most of the time of code that calls functions. Arithmetic no longer leaves it (ADR-066), so what is left is mostly calling functions written in Istle.
+- **The machine** still takes most of the time of code that calls functions. Arithmetic no longer leaves it (ADR-066), and most calls allocate nothing (ADR-078), so what is left is choosing instructions and moving values on the stack.
 - **Fibers:** what pausing and resuming a fiber allocates.
 - **Plugins:** making fewer handles, for `json`, which needs a change of the public API (ADR-070).
 - Left out of P28: folding constants, a linear intermediate representation, and pools for what plugins allocate.

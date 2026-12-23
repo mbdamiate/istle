@@ -1372,9 +1372,11 @@ static void test_changing_trees(void) {
                 "(length (filter old? (files/list-directory \"outside\")))",
                 "200"));
     CHECK(kill(child, SIGKILL) == 0 && waitpid(child, NULL, 0) == child);
+    /* The directory can be left with the name of the link, when that was deleted with the tree. */
     CHECK(gives(context,
                 "(define left [(files/delete-tree \"tree\") (files/delete-tree \"aside\")"
-                "  (files/delete-tree \"outside\") (files/delete \"link\")])"
+                "  (files/delete-tree \"outside\") (files/delete-tree \"link\")"
+                "  (files/delete \"link\")])"
                 "(files/list-directory \".\")",
                 "[]"));
     istle_context_destroy(context);

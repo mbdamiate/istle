@@ -147,8 +147,7 @@ static enum called call_core(istle_context *context, struct fiber *fiber, core_n
     return finish_core(context, fiber, base, end, status, result);
 }
 
-/* Puts the arguments, which are the last values from the base, into a frame, and takes them over.
- */
+/* Moves the arguments, which are the last values from the base, into a frame. */
 __attribute__((noinline)) static struct frame *
 bind(struct fiber *fiber, const struct function *function, size_t base, const struct node *code) {
     if (function->rest_parameter) {
@@ -449,8 +448,9 @@ static void run(istle_context *context, struct fiber *fiber) {
             struct value *values = fiber->values;
             size_t top = fiber->value_count - 1;
             size_t first = top - instruction->a;
-            for (size_t i = first; i < top; i++)
+            for (size_t i = first; i < top; i++) {
                 core_release(context, values[i]);
+            }
             values[first] = values[top];
             fiber->value_count = first + 1;
             place++;
@@ -464,10 +464,12 @@ static void run(istle_context *context, struct fiber *fiber) {
             struct value *values = fiber->values;
             size_t to = frame->base + 1 + instruction->c;
             size_t from = fiber->value_count - instruction->b;
-            for (size_t i = to; i < from; i++)
+            for (size_t i = to; i < from; i++) {
                 core_release(context, values[i]);
-            for (size_t i = 0; i < instruction->b; i++)
+            }
+            for (size_t i = 0; i < instruction->b; i++) {
                 values[to + i] = values[from + i];
+            }
             fiber->value_count = to + instruction->b;
             place = instruction->a;
             break;

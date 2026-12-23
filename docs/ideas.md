@@ -98,7 +98,9 @@ Remembering the function that each place of a call found, so that the next call 
 
 ### Direct calls to plugins
 
-Calling a function of a plugin without reading the value of its global name each time, and checking the count of its arguments in `istle check`. Nothing can define a name of a plugin again since ADR-073, so its value can be found when the code is compiled. Not measured yet; `make bench` would show whether it is worth it. Related to *Caches at calls*.
+Calling a function of a plugin without reading the value of its global name each time, and checking the count of its arguments in `istle check`. Nothing can define a name of a plugin again since ADR-073, so its value can be found when the code is compiled. `make bench` would show whether it is worth it. Related to *Caches at calls*.
+
+A first measure, after P75, in a loop of a million turns: `(text/position-of "abc" "b")` costs about 740 instructions, beyond those of the loop. Handles and their scopes (ADR-010) are among the largest parts, which finding the function sooner would not change. A call of `text/upper-case` costs the same through a global name of the program, `(define up text/upper-case)`.
 
 ### Faster dispatch
 
@@ -158,7 +160,7 @@ Replacing a module while the program runs, for the editor and for servers that s
 
 ### Escape analysis
 
-Frames and values that never leave a call kept on the stack of the fiber, without allocating them.
+Values that never leave a call kept on the stack of the fiber, without allocating them. ADR-078 does it for the names of functions that make no other function. The others keep all their names in a frame, and could keep there only those that the inner function reads. They were about 4% of the calls measured in P75, or fewer.
 
 ### Folding constants
 
@@ -378,7 +380,7 @@ What P67 left out (ADR-071): a generator of any nested data, a property that exp
 
 ### Coverage of programs
 
-Showing which lines of a `.ist` program its tests reach, as `make coverage` does for the core.
+Showing which lines of a `.ist` program its tests reach, as `make coverage` does for the core. The 6,064 lines of Istle in `plugins/` and `projects/`, tests left out, have no measure of what their tests reach. It would probably need the compiler or the machine to tell which places ran, and a function in `include/istle.h` for the command to ask.
 
 ### More from the formatter
 

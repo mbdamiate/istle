@@ -323,6 +323,12 @@ enum instruction_operation {
     OPERATION_TRY,           /* with an error, leaves the function if b, or else faults */
     OPERATION_FAULT,         /* faults with the message in constant a, located already if b */
 
+    /* In code with its names on the stack (ADR-078), where a slot is a place after the function. */
+    OPERATION_STACK_LOCAL,   /* gives the local name in slot a */
+    OPERATION_STACK_MOVE,    /* the same, at its last use: takes it out, leaving nil */
+    OPERATION_STACK_UNSCOPE, /* drops the a names below the value */
+    OPERATION_STACK_AGAIN,   /* takes b values into the slots of the loop from c on; goes to a */
+
     /*
      * Combined instructions (ADR-066). Each takes the place of the first of a sequence, whose
      * others stay after it, and does the work of all, or else what the first one did.
@@ -348,6 +354,7 @@ enum calculation {
 };
 
 #define CORE_NO_NAME UINT32_MAX
+#define CORE_ANY_COUNT UINT32_MAX
 
 struct instruction {
     uint8_t operation;
@@ -367,6 +374,8 @@ struct code {
     struct code **functions; /* of the function and macro forms inside */
     uint32_t function_count;
     uint32_t stack_size;     /* the most values that a call of it keeps at once */
+    uint32_t exact_count;    /* the arguments it takes, or CORE_ANY_COUNT with a rest parameter */
+    bool stacked;            /* whether its names are on the stack instead of in frames (ADR-078) */
     struct node *parameters; /* of a function or a macro */
     struct node *body;
     bool rest_parameter;
@@ -405,12 +414,14 @@ struct activation {
     struct position call;     /* of the call of the function that it runs, if running */
     struct position entry;    /* the latest call from another source that a tail call replaced */
     const struct node *next;  /* the inner expression in progress, if it is one of many */
-    struct frame *scope;      /* owned */
-    struct function *running; /* owned; keeps the code under evaluation alive */
+    struct frame *scope;      /* owned, but in code with its names on the stack that of running */
+    struct function *running; /* keeps the code under evaluation alive; owned, but in code with its
+                                 names on the stack the value at the base, which holds it */
     const struct node *loop;  /* the loop whose body this is in tail position of, if any */
     struct frame *loop_scope; /* owned; the scope around that loop */
     size_t base;              /* where its values start, among those of the fiber */
-    struct code *code;        /* owned; what the machine runs in this call (ADR-033), or NULL */
+    struct code *code;        /* what the machine runs in this call (ADR-033), or NULL; owned if
+                                 running is NULL, as a function owns its code */
     bool called_below;        /* whether call and caller are, when asked, where the one below is */
     uint32_t place_in_code;   /* the instruction in progress */
     size_t call_base;         /* with WORK_CALL in the machine: where the function to call is */

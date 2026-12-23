@@ -1,2 +1,0 @@
-(export area)
-(define area (function () (prnt 1)))

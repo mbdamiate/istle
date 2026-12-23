@@ -1,2 +1,0 @@
-(export halve)
-(define halve "Half of it." (function (n) (/ n 2)))

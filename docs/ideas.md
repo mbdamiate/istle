@@ -12,7 +12,7 @@ Names and patterns inside `or`, symbols as fixed values, a warning about shapes 
 
 ### Contracts
 
-Checks of the arguments and results of a function, written in Istle, that fault when broken. A lighter alternative to typing.
+Checks of the arguments of a function, written in Istle, that fault when broken. A lighter alternative to typing. A prototype of a macro, `(expects after natural? limit :integer)`, worked without changes to the core, but `assert` already does almost all of it. The macro only adds a message that names what was expected and, in modules, a fault that points to the caller. It waits for code where those two matter. Results are left to `assert`, which already points to the function itself.
 
 ### Templates as patterns
 

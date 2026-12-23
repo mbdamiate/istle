@@ -15,7 +15,7 @@
 | Event loop | kqueue on macOS, epoll on Linux, only in the `event-loop` plugin |
 | Names of hosts | `getaddrinfo` in POSIX threads, only in the `networking` plugin |
 | Random bytes | `getentropy`, only in the `randomness`, `cryptography`, `websockets` and `isolation` plugins and in `cli/` |
-| TLS and cryptography | OpenSSL 3.0 or later, only in the `tls`, `cryptography` and `websockets` plugins |
+| TLS and cryptography | OpenSSL 3.0 or later, opened at the first use, only in the `tls`, `cryptography` and `websockets` plugins |
 | Databases | SQLite 3.37 or later, only in the `sqlite` plugin |
 | Compression | zlib 1.2.11 or later and zstd 1.4.0 or later, only in the `compression` plugin |
 | Terminal | `termios` and the sequences of ANSI, only in the `terminal` and `repl` plugins |
@@ -26,7 +26,8 @@
 - Always: `-std=c11 -Wall -Wextra -Wpedantic -Werror`
 - Always, when linking too: `-pthread`, for the `networking`, `files`, `cryptography` and `sqlite` plugins
 - Always when linking: `-lm`, for the rounding functions of the core, which Linux keeps in a library of its own
-- For the `tls`, `cryptography` and `websockets` plugins and when linking: the flags of OpenSSL, from `pkg-config openssl`, or else `-I` and `-L` of Homebrew's `openssl`, then `-lssl -lcrypto`
+- For the `tls`, `cryptography` and `websockets` plugins and `plugins/openssl/`: the flags of the headers of OpenSSL, from `pkg-config openssl`, or else `-I` of Homebrew's `openssl`. Only the small program that tells the names of its libraries links with `-lssl -lcrypto`
+- Always when linking: `-ldl`, for `dlopen`, which glibc before 2.34 keeps in a library of its own
 - For the `sqlite` plugin and when linking: `-lsqlite3`, or `SQLITE_CFLAGS` and `SQLITE_LIBS` on the command line of `make`
 - For the `compression` plugin and when linking: the path of `libzstd.a` and `-lz`, or `ZSTD_CFLAGS`, `ZSTD_LIBS`, `ZLIB_CFLAGS` and `ZLIB_LIBS` on the command line of `make`
 - `make`: `-O2 -g`, and `-falign-functions=64` for `core/machine.c`: without it, any change elsewhere moves the machine in the executable, and *Istle Benchmarks* saw that make a program up to 9% slower. The library is also made from nothing each time, so that the order of its files, which moves the machine too, does not depend on earlier builds
@@ -52,8 +53,10 @@ The `tls` plugin uses [OpenSSL](https://openssl-library.org) for TLS (ADR-029), 
 - **Version:** 3.0 or later. The plugins use only the API that 3.0 does not deprecate, with `OPENSSL_API_COMPAT` at 30000 and `OPENSSL_NO_DEPRECATED`, so OpenSSL 4 builds it too. Development uses Homebrew's `openssl`, 4.1 in December 2026; CI uses the one of each runner.
 - **License:** Apache 2.0.
 - **Installing:** `apt install libssl-dev` on Debian and Ubuntu, and `brew install openssl` on macOS, whose own LibreSSL has no headers. Without OpenSSL, `make` stops with a message that says so.
-- **Finding it:** `make` asks `pkg-config openssl`, and without `pkg-config` uses Homebrew's `openssl`, or else its `openssl@3`. The macOS job of CI uses the `openssl@3` of its image, since Homebrew has no ready builds of newer ones for Intel and would compile them for ten minutes. `OPENSSL_CFLAGS` and `OPENSSL_LIBS` on the command line of `make` replace both.
-- **Memory:** each plugin gives OpenSSL the allocator of the core, unless OpenSSL has already allocated.
+- **Finding it:** `make` asks `pkg-config openssl`, and without `pkg-config` uses Homebrew's `openssl`, or else its `openssl@3`. The macOS job of CI uses the `openssl@3` of its image, since Homebrew has no ready builds of newer ones for Intel and would compile them for ten minutes. `OPENSSL_CFLAGS` and `OPENSSL_LIBS` on the command line of `make` replace both, and have to name shared libraries.
+- **Loading:** `plugins/openssl/` opens the libraries with `dlopen` when a program first needs them (ADR-079). `plugins/openssl/libraries.sh` reads their names, with `otool` or `readelf`, from a program that `make` links with them and never runs. On Linux, a library outside the directories of the system needs `LDFLAGS=-Wl,-rpath,<directory>`, as linking with it would.
+- **Another major version:** needs a new build, since the headers have to match. A newer minor version, or a fix, does not.
+- **Memory:** `plugins/openssl/` gives OpenSSL the allocator of the core, unless OpenSSL has already allocated.
 - **Certificates of the tests:** `tests/tls/` holds an authority, a certificate that it signed for `localhost`, `127.0.0.1` and `::1`, its key, a certificate that signs itself with its own key, and a file that is not PEM. The certificates are valid for a hundred years, and `tests/tls/make-certificates.sh` makes them again. The key of the authority is not kept.
 
 It was preferred over mbedTLS, which cannot read the certificates that the system trusts, and whose sources would be copied into the repository and compiled with the sanitizers in every build.
@@ -103,6 +106,7 @@ The Makefile turns the source of `prelude`, `sequences` and `http`, such as `plu
 - **Cryptography:** `tests/cryptography_test.c` compares each algorithm with the examples that its standard publishes: FIPS 180-4, RFC 4231, RFC 5869, RFC 7914 and the specification of GCM. A hash of a password written by passlib, another library, is read too. `tests/binary_test.c` does the same for hexadecimal and base64, with RFC 4648. No test provokes a failure of OpenSSL.
 - **Order of tables:** C tests create contexts with the fixed seed, but the language tests run with a random one, so their output must not depend on the order of the pairs of a table.
 - **Files:** `tests/files_test.c` works in a temporary directory of its own, which it removes. No test cuts the power: they check that the system is asked to reach the disk, and what happens when it refuses, as it does for a device. `tests/deletion_test.c` changes a tree between any two steps of its deletion, and `make stress` does it from another process. The fuzzer deletes trees only by paths that it knows, never by one that a function gave.
+- **Loading OpenSSL:** `tests/openssl_test.c` runs each of its tests in a process of its own, since a process loads OpenSSL only once: the first use from several fibers and threads, and libraries that are missing, too old, too new or incomplete, which `make test` builds from `tests/openssl_library.c`.
 - **TLS:** `tests/tls_test.c` and the language tests talk TLS only inside the machine, with the certificates of `tests/tls/`.
 - **WebSockets:** `tests/lang/websockets.ist` writes frames by hand, and has the key and the answer that RFC 6455 gives as an example. The [Autobahn Testsuite](https://github.com/crossbario/autobahn-testsuite) checks the plugin from outside, by hand and not in CI: its container, `crossbario/autobahn-testsuite`, runs in Podman as a client of an echo server in Istle, and as a server that a client in Istle asks for each case. Run it again after a change to `plugins/websockets/connection.c`, without the cases 12 and 13, which are about compression.
 - **Networking:** `tests/networking_test.c` only connects inside the machine, partly to sockets that the test itself handles. It looks up `localhost` and a name under `.invalid`, which never exists, though some systems need a network to say so. Connecting past the limit of time is only tested on Linux, because macOS refuses the connections that a full queue leaves waiting on Linux. No test provokes `:unreachable` over TCP, which depends on the machine.

@@ -1,17 +1,8 @@
-#define OPENSSL_API_COMPAT 30000 /* only what OpenSSL 3.0 does not deprecate (ADR-029) */
-#define OPENSSL_NO_DEPRECATED
-
 #include "connection.h"
 
-#include <openssl/crypto.h>
-#include <openssl/err.h>
-#include <openssl/evp.h>
-#include <pthread.h>
-#include <string.h>
+#include "../openssl/openssl.h"
 
-#if OPENSSL_VERSION_NUMBER < 0x30000000L
-#error "the websockets plugin needs OpenSSL 3.0 or later"
-#endif
+#include <string.h>
 
 /*
  * The websockets plugin: evaluates websockets.ist, which has the handshake, over the functions
@@ -28,33 +19,6 @@ enum {
     ANSWER_LENGTH = 28, /* a digest in base64 */
 };
 
-/* --- Memory --- */
-
-static void *allocate(size_t size, const char *file, int line) {
-    (void)file;
-    (void)line;
-    return istle_allocate(size);
-}
-
-static void *reallocate(void *memory, size_t size, const char *file, int line) {
-    (void)file;
-    (void)line;
-    return istle_reallocate(memory, size);
-}
-
-static void release_memory(void *memory, const char *file, int line) {
-    (void)file;
-    (void)line;
-    istle_free(memory);
-}
-
-/* OpenSSL refuses this once it has allocated. The tls plugin gives it the same allocator. */
-static void use_core_allocator(void) {
-    CRYPTO_set_mem_functions(allocate, reallocate, release_memory);
-}
-
-static pthread_once_t allocator_once = PTHREAD_ONCE_INIT;
-
 /* --- Keys of the handshake --- */
 
 /* (new-key): random bytes in base64, which the server has to answer. */
@@ -66,6 +30,9 @@ static istle_status new_key(istle_context *context, size_t count, const istle_va
     if (count != 0) {
         return istle_fault(context, "new-key: expected no arguments");
     }
+    if (openssl_require(context, "websockets", OPENSSL_CRYPTO) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
     if (websockets_fill_random(context, bytes, sizeof bytes) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
@@ -73,11 +40,10 @@ static istle_status new_key(istle_context *context, size_t count, const istle_va
     return istle_string(context, (const char *)text, KEY_LENGTH, result);
 }
 
-/* Whether a key is 16 bytes in base64. */
-static bool is_key(const char *key, size_t length) {
+/* Whether a key of 24 bytes is 16 bytes in base64. */
+static bool is_key(const char *key) {
     unsigned char decoded[KEY_LENGTH];
-    if (length != KEY_LENGTH || key[KEY_LENGTH - 3] == '=' ||
-        strcmp(key + KEY_LENGTH - 2, "==") != 0) {
+    if (key[KEY_LENGTH - 3] == '=' || strcmp(key + KEY_LENGTH - 2, "==") != 0) {
         return false;
     }
     /* The bytes that stand for the padding count, so there are always 18. */
@@ -99,7 +65,13 @@ static istle_status answer_key(istle_context *context, size_t count, const istle
     if (istle_get_string(context, arguments[0], &key, &length) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    if (!is_key(key, length)) {
+    if (length != KEY_LENGTH) { /* most often none, which needs no OpenSSL */
+        return ISTLE_OK;
+    }
+    if (openssl_require(context, "websockets", OPENSSL_CRYPTO) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    if (!is_key(key)) {
         ERR_clear_error();
         return ISTLE_OK;
     }
@@ -178,7 +150,6 @@ static istle_status define_names(istle_context *context) {
 }
 
 istle_status istle_websockets_init(istle_context *context) {
-    pthread_once(&allocator_once, use_core_allocator);
     if (istle_plugin_declare(context, "websockets", ISTLE_ABI_VERSION) != ISTLE_OK ||
         istle_plugin_require(context, "prelude") != ISTLE_OK ||
         istle_plugin_require(context, "text") != ISTLE_OK ||

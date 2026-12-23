@@ -83,7 +83,7 @@ The build tool and flags are recorded in *Istle Tech Stack*; change them there f
 ## Code conventions
 
 - C11, no dependencies in `core/` beyond the C standard library. Compile with `-std=c11 -Wall -Wextra -Wpedantic -Werror`.
-- Layout: `core/` (runtime), `include/istle.h` (public API), `plugins/<name>/` (one folder per plugin), `cli/` (the `istle` executable), `projects/<name>/` (programs and modules written in Istle, outside the executable), `editors/<name>/` (colors and indentation for each editor), `tests/`.
+- Layout: `core/` (runtime), `include/istle.h` (public API), `plugins/<name>/` (one folder per plugin, and `plugins/openssl/`, which three of them share), `cli/` (the `istle` executable), `projects/<name>/` (programs and modules written in Istle, outside the executable), `editors/<name>/` (colors and indentation for each editor), `tests/`.
 - Public symbols carry the `istle_` prefix; everything else in `core/` is `static` or declared in internal headers under `core/`.
 - Plugin API (ADR-010): values are opaque handles; plugins never see internal structs. Each plugin exports one init function that registers its functions and types, and declares the ABI version it was built for. Plugins never touch reference counts: values live until the plugin call returns, and a value kept beyond the call is pinned and later unpinned explicitly.
 - No abbreviations in C names: `length`, `context`, `result`, never `len`, `ctx`, `res`. The exceptions are loop counters (`i`, `j`), the two sides of an operation (`a`, `b`), `argc` and `argv`, and names that come from C, the operating system or a library.

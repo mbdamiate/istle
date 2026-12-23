@@ -1539,7 +1539,7 @@ true
 
 ## Cryptography
 
-The `cryptography` plugin adds these functions, written in C over OpenSSL. ADR-057 in *Istle ADRs* explains their choices. Data, passwords and what is associated with a message are strings or buffers.
+The `cryptography` plugin adds these functions, written in C over OpenSSL, which is loaded when one of them is first used. If it cannot be loaded, they are faults that say why. ADR-057 and ADR-079 in *Istle ADRs* explain these choices. Data, passwords and what is associated with a message are strings or buffers.
 
 | Name | Meaning |
 | --- | --- |
@@ -2197,7 +2197,7 @@ hello
 
 ## TLS
 
-The `tls` plugin adds these functions, written in C over OpenSSL. ADR-029 in *Istle ADRs* explains their choices.
+The `tls` plugin adds these functions, written in C over OpenSSL, which is loaded when one of them is first used, as with `cryptography`. ADR-029 in *Istle ADRs* explains their choices.
 
 | Name | Meaning |
 | --- | --- |

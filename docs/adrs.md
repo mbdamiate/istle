@@ -625,7 +625,7 @@ A server that gives the program each connection, or a stream for each body, woul
 
 ## ADR-029 — TLS: OpenSSL, in a plugin of streams over streams
 
-**Status:** Accepted
+**Status:** Accepted. ADR-079 loads OpenSSL when it is first used, instead of linking it
 
 **Context.** Most of the internet speaks HTTPS, so programs need TLS, both to call others and to serve. Nobody should write TLS of their own, so it brings the first dependency of the runtime beyond the C standard library and the operating system; linenoise only serves the REPL. A stream that encrypts another fits ADR-007, and since ADR-015 a plugin can build one stream on top of another from C.
 
@@ -1368,7 +1368,7 @@ Copying through text, writing a value and reading it back, would let lists throu
 
 ## ADR-057 — Cryptography: a few safe functions over OpenSSL
 
-**Status:** Accepted
+**Status:** Accepted. ADR-079 loads OpenSSL when it is first used, instead of linking it
 
 **Context.** Programs that keep secrets, check passwords or give tokens need cryptography, and nobody should write their own in Istle. Most mistakes with it are of use, not of algorithm: a nonce used twice, a password used as a key, encryption that does not notice changes, a comparison that tells where it stopped. OpenSSL already serves TLS (ADR-029).
 
@@ -1535,7 +1535,7 @@ Compiled code inside the executable would help programs that use `http` too, but
 - A name added to the source of one of these plugins has to be added to its list too. The test fails without it.
 - The numbers of the unique names that `expand` shows depend on which plugins were used before.
 - Making a context for isolated code no longer takes most of a millisecond, as ADR-056 says, but less than a tenth of one.
-- The largest part of a start is now loading OpenSSL (*Loading OpenSSL only when it is needed*, in *Istle Ideas*).
+- The largest part of a start is now loading OpenSSL, which ADR-079 puts off.
 
 ## ADR-063 — Tests of larger projects: directories, names, time and cleaning up
 
@@ -1600,7 +1600,7 @@ Threads, as those of SQLite (ADR-060), would keep every piece away from the othe
 
 ## ADR-065 — WebSockets: a plugin over an Upgrade of HTTP
 
-**Status:** Accepted
+**Status:** Accepted. ADR-079 loads OpenSSL when it is first used, instead of linking it
 
 **Context.** With HTTP, only the client starts. A program that has news for a browser, or two programs that talk for long, need a connection that stays open for messages in both directions, which is what WebSocket (RFC 6455) gives. It starts as a request of HTTP that asks for `Upgrade`, which ADR-028 left out, and its handshake needs SHA-1, which ADR-057 left out on purpose.
 
@@ -1963,6 +1963,33 @@ Keeping connections by default, in a state that nobody sees, would be faster for
 - The `http` plugin now takes random bytes from the operating system, for boundaries.
 - Compressing holds the other fibers back for each 64 KiB at most, as in `compression`.
 - Left out: parts that are streams when sending, compressing bodies that are streams, which needs a way to push out what was written (ADR-064), and compressed requests.
+
+## ADR-079 — OpenSSL when it is used: opened at the first use, not linked
+
+**Status:** Accepted
+
+**Context.** `istle` always has the plugins `tls`, `cryptography` and `websockets`, so every start loaded the libraries of OpenSSL (ADR-029), though few programs use them. On macOS that took 27 of the 47 million instructions of a program of one expression, more than all the rest, and on Linux 0.7 of the 2.5 million outside the kernel.
+
+**Decision.** The plugins open OpenSSL with `dlopen` the first time that a program calls a function that needs it. Nothing links with it.
+
+- **Shared code.** `plugins/openssl/` is not a plugin. It has the list of the functions of OpenSSL that the three plugins call, a table with their addresses, and what gives OpenSSL the allocator of the core, which each plugin repeated. The plugins still call each function by its name. One that is missing from the list does not compile or does not link.
+- **Two libraries.** `cryptography` and `websockets` open only `libcrypto`, and `tls` opens `libssl` too, which takes longer.
+- **Which library.** The one that linking would have recorded: on macOS the path that the library declares as its own, and on Linux its name with its version, such as `libssl.so.3`, in the directories of the system. `make` links a small program with OpenSSL, which never runs, and reads the names from it. No option or variable of Istle changes them, so another library can take its place only where it already could.
+- **Version.** The major version has to be that of the headers of the build, whose macros and types hold only for it, and every function of the list has to be there.
+- **When it cannot be loaded,** `istle` starts, and each function that needs it is a fault that says why, such as `cryptography/digest: cannot load OpenSSL: ...`. It is not an error, since nothing that a program receives causes it, as with an operating system without random bytes (ADR-021), and functions such as `cryptography/digest` never give errors. The process does not try again. Wrong arguments give the faults that they gave before.
+- **Once for the process,** whatever the fiber, the context or the thread that comes first, and never closed. So the threads of `cryptography/hash-password`, and the wait for them when the process ends, work as ADR-057 says.
+- **Embedding.** This is the only way: a program that embeds one of the three plugins links `build/obj/plugins/openssl/openssl.o` with it, and no longer needs `-lssl -lcrypto`. If the program uses the same shared library itself, both share it, with the allocator that it already has.
+
+Linking OpenSSL statically would save most of the same instructions, but make the executable 5 MB larger, and each fix of its security would need a new build of Istle. Letting the linker of macOS load it later saved little, and Linux has no such thing. Moving the three plugins to a library of their own, linked with OpenSSL, would need no table, but `istle` would no longer be a single file. Keeping linking as an option would be a second way to build and to test, for programs that nobody has written yet.
+
+**Consequences.**
+
+- A program that does not use OpenSSL executes less than half of the instructions to start on macOS, and about 30% fewer on Linux.
+- A program that uses `cryptography` or `websockets` without TLS also starts with fewer, since it never loads `libssl`. One that uses TLS executes less than 1% more.
+- Fixes of security of the OpenSSL of the system still reach Istle without a new build.
+- A system without OpenSSL, or with another major version, runs every program that does not need it. The problem shows only when a program does.
+- A program that links OpenSSL statically for itself does not share it with the plugins, which open that of the system.
+- A new function of OpenSSL in a plugin has to go into the list in `plugins/openssl/openssl.h`.
 
 ## ADR-080 — Trees of directories: deleting by descriptors, and symbolic links as themselves
 

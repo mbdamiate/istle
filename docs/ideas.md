@@ -142,15 +142,11 @@ A function that shows the objects alive by type, and what the pools hold (ADR-03
 
 ### Snapshots
 
-Saving the state of a context and resuming it later, so that a program with a large prelude starts at once. P58 left it out (ADR-062): the plugins in Istle are now evaluated only when a program uses them, so a snapshot, or compiled code inside the executable, would help only the programs that do. Using `http` still takes 14 million instructions, on top of the 46 million of a start.
-
-### Loading OpenSSL only when it is needed
-
-Every start of `istle` loads the libraries of OpenSSL, though few programs use TLS or cryptography. On macOS that takes 27 of the 46 million instructions of `hello.ist`, and about 2 ms; it was not measured on Linux. Linking it statically would save 23 million, but make the executable 5 MB larger and leave its fixes of security to each build of Istle. The linker of macOS can load it later, which saved little. Opening it with `dlopen` at the first use, for the about fifty functions that the plugins call, is the way to look at first.
+Saving the state of a context and resuming it later, so that a program with a large prelude starts at once. P58 left it out (ADR-062): the plugins in Istle are now evaluated only when a program uses them, so a snapshot, or compiled code inside the executable, would help only the programs that do. Using `http` still takes 14 million instructions, on top of the 20 million of a start on macOS.
 
 ### Starting plugins only when they are used
 
-Running the init function of a plugin only when a file declares that it uses it, which needs the `use` of plugins that ADR-027 left out. ADR-062 already puts off evaluating the sources in Istle, so what is left to save is registering the functions in C, probably little and not measured yet. The declaration would also be a clear moment for *Loading OpenSSL only when it is needed*.
+Running the init function of a plugin only when a file declares that it uses it, which needs the `use` of plugins that ADR-027 left out. ADR-062 already puts off evaluating the sources in Istle, so what is left to save is registering the functions in C, probably little and not measured yet.
 
 ### Reloading while running
 

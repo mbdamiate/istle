@@ -1,0 +1,2 @@
+(take-terminal 1)
+(print "not reached")

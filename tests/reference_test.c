@@ -29,6 +29,7 @@ istle_init istle_command_line_init;
 istle_init istle_isolation_init;
 istle_init istle_sqlite_init;
 istle_init istle_compression_init;
+istle_init istle_terminal_init;
 istle_init istle_repl_init;
 
 /* The whole file, ended by a null byte, or NULL if it cannot be read. */
@@ -85,7 +86,7 @@ static void test_every_global_is_in_the_reference(void) {
         istle_dates_init,         istle_command_line_init,
         istle_isolation_init,     istle_sqlite_init,
         istle_websockets_init,    istle_compression_init,
-        istle_repl_init,
+        istle_terminal_init,      istle_repl_init,
     };
     for (size_t i = 0; i < sizeof plugins / sizeof plugins[0]; i++) {
         CHECK(istle_plugin_load(context, plugins[i]) == ISTLE_OK);

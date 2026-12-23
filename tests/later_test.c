@@ -16,6 +16,7 @@ istle_init istle_http_init;
 istle_init istle_websockets_init;
 istle_init istle_dates_init;
 istle_init istle_command_line_init;
+istle_init istle_terminal_init;
 
 /* Evaluates the source and compares the last value, as text, or the message of the fault. */
 static bool gives(istle_context *context, const char *source, const char *expected) {
@@ -473,6 +474,7 @@ static istle_context *create_with_plugins(void) {
         istle_prelude_init,      istle_sequences_init,
         istle_http_init,         istle_dates_init,
         istle_command_line_init, istle_websockets_init,
+        istle_terminal_init,
     };
     istle_context *context = istle_context_create(NULL);
     for (size_t i = 0; i < sizeof plugins / sizeof plugins[0]; i++) {

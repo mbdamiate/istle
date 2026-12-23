@@ -74,6 +74,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P61 WebSockets | P54, ADR-065 | **Done (2026-12-22)** |
 | P62 Instructions that do more | P28, ADR-066 | **Done (2026-12-22)** |
 | P63 References and rename | P44, ADR-067 | **Done (2026-12-22)** |
+| P64 Terminal | P61, ADR-068 | **Done (2026-12-22)** |
 | P65 Static site generator | P57, ADR-069 | **Done (2026-12-22)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
@@ -1383,6 +1384,31 @@ The Autobahn Testsuite, run by hand, ran its 301 cases that are not about compre
 In the 153 files of Istle of this repository that can be read, the check missed about 240 uses and placed 58 definitions beside their names. Now it sees every use outside templates and quotes, and only what a macro defines is at the call. Each of the 1,099 definitions of four files of the projects was renamed, one after the other: three were refused, since they define a built-in again, and the tests of the event store still pass. Of the language server's, the only two that failed were those whose expected output this phase changes. Renaming an exported name in eight files takes less than a second.
 
 The machine is the same code. Compared by instructions executed, since the machine that ran them was busy, `make bench` is within 1% of before, which a version where only `cli/` changed also shows. Fuzzing took one minute, with 356 programs.
+
+## P64 Terminal
+
+**Goal:** a program reads keys as they are pressed, writes in colors, knows the size of the terminal and draws on the whole screen, and always leaves the terminal as it found it (ADR-068).
+
+**Scope:**
+
+- `take-terminal`, `read-key`, `draw-screen`, `terminal-size`, `styled-text` and `text-width`, in the new `terminal` plugin. The `istle` executable always loads it.
+- Keys with Control, Alt and Shift, in the forms of the common terminals of macOS and Linux.
+- Colors by name, of the 256 and of 24 bits, `NO_COLOR`, and characters of zero, one and two columns.
+- The message of a fault is written once the terminal is given back.
+- *Istle Reference*, *Istle Embedding* and *Istle Tech Stack* describe it.
+- `core/` and `include/istle.h` do not change, and the ABI stays at 3.
+- Left out: *More from the terminal* in *Istle Ideas*, Windows, terminfo and ncurses.
+
+**Done when:**
+
+- Each function has tests in a pseudo-terminal, and for when the input or the output is not a terminal, on both evaluators.
+- Tests show that the terminal is restored after each way to end that can be caught, and the documents say which cannot.
+- Waiting for a key does not stop other fibers, and a fiber that waits can be cancelled.
+- The fuzzer gives random bytes as keys, and compares random screens written in full and only where they changed.
+- `make test`, `make stress`, `make fuzz`, `make tidy` and `make format-check` pass.
+- What the plugin adds to every start is measured by the instructions that it takes.
+
+An empty program executes 46.8 million instructions to start where it executed 46.4, about 1% more, as medians of 120 runs of each on macOS. The names of the plugin wait for their first use (ADR-062), so this is what loading it costs. The bytes of the keys come from terminfo, and no key was pressed by hand in each terminal.
 
 ## P65 Static site generator
 

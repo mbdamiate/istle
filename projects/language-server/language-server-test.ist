@@ -403,7 +403,7 @@
     (assert (= (labels state 2 8) ["shared-name" "sum-all" "same-bytes?" "send" "send-message" "serve-http" "set-cell"
                                    "shuffle" "sleep" "slice" "sort" "sort-by" "source-files" "split" "standard-error" "standard-input"
                                    "standard-output" "start" "start-process" "stop-process" "string"
-                                   "sum"]))))
+                                   "styled-text" "sum"]))))
 
 (test "formats a document with one edit for all of it"
   (let (format (function (text) (ask (opened text) "textDocument/formatting" 0 0)))

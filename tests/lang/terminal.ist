@@ -1,0 +1,35 @@
+; Without a terminal: the tests run with their output in a file. tests/terminal_test.c has one.
+
+(print (terminal-size))
+(define refused (take-terminal (function (terminal) (fault "not called"))))
+(print (get (error-data refused) :kind) (get (error-data refused) :message))
+(print (get (error-data (take-terminal first (table :screen false :interrupt false))) :kind))
+
+; --- Widths ---
+
+(print
+  (map text-width ["" "abc" "é" "é" "漢字" "ｱ" "Ａ" "😀" "👩‍💻" "🇧🇷" "한" "a\tb" "a\nb"]))
+
+; --- Styles ---
+
+; What a line is as text, with the escape character made visible.
+(define shown
+  (function (line)
+    (join (split (styled-text line (table :styles true)) (string (buffer 27))) "^")))
+
+(print (styled-text ["plain " (table :text "red" :color :red :bold true)]))
+(print (styled-text "text" (table :styles true)) (styled-text [] (table :styles true)))
+(print (shown ["a" (table :text "b" :color :red) "c"]))
+(print (shown [(table :text "b" :color :bright-white :background :black)]))
+(print (shown (list (table :text "b" :color 7 :background 15))))
+(print (shown [(table :text "b" :color 16 :background 255)]))
+(print
+  (shown [(table :text "b" :bold true :dim true :italic true :underline true :reverse true)]))
+(print (shown [(table :text "b" :bold false :color nil :background nil)]))
+; Of the 256, the closest to each: a corner of the cube, a gray and what is between.
+(print
+  (map
+    (function (color) (shown [(table :text "x" :color color)]))
+    ["#000000" "#FFFFFF" "#ff0000" "#808080" "#5f87af" "#010203"]))
+; Whatever a terminal would obey is left out, but for line breaks and tabs.
+(print (shown ["a\n\tb\r" (string (buffer 27 91 51 49 109 7 127 194 155 99))]))

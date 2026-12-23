@@ -1791,6 +1791,80 @@ a
 - The errors of `start-process` have the kinds `:not-found`, for a program or a directory that does not exist, `:permission-denied`, `:start-failed`, `:invalid-path`, for a program or a directory with a null byte, and `:invalid-argument`, for an argument or a variable with one. A variable whose value is not valid UTF-8 gives `:invalid-text`.
 - A wait learns that the child ended up to 50 ms late.
 
+## Terminal
+
+The `terminal` plugin adds these functions, written in C but for the first one. ADR-068 in *Istle ADRs* explains their choices.
+
+| Name | Meaning |
+| --- | --- |
+| `take-terminal` | `(take-terminal action options)`: takes the terminal, calls the action with it and gives its value, once the terminal is as it was. The options are optional |
+| `read-key` | `(read-key terminal limit)`: waits for a key and gives a table, or `nil` when no more can come. The limit, in milliseconds, is optional |
+| `draw-screen` | `(draw-screen terminal lines options)`: shows the lines on the whole screen, and gives `nil`. The options are optional |
+| `terminal-size` | `(terminal-size)`: a table with the `:columns` and the `:rows` of the terminal, or `nil` if the standard output is not one or its size is not known |
+| `styled-text` | `(styled-text line options)`: a line of `draw-screen` as a string. The options are optional |
+| `text-width` | `(text-width text)`: how many columns a string takes in a terminal |
+
+This counts with the arrow up until `q` is pressed:
+
+```lisp
+(define count
+  (take-terminal
+    (function (terminal)
+      (loop (count 0)
+        (do
+          (draw-screen terminal
+                       [["Count: " (table :text (text-of count) :color :green :bold true)]
+                        "The arrow up adds one, and q leaves."])
+          (match (read-key terminal)
+            (table :key "q") count
+            (table :key :up) (again (+ count 1))
+            other (again count)))))))
+```
+
+- **Taking.** The standard input and output must both be a terminal, or the error has the kind `:not-a-terminal`. With `:screen false` in the options, only the keys are taken: what the program writes stays on the screen, and `draw-screen` is a fault.
+- **One at a time.** While something else in the process has the terminal, the error has the kind `:terminal-in-use`. That is also so while the REPL edits a line, or if the terminal was already in the mode that gives keys one by one. Any other failure to take it is `:terminal-failed`.
+- **Giving back.** The terminal is given back when the action ends, with a value, an error or a fault, when its fiber is cancelled and when the program ends, by itself, with `exit`, with a fault, at a limit or by a signal such as `SIGTERM` or `SIGHUP`. Nothing can do it after `SIGKILL`, when the machine stops, or when the C stack overflows: the command `reset` does it by hand. A terminal that was given back cannot be used, which is a fault, also for a fiber that was waiting for a key.
+- **Ctrl-C and Ctrl-Z** end and suspend the program, as always, with the terminal given back. A suspended program takes it again when it goes on. With `:interrupt false`, they are keys, and the program has to offer another way out. In the REPL, Ctrl-C ends the whole session while a program has the terminal.
+- **Printing.** While the whole screen is taken, what `print` writes spoils it until everything is drawn again, and is lost when it is given back.
+
+`read-key` gives a table that always has the same keys: `:key`, and `:control`, `:alt` and `:shift`, which are true or false.
+
+- **Characters** have a string as their `:key`, with the case that was typed: `"a"`, `"A"`, `" "`, `"é"`. `:shift` is false for them, since a terminal does not tell. Ctrl with a letter gives it in lowercase, with `:control`.
+- **Other keys** have a keyword: `:enter`, `:tab`, `:backspace`, `:escape`, `:up`, `:down`, `:left`, `:right`, `:home`, `:end`, `:page-up`, `:page-down`, `:insert`, `:delete`, and `:f1` to `:f12`.
+- **Same bytes.** A terminal sends the same for Ctrl-I and Tab, Ctrl-M and Enter, and Ctrl-H and, in some, Backspace: they are `:tab`, `:enter` and `:backspace`. Other sequences, that no key above sends, are skipped.
+- **A new size** arrives as the key `:resized`, and so does coming back after being suspended. `terminal-size` gives the size, and the next `draw-screen` draws everything.
+- **Escape** starts the sequences of other keys, so it is a key of its own once nothing follows it for 50 ms. Over a connection with longer gaps, an arrow can arrive as Escape and two characters.
+- **Limits.** When the limit runs out, the error has the kind `:timed-out`; 0 only looks, without pausing. A negative one is a fault. Without a limit, it waits for as long as it takes.
+- **Fibers.** The others run while one waits for a key, and a fiber that waits can be cancelled. When several wait, each key goes to one of them.
+- A pasted text arrives as its characters, one key each.
+
+`draw-screen` receives the whole screen each time, a list or a vector of lines from the top, and writes only what changed. A line is a string, or a list or a vector of pieces, each a string or a table with its `:text` and any of these:
+
+| Key | Meaning |
+| --- | --- |
+| `:color`, `:background` | The color of the text and of what is behind it: a name, an integer from 0 to 255 for one of the 256 colors, or a string such as `"#ff8000"` for any color |
+| `:bold`, `:dim`, `:italic`, `:underline`, `:reverse` | True to show it so. Not every terminal has all of them |
+
+- **Names of colors** are `:black`, `:red`, `:green`, `:yellow`, `:blue`, `:magenta`, `:cyan` and `:white`, and the same after `bright-`, as `:bright-red`. Each terminal chooses how these sixteen look.
+- **What does not fit** is cut, and rows without a line are empty.
+- **Text from outside is safe.** Control characters are left out, so nothing in a text can command the terminal. A tab is shown as a space.
+- **Options.** `:cursor` is a vector with the column and the row where the cursor shows, counted from 0; without it, it is hidden. `:redraw true` writes everything, for when something else wrote on the screen.
+- **Colors that a terminal lacks.** Unless the environment variable `COLORTERM` is `truecolor` or `24bit`, a color such as `"#ff8000"` becomes the closest of the 256. When `NO_COLOR` is set and not empty, there are no colors, and the other styles stay.
+
+`styled-text` gives a line as text for `print`, with the sequences that show its styles only when the standard output is a terminal that understands them. `:styles` in the options, true or false, decides it instead, as for text that goes to `standard-error`. Control characters are left out too, but for line breaks and tabs:
+
+```lisp
+(print (styled-text [(table :text "error:" :color :red :bold true) " no such file"]))
+(print (map text-width ["word" "漢字" "é"]))
+```
+
+```output
+error: no such file
+[4 4 1]
+```
+
+`text-width` counts two columns for the characters that Unicode calls wide, such as those of East Asia and most emoji, and none for marks that go over another character and for control characters. An emoji made of several, such as a family, counts as the sum of its parts, which some terminals show in fewer columns.
+
 ## Command line
 
 The `command-line` plugin adds these functions, written in Istle. ADR-061 in *Istle ADRs* explains their choices.

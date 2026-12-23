@@ -33,6 +33,7 @@ istle_init istle_dates_init;
 istle_init istle_command_line_init;
 istle_init istle_isolation_init;
 istle_init istle_sqlite_init;
+istle_init istle_terminal_init;
 istle_init istle_repl_init;
 
 char *cli_read_file(const char *path, size_t *length) {
@@ -154,7 +155,7 @@ istle_context *cli_create_context(istle_init *last_plugin, istle_status *status)
         istle_dates_init,         istle_command_line_init,
         istle_isolation_init,     istle_sqlite_init,
         istle_websockets_init,    istle_compression_init,
-        istle_repl_init,
+        istle_terminal_init,      istle_repl_init,
     };
     unsigned char seed[ISTLE_SEED_SIZE];
     if (getentropy(seed, sizeof seed) != 0) {
@@ -188,6 +189,21 @@ static istle_status set_limits(istle_context *context, const struct limits *limi
     return istle_limit_set(context, ISTLE_LIMIT_TIME, limits->time);
 }
 
+/*
+ * Destroys the context and then writes the message of the fault, if the program ended with one: a
+ * terminal that the program took is given back only as its context goes away, and what was written
+ * to it before would be lost with its screen.
+ */
+static int finish(istle_context *context, bool succeeded) {
+    char *message = succeeded ? NULL : cli_join(istle_fault_message(context), "\n");
+    istle_context_destroy(context);
+    if (message != NULL) {
+        fputs(message, stderr);
+        istle_free(message);
+    }
+    return succeeded ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+
 /* Evaluates the source of a program and waits for the fibers that it started. */
 static int run(const char *name, const char *source, size_t length, const struct limits *limits,
                size_t argument_count, char **arguments) {
@@ -196,16 +212,12 @@ static int run(const char *name, const char *source, size_t length, const struct
     if (context == NULL) {
         return EXIT_FAILURE;
     }
-    int exit_status = EXIT_SUCCESS;
-    if (status != ISTLE_OK || define_arguments(context, argument_count, arguments) != ISTLE_OK ||
-        set_limits(context, limits) != ISTLE_OK ||
-        istle_evaluate(context, name, source, length, NULL) != ISTLE_OK ||
-        istle_run(context) != ISTLE_OK) {
-        fprintf(stderr, "%s\n", istle_fault_message(context));
-        exit_status = EXIT_FAILURE;
-    }
-    istle_context_destroy(context);
-    return exit_status;
+    bool succeeded = status == ISTLE_OK &&
+                     define_arguments(context, argument_count, arguments) == ISTLE_OK &&
+                     set_limits(context, limits) == ISTLE_OK &&
+                     istle_evaluate(context, name, source, length, NULL) == ISTLE_OK &&
+                     istle_run(context) == ISTLE_OK;
+    return finish(context, succeeded);
 }
 
 static int run_file(const char *path, const struct limits *limits, size_t argument_count,
@@ -272,14 +284,8 @@ static int run_repl(void) {
     if (context == NULL) {
         return EXIT_FAILURE;
     }
-    int exit_status = EXIT_SUCCESS;
-    if (status != ISTLE_OK || define_arguments(context, 0, NULL) != ISTLE_OK ||
-        start_repl(context) != ISTLE_OK) {
-        fprintf(stderr, "%s\n", istle_fault_message(context));
-        exit_status = EXIT_FAILURE;
-    }
-    istle_context_destroy(context);
-    return exit_status;
+    return finish(context, status == ISTLE_OK && define_arguments(context, 0, NULL) == ISTLE_OK &&
+                               start_repl(context) == ISTLE_OK);
 }
 
 static int show_usage(void) {

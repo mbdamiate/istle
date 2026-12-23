@@ -7,6 +7,7 @@
 # tests/lang/command-line/ run with the arguments given below.
 
 set -u
+unset NO_COLOR COLORTERM
 
 mkdir -p "$2" || exit 1
 istle=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")

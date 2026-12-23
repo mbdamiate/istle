@@ -1,0 +1,2 @@
+(take-terminal first (table :screeen false))
+(print "not reached")

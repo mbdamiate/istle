@@ -1,0 +1,15 @@
+nil
+:not-a-terminal the standard input and output are not a terminal that can be taken
+:not-a-terminal
+[0 3 1 1 4 1 2 2 4 2 2 3 2]
+plain red
+text 
+a^[0;31mb^[0mc
+^[0;97;40mb^[0m
+^[0;37;107mb^[0m
+^[0;38;5;16;48;5;255mb^[0m
+^[0;1;2;3;4;7mb^[0m
+b
+["^[0;38;5;16mx^[0m" "^[0;38;5;231mx^[0m" "^[0;38;5;196mx^[0m" "^[0;38;5;244mx^[0m" "^[0;38;5;67mx^[0m" "^[0;38;5;16mx^[0m"]
+a
+	b[31mc

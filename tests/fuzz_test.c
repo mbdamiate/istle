@@ -1,17 +1,24 @@
-#define _DEFAULT_SOURCE  /* glibc hides parts of POSIX from -std=c11 */
-#define _DARWIN_C_SOURCE /* and so does macOS */
+#define _DEFAULT_SOURCE   /* glibc hides parts of POSIX from -std=c11 */
+#define _XOPEN_SOURCE 700 /* and these are for posix_openpt */
+#define _DARWIN_C_SOURCE  /* and so does macOS */
 
 #include "../cli/layout.h"
+#include "../plugins/terminal/keys.h"
+#include "../plugins/terminal/screen.h"
 #include "internal.h"
+#include "terminal_emulator.h"
 
 #include <dirent.h>
+#include <fcntl.h>
 #include <math.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <termios.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -22,8 +29,9 @@
  * once more in a context of their own (ADR-056), which must never reach who called it; random
  * calls that share their values, random values that are written and read back, random patterns that
  * a second engine looks for too (ADR-059), random requests to an HTTP server, random frames of
- * WebSocket (ADR-065), random command lines and random calls to the functions of files and
- * processes. Runs from the root of the repository.
+ * WebSocket (ADR-065), random bytes as the keys of a terminal and random screens on one (ADR-068),
+ * random command lines and random calls to the functions of files and processes. Runs from the root
+ * of the repository.
  *
  *     fuzz_test                     a short run, as part of make test
  *     fuzz_test <seed> <count>      this many cases, from a seed on
@@ -55,6 +63,7 @@ istle_init istle_randomness_init;
 istle_init istle_isolation_init;
 istle_init istle_sqlite_init;
 istle_init istle_compression_init;
+istle_init istle_terminal_init;
 
 /* --- Random numbers --- */
 
@@ -626,6 +635,22 @@ static bool reaches_depth(void) {
            memmem(transcript.bytes, transcript.length, limit, sizeof limit - 1) != NULL;
 }
 
+/*
+ * The tree walker defines the names of the plugins at once, which takes numbers of unique names, so
+ * a program that shows one of them, such as `x.2`, shows another number on each.
+ */
+static bool shows_unique_name(void) {
+    for (size_t i = 1; i + 1 < transcript.length; i++) {
+        unsigned char before = (unsigned char)transcript.bytes[i - 1];
+        unsigned char after = (unsigned char)transcript.bytes[i + 1];
+        if (transcript.bytes[i] == '.' && before > ' ' && !(before >= '0' && before <= '9') &&
+            after >= '0' && after <= '9') {
+            return true;
+        }
+    }
+    return false;
+}
+
 static void check_report(istle_context *context, istle_finding finding, const char *message,
                          void *data) {
     (void)context;
@@ -770,10 +795,10 @@ static void run_program(const struct string *source) {
     char *machine = istle_allocate(transcript.length + 1);
     size_t machine_length = transcript.length;
     memcpy(machine, transcript.bytes, transcript.length);
-    bool limited = reaches_depth();
+    bool incomparable = reaches_depth() || shows_unique_name();
     state = start;
     run_on(source, true, steps, bytes);
-    if (bytes == 0 && !limited && !reaches_depth() &&
+    if (bytes == 0 && !incomparable && !reaches_depth() && !shows_unique_name() &&
         (machine_length != transcript.length ||
          memcmp(machine, transcript.bytes, machine_length) != 0)) {
         fprintf(stderr, "fuzz: on the machine:\n%.*s\nfuzz: on the tree walker:\n%.*s\n",
@@ -2906,6 +2931,238 @@ static bool read_files(char *sources[MAX_FILES]) {
 /* Whether the seed stands for a changed program, the only case that may never end. */
 static bool is_program(uint64_t seed) { return seed % 4 >= 2; }
 
+/* --- The terminal --- */
+
+struct string_of_keys {
+    char text[8192];
+    size_t length;
+};
+
+/* What type-keys writes to the terminal, in pieces. It goes on reading until it is cancelled. */
+static const char *typed_bytes;
+static size_t typed_length;
+static int typed_terminal;
+
+static istle_status type_keys(istle_context *context, size_t count, const istle_value *arguments,
+                              istle_value *result) {
+    (void)count;
+    (void)arguments;
+    (void)result;
+    /* What the program draws has to go somewhere. */
+    char ignored[4096];
+    struct pollfd ready = {.fd = typed_terminal, .events = POLLIN};
+    while (poll(&ready, 1, 0) == 1 && read(typed_terminal, ignored, sizeof ignored) > 0) {
+    }
+    size_t length = typed_length < 40 ? typed_length : 1 + below(40);
+    require(length == 0 || write(typed_terminal, typed_bytes, length) == (ssize_t)length,
+            "cannot type");
+    typed_bytes += length;
+    typed_length -= length;
+    istle_wait wait = {.descriptor = -1, .timeout = 1 + (int64_t)below(3)};
+    return istle_pause(context, &wait, type_keys, 0, NULL);
+}
+
+static istle_status typing_init(istle_context *context) {
+    if (istle_plugin_declare(context, "typing", ISTLE_ABI_VERSION) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    return istle_function_register(context, "type-keys", type_keys);
+}
+
+/* Bytes of which many are a part of the sequences that keys send. */
+static size_t random_keys(char *bytes, size_t most) {
+    static const char likely[] = "\x1b\x1b\x1b[[[OO0123456789;;~$^ABCDEFHMPZad\r\x7f";
+    size_t length = 1 + below(most);
+    for (size_t i = 0; i < length; i++) {
+        bytes[i] = below(4) != 0 ? likely[below(sizeof likely - 1)] : (char)next_random();
+    }
+    return length;
+}
+
+static void add_key(struct string_of_keys *keys, const struct key *key) {
+    int length =
+        snprintf(keys->text + keys->length, sizeof keys->text - keys->length, "%s%s/%d%d%d ",
+                 key->name == NULL ? "" : ":", key->name == NULL ? key->text : key->name,
+                 key->control, key->alt, key->shift);
+    keys->length += (size_t)length;
+    require(keys->length < sizeof keys->text, "the keys do not fit");
+}
+
+/* Whatever comes, all of it is taken, and it is the same however it was cut on the way. */
+static void run_keys(void) {
+    static struct string_of_keys whole;
+    static struct string_of_keys in_parts;
+    char bytes[256];
+    size_t length = random_keys(bytes, sizeof bytes);
+    whole.length = 0;
+    in_parts.length = 0;
+    for (size_t start = 0; start < length;) {
+        struct key key;
+        bool known;
+        size_t taken = key_read(bytes + start, length - start, true, &key, &known);
+        require(taken > 0 && taken <= length - start, "a key took no bytes or too many");
+        if (known) {
+            require((key.name == NULL) != (key.text[0] == '\0'), "a key is not one thing");
+            add_key(&whole, &key);
+        }
+        start += taken;
+    }
+    size_t start = 0;
+    for (size_t end = 1; end <= length; end++) {
+        size_t taken = 1;
+        while (start < end && taken > 0) {
+            struct key key;
+            bool known;
+            taken = key_read(bytes + start, end - start, end == length, &key, &known);
+            if (known) {
+                add_key(&in_parts, &key);
+            }
+            start += taken;
+        }
+    }
+    require(start == length && whole.length == in_parts.length &&
+                memcmp(whole.text, in_parts.text, whole.length) == 0,
+            "keys that came in parts are others");
+}
+
+/* The same bytes through a terminal, which is left as it was. */
+static void run_terminal(void) {
+    int terminal = posix_openpt(O_RDWR | O_NOCTTY);
+    require(terminal >= 0 && grantpt(terminal) == 0 && unlockpt(terminal) == 0, "no terminal");
+    int inner = open(ptsname(terminal), O_RDWR | O_NOCTTY);
+    int input = dup(STDIN_FILENO);
+    int output = dup(STDOUT_FILENO);
+    struct termios before;
+    struct termios after;
+    fflush(stdout);
+    require(inner >= 0 && tcgetattr(inner, &before) == 0 && dup2(inner, STDIN_FILENO) >= 0 &&
+                dup2(inner, STDOUT_FILENO) >= 0,
+            "cannot use the terminal");
+    setenv("TERM", "xterm", 1);
+    istle_context *context = istle_context_create(NULL);
+    require(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK &&
+                istle_plugin_load(context, istle_terminal_init) == ISTLE_OK,
+            "cannot load the terminal");
+    char bytes[300];
+    size_t length = random_keys(bytes, 256);
+    /* The first ones may be in the terminal before it is taken, where a line could edit them. */
+    static const char source[] =
+        "(define keys (take-terminal (function (terminal)"
+        "  (let (writer (start (function () (type-keys))))"
+        "    (loop (count 0)"
+        "      (let (key (read-key terminal 100))"
+        "        (if (error? key) (do (cancel writer) count)"
+        "          (do (draw-screen terminal [\"k\"]) (again (+ count 1))))))))"
+        "  (table :interrupt false)))"
+        "(if (error? keys) -1 keys)";
+    typed_bytes = bytes;
+    typed_length = length;
+    typed_terminal = terminal;
+    istle_value result;
+    bool passed =
+        istle_plugin_load(context, typing_init) == ISTLE_OK &&
+        istle_evaluate(context, "terminal", source, sizeof source - 1, &result) == ISTLE_OK;
+    if (!passed) {
+        fprintf(stderr, "%s\n", istle_fault_message(context));
+    }
+    int64_t count = -1;
+    require(passed && istle_get_integer(context, result, &count) == ISTLE_OK && count >= 0,
+            "reading keys faulted");
+    istle_context_destroy(context);
+    require(tcgetattr(inner, &after) == 0 &&
+                (after.c_lflag & (tcflag_t)(ICANON | ECHO | ISIG)) ==
+                    (before.c_lflag & (tcflag_t)(ICANON | ECHO | ISIG)),
+            "the terminal was not restored");
+    dup2(input, STDIN_FILENO);
+    dup2(output, STDOUT_FILENO);
+    close(input);
+    close(output);
+    close(inner);
+    close(terminal);
+}
+
+/* A line of a screen, with characters of every width and some that a terminal would obey. */
+static istle_value random_line(istle_context *context) {
+    static const char *const parts[] = {
+        "a",        "b",  " ",       "  ", "\xe6\xbc\xa2",
+        "\xcc\x81", "\t", "\x1b[2J", "\n", "\xf0\x9f\x91\xa9\xe2\x80\x8d",
+        "word"};
+    static const char *const colors[] = {"red", "bright-blue", "black"};
+    istle_value pieces[5];
+    size_t count = below(5);
+    for (size_t i = 0; i < count; i++) {
+        char text[256] = "";
+        for (size_t left = below(12); left > 0; left--) {
+            strcat(text, parts[below(sizeof parts / sizeof parts[0])]);
+        }
+        istle_value pairs[8];
+        size_t pair_count = 1;
+        istle_keyword(context, "text", &pairs[0]);
+        istle_string(context, text, strlen(text), &pairs[1]);
+        pieces[i] = pairs[1];
+        if (below(2) == 0) {
+            continue;
+        }
+        if (below(2) == 0) {
+            istle_keyword(context, "color", &pairs[2 * pair_count]);
+            istle_keyword(context, colors[below(3)], &pairs[2 * pair_count + 1]);
+            pair_count++;
+        }
+        if (below(2) == 0) {
+            istle_keyword(context, "background", &pairs[2 * pair_count]);
+            pairs[2 * pair_count + 1] = istle_integer(context, (int64_t)below(256));
+            pair_count++;
+        }
+        if (below(2) == 0) {
+            istle_keyword(context, "underline", &pairs[2 * pair_count]);
+            pairs[2 * pair_count + 1] = istle_boolean(context, true);
+            pair_count++;
+        }
+        pieces[i] = istle_table(context, pair_count, pairs);
+    }
+    return istle_vector(context, count, pieces);
+}
+
+/* Writing only what changed from one screen to the next shows the same as writing all of it. */
+static void run_screens(void) {
+    static struct emulator changed;
+    static struct emulator whole;
+    static const struct palette palette = {.has_colors = true, .has_all = true};
+    istle_context *context = istle_context_create(NULL);
+    istle_value lines[EMULATOR_ROWS + 2];
+    size_t count = 0;
+    struct screen before = {0};
+    emulator_start(&changed);
+    for (int i = 0; i < 8; i++) {
+        if (below(4) == 0) {
+            count = below(EMULATOR_ROWS + 3);
+        }
+        for (size_t j = 0; j < sizeof lines / sizeof lines[0]; j++) {
+            if (i == 0 || below(3) == 0) {
+                lines[j] = random_line(context);
+            }
+        }
+        struct screen after;
+        struct bytes output = {0};
+        require(screen_create(context, istle_vector(context, count, lines), EMULATOR_COLUMNS,
+                              EMULATOR_ROWS, &after) == ISTLE_OK,
+                "cannot lay out a screen");
+        screen_change(i == 0 ? NULL : &before, &after, &palette, &output);
+        emulator_write(&changed, output.bytes, output.length);
+        output.length = 0;
+        screen_change(NULL, &after, &palette, &output);
+        emulator_start(&whole);
+        emulator_write(&whole, output.bytes, output.length);
+        require(!changed.failed && !whole.failed, "a screen has what no terminal understands");
+        require(emulator_same(&changed, &whole), "a screen that changed is another one");
+        istle_free(output.bytes);
+        screen_free(&before);
+        before = after;
+    }
+    screen_free(&before);
+    istle_context_destroy(context);
+}
+
 /* In a process of its own, since it may crash or never end. */
 static void run_seed(uint64_t seed, bool verbose) {
     /*
@@ -2923,7 +3180,10 @@ static void run_seed(uint64_t seed, bool verbose) {
             run_text_patterns();
             run_isolated();
             run_command_line();
+            run_keys();
+            run_screens();
         }
+        run_terminal();
         run_cryptography();
         run_compression();
         run_http();

@@ -18,6 +18,7 @@
 | TLS and cryptography | OpenSSL 3.0 or later, only in the `tls`, `cryptography` and `websockets` plugins |
 | Databases | SQLite 3.37 or later, only in the `sqlite` plugin |
 | Compression | zlib 1.2.11 or later and zstd 1.4.0 or later, only in the `compression` plugin |
+| Terminal | `termios` and the sequences of ANSI, only in the `terminal` and `repl` plugins |
 | CI | `make ci-<system>-<architecture>`, Linux in a container of Podman; GitHub Actions runs it on GitHub |
 
 ## Compiler flags
@@ -106,6 +107,8 @@ The Makefile turns the source of `prelude`, `sequences` and `http`, such as `plu
 - **WebSockets:** `tests/lang/websockets.ist` writes frames by hand, and has the key and the answer that RFC 6455 gives as an example. The [Autobahn Testsuite](https://github.com/crossbario/autobahn-testsuite) checks the plugin from outside, by hand and not in CI: its container, `crossbario/autobahn-testsuite`, runs in Podman as a client of an echo server in Istle, and as a server that a client in Istle asks for each case. Run it again after a change to `plugins/websockets/connection.c`, without the cases 12 and 13, which are about compression.
 - **Networking:** `tests/networking_test.c` only connects inside the machine, partly to sockets that the test itself handles. It looks up `localhost` and a name under `.invalid`, which never exists, though some systems need a network to say so. Connecting past the limit of time is only tested on Linux, because macOS refuses the connections that a full queue leaves waiting on Linux. No test provokes `:unreachable` or `:permission-denied`, which depend on the machine.
 - **REPL in a terminal:** `tests/repl_test.c` types into a pseudo-terminal, with the `repl` plugin alone and, for the path of the history, with the `istle` executable next to it. Its histories are in a temporary directory, which it removes.
+- **Terminal:** `tests/terminal_test.c` runs `istle` in a pseudo-terminal, under a small shell of its own, since macOS takes the terminal away when the process that leads its session ends and nothing could look at its mode then. `tests/terminal_emulator.h` is a terminal in memory that understands only what the plugin writes, and the fuzzer uses it too. The sequences of keys come from the terminfo of macOS and of Linux, for xterm, the console of Linux, rxvt, screen and tmux. No test runs in the terminal of a person.
+- **Widths of characters:** the tables of `plugins/terminal/width.c` come from Unicode 17.0, as Python 3.15 has it in `unicodedata`. No columns are for the categories Mn, Me and Cf, but for U+00AD, and for U+1160 to U+11FF and U+D7B0 to U+D7FF; two are for the East Asian widths W and F. Ranges start at U+00A0 and join over characters that are not assigned.
 
 ## Editors
 
@@ -121,7 +124,7 @@ A client of the protocol written by hand was left out, as it would repeat what `
 
 ## Fuzzing
 
-`tests/fuzz_test.c` runs code that nobody wrote, with the sanitizers: the programs of `tests/lang/` with random changes, random calls that share their values, random values that are written and read back, random documents read as JSON, random bytes read with random binary formats, random patterns looked for in random texts, random bytes encrypted and written as text, random bytes received by a TLS server, and random statements to a database from fibers that are cancelled. Besides crashes and leaks, it checks that:
+`tests/fuzz_test.c` runs code that nobody wrote, with the sanitizers: the programs of `tests/lang/` with random changes, random calls that share their values, random values that are written and read back, random documents read as JSON, random bytes read with random binary formats, random patterns looked for in random texts, random bytes encrypted and written as text, random bytes received by a TLS server, random statements to a database from fibers that are cancelled, and random bytes as the keys of a terminal and random screens on one. Besides crashes and leaks, it checks that:
 
 - a changed program does the same on the machine and on the tree walker: it writes the same, and gives the same value or the same fault, from the same random numbers. Their clock is simulated, since with the real one the order of their fibers could depend on how busy the machine is. Programs that reach the limit of nesting are left out, as the two count it differently (ADR-033)
 - it does the same too whether the plugins define their names from the start, as on the tree walker, or at their first use, as on the machine (ADR-062)

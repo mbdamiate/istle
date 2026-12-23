@@ -1683,6 +1683,42 @@ Finding the scopes in the server, from the forms as read, would have left the co
 - Comments, strings and other kinds of files, such as Markdown, are never changed.
 - A macro that shows the text of a name, without deciding anything by it, shows the new one, which the check does not see.
 
+## ADR-068 — Terminal: taken for an action, keys as tables and whole screens
+
+**Status:** Accepted
+
+**Context.** A terminal gives a program whole lines, and a program that wants keys, colors or the whole screen has to change its mode. If it ends without changing it back, the terminal is left useless. An editor, games and monitors need this, and only the REPL had it, inside linenoise.
+
+**Decision.** The `terminal` plugin offers `take-terminal`, `read-key`, `draw-screen`, `terminal-size`, `styled-text` and `text-width`. The `istle` executable always loads it.
+
+- **Taken for an action.** `(take-terminal action options)` calls the action with the terminal and gives it back when the action ends, as `run-transaction` does. The fiber that called it keeps a hold that the action never sees. When the fiber is cancelled or faults, the hold is released and the terminal is given back, even if other fibers still refer to the terminal.
+- **Every way to end.** What releases the hold also covers the end of the context. `atexit` covers `exit`, and handlers cover the signals that end a process, which then end it as they would have. A signal that the process already ignores or handles is left alone, but for those of defects. The handlers exist only while the terminal is taken. `SIGKILL` cannot be handled.
+- **Ctrl-C and Ctrl-Z** keep their meaning unless `:interrupt` is false, so that no program holds its user by oversight. After a stop, the terminal is taken again.
+- **Keys are tables** that always have `:key`, `:control`, `:alt` and `:shift`, so that `match` can choose by shape. A character is a string and any other key a keyword.
+- **Escape** is a key when nothing follows it for 50 ms, since the sequences of other keys start with the same byte.
+- **A new size is a key,** `:resized`, so a program waits in a single place. The signal writes to a pipe, and the keys and the pipe are watched through a queue of their own, `kqueue` or `epoll`, because a fiber waits for one descriptor.
+- **Whole screens.** `draw-screen` receives all the lines each time, and the plugin writes the cells that changed. That fits values that never change, and nothing flickers. Rows with characters that terminals measure in different ways are written whole.
+- **Lines are data,** strings and tables with a `:text` and its style, and never sequences of the terminal. Control characters are left out, so a text from outside cannot command the terminal.
+- **Colors** are names, one of 256 or any of 24 bits, which become the closest of the 256 unless `COLORTERM` says that the terminal has them. `NO_COLOR` takes the colors away. `styled-text` writes no styles when the output is not a terminal.
+- **Widths** come from a table made from the data of Unicode, one character at a time.
+- **Who has it.** One in the process. A terminal that is already without lines belongs to something else, such as the REPL while it edits, which is how the plugin knows without knowing the REPL.
+- **In C,** but for the function that calls the action. All of its names wait for their first use (ADR-062).
+- **The executable** destroys the context before it writes the message of a fault, which would otherwise go to a screen that is about to go away.
+- **API.** Neither `core/` nor `include/istle.h` changes, and there is no new dependency.
+
+A resource that a program opens and closes would be left open by a fault in the middle, and a program could keep it for too long. Commands to move, clear and write would be closer to the terminal, but each program would have to remember what the screen has. ncurses and terminfo describe hundreds of old terminals, and the common sequences are enough for those in use.
+
+**Consequences.**
+
+- What a program prints while the whole screen is taken spoils it, and is lost.
+- A terminal that some other program left without lines cannot be taken until it is reset.
+- An arrow can arrive in pieces over a connection with gaps of more than 50 ms.
+- Emoji made of several characters can take fewer columns than the plugin counts, which moves what comes after them in their row.
+- In the REPL, Ctrl-C ends the session while a program has the terminal, as it does for any program that runs there.
+- A program that embeds Istle has handlers that it did not install while code has the terminal (*Istle Embedding*).
+- Isolated code (ADR-056) does not have the plugin.
+- Left out: the mouse, a pasted text as one key, `/dev/tty`, Windows, and a terminal for child processes.
+
 ## ADR-069 — Static site generator: Markdown as data, and pages with no markup of others
 
 **Status:** Accepted

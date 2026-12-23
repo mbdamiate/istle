@@ -1,5 +1,6 @@
-#define _DEFAULT_SOURCE  /* glibc hides parts of POSIX from -std=c11 */
-#define _DARWIN_C_SOURCE /* and so does macOS */
+#define _DEFAULT_SOURCE   /* glibc hides parts of POSIX from -std=c11 */
+#define _XOPEN_SOURCE 700 /* and these are for posix_openpt */
+#define _DARWIN_C_SOURCE  /* and so does macOS */
 
 #include "internal.h"
 #include "test.h"
@@ -38,6 +39,7 @@ istle_init istle_tls_init;
 istle_init istle_system_init;
 istle_init istle_sqlite_init;
 istle_init istle_compression_init;
+istle_init istle_terminal_init;
 
 /* --- Helpers --- */
 
@@ -60,7 +62,8 @@ static istle_context *start(void) {
           istle_plugin_load(context, istle_tls_init) == ISTLE_OK &&
           istle_plugin_load(context, istle_system_init) == ISTLE_OK &&
           istle_plugin_load(context, istle_sqlite_init) == ISTLE_OK &&
-          istle_plugin_load(context, istle_compression_init) == ISTLE_OK);
+          istle_plugin_load(context, istle_compression_init) == ISTLE_OK &&
+          istle_plugin_load(context, istle_terminal_init) == ISTLE_OK);
     return context;
 }
 
@@ -1235,6 +1238,70 @@ static void test_compression(void) {
     CHECK(unlink("packed") == 0);
 }
 
+enum { STRESS_KEYS = 20000 };
+
+/* Counts keys and draws a screen that is always new, while another fiber counts too. */
+static int count_keys(int inner) {
+    static const char source[] =
+        "(take-terminal (function (terminal)"
+        "  (let (ticker (start (function () (loop () (do (sleep 1) (again))))))"
+        "    (loop (count 0)"
+        "      (let (key (get (read-key terminal) :key))"
+        "        (if (= key \"q\")"
+        "          (do (cancel ticker) count)"
+        "          (do"
+        "            (draw-screen terminal (map (function (row)"
+        "              [(text-of (+ count row)) (table :text \"x\" :color (remainder count 256))])"
+        "              (range 0 24)))"
+        "            (again (if (= key (text-of (remainder count 10))) (+ count 1) "
+        "-1000000)))))))))";
+    char expected[16];
+    dup2(inner, STDIN_FILENO);
+    dup2(inner, STDOUT_FILENO);
+    setenv("TERM", "xterm", 1);
+    istle_context *context = start();
+    snprintf(expected, sizeof expected, "%d", STRESS_KEYS);
+    bool passed = istle_limit_set(context, ISTLE_LIMIT_MEMORY, 8 * 1024 * 1024) == ISTLE_OK &&
+                  gives(context, source, expected);
+    istle_context_destroy(context);
+    return passed && test_failures == 0 ? 0 : 1;
+}
+
+/* Keys that come as fast as they are taken all arrive, in order. */
+static void test_terminal(void) {
+    int terminal = posix_openpt(O_RDWR | O_NOCTTY);
+    CHECK(terminal >= 0 && grantpt(terminal) == 0 && unlockpt(terminal) == 0);
+    int inner = open(ptsname(terminal), O_RDWR | O_NOCTTY);
+    CHECK(inner >= 0);
+    fflush(NULL);
+    pid_t process = fork();
+    if (process == 0) {
+        close(terminal);
+        exit(count_keys(inner));
+    }
+    static char output[1 << 16];
+    int sent = -1; /* until the program has the terminal and shows something */
+    struct pollfd ready = {.fd = terminal};
+    int status = -1;
+    while (waitpid(process, &status, WNOHANG) == 0) {
+        ready.events = (short)(POLLIN | (sent >= 0 && sent <= STRESS_KEYS ? POLLOUT : 0));
+        if (poll(&ready, 1, 100) <= 0) {
+            continue;
+        }
+        if ((ready.revents & POLLIN) != 0 && read(terminal, output, sizeof output) > 0 &&
+            sent < 0) {
+            sent = 0;
+        }
+        if ((ready.revents & POLLOUT) != 0 && sent >= 0 && sent <= STRESS_KEYS) {
+            char key = (char)(sent == STRESS_KEYS ? 'q' : '0' + sent % 10);
+            sent += write(terminal, &key, 1) == 1 ? 1 : 0;
+        }
+    }
+    CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    close(inner);
+    close(terminal);
+}
+
 #define RUN_SHOWING_TIME(test)                                                                     \
     do {                                                                                           \
         time_t before = time(NULL);                                                                \
@@ -1289,6 +1356,7 @@ int main(void) {
     RUN_SHOWING_TIME(test_durable_log);
     RUN_SHOWING_TIME(test_databases);
     RUN_SHOWING_TIME(test_compression);
+    RUN_SHOWING_TIME(test_terminal);
     CHECK(rmdir(directory) == 0); /* each test leaves it empty */
     return test_report("stress");
 }

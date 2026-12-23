@@ -1779,7 +1779,7 @@ The options are a table:
 
 ## HTTP
 
-The `http` plugin adds these functions, written in Istle over `networking` and `text`. ADR-028, ADR-058 and ADR-076 in *Istle ADRs* explain their choices.
+The `http` plugin adds these functions, written in Istle over `networking` and `text`. ADR-028, ADR-058, ADR-076 and ADR-081 in *Istle ADRs* explain their choices. *Istle Web Framework* adds routes, HTML and cookies over them.
 
 | Name | Meaning |
 | --- | --- |
@@ -1828,7 +1828,7 @@ hello, Ada
 
 - A request is a table with `:method`, `:path` and `:query`, strings as the request wrote them, without decoding; `:query` is `nil` without `?`. It also has `:headers`, `:body`, a buffer that is empty when there is none, and the `:address` and `:port` of the client.
 - Headers are a table whose names are strings in lower case. A header that repeats has its values joined with `", "`.
-- A response is a table with `:status`, from 200 to 599, and optionally `:headers`, a table of strings, and `:body`, a string, a buffer or a stream. The status 101 is for *Other protocols*, below. The plugin writes `content-length` and `connection` itself, and a response cannot have them, nor `transfer-encoding`. A response to `HEAD` has no body, and those of 204 and 304 have neither a body nor its length.
+- A response is a table with `:status`, from 200 to 599, and optionally `:headers`, a table of strings, `:set-cookies`, a vector of strings, and `:body`, a string, a buffer or a stream. The status 101 is for *Other protocols*, below. The plugin writes `content-length` and `connection` itself, and a response cannot have them, nor `transfer-encoding`. A response to `HEAD` has no body, and those of 204 and 304 have neither a body nor its length.
 - A handler runs in the fiber of its connection, so it can pause. If it gives an error, the client receives 500. A response that is not a table as above is a fault.
 - A connection stays open for the next request, unless the client is on HTTP/1.0 or asked to close it.
 - The plugin answers by itself, and then closes the connection: 400 for a request that is not valid HTTP, 431 for a head larger than 64 KiB and 413 for a body larger than the limit. The limit is 1 MiB, or `(table :body-limit bytes)` in the options.
@@ -1837,7 +1837,8 @@ hello, Ada
 - A URL of `https://` speaks TLS, with port 443 when it is left out, and the request may have `:trust`, as `tls/client` takes.
 - `(table :tls (table :certificate path :key path))` in the options of `http/serve` makes it speak TLS on each connection, as `tls/server` does. A server that cannot read its certificate or its key is a fault, at the first connection; any other failure of TLS closes the connection.
 - The plugin writes `host`, `content-length` and `connection` itself, and the headers of a request cannot have them, nor `transfer-encoding`.
-- A response of `http/request` has the `:status`, the `:headers`, the `:body`, a buffer, and the `:url` that gave it. A status of 4xx or 5xx is a response like any other.
+- Each string in `:set-cookies` goes in a header `set-cookie` of its own, as `"theme=dark; Path=/"`, since the values of this one cannot be joined. With it, the `:headers` cannot have `set-cookie`.
+- A response of `http/request` has the `:status`, the `:headers`, the `:body`, a buffer, and the `:url` that gave it. It also has `:set-cookies`, a vector with the value of each `set-cookie`, which is empty when there is none. In the `:headers` they are joined, like any other. A status of 4xx or 5xx is a response like any other.
 - The body of a response goes up to 64 MiB, or up to the `:body-limit` of the request. Beyond it, `http/request` gives an error of the kind `:body-too-large`.
 - `http/request` gives an error of the kind `:invalid-url`, with the `:url` in its context, for a URL that is not of `http://` or `https://`; `:invalid-request` for a method that is not a word, or headers or a body that cannot be sent; and `:invalid-http` for a response that is not valid HTTP. Errors of the connection come from `networking`, and those of TLS from `tls`.
 

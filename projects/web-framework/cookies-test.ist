@@ -1,0 +1,117 @@
+(use clock)
+(use randomness)
+(use sequences)
+(use text)
+(use "cookies" cookie-of with-cookie without-cookie)
+
+(define kind (function (value) (if (error? value) (get (error-data value) :kind) value)))
+(define empty-response (table :status 200))
+(define key (randomness/buffer 32))
+(define line
+  (function (response) (let ([line (rest others)] (get response :set-cookies)) line)))
+
+; What a browser sends back after it received these responses.
+(define request-after
+  (function (responses)
+    (table :headers
+           (table "cookie"
+                  (text/join (map (function (response) (first (text/split (line response) ";"))) responses)
+                             "; ")))))
+(define request-with (function (cookies) (table :headers (table "cookie" cookies))))
+
+(test "writes safe defaults, and what the options change"
+  (assert (= (line (with-cookie empty-response "a" "1"))
+             "a=1; Path=/; HttpOnly; Secure; SameSite=Lax"))
+  (assert (= (line (with-cookie empty-response "a" "1"
+                     (table :path "/x" :domain "example.com" :max-age 60 :http-only false
+                            :secure false :same-site :strict)))
+             "a=1; Path=/x; Domain=example.com; Max-Age=60; SameSite=Strict"))
+  (assert (= (line (with-cookie empty-response "a" "1" (table :same-site :none)))
+             "a=1; Path=/; HttpOnly; Secure; SameSite=None"))
+  (assert (= (line (without-cookie empty-response "a" (table :path "/x" :key key)))
+             "a=; Path=/x; Max-Age=0; HttpOnly; Secure; SameSite=Lax")))
+
+(test "keeps the cookies that the response has"
+  (let (response (with-cookie (with-cookie empty-response "a" "1") "b" "2"))
+    (assert (= (map (function (cookie) (text/slice cookie 0 4)) (get response :set-cookies))
+               ["a=1;" "b=2;"]))
+    (assert (= (get response :status) 200))))
+
+(define hostile
+  ["a; Domain=evil.com" "a\r\nset-cookie: b=2" "a, b" "\"" "é" "%41" "a=b" "/a//b/" "" " a " "+" "."
+   "a.b.c" (string (buffer 0 127))])
+
+(test "gives back any text, which stays in the value"
+  (each (function (value)
+          (each (function (options)
+                  (let (response (with-cookie empty-response "name" value options))
+                    (assert (= (length (text/split (line response) ";")) (if (get options :max-age) 6 5)))
+                    (assert (not (text/position-of (line response) "\n")))
+                    (assert (= (cookie-of (request-after [response]) "name" options) value))))
+                [(table) (table :key key) (table :key key :max-age 60)]))
+        hostile))
+
+(property "any text comes back" (value (any-string))
+  (let (options (table :key key))
+    (assert (= (cookie-of (request-after [(with-cookie empty-response "a" value)]) "a") value))
+    (assert (= (cookie-of (request-after [(with-cookie empty-response "a" value options)]) "a" options)
+               value))))
+
+(test "finds a cookie among others"
+  (assert (= (map (function (name) (cookie-of (request-with "a=1; bb=2;b=3 ; c;a=4; d==") name))
+                  ["a" "b" "bb" "c" "d" "e"])
+             ["1" "3" "2" nil "=" nil]))
+  (assert (= (cookie-of (request-with "a=100%; b=\"x\"") "a") "100%"))
+  (assert (= (cookie-of (request-with "a=x/y+z") "a") "x/y+z"))
+  (assert (= (cookie-of (request-with "") "a") nil))
+  (assert (= (cookie-of (table :headers (table)) "a") nil)))
+
+(test "takes only what the key signed, for the same name"
+  (let (options (table :key key)
+        signed (line (with-cookie empty-response "user" "7" options))
+        value (text/slice (first (text/split signed ";")) 5)
+        read (function (name value) (cookie-of (request-with (string name "=" value)) name options)))
+    (assert (= (read "user" value) "7"))
+    (assert (= (read "admin" value) nil))
+    (assert (= (read "user" (string "8" (text/slice value 1))) nil))
+    (assert (= (read "user" (string value "A")) nil))
+    (assert (= (cookie-of (request-with (string "user=" value)) "user"
+                          (table :key (randomness/buffer 32)))
+               nil))
+    (each (function (value) (assert (= (read "user" value) nil)))
+          ["7" "" "." ".." "..." "7.." "7.99999999999." "a.b.c.d" "%zz.."])
+    ; Without the key, the signature shows as a part of the value.
+    (assert (not (= (cookie-of (request-with (string "user=" value)) "user") "7")))
+    ; One that another site under the same domain added does not hide it.
+    (assert (= (cookie-of (request-with (string "user=8; user=" value)) "user" options) "7"))))
+
+(test "a signed cookie ends when it says"
+  (let (options (table :key key :max-age 1)
+        request (request-after [(with-cookie empty-response "a" "1" options)])
+        written (get (get request :headers) "cookie")
+        [value expiry signature] (text/split written "."))
+    (assert (= (cookie-of request "a" options) "1"))
+    ; Neither the browser nor who has it can make it last longer.
+    (assert (= (cookie-of (request-with (string value ".." signature)) "a" options) nil))
+    (assert (= (cookie-of (request-with (string value "." expiry "0." signature)) "a" options) nil))
+    (clock/sleep 1100)
+    (assert (= (cookie-of request "a" options) nil))))
+
+(test "gives errors for what comes from outside"
+  (let (long (text/join (map (function (unused-index) "a") (sequences/range 0 4096)) ""))
+    (assert (= (kind (with-cookie empty-response "a" long)) :cookie-too-large))
+    (assert (not (error? (with-cookie empty-response "a" (text/slice long 1))))))
+  (assert (= (kind (with-cookie empty-response "a" nil)) :invalid-cookie))
+  (assert (= (kind (with-cookie empty-response "a" (table))) :invalid-cookie))
+  (assert (= (kind (with-cookie (error :gone "x") "a" "1")) :gone)))
+
+(test-fault "refuses a name with marks of its own" "the name of a cookie must have only"
+  (with-cookie empty-response "a=b" "1"))
+(test-fault "refuses a path with another attribute" "not valid as the Path"
+  (with-cookie empty-response "a" "1" (table :path "/; Domain=x")))
+(test-fault "refuses a cookie of all sites without https" "has to be :secure"
+  (with-cookie empty-response "a" "1" (table :same-site :none :secure false)))
+(test-fault "refuses another same-site" ":same-site must be"
+  (with-cookie empty-response "a" "1" (table :same-site "Lax")))
+(test-fault "refuses a time that is not an integer" ":max-age must be an integer"
+  (with-cookie empty-response "a" "1" (table :max-age "60")))

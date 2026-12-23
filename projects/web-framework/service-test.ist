@@ -1,0 +1,203 @@
+; A whole service, a guest book, over real connections: routes, a form, cookies and pages.
+(use clock)
+(use files)
+(use http)
+(use networking)
+(use randomness)
+(use sequences)
+(use text)
+(use "cookies" cookie-of with-cookie without-cookie)
+(use "web-framework" handler-of form-of page redirect-to)
+
+; --- The service ---
+
+(define layout
+  (function (title content)
+    [:html
+     [:head [:meta (table :charset "utf-8")] [:title title]]
+     [:body [:h1 title] content]]))
+
+(define show-guests
+  (function (guests key)
+    (function (request)
+      (let (name (cookie-of request "name" (table :key key)))
+        (page (layout "Guests"
+                      [(if name [:p "Hello again, " name] nil)
+                       [:ul (map (function (guest)
+                                   [:li [:a (table :href (http/url-path-of ["guests" guest])) guest]])
+                                 (cell-value guests))]
+                       [:form (table :method "post" :action "/guests")
+                        [:input (table :name "name" :value name)]
+                        [:button "Sign"]]]))))))
+
+(define add-guest
+  (function (guests key)
+    (function (request)
+      (let (name (or (get (try (form-of request)) "name") ""))
+        (if (empty? name)
+          (put (try (page (layout "A name is missing" nil))) :status 422)
+          (do
+            (set-cell guests (append (cell-value guests) name))
+            (with-cookie (with-cookie (redirect-to ["guests" name]) "name" name (table :key key))
+              "visited" "yes" (table :max-age 60))))))))
+
+(define show-guest
+  (function (guests)
+    (function (request)
+      (let (name (get (get request :parameters) :name)
+            found (filter (function (guest) (= guest name)) (cell-value guests)))
+        (if (empty? found)
+          (table :status 404)
+          (page (layout name [:p (table :title name) name " signed."])))))))
+
+(define forget (function (request) (without-cookie (redirect-to []) "name")))
+
+; A middleware, which gives a page to every 404, and one to an error of a handler.
+(define with-pages
+  (function (handler)
+    (function (request)
+      (match (handler request)
+        (error :broken message) (put (try (page (layout "Something failed" nil))) :status 500)
+        (table :status 404) (put (try (page (layout "Not found" [:p (get request :path)]))) :status 404)
+        response response))))
+
+(define guest-book
+  (function (key)
+    (let (guests (cell []))
+      (with-pages
+        (handler-of [["GET" [] (show-guests guests key)]
+                     ["POST" ["guests"] (add-guest guests key)]
+                     ["GET" ["guests" :name] (show-guest guests)]
+                     ["POST" ["forget"] forget]
+                     ["GET" ["broken"] (function (request) (error :broken "a secret"))]
+                     ["GET" ["other"] (function (request) (error :other "a secret"))]])))))
+
+; --- The tests ---
+
+; Calls the action with the URL of a new service, and waits for the service to end after it.
+(define with-service
+  (function (action)
+    (let (listener (try (networking/listen "127.0.0.1" 0 10000))
+          server (start http/serve listener (guest-book (randomness/buffer 32))))
+      (do
+        (after-test (function () (close listener)))
+        (action (string "http://127.0.0.1:" (text/of (networking/listening-port listener))))
+        (close listener)
+        (wait server)))))
+
+(define ask
+  (function (url options)
+    (try (http/request (reduce (function (request [name value]) (put request name value))
+                               (table :url url) options)))))
+(define post
+  (function (url fields headers)
+    (ask url [[:method "POST"] [:body (http/query-of fields)]
+              [:headers (put headers "content-type" "application/x-www-form-urlencoded")]])))
+(define body-of (function (response) (string (get response :body))))
+(define location (function (response) (get (get response :headers) "location")))
+(define has-text? (function (response piece) (text/position-of (body-of response) piece)))
+; The cookies as a browser sends them back.
+(define returned
+  (function (response)
+    (table "cookie" (text/join (map (function (cookie) (first (text/split cookie ";")))
+                                    (get response :set-cookies))
+                               "; "))))
+
+(test "signs the guest book and remembers who did"
+  (with-service
+    (function (base)
+      (let (signed (post (string base "/guests") (table "name" "Ana María") (table))
+            shown (ask (string base (location signed)) [])
+            known (ask base [[:headers (returned signed)]])
+            unknown (ask base [])
+            forgotten (post (string base "/forget") (table) (returned signed)))
+        (do
+          (assert (= (get signed :status) 303))
+          (assert (= (location signed) "/guests/Ana%20Mar%C3%ADa"))
+          (assert (= (length (get signed :set-cookies)) 2))
+          (assert (= (get shown :status) 200))
+          (assert (has-text? shown "<p title=\"Ana María\">Ana María signed.</p>"))
+          (assert (has-text? known "Hello again, Ana María"))
+          (assert (has-text? known "<li><a href=\"/guests/Ana%20Mar%C3%ADa\">Ana María</a></li>"))
+          (assert (not (has-text? unknown "Hello again")))
+          (assert (= (get forgotten :set-cookies)
+                     ["name=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"])))))))
+
+(test "answers what does not go well"
+  (with-service
+    (function (base)
+      (let (status (function (path options) (get (ask (string base path) options) :status))
+            missing (ask (string base "/<b>") []))
+        (do
+          (assert (= (get missing :status) 404))
+          (assert (has-text? missing "<p>/&lt;b&gt;</p>"))
+          (assert (= (status "/guests/nobody" []) 404))
+          (assert (= (status "/guests" []) 405))
+          (assert (= (status "/%zz" []) 400))
+          (assert (= (status "/" [[:method "HEAD"]]) 200))
+          (assert (= (status "/guests" [[:method "POST"] [:body "name=a"]]) 400))
+          (assert (= (get (post (string base "/guests") (table) (table)) :status) 422))
+          (assert (= (get (post (string base "/guests") (table "name" "a")
+                                (table "sec-fetch-site" "cross-site"))
+                          :status)
+                     403))
+          (assert (= (status "/other" []) 500))
+          (assert (= (status "/broken" []) 500))
+          (assert (not (has-text? (ask (string base "/broken") []) "secret"))))))))
+
+(define hostile
+  ["<script>alert(1)</script>" "\"><b x=\"" "a\r\nset-cookie: b=1" "/evil.com" "//evil.com" "..\\"
+   "a;b,c=d" "%00%0d%0a" "é\t" (string (buffer 0)) "javascript:alert(1)"])
+
+(test "goes on after hostile text everywhere"
+  (with-service
+    (function (base)
+      (do
+        (each (function (name)
+                (let (signed (post (string base "/guests") (table "name" name) (table))
+                      shown (ask (string base (location signed)) [])
+                      known (ask base [[:headers (returned signed)]]))
+                  (do
+                    (assert (= (length (get signed :set-cookies)) 2) name)
+                    (assert (not (= (text/position-of (location signed) "//") 0)) name)
+                    (assert (= (get shown :status) 200) name)
+                    (assert (has-text? known "Hello again, ") name)
+                    (each (function (response)
+                            (each (function (piece) (assert (not (has-text? response piece)) name))
+                                  ["<script" "<b " "href=\"javascript" "href=\"//"]))
+                          [shown known]))))
+              hostile)
+        ; What a client can write where the framework reads.
+        (each (function (headers) (assert (= (get (ask base [[:headers headers]]) :status) 200)))
+              [(table "cookie" "name=..;name;=;;name=%zz.1.x") (table "origin" "null")
+               (table "sec-fetch-site" "\"") (table "cookie" "name=.99999999999999999999.")])
+        (each (function (headers)
+                (assert (= (get (post (string base "/guests") (table "name" "a") headers) :status) 403)))
+              [(table "origin" "null") (table "origin" "://") (table "sec-fetch-site" "x")])))))
+
+(define open-files (function () (length (try (files/list-directory "/dev/fd")))))
+
+(test "leaves nothing open after many connections"
+  (let (before (open-files))
+    (do
+      (with-service
+        (function (base)
+          (let (client (function (number)
+                         (let (connections (http/connections))
+                           (do
+                             (each (function (i)
+                                     (let (path (if (= (remainder i 2) 0) "/" "/missing")
+                                           response (ask (string base path)
+                                                         [[:connections connections]]))
+                                       (assert (= (get response :status)
+                                                  (if (= path "/") 200 404)))))
+                                   (sequences/range 0 20))
+                             (close connections)
+                             number)))
+                clients (map (function (number) (start client number)) (sequences/range 0 50)))
+            (assert (= (sequences/sum (map wait clients)) 1225)))))
+      ; The server closes its side of the last connections when it sees that the clients closed theirs.
+      (loop (tries 0)
+        (when (and (> (open-files) before) (< tries 200))
+          (do (clock/sleep 10) (again (+ tries 1)))))
+      (assert (= (open-files) before)))))

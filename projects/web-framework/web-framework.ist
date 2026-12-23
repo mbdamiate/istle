@@ -1,0 +1,249 @@
+; A small web framework over the http plugin: routes, pages, forms and redirects.
+;
+; A route is a vector [method path handler], and its path a vector of parts, where a string stands
+; for itself and a keyword for any part, which the request then has in its :parameters. A middleware
+; is any function that takes a handler and gives another, so there is nothing for it here.
+;
+; Nothing that a request says can make a function of this module fault, since a fault ends the server.
+(export handler-of form-of page redirect-to)
+(use http)
+(use text)
+(use "html" html-of)
+
+(define sequence? (function (value) (or (= (type-of value) :vector) (= (type-of value) :list))))
+
+(define plain
+  (function (status text)
+    (table :status status :headers (table "content-type" "text/plain; charset=utf-8") :body text)))
+
+; --- Routes ---
+
+; Whether a part of a path that a request has, or of another route, is one that this part takes.
+(define takes?
+  (function (part other)
+    (if (= (type-of part) :keyword) (not (= other "")) (= part other))))
+
+; Whether the method of a route answers the requests with this one.
+(define answers? (function (own method) (or (= own method) (and (= own "GET") (= method "HEAD")))))
+
+(define path-fits?
+  (function (path parts)
+    (and (= (length path) (length parts))
+         (loop (i 0)
+           (if (= i (length path))
+             true
+             (if (takes? (get path i) (get parts i)) (again (+ i 1)) false))))))
+
+(define parameters-of
+  (function (path parts)
+    (loop (i 0 parameters (table))
+      (if (= i (length path))
+        parameters
+        (let (part (get path i))
+          (again (+ i 1)
+                 (if (= (type-of part) :keyword) (put parameters part (get parts i)) parameters)))))))
+
+(define check-route
+  (function (route)
+    (let (invalid (function (reason)
+                    (fault (string "handler-of: " reason ": " (text/of route)))))
+      (match route
+        [(type :string method) (type (or :vector :list) path) (type :function)]
+        (let (parameters (filter (function (part) (= (type-of part) :keyword)) path)
+              texts (filter (function (part) (= (type-of part) :string)) path))
+          (if (or (empty? method) (not (= method (text/upper-case method))))
+            (invalid "the method of a route is written in capitals")
+            (if (< (+ (length parameters) (length texts)) (length path))
+              (invalid "the path of a route has only strings and keywords")
+              (if (< (length (keys (parameters-of path path))) (length parameters))
+                (invalid "a parameter repeats in a route")
+                nil))))
+        other (invalid "a route is a vector with a method, a path in a vector and a handler")))))
+
+; Faults if a route before this one, at the index, takes everything that this one would.
+(define check-reachable
+  (function (routes index)
+    (let ([method path] (get routes index))
+      (loop (i 0)
+        (when (< i index)
+          (let ([earlier-method earlier-path] (get routes i))
+            (if (and (answers? earlier-method method) (path-fits? earlier-path path))
+              (fault (string "handler-of: the route " method " " (text/of path)
+                             " is never reached, since " earlier-method " " (text/of earlier-path)
+                             " comes before it"))
+              (again (+ i 1)))))))))
+
+; The routes by the length of their paths and the text that these start with, so that a request looks
+; only at those that may fit. The ones that start with a parameter are in every group of their length,
+; in their place, and also alone, under nil, for any other text.
+(define group-routes
+  (function (routes)
+    (let (starts-of (function (path) (if (= (type-of (first path)) :keyword) nil (first path)))
+          key-of (function ([method path]) [(length path) (starts-of path)]))
+      (reduce (function (groups key)
+                (if (has? groups key)
+                  groups
+                  (let ([count start] key)
+                    (put groups key
+                         (filter (function ([method path])
+                                   (and (= (length path) count)
+                                        (or (= (starts-of path) nil) (= (starts-of path) start))))
+                                 routes)))))
+              (table)
+              (map key-of routes)))))
+
+; The value of the header allow: the methods of the routes, each one once.
+(define allowed-methods
+  (function (routes)
+    (text/join (reduce (function (methods [method])
+                         (reduce (function (methods method)
+                                   (if (empty? (filter (function (known) (= known method)) methods))
+                                     (append methods method)
+                                     methods))
+                                 methods
+                                 (if (= method "GET") ["GET" "HEAD"] [method])))
+                       []
+                       routes)
+               ", ")))
+
+(define answer
+  (function (groups request)
+    (let (parts (http/parse-url-path (get request :path))
+          method (get request :method)
+          routes (if (error? parts)
+                   []
+                   (or (get groups [(length parts) (first parts)]) (get groups [(length parts) nil]) [])))
+      (if (error? parts)
+        (plain 400 "the path is not valid")
+        (loop (i 0)
+          (if (= i (length routes))
+            (let (others (filter (function ([method path]) (path-fits? path parts)) routes))
+              (if (empty? others)
+                (plain 404 "not found")
+                (let (response (plain 405 "method not allowed"))
+                  (put response :headers
+                       (put (get response :headers) "allow" (allowed-methods others))))))
+            (let ([own path handler] (get routes i))
+              (if (and (answers? own method) (path-fits? path parts))
+                (match (handler (put request :parameters (parameters-of path parts)))
+                  (error :invalid-form) (plain 400 "the form is not valid")
+                  response response)
+                (again (+ i 1))))))))))
+
+; --- Requests from other sites ---
+
+(define safe-methods (table "GET" true "HEAD" true "OPTIONS" true))
+
+; Whether a page that the program did not allow sent this request, with the cookies of whoever has it
+; open. Browsers say where a request comes from, and other programs usually say nothing.
+(define from-elsewhere?
+  (function (request origins)
+    (let (headers (get request :headers)
+          origin (get headers "origin")
+          site (get headers "sec-fetch-site")
+          lower (if origin (text/lower-case origin) nil))
+      (if (or (has? safe-methods (get request :method))
+              (= origins :any)
+              (has? origins lower))
+        false
+        (if site
+          (not (or (= site "same-origin") (= site "none")))
+          (if origin
+            (let (start (text/position-of lower "://"))
+              (not (and start
+                        (= (text/slice lower (+ start 3))
+                           (text/lower-case (or (get headers "host") ""))))))
+            false))))))
+
+(define read-origins
+  (function (origins)
+    (if (= origins :any)
+      :any
+      (if (and (sequence? origins)
+               (empty? (filter (function (origin) (not (= (type-of origin) :string))) origins)))
+        (reduce (function (result origin) (put result (text/lower-case origin) true)) (table) origins)
+        (fault "handler-of: :origins must be :any or a vector of origins, such as \"https://example.com\"")))))
+
+(define handler-of
+  "A handler for `http/serve` that gives each request to the first route that fits it:
+  `(handler-of routes options)`.
+
+  A route is a vector such as `[\"GET\" [\"users\" :name] show-user]`. The handler receives the request
+  with its `:parameters`, a table. Without a route, the answer is 404 or 405.
+
+  A request that changes something, sent by a page of another site, receives 403, unless `:origins` in
+  the options has that site."
+  (function (routes (rest options))
+    (if (not (sequence? routes))
+      (fault (string "handler-of: expected a vector of routes, got " (text/of (type-of routes))))
+      (let (routes (reduce append [] routes)
+            settings (if (empty? options) (table) (first options))
+            origins (read-origins (or (get settings :origins) [])))
+        (do
+          (each check-route routes)
+          (loop (i 0)
+            (when (< i (length routes))
+              (do (check-reachable routes i) (again (+ i 1)))))
+          (let (groups (group-routes routes))
+            (function (request)
+              (if (from-elsewhere? request origins)
+                (plain 403 "the request comes from another site")
+                (answer groups request)))))))))
+
+; --- Forms ---
+
+(define form-of
+  "A table with the names and the values of a form, from the body of a request.
+
+  What is not a valid form gives an error of the kind `:invalid-form`, which `handler-of` answers with
+  400. One with files is for `http/parse-multipart`."
+  (function (request)
+    (let (body (get request :body)
+          content (or (get (get request :headers) "content-type") "")
+          content (text/lower-case (text/trim (first (text/split content ";"))))
+          invalid (function () (error :invalid-form "the body is not a valid form")))
+      (if (not (= content "application/x-www-form-urlencoded"))
+        (invalid)
+        (let (fields (http/parse-query (if (= (type-of body) :resource) (try (read-all body)) body)))
+          (if (error? fields) (invalid) fields))))))
+
+; --- Responses ---
+
+(define page
+  "A response with a page, whose HTML is data as `html-of` takes it.
+
+  Its status is 200, and `put` gives it another. A value that cannot be in HTML gives an error."
+  (function (html)
+    (table :status 200
+           :headers (table "content-type" "text/html; charset=utf-8")
+           :body (try (html-of html)))))
+
+; Whether a value can be a part of an address. Browsers take "." and ".." as directories, even encoded.
+(define part?
+  (function (value) (and (= (type-of value) :string) (not (= value ".")) (not (= value "..")))))
+
+(define redirect-to
+  "A response that sends the browser to another page of the same site, with `GET`:
+  `(redirect-to [\"users\" name] query)`.
+
+  The parts of the path and the query, a table that is optional, are strings, and are encoded. Whatever
+  they are, the address is never one of another site."
+  (function (parts (rest query))
+    (let (query (if (empty? query) (table) (first query))
+          invalid (function (value)
+                    (error :invalid-address
+                           (string "redirect-to: not a part of an address: " (text/of value))))
+          wrong (filter (function (part) (not (part? part))) parts)
+          wrong-value (filter (function (value) (not (= (type-of value) :string))) (values query)))
+      (if (not (empty? wrong))
+        (invalid (first wrong))
+        (if (not (empty? wrong-value))
+          (invalid (first wrong-value))
+          (let (path (http/url-path-of parts)
+                ; Two slashes at the start would be the address of another site.
+                path (if (= (text/position-of path "//") 0) (string "/." path) path))
+            (table :status 303
+                   :headers (table "location"
+                                   (if (empty? query)
+                                     path
+                                     (string path "?" (http/query-of query)))))))))))

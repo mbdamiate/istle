@@ -1,0 +1,63 @@
+; Several cookies in one response: each :set-cookies goes in a line of its own, and comes back as it
+; was sent, while the headers stay strings (ADR-081).
+
+(use http)
+(use networking)
+(use sequences)
+(use standard-streams print)
+(use text)
+
+(define responses
+  (table "/two" (table :status 200
+                       :set-cookies ["a=1; Expires=Wed, 09 Jun 2027 10:00:00 GMT" "b=2, 3; Path=/"])
+         "/list" (table :status 200 :set-cookies (list "c=3") :headers (table "x-other" "kept"))
+         "/none" (table :status 200 :set-cookies [])
+         "/header" (table :status 200 :headers (table "Set-Cookie" "d=4"))
+         "/empty" (table :status 204 :set-cookies ["e=5"])
+         "/packed" (table :status 200 :set-cookies ["f=6" "g=7"] :compress true
+                          :body (text/join (map (function (unused-index) "again ") (sequences/range 0 1000)) ""))
+         "/moved" (table :status 303 :headers (table "location" "/two") :set-cookies ["h=8"])))
+(define listener (try (networking/listen "127.0.0.1" 0 60000)))
+(define server
+  (start http/serve listener (function (request) (get responses (get request :path)))))
+(define port (networking/listening-port listener))
+(define base (string "http://127.0.0.1:" (text/of port)))
+
+(print "-- the lines")
+(let (connection (try (networking/connect "127.0.0.1" port 5000)))
+  (try (write-all connection (buffer "GET /two HTTP/1.1\r\nConnection: close\r\n\r\n")))
+  (print (text/join (text/split (string (try (read-all connection))) "\r\n") " | "))
+  (close connection))
+
+(print "-- the client")
+(define ask
+  (function (path options)
+    (let (response (try (http/request (reduce (function (request [name value]) (put request name value))
+                                              (table :url (string base path))
+                                              options))))
+      (print path (get response :status) (get response :set-cookies)
+             (get (get response :headers) "set-cookie")))))
+(each (function (path) (ask path [])) ["/two" "/list" "/none" "/header" "/empty"])
+(ask "/two" [[:method "HEAD"]])
+(ask "/packed" [[:decompress true]])
+(ask "/moved" [])
+(ask "/moved" [[:redirects 1]])
+(close listener)
+
+(print "-- other servers")
+(define answer-with
+  (function (bytes)
+    (let (other (try (networking/listen "127.0.0.1" 0))
+          serving (start (function ()
+                           (let (connection (try (networking/accept other))
+                                 unused-request (read connection)
+                                 unused-written (write-all connection (buffer bytes)))
+                             (close connection))))
+          response (http/request (table :url (string "http://127.0.0.1:"
+                                                     (text/of (networking/listening-port other)) "/")))
+          unused-outcome (wait serving))
+      (print (if (error? response) (get (error-data response) :kind) (get response :set-cookies)))
+      (close other))))
+(answer-with "HTTP/1.1 200 OK\r\nSet-Cookie:a=1\r\nX: y\r\nSET-COOKIE: \t b=2 \r\nset-cookie:\r\n\r\n")
+(answer-with "HTTP/1.1 103 Early Hints\r\nSet-Cookie: early=1\r\n\r\nHTTP/1.1 200 OK\r\n\r\n")
+(answer-with "HTTP/1.1 200 OK\r\nSet-Cookie : a=1\r\n\r\n")

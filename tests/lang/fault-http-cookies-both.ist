@@ -1,0 +1,11 @@
+; Cookies that http/serve cannot write are a defect of the handler (ADR-081).
+(use http)
+(use networking)
+(use text)
+
+(define listener (try (networking/listen "127.0.0.1" 0 60000)))
+(define server
+  (start http/serve listener
+         (function (request) (table :status 200 :headers (table "SET-COOKIE" "a=1") :set-cookies ["b=2"]))))
+(define outcome
+  (http/request (table :url (string "http://127.0.0.1:" (text/of (networking/listening-port listener))))))

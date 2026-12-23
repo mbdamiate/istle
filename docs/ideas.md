@@ -474,9 +474,18 @@ Measuring requests per second and latency under many connections (ADR-028).
 
 A text editor in the spirit of Emacs, whose commands, keys and modes are written in Istle and can be changed while it runs. A small core in C would draw text and read keys, as a plugin, and everything else would be code in Istle, with fibers for work that waits. It would show how Istle embeds in a program, and could use the language server (ADR-048).
 
-### A web framework
+### More from the web framework
 
-Routes, middleware and templates of HTML over the HTTP plugin (ADR-028), which would show how fibers hold up under load.
+What P69 left out (ADR-081):
+
+- Serving static files, over what P77 brings for symbolic links, so that a path never leaves its directory. Asking whether the path itself is one, with `(files/details path :itself)`, is not enough: a directory above it can be a symbolic link too, or change after the check.
+- One function that escapes HTML for the framework and the static site generator, which each have their own.
+- A parameter that takes the rest of a path, routes under a prefix, and an answer to `OPTIONS` by itself.
+- Sessions kept on the server, logging in, and cookies whose value is encrypted.
+- Headers that protect pages, such as `content-security-policy`, by default.
+- Addresses of `tel:` and other schemes that a program allows, and attributes such as `style` from data.
+- HTML sent as it is written, in a stream, and WebSockets and events in the routes.
+- Forms with files read together with the other fields, and checks of fields that say what is wrong.
 
 ### More from the static site generator
 

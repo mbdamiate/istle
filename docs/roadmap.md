@@ -79,6 +79,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P66 JSON performance | P62, ADR-070 | **Done (2026-12-22)** |
 | P67 Property tests | P59, ADR-071 | **Done (2026-12-22)** |
 | P68 More networking | P14, P29, ADR-072 | **Done (2026-12-22)** |
+| P69 Web framework | P53, P73, ADR-081 | **Done (2026-12-23)** |
 | P70 Names of plugins | P19, ADR-073 | **Done (2026-12-23)** |
 | P72 Patterns by type in match | P39, ADR-075 | **Done (2026-12-23)** |
 | P73 HTTP uploads and connections | P54, P60, ADR-076 | **Done (2026-12-23)** |
@@ -1511,6 +1512,30 @@ A hundred runs of a property over vectors of integers execute 35 million instruc
 - What the plugin adds to every start is measured by the instructions that it takes.
 
 An empty program executes 47.1 million instructions to start where it executed 46.5, about 1% more, as medians of 100 runs of each on macOS, taken in turns. Twenty thousand writes and reads over TCP take as many as before, 1.20 billion. The names could not wait for their first use (ADR-062), which is only for those written in Istle.
+
+## P69 Web framework
+
+**Goal:** services and pages written in Istle over the `http` plugin, with routes, HTML that is safe by default, and cookies (ADR-081).
+
+**Scope:**
+
+- `projects/web-framework/`, with three modules: `web-framework.ist` for routes, forms, pages and redirects, `html.ist` for HTML as data, and `cookies.ist` for cookies, signed or not.
+- `:set-cookies` in the responses of `http/serve` and `http/request`, the only change in `plugins/http`.
+- *Istle Web Framework* describes the modules, and *Istle Reference* `:set-cookies`.
+- `core/` and `include/istle.h` do not change, and the ABI stays at 4. There is no new syntax and no new dependency.
+- Left out: what *More from the web framework* in *Istle Ideas* lists.
+
+**Done when:**
+
+- An example service with routes, a form, cookies and pages runs in the tests, over real connections and without fixed ports.
+- Hostile text in every place where the framework puts it, in HTML, headers, cookies, paths and redirects, has tests, and none of it is a fault.
+- The tests of `http` that were there pass unchanged.
+- Requests under many connections leave nothing open.
+- `istle check`, `istle lint` and `istle format` are clean on the project.
+- `make test`, `make stress`, `make fuzz`, `make tidy` and `make format-check` pass.
+- A request of `http` without the additions, the start and each program of `make bench` execute at most 1% more instructions.
+
+Against P75, an empty program executes as many instructions as before, 19.8 million, and a request and its answer 0.7% more. The programs of `make bench` stay within what they vary from one run to the next. The source of `http` is longer, so a program that uses it executes 1.6% more until its first request, 45.1 million where it executed 44.4. In the framework, choosing among ten routes that start alike takes 138,000 instructions, a row of a table with three cells and a link 191,000, and signing or checking a cookie from 105,000 to 133,000. These are measured on macOS.
 
 ## P70 Names of plugins
 

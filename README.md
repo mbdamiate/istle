@@ -159,7 +159,7 @@ Istle is under the MIT License, in `LICENSE`.
 
 ## Third-party code
 
-The REPL includes [linenoise](https://github.com/antirez/linenoise), under the license in `plugins/repl/linenoise/LICENSE`. The `tls`, `cryptography` and `websockets` plugins link [OpenSSL](https://openssl-library.org), under the Apache License 2.0, the `sqlite` plugin links [SQLite](https://sqlite.org), which is in the public domain, and the `compression` plugin links [zlib](https://zlib.net), under the zlib License, and [zstd](https://facebook.github.io/zstd/), under the BSD 3-Clause License. None of them is part of this repository.
+The REPL includes [linenoise](https://github.com/antirez/linenoise), under the license in `plugins/repl/linenoise/LICENSE`. The `tls`, `cryptography` and `websockets` plugins load [OpenSSL](https://openssl-library.org), under the Apache License 2.0, the `sqlite` plugin links [SQLite](https://sqlite.org), which is in the public domain, and the `compression` plugin links [zlib](https://zlib.net), under the zlib License, and [zstd](https://facebook.github.io/zstd/), under the BSD 3-Clause License. None of them is part of this repository.
 
 ## Documents
 

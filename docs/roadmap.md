@@ -83,6 +83,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P70 Names of plugins | P19, ADR-073 | **Done (2026-12-23)** |
 | P72 Patterns by type in match | P39, ADR-075 | **Done (2026-12-23)** |
 | P73 HTTP uploads and connections | P54, P60, ADR-076 | **Done (2026-12-23)** |
+| P76 OpenSSL when it is used | P53, P58, P61, ADR-079 | **Done (2026-12-23)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -1260,7 +1261,7 @@ Every program starts about a tenth slower and with 0.4 MB more, since the source
 - `prelude`, `sequences`, `http`, `dates` and `command-line` use it.
 - *Istle Embedding*, *Istle Reference* and *Istle Benchmarks* describe what changes.
 - The representation of values does not change, and bytecode still has no format in files.
-- Left out: *Snapshots* and *Loading OpenSSL only when it is needed*, in *Istle Ideas*.
+- Left out: *Snapshots*, in *Istle Ideas*, and loading OpenSSL only when it is needed, which P76 does.
 
 **Done when:**
 
@@ -1604,3 +1605,26 @@ An empty program executes 47.2 million instructions to start where it executed 4
 - A request without the additions, and an empty program, execute at most 1% more instructions.
 
 A request and its answer, with the client and the server in the same program, execute 768,000 instructions where they executed 881,000, since names of headers are now checked with a table of bytes. With `:connections` they execute 503,000. Over TLS they take 79.7 million, and 0.56 million over a connection that is used again. For a response of 7.3 KB, 801,000 become 1.17 million when it is compressed with zstd, 1.29 million with gzip, and 1.30 million when the client also decompresses it. An empty program executes 47.2 million instructions to start where it executed 47.0, 0.3% more. These are medians on macOS, with the versions taken in turns.
+
+## P76 OpenSSL when it is used
+
+**Goal:** a program that uses neither TLS nor cryptography does not pay for loading the libraries of OpenSSL when it starts (ADR-079).
+
+**Scope:**
+
+- `plugins/openssl/`, which is not a plugin: it opens OpenSSL at the first use, for `tls`, `cryptography` and `websockets`.
+- `make` finds the names of the libraries, and links nothing with them.
+- A fault that says why, in the functions that need OpenSSL, when it is missing or is not of the version of the build.
+- *Istle Tech Stack*, *Istle Embedding*, *Istle Reference* and *Istle Benchmarks* describe what changes.
+- `core/` and `include/istle.h` do not change, and the ABI stays at 4.
+- Left out: new functions of TLS or cryptography, linking OpenSSL statically, and putting off SQLite or zstd.
+
+**Done when:**
+
+- A program of one expression executes at least 25 million instructions fewer on macOS, and 0.6 million fewer on Linux, outside the kernel.
+- A program that uses TLS or cryptography executes at most 1% more, and so does each program of `make bench`.
+- Programs that use them give the same results, errors and faults.
+- The first use at once from several fibers and from several threads, a missing library, one that is too old, one that is too new and one without some function have tests.
+- `make test`, `make stress`, `make fuzz`, `make tidy` and `make format-check` pass on macOS and Linux.
+
+A program of one expression executes 19.9 million instructions on macOS where it executed 47.1, and 1.74 million on Linux, outside the kernel, where it executed 2.46. One digest takes 44.0 million instead of 53.4, and a server of TLS whose certificate is missing 59.9 instead of 59.5, 0.6% more. *Istle Benchmarks* has the numbers.

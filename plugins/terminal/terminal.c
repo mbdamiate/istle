@@ -261,13 +261,12 @@ static istle_status key_table(istle_context *context, const struct key *key, ist
     return ISTLE_OK;
 }
 
-/* Takes a key out of what arrived, if there is a whole one. */
-static bool take_key(struct terminal *terminal, struct key *key) {
+/* Takes a key out of what arrived, if there is a whole one or nothing else will follow it. */
+static bool take_key(struct terminal *terminal, bool final, struct key *key) {
     while (terminal->key_length > 0) {
         bool known;
-        bool final = terminal->key_length == sizeof terminal->keys ||
-                     read_time() - terminal->key_time >= ESCAPE_TIME;
-        size_t taken = key_read(terminal->keys, terminal->key_length, final, key, &known);
+        bool full = terminal->key_length == sizeof terminal->keys;
+        size_t taken = key_read(terminal->keys, terminal->key_length, final || full, key, &known);
         if (taken == 0) {
             return false;
         }
@@ -313,10 +312,15 @@ static istle_status wait_key(istle_context *context, size_t count, const istle_v
     enum arrival arrival = KEYS_ARRIVED;
     bool has_key = device_was_resized(&terminal->device);
     while (!has_key && arrival == KEYS_ARRIVED) {
-        has_key = take_key(terminal, &key);
+        has_key = take_key(terminal, false, &key);
         if (!has_key) {
             arrival = receive_keys(terminal);
         }
+    }
+    /* Only now, as a program that was busy finds the rest of a sequence long after it arrived. */
+    if (!has_key && (arrival == KEYS_ENDED ||
+                     (arrival == KEYS_NONE && read_time() - terminal->key_time >= ESCAPE_TIME))) {
+        has_key = take_key(terminal, true, &key);
     }
     if (has_key) {
         /* Others may wait for a key that already arrived. */

@@ -139,6 +139,12 @@
              "(define n 1)\n(define f (function (count) (or count 2)))\n(f n) ; n"))
   (assert (= (renamed "(match [1 2] [a (rest b)] (table a b) other other)" "b" 1 23 "tail")
              "(match [1 2] [a (rest tail)] (table a tail) other other)"))
+  (assert (= (renamed "(match 1 (type :integer n) (+ n 1) [(type :list n)] n)" "n" 1 25 "count")
+             "(match 1 (type :integer count) (+ count 1) [(type :list n)] n)"))
+  (assert (= (renamed "(match 1 (type :integer n) (+ n 1) [(type :list n)] n)" "n" 1 53 "count")
+             "(match 1 (type :integer n) (+ n 1) [(type :list count)] count)"))
+  (assert (= (renamed "(match 1 (where (type (or :list :nil) all) (= all nil)) all)" "all" 1 47 "none")
+             "(match 1 (where (type (or :list :nil) none) (= none nil)) none)"))
   (assert (= (renamed "(define m (macro (x) (template (table (unquote x)))))\n(m (m 1))" "m" 2 2 "show")
              "(define show (macro (x) (template (table (unquote x)))))\n(show (show 1))")))
 

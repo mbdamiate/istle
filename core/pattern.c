@@ -174,8 +174,35 @@ static istle_status fits_error(istle_context *context, struct value value, const
     return ISTLE_OK;
 }
 
+static bool names_type(struct value name, istle_type type) {
+    const char *word = core_type_word(type);
+    size_t length = strlen(word);
+    return name.type == ISTLE_KEYWORD && name.as.symbol->length == length &&
+           memcmp(name.as.symbol->name, word, length) == 0;
+}
+
+/* Whether the operands of a pattern by type start with the type of the value (ADR-075). */
+static bool fits_type(struct value value, const struct node *parts) {
+    if (parts == NULL || parts->first.type != ISTLE_LIST) {
+        return parts != NULL && names_type(parts->first, value.type);
+    }
+    const struct node *choice = parts->first.as.list; /* (or type ...) */
+    do {
+        choice = choice == NULL ? NULL : choice->rest;
+    } while (choice != NULL && !names_type(choice->first, value.type));
+    return choice != NULL;
+}
+
 static istle_status fits(istle_context *context, struct value value, struct value pattern,
                          bool *result) {
+    while (core_is_type_pattern(pattern)) {
+        const struct node *parts = pattern.as.list->rest;
+        *result = fits_type(value, parts);
+        if (!*result || parts->rest == NULL) {
+            return ISTLE_OK;
+        }
+        pattern = parts->rest->first;
+    }
     if (pattern.type == ISTLE_SYMBOL) {
         *result = true;
         return ISTLE_OK;
@@ -262,6 +289,19 @@ static bool starts_with(struct value form, const char *word) {
 bool core_is_table_pattern(struct value form) { return starts_with(form, "table"); }
 
 bool core_is_error_pattern(struct value form) { return starts_with(form, "error"); }
+
+bool core_is_type_pattern(struct value form) { return starts_with(form, "type"); }
+
+/*
+ * The node of what is inside a pattern by type, or the same node for any other pattern. Gives NULL
+ * when nothing is inside. The pattern was checked.
+ */
+static const struct node *inside_type(const struct node *part) {
+    while (part != NULL && core_is_type_pattern(part->first)) {
+        part = part->first.as.list->rest->rest;
+    }
+    return part;
+}
 
 bool core_is_where_pattern(struct value form) {
     return starts_with(form, "where") && core_list_length(form.as.list) == 3;
@@ -365,9 +405,47 @@ static istle_status check_or_pattern(istle_context *context, const struct node *
     return ISTLE_OK;
 }
 
-/* Whether other patterns can be inside, where the last kind is only for match. */
+static istle_status check_type_word(istle_context *context, struct value word) {
+    if (word.type != ISTLE_KEYWORD) {
+        return core_fault(context, "pattern: expected a type, such as :integer, got %s",
+                          core_type_name(word.type));
+    }
+    for (int type = ISTLE_NIL; type <= ISTLE_CHANNEL; type++) {
+        if (names_type(word, (istle_type)type)) {
+            return ISTLE_OK;
+        }
+    }
+    return core_fault(context, "pattern: no type is called :%s", word.as.symbol->name);
+}
+
+static istle_status check_type_pattern(istle_context *context, const struct node *parts) {
+    size_t count = core_list_length(parts);
+    if (count == 0 || count > 2) {
+        return core_fault(context, "pattern: expected (type :integer pattern), where the last one "
+                                   "is optional");
+    }
+    if (!starts_with(parts->first, "or")) {
+        if (check_type_word(context, parts->first) != ISTLE_OK) {
+            return ISTLE_FAULT;
+        }
+    } else {
+        const struct node *word = parts->first.as.list->rest;
+        if (word == NULL) {
+            return core_fault(context, "pattern: or expected at least one type");
+        }
+        for (; word != NULL; word = word->rest) {
+            if (check_type_word(context, word->first) != ISTLE_OK) {
+                return ISTLE_FAULT;
+            }
+        }
+    }
+    return parts->rest == NULL ? ISTLE_OK : check_pattern(context, parts->rest->first, TO_MATCH);
+}
+
+/* Whether other patterns can be inside, where the last two kinds are only for match. */
 static bool holds_patterns(struct value pattern) {
-    return core_is_pattern(pattern) || core_is_error_pattern(pattern);
+    return core_is_pattern(pattern) || core_is_error_pattern(pattern) ||
+           core_is_type_pattern(pattern);
 }
 
 /* Checks what match accepts besides names, vectors and tables. */
@@ -401,6 +479,8 @@ static istle_status check_pattern(istle_context *context, struct value pattern, 
         status = check_vector_pattern(context, pattern.as.vector, use);
     } else if (core_is_table_pattern(pattern)) {
         status = check_table_pattern(context, pattern.as.list->rest, use);
+    } else if (core_is_type_pattern(pattern)) {
+        status = check_type_pattern(context, pattern.as.list->rest);
     } else {
         status = check_error_pattern(context, pattern.as.list->rest);
     }
@@ -424,6 +504,11 @@ static void add_names(istle_context *context, struct value pattern, struct node 
     } else if (core_is_error_pattern(pattern)) {
         for (const struct node *part = pattern.as.list->rest; part != NULL; part = part->rest) {
             add_names(context, part->first, names);
+        }
+    } else if (core_is_type_pattern(pattern)) {
+        const struct node *inside = pattern.as.list->rest->rest;
+        if (inside != NULL) {
+            add_names(context, inside->first, names);
         }
     } else if (pattern.type == ISTLE_SYMBOL) {
         *names = core_node_new(context, pattern, *names);
@@ -578,6 +663,11 @@ static void add_part(istle_context *context, struct code_list *bindings, struct 
                      struct value key) {
     if (!has_names(context, target)) { /* only in match, which has compared this part already */
         return;
+    }
+    if (core_is_type_pattern(target)) {
+        const struct node *inside = inside_type(target.as.list->rest->rest);
+        target = inside->first;
+        position = inside->position;
     }
     struct value name = holds_patterns(target) ? new_name(context) : target;
     struct code_list call = {.tail = &call.first};
@@ -779,6 +869,7 @@ static struct value with_names(istle_context *context, const struct node *patter
     if (!has_names(context, pattern->first)) {
         return code;
     }
+    pattern = inside_type(pattern);
     struct code_list bindings = {.tail = &bindings.first};
     if (pattern->first.type == ISTLE_SYMBOL) {
         add(context, &bindings, pattern->first, pattern->position);

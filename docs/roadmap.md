@@ -80,6 +80,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P67 Property tests | P59, ADR-071 | **Done (2026-12-22)** |
 | P68 More networking | P14, P29, ADR-072 | **Done (2026-12-22)** |
 | P70 Names of plugins | P19, ADR-073 | **Done (2026-12-23)** |
+| P72 Patterns by type in match | P39, ADR-075 | **Done (2026-12-23)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -1530,3 +1531,26 @@ An empty program executes 47.1 million instructions to start where it executed 4
 - No program of `make bench` executes over 1% more instructions.
 
 An empty program executes 47.2 million instructions to start where it executed 46.8, 0.9% more, and checking the event store takes 1.8% more. The programs of `make bench` execute the same, within 1%. `make editors-test` still finds only the line of `rename.ist` that P67 describes, now line 55.
+
+## P72 Patterns by type in match
+
+**Goal:** a `match` chooses by the type of a value and gives it a name (ADR-075).
+
+**Scope:**
+
+- `(type :integer pattern)` and `(type (or :string :buffer) pattern)` in the patterns of `match`, with any pattern inside or none.
+- Faults for types that do not exist, which `istle check` finds too.
+- Unique names in templates, and places of the names for the language server.
+- The fuzzer writes the new pattern.
+- *Istle Reference* and *Istle Tutorial* describe it.
+- `include/istle.h` does not change, and the ABI stays at 4.
+- Left out: *More from pattern matching* in *Istle Ideas*, and rewriting existing code with the new pattern.
+
+**Done when:**
+
+- Each rule of ADR-075 has a test, on both evaluators, with the message of its fault, and in templates too.
+- The names that the pattern binds have their places, and renaming them works.
+- `make test`, `make stress`, `make fuzz`, `make tidy` and `make format-check` pass, and `make editors-test` finds nothing new.
+- No program of `make bench` executes over 1% more instructions, and the start of an empty program is measured.
+
+An empty program executes 47.2 million instructions to start where it executed 47.0, 0.4% more, as the smallest of five runs of each on macOS, taken in turns. The programs of `make bench` execute the same, within 1%. In a loop that chooses between an integer and a string, the new pattern executes 48% fewer instructions than `where` with `type-of`, and 28% fewer than a chain of `if`. `make editors-test` still finds only the line of `rename.ist` that P67 describes.

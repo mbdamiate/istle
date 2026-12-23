@@ -835,6 +835,7 @@ static inline void core_release(istle_context *context, struct value value) {
 struct object core_object(enum object_kind kind); /* with one reference */
 
 const char *core_type_name(istle_type type); /* with its article */
+const char *core_type_word(istle_type type); /* as type-of gives it */
 struct value core_to_text(istle_context *context, struct value value);
 
 bool core_is_sequence(struct value value);   /* a list or a vector */
@@ -1137,7 +1138,8 @@ istle_status core_check_parameters(istle_context *context, const char *form,
 
 bool core_is_pattern(struct value form); /* whether it is written as one, right or wrong */
 bool core_is_table_pattern(struct value form);
-bool core_is_error_pattern(struct value form); /* only in match, as the next one */
+bool core_is_error_pattern(struct value form); /* only in match, as the next two */
+bool core_is_type_pattern(struct value form);  /* (type :integer pattern) */
 bool core_is_where_pattern(struct value form); /* (where pattern condition) */
 bool core_is_rest_pattern(struct value form);  /* (rest name), at the end of a vector */
 istle_status core_check_pattern(istle_context *context, struct value pattern);

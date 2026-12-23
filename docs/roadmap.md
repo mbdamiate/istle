@@ -76,6 +76,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P63 References and rename | P44, ADR-067 | **Done (2026-12-22)** |
 | P64 Terminal | P61, ADR-068 | **Done (2026-12-22)** |
 | P65 Static site generator | P57, ADR-069 | **Done (2026-12-22)** |
+| P67 Property tests | P59, ADR-071 | **Done (2026-12-22)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -1433,3 +1434,26 @@ An empty program executes 46.8 million instructions to start where it executed 4
 - `make test` and `make format-check` pass, with `istle check` and `istle lint` clean on the project.
 
 Reading `docs/adrs.md`, of 189 KB, and writing its HTML takes 1.80 billion instructions, about 0.1 s, of which 0.05 are the start of `istle`. Twice the text takes 3.56 and four times 7.11. Thirty-four hostile texts, such as thousands of brackets, of marks never closed or of rows without cells, also take at most twice as much for twice the size. The whole site of `docs/` takes 5.9 billion, about 0.4 s, and 14 MB of memory.
+
+## P67 Property tests
+
+**Goal:** under `istle test`, a program says what holds for any input of some shape, and a failure comes with a small input and with what repeats it (ADR-071).
+
+**Scope:**
+
+- `property`, and generators of integers, floats, booleans, strings, keywords, buffers, vectors, tables and choices, which functions of a program combine.
+- A search for a smaller input among the choices that the generators took.
+- `--runs count` and `--seed number`, with a new seed each time unless given.
+- `istle check`, `istle lint`, `istle format`, the language server and the indentation of the editors know the new names.
+- Properties of the plugins `binary` and `json`: what they write, they read back.
+- `core/` and `include/istle.h` do not change, and the ABI stays at 3.
+- Left out: *More from properties* in *Istle Ideas*.
+
+**Done when:**
+
+- Each generator, option, way to fail and wrong command line has a test, on both evaluators.
+- Tests show that a failure gives a small input, that its seed repeats it, and that a property that holds passes.
+- Fibers, `after-test`, `--name` and the limits of time work as in other tests.
+- `make editors-test` finds nothing new, and `make tidy` and `make format-check` pass.
+
+A hundred runs of a property over vectors of integers execute 38 million instructions more than one run, less than the 58 million that `istle test` takes to run one test. A failure whose search tries about two hundred inputs takes 700 million, about 0.1 s, since each attempt that fails evaluates the file again. The names wait for their first use (ADR-062), so a file without properties executes as much as before, within 1%. `make editors-test` finds one line whose indentation is wrong in Vim, as it did before this phase: line 51 of `tests/lang/command-line/rename.ist`, after a string of many lines that has code in it.

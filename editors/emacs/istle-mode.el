@@ -57,19 +57,25 @@
 
 ;; The names after which istle format indents a body, as cli/layout.c lists them.
 (defconst istle-mode--body
-  '(define function macro let loop if match when unless use export test test-fault)
+  '(define function macro let loop if match when unless use export test test-fault
+    property)
   "Names of the forms whose lines go two columns inside the list.")
 
 (defun istle-mode--binds-p (start)
-  "Whether the list at START holds parameters, or the names of a `let' or a `loop'."
+  "Whether the list at START holds parameters, or the names of a `let' or the like."
   (save-excursion
     (goto-char start)
     (skip-chars-backward " \t\n")
-    (let ((end (point)))
-      (skip-syntax-backward "w_")
-      (and (eq (char-before) ?\()
-           (member (buffer-substring-no-properties (point) end)
-                   '("function" "macro" "let" "loop"))))))
+    ;; Those of a `property' come after its text.
+    (let ((after-text (eq (char-before) ?\")))
+      (when after-text
+        (backward-sexp)
+        (skip-chars-backward " \t\n"))
+      (let ((end (point)))
+        (skip-syntax-backward "w_")
+        (and (eq (char-before) ?\()
+             (member (buffer-substring-no-properties (point) end)
+                     (if after-text '("property") '("function" "macro" "let" "loop"))))))))
 
 (defun istle-mode--column ()
   "The column where istle format puts the line at point, or nil inside a string."

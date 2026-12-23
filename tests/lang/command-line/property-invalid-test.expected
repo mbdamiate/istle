@@ -1,0 +1,4 @@
+failed: command-line/property-invalid-test.ist
+  command-line/property-invalid-test.ist:1:1: in macro property: uncaught error: (error :invalid-form "property: expected a name, a list of names and generators, and a body")
+0 tests, 1 failure
+exit status 1

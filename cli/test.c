@@ -1,21 +1,35 @@
+#define _DEFAULT_SOURCE /* glibc hides getentropy and clock_gettime from -std=c11 */
+
 #include "cli.h"
+#include "property.h"
 
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/random.h>
+#include <time.h>
+#include <unistd.h>
 
 /*
  * istle test (ADR-042). A file is evaluated once to learn the names of its tests, and once more for
  * each test, in a context of its own, which then runs only that one. Each evaluation has a limit of
  * time, and ends with the functions given to after-test (ADR-063).
+ *
+ * A property (ADR-071) runs many times in the context of its test. Each run that fails takes the
+ * context with it, and the next one evaluates the file again.
  */
 
-enum { USUAL_TIME = 60000 }; /* in milliseconds */
+enum {
+    USUAL_TIME = 60000, /* in milliseconds */
+    USUAL_RUNS = 100,
+    MAX_SEED = 1000000000 /* of those that nobody chose, which are short to write */
+};
 
 struct name {
     char *bytes; /* followed by a null byte */
     size_t length;
+    bool is_property;
 };
 
 /*
@@ -30,6 +44,8 @@ static struct {
     char *fault_text;          /* what its fault must contain, or NULL when it must not fault */
     bool is_running;           /* whether the file has been evaluated */
     int64_t time;              /* the limit of the evaluation, in milliseconds */
+    int64_t deadline;          /* when it ends, by the clock of now */
+    bool is_shrinking;         /* whether limit-test-time does nothing, as the time is shared */
     istle_value *cleanups;     /* the functions given to after-test, pinned */
     size_t cleanup_count;
     bool is_cleaning; /* whether they are running */
@@ -62,10 +78,15 @@ static bool same_name(const struct name *name, const char *bytes, size_t length)
     return name->length == length && memcmp(name->bytes, bytes, length) == 0;
 }
 
-/* (register-test name text body): the text is nil for a test that must not fault. */
-static istle_status register_test(istle_context *context, size_t count,
-                                  const istle_value *arguments, istle_value *result) {
-    (void)result;
+/* The time in milliseconds, by a clock that never goes back. */
+static int64_t now(void) {
+    struct timespec time;
+    clock_gettime(CLOCK_MONOTONIC, &time);
+    return (int64_t)time.tv_sec * 1000 + time.tv_nsec / 1000000;
+}
+
+static istle_status add_test(istle_context *context, size_t count, const istle_value *arguments,
+                             bool is_property) {
     if (registry.is_running) {
         return istle_fault(context, "test: a test cannot be inside another");
     }
@@ -93,7 +114,7 @@ static istle_status register_test(istle_context *context, size_t count,
     }
     registry.names =
         istle_reallocate(registry.names, (registry.count + 1) * sizeof *registry.names);
-    registry.names[registry.count++] = (struct name){copy_text(name, length), length};
+    registry.names[registry.count++] = (struct name){copy_text(name, length), length, is_property};
     if (registry.wanted != NULL && same_name(registry.wanted, name, length)) {
         if (faults) {
             const char *text;
@@ -105,6 +126,20 @@ static istle_status register_test(istle_context *context, size_t count,
         registry.body = istle_pin(context, arguments[2]);
     }
     return ISTLE_OK;
+}
+
+/* (register-test name text body): the text is nil for a test that must not fault. */
+static istle_status register_test(istle_context *context, size_t count,
+                                  const istle_value *arguments, istle_value *result) {
+    (void)result;
+    return add_test(context, count, arguments, false);
+}
+
+/* The same for a property, whose text is always nil. */
+istle_status cli_register_property(istle_context *context, size_t count,
+                                   const istle_value *arguments, istle_value *result) {
+    (void)result;
+    return add_test(context, count, arguments, true);
 }
 
 /* (after-test function): the function runs when the test has ended, even by a fault. */
@@ -133,7 +168,11 @@ static istle_status limit_test_time(istle_context *context, size_t count,
         return istle_fault(context,
                            "limit-test-time: expected milliseconds, an integer greater than 0");
     }
+    if (registry.is_shrinking) {
+        return ISTLE_OK;
+    }
     registry.time = time;
+    registry.deadline = now() + time;
     return istle_limit_set(context, ISTLE_LIMIT_TIME, time);
 }
 
@@ -167,7 +206,10 @@ istle_status cli_tests_init(istle_context *context) {
         cli_arguments_define(context, 0, NULL) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    return istle_evaluate(context, NULL, macros, sizeof macros - 1, NULL);
+    if (istle_evaluate(context, NULL, macros, sizeof macros - 1, NULL) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    return cli_property_names_init(context);
 }
 
 /* Shows a failure, whose reason can have many lines. The name is NULL for the file itself. */
@@ -257,12 +299,13 @@ static char *add_line(char *reason, char *line) {
 
 /*
  * Calls the functions given to after-test, from the last one to the first, each with the whole time
- * of the test. Adds what goes wrong to the reason of the test, which it takes, and returns it.
+ * of the test, but for the oldest ones, as many as those to keep. Adds what goes wrong to the
+ * reason of the test, which it takes, and returns it.
  */
-static char *clean_up(istle_context *context, char *reason) {
+static char *clean_up(istle_context *context, char *reason, size_t kept) {
     registry.is_running = true;
     registry.is_cleaning = true;
-    while (registry.cleanup_count > 0) {
+    while (registry.cleanup_count > kept) {
         istle_value function = registry.cleanups[--registry.cleanup_count];
         char *problem = NULL;
         if (istle_limit_set(context, ISTLE_LIMIT_TIME, registry.time) != ISTLE_OK ||
@@ -275,42 +318,75 @@ static char *clean_up(istle_context *context, char *reason) {
             reason = add_line(reason, problem);
         }
     }
-    istle_free(registry.cleanups);
-    registry.cleanups = NULL;
     registry.is_cleaning = false;
     return reason;
+}
+
+/* A file of tests, and the test of it that runs. */
+struct file {
+    const char *path;
+    const char *source;
+    size_t length;
+    const struct name *wanted; /* or NULL when only learning the names */
+};
+
+/*
+ * Evaluates the file in a new context with this limit of time. Leaves the names of the tests and
+ * the body of the wanted one in the registry. *reason says why it failed, or is NULL if it did not.
+ * Returns NULL only when there is no context. Anything else goes to close_file.
+ */
+static istle_context *open_file(const struct file *file, int64_t time, char **reason) {
+    registry.wanted = file->wanted;
+    istle_status status;
+    istle_context *context = cli_create_context(cli_tests_init, &status);
+    if (context == NULL) {
+        *reason = cli_join("", "cannot create a context");
+        return NULL;
+    }
+    *reason = NULL;
+    if (status != ISTLE_OK || istle_limit_set(context, ISTLE_LIMIT_TIME, time) != ISTLE_OK ||
+        istle_evaluate(context, file->path, file->source, file->length, NULL) != ISTLE_OK) {
+        *reason = cli_join("", istle_fault_message(context));
+    } else if (file->wanted != NULL && registry.body == NULL) {
+        *reason = cli_join("", "the file did not define this test when evaluated again");
+    }
+    return context;
+}
+
+/* Cleans up and destroys the context, if any. Takes the reason and returns it, as clean_up does. */
+static char *close_file(istle_context *context, char *reason) {
+    if (context == NULL) {
+        return reason;
+    }
+    reason = clean_up(context, reason, 0);
+    istle_free(registry.cleanups);
+    istle_unpin(registry.body);
+    istle_context_destroy(context);
+    istle_free(registry.fault_text);
+    registry.cleanups = NULL;
+    registry.body = NULL;
+    registry.fault_text = NULL;
+    registry.is_running = false;
+    return reason;
+}
+
+static void set_time(int64_t time) {
+    registry.time = time;
+    registry.deadline = now() + time;
 }
 
 /*
  * Evaluates the file in a new context, then runs the wanted test, if any, and what comes after it.
  * Returns why that failed, or NULL if it did not. Leaves the names of the tests in the registry.
  */
-static char *evaluate_file(const char *path, const char *source, size_t length,
-                           const struct name *wanted, int64_t time) {
-    registry.wanted = wanted;
-    registry.time = time;
-    istle_status status;
-    istle_context *context = cli_create_context(cli_tests_init, &status);
-    if (context == NULL) {
-        return cli_join("", "cannot create a context");
+static char *evaluate_file(const struct file *file, int64_t time) {
+    set_time(time);
+    char *reason;
+    istle_context *context = open_file(file, time, &reason);
+    if (reason == NULL && file->wanted != NULL) {
+        reason = run_body(context);
     }
-    char *reason = NULL;
-    if (status != ISTLE_OK || istle_limit_set(context, ISTLE_LIMIT_TIME, time) != ISTLE_OK ||
-        istle_evaluate(context, path, source, length, NULL) != ISTLE_OK) {
-        reason = cli_join("", istle_fault_message(context));
-    } else if (wanted != NULL) {
-        reason = registry.body != NULL
-                     ? run_body(context)
-                     : cli_join("", "the file did not define this test when evaluated again");
-    }
-    reason = clean_up(context, reason);
-    istle_unpin(registry.body);
-    istle_context_destroy(context);
-    istle_free(registry.fault_text);
-    registry.body = NULL;
-    registry.fault_text = NULL;
-    registry.is_running = false;
-    return reason;
+    return close_file(context, reason);
 }
 
 /* Empties the registry, and returns the names that it had. */
@@ -327,6 +403,229 @@ static void free_names(struct name *names, size_t count) {
         istle_free(names[i].bytes);
     }
     istle_free(names);
+}
+
+/* Frees the names of the latest evaluation, as another one starts with none. */
+static void forget_names(void) {
+    size_t count;
+    struct name *names = take_names(&count);
+    free_names(names, count);
+}
+
+/* --- Properties (ADR-071) --- */
+
+/* A property that runs, and the context where its file was evaluated, or NULL for a new one. */
+struct property {
+    const struct file *file;
+    istle_context *context;
+    int64_t attempt_time; /* the limit of each attempt at a smaller input, in milliseconds */
+    const char *reason;   /* of the first failure */
+};
+
+/* How a run ended. */
+struct outcome {
+    char *reason; /* why it failed, or NULL */
+    char *inputs; /* if it failed, a line for each */
+    struct cli_choices choices;
+    bool has_inputs; /* whether the body started */
+    bool is_out_of_time;
+};
+
+static void free_outcome(struct outcome *outcome) {
+    istle_free(outcome->reason);
+    istle_free(outcome->inputs);
+    istle_free(outcome->choices.items);
+}
+
+static int64_t time_left(void) {
+    int64_t left = registry.deadline - now();
+    return left > 0 ? left : 1;
+}
+
+static void close_property(struct property *property, char **reason) {
+    *reason = close_file(property->context, *reason);
+    property->context = NULL;
+    forget_names();
+}
+
+/*
+ * Runs the property once, with these choices or with random ones from the seed, for up to the limit
+ * of time. A run that fails closes the context.
+ */
+static struct outcome run_once(struct property *property, const struct cli_choices *choices,
+                               uint64_t seed, int64_t limit) {
+    struct outcome outcome = {NULL, NULL, {NULL, 0}, false, false};
+    if (property->context == NULL) {
+        property->context = open_file(property->file, time_left(), &outcome.reason);
+        if (outcome.reason != NULL) {
+            close_property(property, &outcome.reason);
+            outcome.inputs = cli_join("", "");
+            return outcome;
+        }
+    }
+    istle_context *context = property->context;
+    int64_t left = time_left();
+    istle_scope scope = istle_scope_open(context);
+    size_t kept = registry.cleanup_count; /* those of the top level */
+    cli_property_start(choices, seed);
+    if (istle_limit_set(context, ISTLE_LIMIT_TIME, limit < left ? limit : left) != ISTLE_OK) {
+        outcome.reason = cli_join("", istle_fault_message(context));
+    } else {
+        outcome.reason = run_body(context);
+        outcome.is_out_of_time = outcome.reason != NULL && is_out_of_time(context);
+    }
+    outcome.reason = clean_up(context, outcome.reason, kept);
+    outcome.has_inputs = cli_property_has_inputs();
+    outcome.choices = cli_property_copy_choices();
+    if (outcome.reason != NULL) {
+        /* Writing a value as text stops where a limit was reached, so there is none now. */
+        istle_limit_set(context, ISTLE_LIMIT_TIME, 0);
+        outcome.inputs = cli_property_show_inputs(context);
+    }
+    cli_property_end();
+    istle_scope_close(context, scope);
+    if (outcome.reason != NULL) {
+        close_property(property, &outcome.reason);
+    }
+    return outcome;
+}
+
+/*
+ * How many bytes at the start of a reason say where or how it failed, without the values: the place
+ * of a fault, or the kind of an error.
+ */
+static size_t cause_length(const char *reason) {
+    static const char error[] = "the test gave (error ";
+    if (strncmp(reason, error, sizeof error - 1) == 0) {
+        return sizeof error - 1 + strcspn(reason + sizeof error - 1, " )");
+    }
+    const char *end = strstr(reason, ": ");
+    return end == NULL ? strlen(reason) : (size_t)(end - reason);
+}
+
+static bool same_cause(const char *a, const char *b) {
+    size_t length = cause_length(a);
+    return length == cause_length(b) && memcmp(a, b, length) == 0;
+}
+
+/* An attempt at a smaller input, for cli_choices_shrink. */
+static enum cli_attempt attempt(struct cli_choices *choices, void *data) {
+    struct property *property = data;
+    if (now() >= registry.deadline) {
+        return CLI_ATTEMPT_LAST;
+    }
+    struct outcome outcome = run_once(property, choices, 0, property->attempt_time);
+    enum cli_attempt result = CLI_ATTEMPT_PASSES;
+    if (outcome.reason != NULL && !outcome.is_out_of_time &&
+        same_cause(outcome.reason, property->reason)) {
+        istle_free(choices->items);
+        *choices = outcome.choices;
+        outcome.choices.items = NULL;
+        result = CLI_ATTEMPT_FAILS;
+    }
+    free_outcome(&outcome);
+    return result;
+}
+
+/* Runs the choices again in a new context. Gives whether they fail as the property did first. */
+static bool fails_again(struct property *property, const struct cli_choices *choices,
+                        struct outcome *outcome) {
+    char *reason = NULL;
+    close_property(property, &reason);
+    istle_free(reason);
+    *outcome = run_once(property, choices, 0, time_left());
+    return outcome->reason != NULL && !outcome->is_out_of_time &&
+           same_cause(outcome->reason, property->reason);
+}
+
+/*
+ * Puts a smaller input that fails in the place of the first one. Gives false, and changes nothing,
+ * if the first one does not even fail alone.
+ */
+static bool shrink(struct property *property, struct outcome *first) {
+    struct outcome again;
+    bool is_repeated = fails_again(property, &first->choices, &again);
+    free_outcome(&again);
+    if (!is_repeated) {
+        return now() >= registry.deadline; /* when nobody knows */
+    }
+    struct cli_choices best = first->choices;
+    first->choices.items = NULL;
+    cli_choices_shrink(&best, attempt, property);
+    /* The runs before it in its context may have helped it to fail. */
+    if (fails_again(property, &best, &again)) {
+        struct outcome before = *first;
+        *first = again;
+        again = before;
+    }
+    free_outcome(&again);
+    istle_free(best.items);
+    return true;
+}
+
+/* The reason of a property that failed: why, with which inputs and how to see it again. */
+static char *describe_failure(const struct outcome *outcome, bool is_alone, int64_t seed,
+                              int64_t first_seed, int64_t runs) {
+    char numbers[96];
+    const char *note = "";
+    if (is_alone) {
+        snprintf(numbers, sizeof numbers, "repeat with: --seed %lld", (long long)seed);
+    } else {
+        note = "it did not fail again alone: it depends on the runs before it, or on something "
+               "outside\n";
+        snprintf(numbers, sizeof numbers, "repeat with: --seed %lld --runs %lld",
+                 (long long)first_seed, (long long)runs);
+    }
+    char *start = cli_join(outcome->reason, "\n");
+    char *inputs = cli_join(start, outcome->inputs);
+    char *noted = cli_join(inputs, note);
+    char *result = cli_join(noted, numbers);
+    istle_free(noted);
+    istle_free(inputs);
+    istle_free(start);
+    return result;
+}
+
+/*
+ * Runs a property as many times as the options say, each with the seed after that of the run before
+ * it, so that the seed of the run that fails is enough to repeat it. Returns why it failed, or
+ * NULL.
+ */
+static char *run_property(const struct file *file, int64_t time, int64_t runs, int64_t first_seed) {
+    struct property property = {file, NULL, 0, NULL};
+    set_time(time);
+    char *reason;
+    property.context = open_file(file, time, &reason);
+    if (reason != NULL) {
+        close_property(&property, &reason);
+        return reason;
+    }
+    for (int64_t i = 0; i < runs; i++) {
+        int64_t start = now();
+        uint64_t seed = (uint64_t)first_seed + (uint64_t)i;
+        struct outcome outcome = run_once(&property, NULL, seed, INT64_MAX);
+        if (outcome.reason != NULL) {
+            char *first_reason = cli_join(outcome.reason, "");
+            property.reason = first_reason;
+            property.attempt_time = 1000 + 10 * (now() - start);
+            registry.is_shrinking = true;
+            /* Neither a run that took all the time nor a generator that failed gets smaller. */
+            bool is_alone =
+                outcome.is_out_of_time || !outcome.has_inputs || shrink(&property, &outcome);
+            registry.is_shrinking = false;
+            reason = describe_failure(&outcome, is_alone, (int64_t)seed, first_seed, i + 1);
+            istle_free(first_reason);
+        }
+        free_outcome(&outcome);
+        if (reason != NULL) {
+            char *ignored = NULL;
+            close_property(&property, &ignored);
+            istle_free(ignored);
+            return reason;
+        }
+    }
+    close_property(&property, &reason);
+    return reason;
 }
 
 /* Shows the failure, if there is a reason, which it frees. Returns how many failures that is. */
@@ -355,14 +654,14 @@ static bool is_chosen(const struct cli_test_options *options, const struct name 
 }
 
 /* Runs one test. */
-static void run_test(const char *path, const char *source, size_t length, const struct name *name,
-                     int64_t time, struct totals *totals) {
+static void run_test(const struct file *file, const struct cli_test_options *options, int64_t time,
+                     struct totals *totals) {
     totals->tests++;
-    totals->failures +=
-        count_failure(path, name->bytes, evaluate_file(path, source, length, name, time));
-    size_t seen;
-    struct name *again = take_names(&seen);
-    free_names(again, seen);
+    char *reason = file->wanted->is_property
+                       ? run_property(file, time, options->runs, options->seed)
+                       : evaluate_file(file, time);
+    totals->failures += count_failure(file->path, file->wanted->bytes, reason);
+    forget_names();
 }
 
 /* Runs the tests of a file that the options choose. */
@@ -376,7 +675,8 @@ static void run_file(const char *path, const struct cli_test_options *options,
         return;
     }
     int64_t time = options->time > 0 ? options->time : USUAL_TIME;
-    char *reason = evaluate_file(path, source, length, NULL, time);
+    struct file file = {path, source, length, NULL};
+    char *reason = evaluate_file(&file, time);
     size_t count;
     struct name *names = take_names(&count);
     if (reason == NULL && count == 0) {
@@ -387,7 +687,8 @@ static void run_file(const char *path, const struct cli_test_options *options,
     } else {
         for (size_t i = 0; i < count; i++) {
             if (is_chosen(options, &names[i])) {
-                run_test(path, source, length, &names[i], time, totals);
+                file.wanted = &names[i];
+                run_test(&file, options, time, totals);
             } else {
                 totals->not_chosen++;
             }
@@ -397,7 +698,20 @@ static void run_file(const char *path, const struct cli_test_options *options,
     free(source);
 }
 
-int cli_run_tests(const struct cli_test_options *options, size_t count, char **paths) {
+/* A seed that nobody chose, greater than 0. Without random bytes, no context can exist either. */
+static int64_t choose_seed(void) {
+    uint64_t number = 0;
+    if (getentropy(&number, sizeof number) != 0) {
+        return 1;
+    }
+    return (int64_t)(number % MAX_SEED) + 1;
+}
+
+int cli_run_tests(const struct cli_test_options *given, size_t count, char **paths) {
+    struct cli_test_options complete = *given;
+    const struct cli_test_options *options = &complete;
+    complete.runs = given->runs > 0 ? given->runs : USUAL_RUNS;
+    complete.seed = given->seed > 0 ? given->seed : choose_seed();
     struct totals totals = {0, 0, 0};
     struct cli_found_files files = cli_find_tests(count, paths);
     for (size_t i = 0; i < files.count; i++) {

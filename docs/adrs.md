@@ -1749,6 +1749,35 @@ Conforming to CommonMark would bring headings underlined, code by indentation, l
 - Pages of documents that are gone stay until somebody deletes them, though each run names them.
 - The style is a string in a module, since a program cannot tell the directory of its source (*More from modules* in *Istle Ideas*).
 
+## ADR-071 — Properties: random inputs made of choices, and small failures
+
+**Status:** Accepted
+
+**Context.** A test (ADR-042) checks the inputs that its author thought of. The fuzzer of the project finds others, but only for the core. Checking what holds for any input needs values of a given shape and, when one fails, a smaller one, since a random input is hard to read. That takes running the code again after a fault, which nothing in Istle can do, but the command can.
+
+**Decision.** `(property name (input generator ...) body...)` is a test that runs its body with many random inputs. It exists only where `test` does.
+
+- **Inputs** have names in a list, as in `let`, so that a failure shows each one with its name. One can use those before it.
+- **Generators are functions** without arguments, called while the inputs are made: `any-integer`, `any-float`, `any-boolean`, `any-string`, `any-keyword`, `any-buffer`, `any-vector`, `any-table`, `any-element` and `any-of`. A function of the program that calls them is one too. Calling one in the body is a fault, as what it gave would not show.
+- **Choices.** Each generator takes numbers, the choices, which are random and are written down. The command looks for a smaller input by leaving out choices or lowering them, and running the generators with what is left. The choice 0 is always the simplest, and choices that run out are 0.
+- **The same failure.** A smaller input counts only if it fails in the same place, or with an error of the same kind.
+- **Contexts.** The runs that pass share one context, and each run waits for its fibers and calls what it gave to `after-test`. One that fails ends its context. The first failure has to happen again in a new context before the search, and so does the smallest one after it. If the first does not, the failure shows as it was, and says so.
+- **Seeds.** Each run has the seed after that of the run before, and a failure shows that of its run, which `--seed` repeats at once. Without it, the seed is new each time. There are 100 runs, or what `--runs` says.
+- **Time.** The limit of ADR-063 is for all the runs of a property and the search. During the search, an attempt has a second more than ten times what the first failure took, `limit-test-time` changes nothing, and there are 5,000 attempts at most.
+- **API.** Neither `core/` nor `include/istle.h` changes. The generators are in `cli/`, as only `istle test` runs them.
+
+Making the values smaller, instead of the choices, would give inputs that the generator never makes, such as an end before its start, unless each generator came with a function for it. Generators as data would need a second language to combine them. A new context for each run would keep the runs apart, but costs about 200 times more in a small file. A fixed seed would never fail by surprise, and would try the same 100 inputs forever.
+
+**Consequences.**
+
+- `make test` and CI can fail for a defect that was there before, when a run finds it for the first time. The seed says how to see it again.
+- State at the top level of a file goes from one run to the next.
+- A body that gives `false` passes, as in `test`.
+- The input shown is small, not always the smallest: two choices that have to change together, in ways other than being equal, stay as they are.
+- Changing how a generator uses its choices changes what a seed gives. Seeds are for repeating a failure now, not for keeping: the input goes into a test of its own.
+- The names of the generators are taken in files of tests, though a file can define them again.
+- A macro cannot keep functions of its own, so `property` calls `property-code`, a global that programs have no use for, as `register-test` is.
+
 ## Open questions
 
 - [ ] The language's name. Decided: Istle, after a plant fibre (a nod to cooperative fibers); source files use the .ist extension and C symbols the istle_ prefix.

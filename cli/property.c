@@ -102,7 +102,7 @@ static uint64_t random_mostly_small(uint64_t last) {
  */
 static istle_status take_integer(istle_context *context, int64_t start, uint64_t last,
                                  int64_t *result) {
-    uint64_t choice;
+    uint64_t choice = 0;
     if (take_choice(context, last, random_mostly_small(last), &choice) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
@@ -189,7 +189,7 @@ static istle_status take_more(istle_context *context, const struct limits *limit
         }
         average = (uint64_t)(limits->end - limits->start) / 2;
     }
-    uint64_t choice;
+    uint64_t choice = 0;
     if (take_choice(context, 1, random_up_to(average) != 0, &choice) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
@@ -202,7 +202,7 @@ static istle_status take_more(istle_context *context, const struct limits *limit
 static istle_status any_boolean(istle_context *context, size_t count, const istle_value *arguments,
                                 istle_value *result) {
     (void)arguments;
-    uint64_t choice;
+    uint64_t choice = 0;
     if (count != 0) {
         return istle_fault(context, "any-boolean: expected no arguments");
     }
@@ -217,7 +217,7 @@ static istle_status any_boolean(istle_context *context, size_t count, const istl
 static istle_status any_integer(istle_context *context, size_t count, const istle_value *arguments,
                                 istle_value *result) {
     static const char name[] = "any-integer";
-    struct limits limits;
+    struct limits limits = {0, 0, false};
     int64_t integer;
     if (check_place(context, name) != ISTLE_OK ||
         read_limits(context, name, count, arguments, &limits) != ISTLE_OK) {
@@ -264,7 +264,7 @@ static istle_status take_float_between(istle_context *context, double start, dou
         *number = (double)integer;
         return ISTLE_OK;
     }
-    uint64_t choice;
+    uint64_t choice = 0;
     uint64_t largest = (UINT64_C(1) << 53) - 1;
     if (take_choice(context, largest, random_up_to(largest), &choice) != ISTLE_OK) {
         return ISTLE_FAULT;
@@ -284,7 +284,7 @@ static istle_status take_float(istle_context *context, double *number) {
         return ISTLE_FAULT;
     }
     if (kind == 2) {
-        uint64_t choice;
+        uint64_t choice = 0;
         if (take_choice(context, UINT64_MAX, next_random(), &choice) != ISTLE_OK) {
             return ISTLE_FAULT;
         }
@@ -384,7 +384,7 @@ static istle_status add_character(istle_context *context, struct bytes *bytes) {
     uint64_t proposed = kind < 12   ? random_up_to(VISIBLE - 1)
                         : kind < 13 ? VISIBLE + random_up_to(127 - VISIBLE)
                                     : 128 + random_mostly_small(LAST_CHARACTER - 128);
-    uint64_t choice;
+    uint64_t choice = 0;
     if (take_choice(context, LAST_CHARACTER, proposed, &choice) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
@@ -414,7 +414,7 @@ static istle_status add_character(istle_context *context, struct bytes *bytes) {
 static istle_status any_string(istle_context *context, size_t count, const istle_value *arguments,
                                istle_value *result) {
     static const char name[] = "any-string";
-    struct limits limits;
+    struct limits limits = {0, 0, false};
     struct bytes bytes = {NULL, 0, 0};
     if (check_place(context, name) != ISTLE_OK ||
         read_size_limits(context, name, count, arguments, &limits) != ISTLE_OK) {
@@ -430,7 +430,7 @@ static istle_status any_string(istle_context *context, size_t count, const istle
 }
 
 static istle_status add_buffer_byte(istle_context *context, struct bytes *bytes) {
-    uint64_t choice;
+    uint64_t choice = 0;
     if (take_choice(context, UINT8_MAX, random_up_to(UINT8_MAX), &choice) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
@@ -441,7 +441,7 @@ static istle_status add_buffer_byte(istle_context *context, struct bytes *bytes)
 static istle_status any_buffer(istle_context *context, size_t count, const istle_value *arguments,
                                istle_value *result) {
     static const char name[] = "any-buffer";
-    struct limits limits;
+    struct limits limits = {0, 0, false};
     struct bytes bytes = {NULL, 0, 0};
     if (check_place(context, name) != ISTLE_OK ||
         read_size_limits(context, name, count, arguments, &limits) != ISTLE_OK) {
@@ -460,7 +460,7 @@ static istle_status any_buffer(istle_context *context, size_t count, const istle
 static istle_status add_name_character(istle_context *context, struct bytes *bytes) {
     static const char allowed[] = "abcdefghijklmnopqrstuvwxyz0123456789-";
     uint64_t last = bytes->count == 0 ? 25 : sizeof allowed - 2;
-    uint64_t choice;
+    uint64_t choice = 0;
     if (take_choice(context, last, random_up_to(last), &choice) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
@@ -504,7 +504,7 @@ static istle_status any_element(istle_context *context, size_t count, const istl
         element_count == 0) {
         return fault_in(context, name, "expected a list or a vector with something in it");
     }
-    uint64_t choice;
+    uint64_t choice = 0;
     istle_status status =
         take_choice(context, element_count - 1, random_up_to(element_count - 1), &choice);
     if (status == ISTLE_OK) {
@@ -530,7 +530,7 @@ static istle_status has_more(istle_context *context, size_t count, const istle_v
         istle_get_elements(context, arguments[2], &limit_count, &values) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    struct limits limits;
+    struct limits limits = {0, 0, false};
     bool more = false;
     istle_status status = read_size_limits(context, name, limit_count, values, &limits);
     istle_free(values);

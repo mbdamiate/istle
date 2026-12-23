@@ -9,6 +9,7 @@
 
 istle_init istle_prelude_init;
 istle_init istle_json_init;
+istle_init istle_text_init;
 
 /* Evaluates the source and compares the last value, as text, or the message of the fault. */
 static bool gives(istle_context *context, const char *source, const char *expected) {
@@ -33,6 +34,7 @@ static istle_context *create_context(void) {
     istle_context *context = istle_context_create(NULL);
     CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
     CHECK(istle_plugin_load(context, istle_json_init) == ISTLE_OK);
+    CHECK(istle_plugin_load(context, istle_text_init) == ISTLE_OK);
     return context;
 }
 
@@ -238,6 +240,209 @@ static void test_any_locale(void) {
     setlocale(LC_NUMERIC, "C");
 }
 
+/* Reads JSON made in C, or gives NULL and shows why. The value lives in the scope of the caller. */
+static istle_value read_json(istle_context *context, const char *json, size_t length) {
+    istle_value result;
+    if (istle_global_define(context, "document", istle_buffer(context, json, length)) != ISTLE_OK ||
+        istle_evaluate(context, "t", "(parse-json document)", 21, &result) != ISTLE_OK ||
+        istle_type_of(result) == ISTLE_ERROR) {
+        fprintf(stderr, "cannot read: %.*s\n", (int)(length > 200 ? 200 : length), json);
+        return NULL;
+    }
+    return result;
+}
+
+/* The scan looks at eight bytes at a time, so what ends it is tried at each place of them. */
+static void test_every_place(void) {
+    static const struct {
+        const char *json;
+        const char *text;
+    } pieces[] = {
+        {"\\\"", "\""},
+        {"\\\\", "\\"},
+        {"\\n", "\n"},
+        {"\\u0001", "\x01"},
+        {" ", " "},
+        {"!", "!"},
+        {"#", "#"},
+        {"[", "["},
+        {"]", "]"},
+        {"\x7F", "\x7F"},
+        {"", ""},
+        {"\xC3\xA9", "\xC3\xA9"},
+        {"\xF0\x9D\x84\x9E", "\xF0\x9D\x84\x9E"},
+    };
+    istle_context *context = create_context();
+    bool same = true;
+    for (size_t i = 0; i < sizeof pieces / sizeof pieces[0]; i++) {
+        for (int before = 0; before < 20; before++) {
+            for (int after = 0; after < 10; after++) {
+                static const char filler[] = "abcdefghijklmnopqrst";
+                istle_scope scope = istle_scope_open(context);
+                char json[80];
+                char text[80];
+                int json_length = snprintf(json, sizeof json, "\"%.*s%s%.*s\"", before, filler,
+                                           pieces[i].json, after, filler);
+                int text_length = snprintf(text, sizeof text, "%.*s%s%.*s", before, filler,
+                                           pieces[i].text, after, filler);
+                istle_value value = read_json(context, json, (size_t)json_length);
+                istle_value back = NULL;
+                const char *bytes = "";
+                size_t length = 0;
+                same = same && value != NULL &&
+                       istle_get_string(context, value, &bytes, &length) == ISTLE_OK &&
+                       length == (size_t)text_length && memcmp(bytes, text, length) == 0;
+                same = same && istle_global_define(context, "value", value) == ISTLE_OK &&
+                       istle_evaluate(context, "t", "(json-of value)", 15, &back) == ISTLE_OK &&
+                       istle_get_string(context, back, &bytes, &length) == ISTLE_OK &&
+                       length == (size_t)json_length && memcmp(bytes, json, length) == 0;
+                istle_scope_close(context, scope);
+            }
+        }
+    }
+    CHECK(same);
+
+    /* The position of what is not valid is exact at each place too. */
+    for (int before = 0; before < 20; before++) {
+        char source[160];
+        char expected[80];
+        snprintf(source, sizeof source,
+                 "(get (get (error-data (parse-json (string \"\\\"%.*s\" (string (buffer 10)) "
+                 "\"b\\\"\"))) :context) :position)",
+                 before, "aaaaaaaaaaaaaaaaaaaaaaaa");
+        snprintf(expected, sizeof expected, "%d", before + 1);
+        CHECK(gives(context, source, expected));
+    }
+    istle_context_destroy(context);
+}
+
+/* The short way to read a number and the long one meet at 18 digits, and at 2^53 in floats. */
+static void test_edges_of_numbers(void) {
+    istle_context *context = create_context();
+    CHECK(PARSES(context, "[999999999999999999, -999999999999999999]",
+                 "[999999999999999999 -999999999999999999]"));
+    CHECK(PARSES(context, "[1000000000000000000, -1000000000000000000]",
+                 "[1000000000000000000 -1000000000000000000]"));
+    CHECK(PARSES(context, "[9223372036854775807]", "[9223372036854775807]"));
+    CHECK(PARSES(context, "[9223372036854775808]", "the number does not fit in 64 bits"));
+    CHECK(PARSES(context, "[-9223372036854775809]", "the number does not fit in 64 bits"));
+    CHECK(
+        PARSES(context, "[100000000000000000000000000000]", "the number does not fit in 64 bits"));
+    CHECK(PARSES(context, "[18446744073709551617.0]", "[1.8446744073709552e19]"));
+    CHECK(PARSES(context, "[0.000000000000000000000000000001]", "[1e-30]"));
+    CHECK(PARSES(context, "-0.0", "-0.0"));
+    CHECK(PARSES(context, "7", "7"));
+    CHECK(PARSES(context, "7.5", "7.5"));
+
+    static const char *const floats[] = {
+        "9007199254740991.0",
+        "9007199254740992.0",
+        "9007199254740993.0",
+        "900719925474099.3",
+        "0.9007199254740993",
+        "0.30000000000000004",
+        "0.12345678901234567",
+        "0.123456789012345678",
+        "0.1234567890123456789",
+        "123456789012345678.5",
+        "1.7976931348623157",
+        "179769313486231570.0",
+        "8.5e15",
+        "2.2250738585072011e-308",
+        "4.35",
+        "0.000001",
+    };
+    for (size_t i = 0; i < sizeof floats / sizeof floats[0]; i++) {
+        istle_scope scope = istle_scope_open(context);
+        istle_value value = read_json(context, floats[i], strlen(floats[i]));
+        double number = 0;
+        CHECK(value != NULL && istle_get_float(context, value, &number) == ISTLE_OK &&
+              number == strtod(floats[i], NULL));
+        istle_scope_close(context, scope);
+    }
+    istle_context_destroy(context);
+}
+
+/* Keys that repeat share a string, and those that would take its place still read as themselves. */
+static void test_repeated_keys(void) {
+    istle_context *context = create_context();
+    CHECK(PARSES(context, "{\"a\":1,\"a\":2}", "(table \"a\" 2)"));
+    CHECK(PARSES(context, "{\"a\":1,\"\\u0061\":2}", "(table \"a\" 2)"));
+    CHECK(PARSES(context, "[{\"\":1},{\"\":2}]", "[(table \"\" 1) (table \"\" 2)]"));
+    /* The same length and ends, so the same place among the known ones. */
+    CHECK(PARSES(context, "[{\"axb\":1},{\"ayb\":2},{\"axb\":3},{\"ayb\":4}]",
+                 "[(table \"axb\" 1) (table \"ayb\" 2) (table \"axb\" 3) (table \"ayb\" 4)]"));
+    CHECK(PARSES(context, "[{\"a1234567b\":1},{\"a1234568b\":2}]",
+                 "[(table \"a1234567b\" 1) (table \"a1234568b\" 2)]"));
+    CHECK(PARSES(context, "[{\"key\":\"key\"},{\"key\":{\"key\":[\"key\"]}}]",
+                 "[(table \"key\" \"key\") (table \"key\" (table \"key\" [\"key\"]))]"));
+    CHECK(gives(context,
+                "(define shaped (function (i) (table (string \"key \" (text-of (remainder i 100)))"
+                "  i \"same\" (string \"key \" (text-of i)))))"
+                "(define shapes (loop (all [] i 0) (if (= i 1000) all"
+                "  (again (append all (shaped i)) (+ i 1)))))"
+                "(= (parse-json (json-of shapes)) shapes)",
+                "true"));
+    istle_context_destroy(context);
+}
+
+/* Elements and pairs that go beyond the memory they start in, inside others that did not end. */
+static void test_growing(void) {
+    istle_context *context = create_context();
+    CHECK(gives(context,
+                "(define wide (function (count) (loop (value (table) i 0) (if (= i count) value"
+                "  (again (put value (text-of i) [i (text-of i)]) (+ i 1))))))"
+                "(define nested (function (depth) (if (= depth 0) (wide 40)"
+                "  (put (put (wide depth) \"5x\" (nested (- depth 1))) \"zz\" [(wide 3) depth]))))"
+                "(define value (nested 24))"
+                "(define text (json-of value))"
+                "(list (= (parse-json text) value) (= (json-of (parse-json text)) text))",
+                "(true true)"));
+    for (int count = 0; count < 70; count++) { /* sorted in both ways, and read back */
+        char source[200];
+        snprintf(source, sizeof source,
+                 "(let (value (wide %d)) (and (= (parse-json (json-of value)) value)"
+                 "  (= (json-of [value [] value]) (json-of (list value (list) value)))))",
+                 count);
+        CHECK(gives(context, source, "true"));
+    }
+    CHECK(gives(context, "(json-of (table \"b\" 1 \"aaaaaaaab\" 2 \"aaaaaaaa\" 3 \"aaaaaaaaa\" 4))",
+                "\"{\\\"aaaaaaaa\\\":3,\\\"aaaaaaaaa\\\":4,\\\"aaaaaaaab\\\":2,\\\"b\\\":1}\""));
+    CHECK(gives(context, "(json-of (table (string \"a\" (string (buffer 0))) 1 \"a\" 2))",
+                "\"{\\\"a\\\":2,\\\"a\\\\u0000\\\":1}\""));
+    /* Errors and faults with much in progress. */
+    CHECK(gives(context, "(error? (parse-json (slice text 0 (- (length text) 1))))", "true"));
+    CHECK(gives(context, "(json-of (put value \"zzz\" (quote a)))",
+                "t:1:1: json-of: cannot write a symbol as JSON"));
+    CHECK(gives(context, "(json-of (put value \"zzz\" (table 1 2)))",
+                "t:1:1: json-of: cannot write an integer as a key; keys must be strings or "
+                "keywords"));
+    istle_context_destroy(context);
+}
+
+/* Documents that go beyond a limit, which stops them without losing the context. */
+static void test_limits(void) {
+    istle_context *context = create_context();
+    CHECK(gives(context,
+                "(define many (loop (all [] i 0) (if (= i 20000) all"
+                "  (again (append all (table \"id\" i \"name\" (text-of i))) (+ i 1)))))"
+                "(define text (json-of many)) (length many)",
+                "20000"));
+    static const char *const sources[] = {"(parse-json text)", "(json-of many)"};
+    for (size_t i = 0; i < 2; i++) {
+        istle_limit reached;
+        CHECK(istle_limit_set(context, ISTLE_LIMIT_STEPS, 10000) == ISTLE_OK);
+        CHECK(gives(context, sources[i], "t:1:1: the limit of steps was reached"));
+        CHECK(istle_limit_reached(context, &reached) && reached == ISTLE_LIMIT_STEPS);
+        CHECK(istle_limit_set(context, ISTLE_LIMIT_STEPS, 0) == ISTLE_OK);
+    }
+    CHECK(istle_limit_set(context, ISTLE_LIMIT_MEMORY, 9 * 1024 * 1024) == ISTLE_OK);
+    CHECK(gives(context, "(length (parse-json text))", "t:1:9: the limit of memory was reached"));
+    CHECK(istle_limit_set(context, ISTLE_LIMIT_MEMORY, 0) == ISTLE_OK);
+    CHECK(gives(context, "(= (parse-json text) many)", "true"));
+    istle_context_destroy(context);
+}
+
 int main(void) {
     RUN(test_alone);
     RUN(test_accepted);
@@ -246,5 +451,10 @@ int main(void) {
     RUN(test_writing);
     RUN(test_numbers_back);
     RUN(test_any_locale);
+    RUN(test_every_place);
+    RUN(test_edges_of_numbers);
+    RUN(test_repeated_keys);
+    RUN(test_growing);
+    RUN(test_limits);
     return test_report("json");
 }

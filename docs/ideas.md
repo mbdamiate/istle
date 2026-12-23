@@ -156,17 +156,13 @@ Computing at compile time the calls of functions of the core whose arguments are
 
 Instructions in a flat list, after the intermediate tree of ADR-034, so that optimizations across a whole function become possible. P28 left it out.
 
-### Pools for plugins
-
-Allocations of plugins that come from the pools of the context too (ADR-034), as the values that the JSON plugin makes, which P28 left out. *Istle Benchmarks* shows them as most of the time of `json.ist`.
-
 ### Giving back the pools
 
-Returning to the system the memory of pools that stay unused after a peak (ADR-034).
+Returning to the system the memory of pools that stay unused after a peak (ADR-034), of which a context keeps up to 8 MB (ADR-070).
 
 ### Measuring the plugin API
 
-How long each call through the API of plugins takes (ADR-010), to know which paths to make faster.
+How long each call through the API of plugins takes (ADR-010), to know which paths to make faster. After P66, handles and the calls that read a value are among the largest parts of JSON, and fewer of them would need functions that the API does not have, such as one that walks through a table without a handle for each pair (ADR-070).
 
 ## Embedding
 
@@ -203,10 +199,6 @@ Letting the program that embeds Istle know of each fault, allocation or switch b
 ### Libraries for plugins
 
 The core depends on nothing but the C standard library (ADR-001), but a plugin may use a library that does a job better than code of its own, as TLS uses OpenSSL (ADR-029). A library fits when it takes the core allocator, never blocks the event loop or runs on a thread of its own that wakes a fiber through a pipe (ADR-007), reports failures without `longjmp` (ADR-006), is small, and comes from the package managers of Linux and macOS. Each one would need an ADR and a line in *Istle Tech Stack*. The ideas below name the libraries that fit. Others that would not fit: libuv, whose loop and streams repeat those of Istle (ADR-008); interpreters of other languages, too large to embed; and libcurl, whose loop is hard to join to that of Istle, unless a client of HTTP needs more than *More from HTTP* gives.
-
-### Faster JSON
-
-Reading and writing JSON with yyjson, which takes an allocator of its own, instead of the parser of ADR-026. Most of the time of `json.ist` is the values that the plugin makes, so it would help most together with pools for plugins.
 
 ### More from SQLite
 

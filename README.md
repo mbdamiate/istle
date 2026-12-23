@@ -170,6 +170,7 @@ To learn Istle:
 - [Istle Event Store](docs/event-store.md): a database of events written in Istle, as a module
 - [Istle Language Server](docs/language-server.md): colors and diagnostics of `.ist` files in editors, the second from a server written in Istle
 - [Istle Static Site Generator](docs/static-site-generator.md): a site of HTML pages from Markdown, and a reader of Markdown as a module
+- [Istle Web Framework](docs/web-framework.md): routes, HTML that is safe by default, forms and cookies
 - [Istle Embedding](docs/embedding.md): running Istle inside a program in C, with limits for code that is not trusted
 - [Glossary](GLOSSARY.md): language and runtime terms
 

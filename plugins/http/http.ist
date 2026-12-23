@@ -1,7 +1,8 @@
 ; The http plugin: HTTP/1.1 servers and clients, described in the Istle Reference, in ADR-028 and in
-; ADR-058. ADR-065 adds leaving HTTP for another protocol, and ADR-076 connections that are used
-; again, forms with files and compressed responses. It uses the prelude, networking and text, tls for
-; https, as ADR-029 adds, and compression only when a program asks for it.
+; ADR-058. ADR-065 adds leaving HTTP for another protocol, ADR-076 connections that are used again,
+; forms with files and compressed responses, and ADR-081 several cookies in a response. It uses the
+; prelude, networking and text, tls for https, as ADR-029 adds, and compression only when a program
+; asks for it.
 ;
 ; Everything is in one let, whose value is a vector with the functions of the plugin. The C part
 ; defines their names, so the others stay private. It has eleven functions of its own, which this
@@ -149,6 +150,18 @@
                   (again (rest lines)
                          (put headers name (if previous (string previous ", " value) value)))))))))
 
+      ; The value of each set-cookie among the lines of a head, in a vector. A date in a cookie has a
+      ; comma, so nobody can split the values once they are joined. The lines were already checked.
+      cookies-of-lines
+      (function (lines)
+        (reduce (function (result line)
+                  (let (colon (text/position-of line colon-byte))
+                    (if (= (lower-case (text/slice line 0 colon)) "set-cookie")
+                      (append result (string (trim (text/slice line (+ colon 1)))))
+                      result)))
+                []
+                lines))
+
       ; Whether a header that lists words, such as connection, has the word.
       has-word?
       (function (headers name word)
@@ -204,13 +217,14 @@
                 (again))
               (if chunked (write-all connection (buffer "0\r\n\r\n")) nil)))))
 
-      ; Reads the head of a message, and gives the start line, the headers and the bytes left.
+      ; Reads the head of a message, and gives the start line, the headers, the bytes left and the lines
+      ; of the headers.
       read-head
       (function (connection received)
         (let ([end bytes]
               (try (read-until connection received head-end head-limit :head-too-large))
               [start-line (rest lines)] (text/split (text/slice bytes 0 end) line-end))
-          [start-line (try (parse-headers lines)) (text/slice bytes (+ end 4))]))
+          [start-line (try (parse-headers lines)) (text/slice bytes (+ end 4)) lines]))
 
       ; The headers of a table as lines of a head, in a buffer.
       encode-headers
@@ -218,6 +232,11 @@
         (reduce (function (result name) (buffer result name ": " (get headers name) "\r\n"))
                 (buffer)
                 (keys headers)))
+
+      ; The lines of a head that set each cookie, in a buffer.
+      encode-cookies
+      (function (cookies)
+        (reduce (function (result cookie) (buffer result "set-cookie: " cookie "\r\n")) (buffer) cookies))
 
       ; Whether all the headers are valid, and none is one that the plugin writes itself.
       headers-valid?
@@ -244,6 +263,18 @@
 
       server-reserved (table "content-length" true "transfer-encoding" true "connection" true)
 
+      ; The name as the headers have it, whatever its case, or nil.
+      header-name
+      (function (headers name)
+        (first (filter (function (written) (= (lower-case written) name)) (keys headers))))
+
+      ; Whether the cookies of a response can be written: strings, in place of the header.
+      cookies-valid?
+      (function (cookies headers)
+        (and (or (= (type-of cookies) :vector) (= (type-of cookies) :list))
+             (empty? (filter (function (cookie) (not (field-value? cookie))) cookies))
+             (not (and headers (header-name headers "set-cookie")))))
+
       ; Faults unless the handler gave a response that the plugin can write.
       check-response
       (function (response)
@@ -252,7 +283,7 @@
           (if (not (= (type-of response) :table))
             (invalid (string "the handler gave " (text/of (type-of response)) ", not a table"))
             (let ((table :status status :headers headers :body body :upgrade upgrade
-                         :compress compress)
+                         :compress compress :set-cookies cookies)
                   response)
               (if (not (if (= status 101)
                          (and (= (type-of upgrade) :function) (= body nil))
@@ -270,7 +301,11 @@
                     (invalid "the :body of a response must be a string, a buffer or a stream")
                     (if (not (or (= compress nil) (= (type-of compress) :boolean)))
                       (invalid "the :compress of a response must be true or false")
-                      nil))))))))
+                      (if (or (= cookies nil) (cookies-valid? cookies headers))
+                        nil
+                        (invalid (string "the :set-cookies of a response must be a vector of "
+                                         "strings without line breaks, and its :headers cannot "
+                                         "have set-cookie too")))))))))))
 
       ; What the parameter q of accept-encoding says, from 0 to 1. One that is not valid refuses.
       quality-of
@@ -296,11 +331,6 @@
               zstd (or (get qualities "zstd") others)
               gzip (or (get qualities "gzip") others))
           (if (and (> zstd 0) (>= zstd gzip)) :zstd (if (> gzip 0) :gzip nil))))
-
-      ; The name as the headers have it, whatever its case, or nil.
-      header-name
-      (function (headers name)
-        (first (filter (function (written) (= (lower-case written) name)) (keys headers))))
 
       ; The headers with one that says that the response depends on what the client accepts.
       varying
@@ -342,14 +372,16 @@
       ; the connection ends to a client on HTTP/1.0. Whatever fails in the middle gives an error of a
       ; kind of its own, as the client already has a part of the response.
       send-response
-      (function (connection (table :status status :headers headers :body body) version keep-open
-                 without-body)
+      (function (connection (table :status status :headers headers :body body
+                                   :set-cookies cookies)
+                 version keep-open without-body)
         (let (bodiless (or (= status 101) (= status 204) (= status 304))
               streamed (stream? body)
               chunked (and streamed (= version "HTTP/1.1"))
               bytes (if streamed (buffer) (buffer (or body "")))
               head (buffer "HTTP/1.1 " (text/of status) " " (or (get reasons status) "") "\r\n"
                            (encode-headers (or headers (table)))
+                           (if cookies (encode-cookies cookies) "")
                            (if bodiless
                              ""
                              (if streamed
@@ -628,7 +660,7 @@
       read-response
       (function (connection received without-body limit upgrade decompress kept key)
         (loop (received received)
-          (let ([status-line headers after-head] (try (read-head connection received))
+          (let ([status-line headers after-head lines] (try (read-head connection received))
                 status (try (parse-status-line status-line)))
             (if (and (< status 200) (not (and upgrade (= status 101))))
               (again after-head)
@@ -641,7 +673,8 @@
                                   (not (= framing :end))
                                   (= (text/position-of status-line version-one-one) 0)
                                   (not (has-word? headers "connection" "close")))
-                    response (table :status status :headers headers
+                    cookies (if (has? headers "set-cookie") (cookies-of-lines lines) [])
+                    response (table :status status :headers headers :set-cookies cookies
                                     :body (open-body connection after-head framing
                                                      (if (= status 101) nil limit) true
                                                      (if reusable kept nil) key)))

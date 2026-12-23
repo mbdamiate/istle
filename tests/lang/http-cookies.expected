@@ -1,0 +1,16 @@
+-- the lines
+HTTP/1.1 200 OK | set-cookie: a=1; Expires=Wed, 09 Jun 2027 10:00:00 GMT | set-cookie: b=2, 3; Path=/ | Content-Length: 0 | Connection: close |  | 
+-- the client
+/two 200 ["a=1; Expires=Wed, 09 Jun 2027 10:00:00 GMT" "b=2, 3; Path=/"] a=1; Expires=Wed, 09 Jun 2027 10:00:00 GMT, b=2, 3; Path=/
+/list 200 ["c=3"] c=3
+/none 200 [] nil
+/header 200 ["d=4"] d=4
+/empty 204 ["e=5"] e=5
+/two 200 ["a=1; Expires=Wed, 09 Jun 2027 10:00:00 GMT" "b=2, 3; Path=/"] a=1; Expires=Wed, 09 Jun 2027 10:00:00 GMT, b=2, 3; Path=/
+/packed 200 ["f=6" "g=7"] f=6, g=7
+/moved 303 ["h=8"] h=8
+/moved 200 ["a=1; Expires=Wed, 09 Jun 2027 10:00:00 GMT" "b=2, 3; Path=/"] a=1; Expires=Wed, 09 Jun 2027 10:00:00 GMT, b=2, 3; Path=/
+-- other servers
+["a=1" "b=2" ""]
+[]
+:invalid-http

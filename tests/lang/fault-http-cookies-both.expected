@@ -1,0 +1,2 @@
+fault-http-cookies-both.ist:8:3: http/serve: the :set-cookies of a response must be a vector of strings without line breaks, and its :headers cannot have set-cookie too
+exit status 1

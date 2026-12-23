@@ -1,0 +1,123 @@
+(use json)
+(use sequences)
+(use text)
+(use "html" html-of)
+
+(define kind (function (value) (if (error? value) (get (error-data value) :kind) value)))
+(define same-html?
+  (function (pairs)
+    (each (function ([node expected])
+            (let (html (html-of node))
+              (assert (= html expected) (string "got " (text/of html) " and not " (text/of expected)))))
+          pairs)))
+
+; Text that would leave the place where it is, if it could.
+(define hostile
+  ["<script>alert(1)</script>" "\"><img src=x onerror=alert(1)>" "' onclick='alert(1)" "</title><b>"
+   "&lt;b&gt;" "<!--" "]]>" "a\r\nb" "é\t\"" "" "\"" "&"])
+
+(test "writes elements, attributes and sequences of them"
+  (same-html? [[[:p] "<p></p>"]
+               [[:p "a" 1 2.5 nil false "b"] "<p>a12.5b</p>"]
+               [[:p (table) "a"] "<p>a</p>"]
+               [[:p (table :id "x" :class "c") [:b "a"]] "<p class=\"c\" id=\"x\"><b>a</b></p>"]
+               [[:input (table :value 3 :disabled true :checked false :name nil)]
+                "<input disabled value=\"3\">"]
+               [[:ul (map (function (n) [:li n]) [1 2])] "<ul><li>1</li><li>2</li></ul>"]
+               [[[:br] "a" (list "b" [:hr])] "<br>ab<hr>"]
+               [(list) ""]
+               [nil ""]
+               ["a" "a"]
+               [[:html [:body "a"]] "<!DOCTYPE html>\n<html><body>a</body></html>"]
+               [[:linearGradient (table :data-x-1 "a")]
+                "<linearGradient data-x-1=\"a\"></linearGradient>"]]))
+
+(test "escapes every text"
+  (same-html? [["<b> & \"c\"" "&lt;b&gt; &amp; &quot;c&quot;"]
+               [[:p (table :title "\"><b>&")] "<p title=\"&quot;&gt;&lt;b&gt;&amp;\"></p>"]
+               [[:title "</title><script>"] "<title>&lt;/title&gt;&lt;script&gt;</title>"]
+               [[:raw "<b>"] "<b>"]
+               [[:p [:raw "<b>"] "<b>"] "<p><b>&lt;b&gt;</p>"]]))
+
+(define safe-text?
+  (function (written)
+    (not (or (text/position-of written "<") (text/position-of written ">")
+             (text/position-of written "\"")))))
+(define inside
+  (function (html start end) (text/slice html (length start) (- (length html) (length end)))))
+
+(test "keeps hostile text where it was put"
+  (each (function (text)
+          (do
+            (assert (safe-text? (inside (html-of [:p text]) "<p>" "</p>")))
+            (assert (safe-text? (inside (html-of [:p (table :title text)]) "<p title=\"" "\"></p>")))
+            (assert (safe-text? (inside (html-of [:textarea text]) "<textarea>" "</textarea>")))))
+        hostile))
+
+(property "no text leaves its place" (text (any-string))
+  (assert (safe-text? (inside (html-of [:p text]) "<p>" "</p>")))
+  (assert (safe-text? (inside (html-of [:p (table :title text)]) "<p title=\"" "\"></p>"))))
+
+(test "leaves out addresses that could run code"
+  (each (function (address)
+          (assert (= (html-of [:a (table :href address) "x"]) "<a>x</a>") address))
+        ["javascript:alert(1)" "JavaScript:alert(1)" " javascript:alert(1)" "java\nscript:alert(1)"
+         "java\tscript:x" (string (buffer 1) "javascript:x") "vbscript:x" "data:text/html,x" "blob:x"
+         "file:///etc" ":x" "javascript:/x" "javascript&colon;:x"])
+  (each (function (address)
+          (assert (= (html-of [:a (table :href address) "x"])
+                     (string "<a href=\"" address "\">x</a>"))
+                  address))
+        ["" "/" "/a:b" "a/b:c" "?a=b:c" "#a:b" "//example.com/" "http://example.com/" "HTTPS://a/"
+         "mailto:ada@example.com" "a b"])
+  (each (function (name)
+          (assert (= (html-of [:x (put (table) name "javascript:x")]) "<x></x>") (text/of name)))
+        [:href :src :action :formaction :FormAction :data :poster :cite :to :values]))
+
+(test-fault "refuses an attribute that starts with on" "the attribute onclick would hold code"
+  (html-of [:p (table :onclick "x")]))
+(test-fault "refuses one in capitals" "the attribute ONCLICK would hold code"
+  (html-of [:p (table :ONCLICK "x")]))
+(test-fault "refuses a style" "the attribute style would hold code"
+  (html-of [:p (table :style "x")]))
+(test-fault "refuses a document in an attribute" "the attribute srcdoc would hold code"
+  (html-of [:iframe (table :srcdoc "x")]))
+(test-fault "refuses text in a script" "what is inside script is code"
+  (html-of [:script "x"]))
+(test-fault "refuses text in a script in capitals" "what is inside SCRIPT is code"
+  (html-of [:SCRIPT ["x"]]))
+(test-fault "refuses elements in a style" "what is inside style is code"
+  (html-of [:style [:b]]))
+(test-fault "refuses something in an element without an end" "nothing can be inside br"
+  (html-of [:br "x"]))
+(test-fault "refuses a name that is not of HTML" "not a name of HTML: a>b"
+  (html-of [:a>b]))
+(test-fault "refuses an attribute that is not of HTML" "not a name of HTML: a=b"
+  (html-of [:p (table :a=b 1)]))
+
+(test "writes code that the program says that goes as it is"
+  (same-html? [[[:script [:raw "a < b"]] "<script>a < b</script>"]
+               [[:style (list [:raw "a{}"] nil [:raw "b{}"])] "<style>a{}b{}</style>"]
+               [[:script (table :src "/app.js")] "<script src=\"/app.js\"></script>"]]))
+
+(test "keeps the line break that browsers leave out"
+  (same-html? [[[:pre "\na"] "<pre>\n\na</pre>"]
+               [[:textarea "\n"] "<textarea>\n\n</textarea>"]
+               [[:pre "a\n"] "<pre>a\n</pre>"]
+               [[:p "\na"] "<p>\na</p>"]]))
+
+; Whoever sends JSON chooses the types of its values, so none of them can end a server.
+(test "gives an error for data that is not HTML"
+  (assert (= (kind (html-of [:p "a" (json/parse "{}")])) :invalid-html))
+  (assert (= (kind (html-of [:p (table :title (json/parse "{}"))])) :invalid-html))
+  (assert (= (kind (html-of [:raw (json/parse "7")])) :invalid-html))
+  (assert (= (html-of [:p "a" (json/parse "true")]) "<p>atrue</p>"))
+  (assert (= (kind (html-of [:p (json/parse "{\"onclick\":\"alert(1)\"}")])) :invalid-html))
+  (assert (= (html-of (json/parse "[\"script\",[\"raw\",\"<b>\"]]")) "scriptraw&lt;b&gt;"))
+  (assert (= (kind (html-of [:p (table :title ["a"])])) :invalid-html))
+  (assert (= (kind (html-of (buffer "a"))) :invalid-html))
+  (assert (= (kind (html-of [:p [(error :gone "x")]])) :gone)))
+
+(test "goes thousands of levels down"
+  (let (deep (reduce (function (node unused-index) [:i node]) "a" (sequences/range 0 5000)))
+    (assert (= (length (html-of deep)) (+ 1 (* 7 5000))))))

@@ -1,0 +1,171 @@
+; HTML as data: elements are vectors that start with a keyword, and every text is escaped.
+;
+;   [:p "text" child ...]                    an element with its children
+;   [:a (table :href "/") "text"]            the same, with attributes
+;   [child ...]                              children one after the other, such as what map gives
+;   [:raw "<b>"]                             text that goes as it is
+;
+; What comes from outside, such as JSON, has no keywords, so it never becomes an element or an
+; attribute. Since it can have a value of any type where a text was expected, that is an error and
+; not a fault, which would end a server. A fault is left for what only the program can write.
+(export html-of)
+(use sequences)
+(use text)
+(use text-patterns)
+
+(define void-elements
+  (table "area" true "base" true "br" true "col" true "embed" true "hr" true "img" true "input" true
+         "link" true "meta" true "source" true "track" true "wbr" true))
+
+; Elements whose text browsers read as it is, so that escaping it would change it, or not protect.
+(define code-elements
+  (table "script" true "style" true "iframe" true "noembed" true "noframes" true "xmp" true
+         "plaintext" true))
+
+; Elements that lose a line break right after their start.
+(define line-elements (table "pre" true "textarea" true "listing" true))
+
+; Attributes that hold an address, with those that give one to an attribute in an animation of SVG.
+(define address-attributes
+  (table "href" true "src" true "action" true "formaction" true "cite" true "data" true
+         "poster" true "background" true "longdesc" true "manifest" true "ping" true "from" true
+         "to" true "by" true "values" true))
+
+; Attributes that hold code, besides those that start with "on".
+(define code-attributes (table "style" true "srcdoc" true))
+
+(define allowed-schemes (table "http" true "https" true "mailto" true))
+(define name-pattern [:letter [:zero-or-more [:one-of :letter :digit "-"]]])
+
+(define escape
+  (function (text)
+    (text/replace (text/replace (text/replace (text/replace text "&" "&amp;") "<" "&lt;") ">" "&gt;")
+                  "\"" "&quot;")))
+
+; Browsers ignore some characters in a scheme, such as line breaks. One that has them is not among
+; those allowed, so it does not have to be cleaned.
+(define safe-address?
+  (function (address)
+    (let (colon (text/position-of address ":"))
+      (or (not colon)
+          (let (start (text/slice address 0 colon))
+            (or (has? allowed-schemes (text/lower-case start))
+                (text/position-of start "/")
+                (text/position-of start "?")
+                (text/position-of start "#")))))))
+
+(define invalid
+  (function (value place)
+    (error :invalid-html (string "html-of: expected " place ", got " (text/of (type-of value))))))
+
+; The name that a keyword stands for.
+(define name-of
+  (function (keyword)
+    (let (name (text/slice (text/of keyword) 1))
+      (if (text-patterns/match name name-pattern)
+        name
+        (fault (string "html-of: not a name of HTML: " name))))))
+
+; What describe gives for a keyword, kept in the cell for the next time, as pages repeat their names.
+; Only the program writes keywords, so there are not many.
+(define remembered
+  (function (known describe keyword)
+    (or (get (cell-value known) keyword)
+        (let (description (describe (name-of keyword)))
+          (do (set-cell known (put (cell-value known) keyword description)) description)))))
+
+; An element as its name and what is special about it: :void, :code, :line, :document or nothing.
+(define known-elements (cell (table)))
+(define describe-element
+  (function (name)
+    (let (lower (text/lower-case name))
+      [name (if (has? void-elements lower)
+              :void
+              (if (has? code-elements lower)
+                :code
+                (if (has? line-elements lower) :line (if (= lower "html") :document nil))))])))
+
+; An attribute as its name and whether it holds an address.
+(define known-attributes (cell (table)))
+(define describe-attribute
+  (function (name)
+    (let (lower (text/lower-case name))
+      (if (or (= (text/position-of lower "on") 0) (has? code-attributes lower))
+        (fault (string "html-of: the attribute " name " would hold code"))
+        [name (has? address-attributes lower)]))))
+
+(define write-attribute
+  (function ([name address] value)
+    (match value
+      (type :string)
+      (if (and address (not (safe-address? value))) "" (string " " name "=\"" (escape value) "\""))
+      (type (or :integer :float)) (string " " name "=\"" (text/of value) "\"")
+      (type (or :boolean :nil)) (if value (string " " name) "")
+      other (invalid value "a text, a number, true, false or nil in an attribute"))))
+
+; The attributes in the order of their names, so that the same data always gives the same HTML.
+(define write-attributes
+  (function (attributes)
+    (let (written (map (function (key)
+                         (if (= (type-of key) :keyword)
+                           (let (attribute (remembered known-attributes describe-attribute key))
+                             [(first attribute) (try (write-attribute attribute (get attributes key)))])
+                           (invalid key "a keyword as the name of an attribute")))
+                       (keys attributes)))
+      (text/join (map (function ([name text]) text)
+                      (if (> (length (try written)) 1) (sequences/sort-by first < written) written))
+                 ""))))
+
+; What is inside an element that holds code: only what the program says that goes as it is.
+(define write-code
+  (function (name nodes)
+    (text/join
+      (try (map (function (node)
+                  (match node
+                    (type (or :nil :boolean)) ""
+                    [:raw text] (write-raw text)
+                    (where (type (or :vector :list)) (not (= (type-of (first node)) :keyword)))
+                    (write-code name node)
+                    other (fault (string "html-of: what is inside " name
+                                         " is code, so it has to be [:raw text]"))))
+                nodes))
+      "")))
+
+(define write-raw
+  (function (text) (if (= (type-of text) :string) text (invalid text "a text in :raw"))))
+
+(define write-element
+  (function (keyword parts)
+    (let ([name kind] (remembered known-elements describe-element keyword)
+          attributed (= (type-of (first parts)) :table)
+          attributes (if attributed (try (write-attributes (first parts))) "")
+          children (if attributed (rest parts) parts)
+          start (string (if (= kind :document) "<!DOCTYPE html>\n<" "<") name attributes ">"))
+      (if (= kind :void)
+        (if (empty? children) start (fault (string "html-of: nothing can be inside " name)))
+        (let (inside (try (if (= kind :code) (write-code name children) (write-nodes children)))
+              line (if (and (= kind :line) (= (text/position-of inside "\n") 0)) "\n" ""))
+          (string start line inside "</" name ">"))))))
+
+(define write-nodes (function (nodes) (text/join (try (map write-node nodes)) "")))
+
+(define write-node
+  (function (node)
+    (match node
+      (type :string) (escape node)
+      (type (or :integer :float)) (text/of node)
+      (type (or :nil :boolean)) (if node "true" "")
+      (type (or :vector :list))
+      (match node
+        [:raw text] (write-raw text)
+        [(type :keyword name) (rest parts)] (write-element name parts)
+        nodes (write-nodes nodes))
+      (type :error) node
+      other (invalid node "a text, a number, an element or a sequence of them"))))
+
+(define html-of
+  "The HTML of an element, a text, a number or a sequence of them.
+
+  An element is a vector such as `[:a (table :href \"/\") \"Start\"]`. Every text is escaped, except in
+  `[:raw text]`, and an address that could run code is left out."
+  (function (node) (write-node node)))

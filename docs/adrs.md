@@ -760,7 +760,7 @@ The evaluator could instead cache the position in each node of the code, but cod
 - **An intermediate tree.** The compiler looks at each top-level form, expanded and resolved (ADR-032), and makes a tree with a node for each expression, whose special forms are already recognised and whose local names already know which binding they refer to. Passes go through the tree, and only then are the instructions written. Each `function` and `macro` is written as soon as it has been looked at, and its tree freed, so only the trees of the codes around the one being looked at are kept. A linear form, or one of single assignments, is left out: the tree is the least change from the compiler of P27, and enough for what this phase does.
 - **Last uses.** A pass finds, for each local name, the uses after which nothing in the same call reads its binding again, and there the machine takes the value out of its frame instead of copying it, leaving nil. A name read by a `function` made in its scope is never taken, since the function may read it later; nor is a name bound outside a `loop` and read in its body, which runs again. An update in a loop then finds a single reference, and reuses its nodes in place (ADR-005).
 - **Direct calls to the functions of the core.** A call whose name was, when the form was compiled, a global that holds a function of the core keeps that function in its code. Each time it runs, it checks that the global still holds it, and then calls it without putting it on the stack or checking its arguments. A program that defines the name again is called the usual way, so nothing changes for it. Folding constants is left out: no benchmark gains from it, and names can be defined again.
-- **Pools.** Each context keeps a pool for each size of small object of the core, in steps of 16 bytes up to 256: frames, nodes of lists, functions, strings, vectors, tables and their nodes. An object freed in that context goes back to its pool, and one of its size comes from there first. Each pool keeps at most 256 objects, and frees the others, so that the pools add little to the peak of memory. Ending the context frees them all. What plugins allocate through `istle_allocate` is not pooled.
+- **Pools.** Each context keeps a pool for each size of small object of the core, in steps of 16 bytes up to 256: frames, nodes of lists, functions, strings, vectors, tables and their nodes. An object freed in that context goes back to its pool, and one of its size comes from there first. Each pool keeps at most 256 objects, and frees the others, so that the pools add little to the peak of memory. Ending the context frees them all. What plugins allocate through `istle_allocate` is not pooled. ADR-070 raises both limits.
 - **The context reaches release.** Releasing a value takes the context, so that the object goes back to the pool of the context it lives in. Code that has no context at hand gives none, and the object is freed as before. `include/istle.h` does not change.
 - **Nothing visible changes.** Taking a value at its last use, the direct calls and the pools give the same output, messages and positions as before. The tree walker does none of them, and stays the oracle (ADR-033).
 
@@ -1748,6 +1748,29 @@ Conforming to CommonMark would bring headings underlined, code by indentation, l
 - The shape of the data is an interface: a new kind of block or of inline breaks the programs that go through all of them.
 - Pages of documents that are gone stay until somebody deletes them, though each run names them.
 - The style is a string in a module, since a program cannot tell the directory of its source (*More from modules* in *Istle Ideas*).
+
+## ADR-070 — JSON performance: a parser of our own, pools that keep more, and strings that keep their hash
+
+**Status:** Accepted
+
+**Context.** Programs that serve a web API read and write JSON at each request. In a large document, most of the time was allocating: a pool kept 256 objects (ADR-034), and a document frees many thousands at once. In a small one the pools were already enough, and the time went to what the plugin and the core did for each value: a vector and a table grew one element at a time, each array had memory of its own while it was read, each string was copied twice, and the same keys were made and hashed again in every object.
+
+**Decision.**
+
+- **The pools keep more.** Besides 256 objects of each size, the pools of a context keep up to 8 MB more, together. They take objects of up to 640 bytes instead of 256, so that a full node of a vector and a table of 15 keys fit. Without a limit, a context would keep the size of its largest peak for as long as it lives. With 16 MB, reading a document of 1.7 MB took about 15% fewer instructions than with 8, for 7 MB more kept at rest.
+- **A string keeps its hash,** and a buffer too, once something asks for it. They never change (ADR-004), and the hash takes the place that an object only uses while it is being freed, so nothing grows. A string that serves as a key many times, such as one written in a program, is hashed once.
+- **Made at once.** `istle_vector` and `istle_table` give their memory its final size, for up to 32 elements or pairs.
+- **The parser stays ours.** It looks at eight bytes at a time, makes a string straight from the document when it has no escapes, uses again the string of a key that it saw before, and reads a float of up to 18 digits without `strtod` when dividing two exact numbers rounds the same.
+- **Not yyjson.** Reading the text, without making values, is at most 44% of what is left of reading a small answer, and that is all that it could save. It would not keep the messages and the positions of the errors (ADR-026), which would need this parser too. When writing, the program would still have to go through the values and sort the keys. It was not measured itself.
+- **Nothing visible changes:** values, texts, errors, faults, steps and `include/istle.h` are the same (ADR-026, ADR-055).
+
+Fewer handles, or a string that the core does not check again, would save more, but need functions that the public API does not have.
+
+**Consequences.**
+
+- A context keeps up to 8 MB of freed objects until it ends, besides 256 of each size, and these do not count in its limit of memory (ADR-055). After a document of 17 MB, a process at rest takes 94 MB where it took 66.
+- A plugin or a part of the core that writes to the bytes of a string or a buffer after it was hashed would leave a wrong hash. `core_string_shorten` forgets it.
+- A string belongs to one context, since its hash depends on the seed (ADR-021).
 
 ## Open questions
 

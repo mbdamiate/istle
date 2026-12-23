@@ -76,6 +76,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P63 References and rename | P44, ADR-067 | **Done (2026-12-22)** |
 | P64 Terminal | P61, ADR-068 | **Done (2026-12-22)** |
 | P65 Static site generator | P57, ADR-069 | **Done (2026-12-22)** |
+| P66 JSON performance | P62, ADR-070 | **Done (2026-12-22)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -1433,3 +1434,25 @@ An empty program executes 46.8 million instructions to start where it executed 4
 - `make test` and `make format-check` pass, with `istle check` and `istle lint` clean on the project.
 
 Reading `docs/adrs.md`, of 189 KB, and writing its HTML takes 1.80 billion instructions, about 0.1 s, of which 0.05 are the start of `istle`. Twice the text takes 3.56 and four times 7.11. Thirty-four hostile texts, such as thousands of brackets, of marks never closed or of rows without cells, also take at most twice as much for twice the size. The whole site of `docs/` takes 5.9 billion, about 0.4 s, and 14 MB of memory.
+
+## P66 JSON performance
+
+**Goal:** reading and writing JSON executes fewer instructions of the processor, for large documents and for the small ones of a web API, with the same results and errors (ADR-070).
+
+**Scope:**
+
+- Pools that keep up to 8 MB more in each context, and objects of up to 640 bytes.
+- Strings and buffers that keep their hash, and vectors and tables that plugins make at once.
+- The paths of the `json` plugin that run most, when reading and when writing. The parser stays, instead of yyjson.
+- `json-messages.ist` in `make bench`, with small documents.
+- `include/istle.h` and what programs see do not change, and the ABI stays at 3.
+- Left out: fewer handles, which need a change of the public API, *Giving back the pools* and *More from JSON*, in *Istle Ideas*.
+
+**Done when:**
+
+- Reading executes at least 55% fewer instructions for a large document, 45% for an answer of an API and 25% for a request; writing, 30% for each; and `json.ist`, 40%.
+- No program of `make bench`, nor the start of `istle`, executes over 1% more.
+- Tests cover each place where the end of a run of plain text can fall, the edges of numbers, repeated keys, limits, malformed documents and the pools after a peak, and the fuzzer compares numbers with `strtod`.
+- `make test`, `make stress`, `make fuzz`, `make tidy` and `make format-check` pass.
+
+Reading executes 61% fewer instructions for a large document, 52% for an answer and 31% for a request; writing, 35%, 36% and 38%. `json.ist` executes 48% fewer, and no program over 0.6% more. *Istle Benchmarks* has the numbers.

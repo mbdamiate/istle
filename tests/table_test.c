@@ -262,6 +262,9 @@ static void test_seeds(void) {
         if (values[i].type == ISTLE_TABLE) {
             values[i].as.table->hashed = false; /* it would keep the first hash */
         }
+        if (values[i].type == ISTLE_STRING) {
+            values[i].as.object->hashed = false; /* the same */
+        }
         CHECK(core_hash(other_context, values[i]) != hash);
         core_release(context, values[i]);
     }
@@ -280,6 +283,76 @@ static void test_seeds(void) {
     CHECK(!same_order);
     core_release_object(context, one);
     core_release_object(other_context, other);
+}
+
+/* A table made at once is the one made pair by pair, in the same order. */
+static void test_from_pairs(void) {
+    enum { MOST = 70 };
+    bool same = true;
+    for (int64_t keys = 1; keys <= MOST; keys += keys < 40 ? 1 : 10) { /* fewer keys repeat */
+        for (size_t count = 0; count <= MOST; count++) {
+            istle_scope scope = istle_scope_open(context);
+            istle_value pairs[2 * MOST + 1];
+            struct table *expected = core_table_new(context);
+            for (size_t i = 0; i < count; i++) {
+                int64_t key = (int64_t)(i * i) % keys;
+                pairs[2 * i] = istle_integer(context, key);
+                pairs[2 * i + 1] = istle_integer(context, (int64_t)i);
+                expected = put(expected, key, (int64_t)i);
+            }
+            struct table *table = core_table_from(context, count, pairs);
+            same =
+                same && table->length == expected->length &&
+                core_equal(context, core_table(table), core_table(expected)) &&
+                core_hash(context, core_table(table)) == core_hash(context, core_table(expected));
+            struct table_cursor left = core_table_cursor(table);
+            struct table_cursor right = core_table_cursor(expected);
+            struct pair a;
+            struct pair b;
+            while (core_table_next(&left, &a)) {
+                same = same && core_table_next(&right, &b) &&
+                       a.key->as.integer == b.key->as.integer &&
+                       a.value->as.integer == b.value->as.integer;
+            }
+            same = same && !core_table_next(&right, &b);
+            /* It goes on as any other. */
+            table = put(table, 1000, 1);
+            table = core_table_remove(context, table, core_integer(1000));
+            same = same && core_equal(context, core_table(table), core_table(expected));
+            core_release_object(context, table);
+            core_release_object(context, expected);
+            istle_scope_close(context, scope);
+        }
+    }
+    CHECK(same);
+}
+
+/* A string keeps the hash of its bytes, which is that of any other with the same ones. */
+static void test_kept_hash(void) {
+    struct value text = string("some key");
+    uint32_t first = core_hash(context, text);
+    CHECK(text.as.object->hashed && core_hash(context, text) == first);
+    struct value other = string("some key");
+    CHECK(core_hash(context, other) == first);
+    struct value buffer = string("some key");
+    buffer.type = ISTLE_BUFFER;
+    CHECK(core_hash(context, buffer) != first); /* equal values have the same type */
+
+    struct value longer = string("some key and more");
+    CHECK(core_hash(context, longer) != first);
+    longer = core_string(core_string_shorten(context, longer.as.string, strlen("some key")));
+    CHECK(core_hash(context, longer) == first);
+
+    /* What a buffer becomes has a hash of its own. */
+    struct value extended = core_buffer(core_buffer_extend(context, buffer.as.string, 1));
+    extended.as.string->bytes[extended.as.string->length - 1] = '!';
+    struct value expected = string("some key!");
+    expected.type = ISTLE_BUFFER;
+    CHECK(core_hash(context, extended) == core_hash(context, expected));
+    struct value values[] = {text, other, buffer, longer, extended, expected};
+    for (size_t i = 0; i < sizeof values / sizeof values[0]; i++) {
+        core_release(context, values[i]);
+    }
 }
 
 static void test_changed_hash(void) {
@@ -325,6 +398,8 @@ int main(void) {
     RUN(test_kinds_of_keys);
     RUN(test_reference_hashes);
     RUN(test_seeds);
+    RUN(test_from_pairs);
+    RUN(test_kept_hash);
     RUN(test_changed_hash);
     RUN(test_deep_tables);
     istle_context_destroy(other_context);

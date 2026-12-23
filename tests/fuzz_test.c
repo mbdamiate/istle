@@ -1330,6 +1330,45 @@ static const char *const json_pieces[] = {
     "x",
 };
 
+/* A random float in digits, which JSON reads as strtod does. */
+static void run_json_number(istle_context *context) {
+    char text[64];
+    size_t length = 0;
+    if (below(2) == 0) {
+        text[length++] = '-';
+    }
+    text[length++] = (char)('1' + below(9));
+    for (size_t digits = below(20); digits > 0; digits--) {
+        text[length++] = (char)('0' + below(10));
+    }
+    text[length++] = '.';
+    for (size_t digits = 1 + below(20); digits > 0; digits--) {
+        text[length++] = (char)(below(4) == 0 ? '0' : '0' + below(10));
+    }
+    text[length] = '\0';
+    istle_value result;
+    double number = 0;
+    require(
+        istle_global_define(context, "document", istle_buffer(context, text, length)) == ISTLE_OK &&
+            istle_evaluate(context, "json", "(parse-json document)", 21, &result) == ISTLE_OK &&
+            istle_get_float(context, result, &number) == ISTLE_OK && number == strtod(text, NULL),
+        "a number of JSON was read as another one");
+}
+
+/* A random string, which reads back as itself, as a key too. */
+static void run_json_text(istle_context *context) {
+    static const char source[] = "(let (value [text (table text [text]) (table text text)])"
+                                 "  (= (parse-json (json-of value)) value))";
+    struct value text = random_text(context, ISTLE_STRING);
+    istle_value handle = core_handle(context, text);
+    istle_value result;
+    bool same = false;
+    require(istle_global_define(context, "text", handle) == ISTLE_OK &&
+                istle_evaluate(context, "json", source, sizeof source - 1, &result) == ISTLE_OK &&
+                istle_get_boolean(context, result, &same) == ISTLE_OK && same,
+            "a string was not read back from JSON as itself");
+}
+
 /*
  * A document of random pieces, read as JSON in a string or a buffer: it gives a value or an error
  * of the kind :invalid-json, never a fault. A value written back as JSON reads back as itself.
@@ -1367,6 +1406,8 @@ static void run_json(void) {
     require(istle_get_keyword(context, result, &kind) == ISTLE_OK &&
                 (strcmp(kind, "invalid-json") == 0 || strcmp(kind, "same") == 0),
             "a JSON value was not read back as itself");
+    run_json_number(context);
+    run_json_text(context);
     istle_context_destroy(context);
 }
 

@@ -206,6 +206,46 @@ struct table *core_table_put(istle_context *context, struct table *table, struct
     return table;
 }
 
+struct table *core_table_from(istle_context *context, size_t count, const istle_value *pairs) {
+    enum { FEW = 32 };
+    struct table *table = core_table_new(context);
+    if (count == 0 || count > FEW) {
+        for (size_t i = 0; i < count; i++) {
+            table = core_table_put(context, table, core_retain(pairs[2 * i]->value),
+                                   core_retain(pairs[2 * i + 1]->value));
+        }
+        return table;
+    }
+    /* The hashes tell the size of the root, which then never moves to a larger pool. */
+    uint32_t hashes[FEW];
+    uint32_t groups = 0;
+    for (size_t i = 0; i < count; i++) {
+        hashes[i] = core_hash(context, pairs[2 * i]->value);
+        groups |= group_bit(hashes[i], 0);
+    }
+    uint32_t entries = (uint32_t)__builtin_popcount(groups);
+    struct table_node *root = core_allocate_object(context, size_for(entries));
+    *root = (struct table_node){
+        .object = core_object(OBJECT_TABLE_NODE), .groups = groups, .count = entries};
+    table->root = root;
+    uint32_t filled = 0; /* the groups whose entry is there */
+    for (size_t i = 0; i < count; i++) {
+        struct value key = core_retain(pairs[2 * i]->value);
+        struct value value = core_retain(pairs[2 * i + 1]->value);
+        uint32_t bit = group_bit(hashes[i], 0);
+        bool added = true;
+        if ((filled & bit) == 0) {
+            filled |= bit;
+            root->entries[entry_index(root, bit)] = (struct entry){.key = key, .value = value};
+        } else { /* the root has the group, so it stays where it is */
+            added = false;
+            put(context, root, 0, hashes[i], key, value, &added);
+        }
+        table->length += added ? 1 : 0;
+    }
+    return table;
+}
+
 struct table *core_table_remove(istle_context *context, struct table *table, struct value key) {
     if (core_table_get(context, table, key) == NULL) {
         return table;

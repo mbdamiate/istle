@@ -14,6 +14,7 @@ Each program in `tests/bench/` exercises one part of the runtime and prints a re
 | `text.ist` | Joining 50,000 lines into a buffer, one at a time, and splitting the text back into lines and fields |
 | `text-patterns.ist` | Finding the requests and their parts in a log of 20,000 lines, and replacing the addresses |
 | `json.ist` | Writing a document of 20,000 tables as JSON and reading it back, ten times |
+| `json-messages.ist` | Reading a request of 56 bytes, writing an answer of about 1.6 KB and reading it, 20,000 times |
 | `fibers.ist` | 500,000 values that pass through three channels and two fibers, which pause at every one |
 | `grouping.ist` | Totals by key of 200,000 tables with 1,000 keys, in one pass, in batches and by making the groups first |
 | `event-store.ist` | An event store (ADR-040) that 1,000 fibers write 20,000 events to, one at a time, which is then opened again and read twice |
@@ -120,6 +121,39 @@ P62 made the machine calculate with two numbers by itself (ADR-066). On December
 - A combined call of the other functions of the core, added to that, saved about 1% in `grouping.ist` and less elsewhere, so it was left out.
 - Instructions are compared instead of times because the machine was busy. The results at the start of this document are still those of P28.
 
+## JSON
+
+P66 made JSON execute fewer instructions (ADR-070). On December 22, 2026, on the same machine, busy with other work. A program in C, apart, counted the instructions of reading and of writing, in thousands for each document, as the smallest of five counts:
+
+| Document | Reading before | After | Fewer by | Writing before | After | Fewer by |
+| --- | --- | --- | --- | --- | --- | --- |
+| That of `json.ist`, 1.7 MB | 309,400 | 120,800 | 61% | 177,500 | 115,700 | 35% |
+| Messages with text, 1.3 MB | 125,600 | 46,000 | 63% | 108,000 | 72,400 | 33% |
+| An answer of an API, 1.5 KB | 157.6 | 75.1 | 52% | 123.3 | 79.2 | 36% |
+| A request, 56 bytes | 5.8 | 4.0 | 31% | 5.5 | 3.4 | 38% |
+
+The programs of `make bench`, in millions, as the smallest of three counts:
+
+| Program | Before | P66 | Change |
+| --- | --- | --- | --- |
+| `json.ist` | 5,227 | 2,714 | 48% fewer |
+| `json-messages.ist` | 6,111 | 3,441 | 44% fewer |
+| `text.ist` | 584 | 515 | 12% fewer |
+| `text-patterns.ist` | 1,365 | 1,279 | 6% fewer |
+| `event-store.ist` | 7,780 | 7,441 | 4% fewer |
+| `collections.ist` | 1,128 | 1,111 | 2% fewer |
+| `grouping.ist` | 8,259 | 8,236 | the same |
+| `loop.ist` | 1,203 | 1,204 | the same |
+| `fibers.ist` | 2,530 | 2,534 | the same |
+| `calls.ist` | 1,701 | 1,712 | 0.6% more |
+| One that prints a number | 46.6 | 46.6 | the same |
+
+- **The pools** matter to large documents alone. With no limit to what they keep, and nothing else changed, reading the largest took 28% fewer instructions, and the answer of an API the same.
+- **Memory.** The peak of `json.ist` went from 41 to 38 MB, since objects share the strings of their keys. After reading and dropping a document of 17 MB, a process at rest takes 94 MB instead of 66.
+- **Reading the text** without making any value took 33 thousand instructions for the answer of an API in a prototype, 44% of what reading takes. The rest is making strings, vectors and tables.
+- **Where the time of `json.ist` goes now,** sampled as below: 23% allocation, 7% reference counts, 8% handles and 62% the rest, half of it the plugin itself. After P28, allocation was 54%.
+- These are counts on macOS. Where `malloc` costs less, the pools save less.
+
 ## What P38 changed
 
 P38 took patterns out during macro expansion (ADR-044), without touching the machine. Measured against the runtime of P37 on December 21, 2026, `loop.ist` was still 9% slower and `calls.ist` 5%. The instructions of `core/machine.c` were the same: the new code had only moved them in the executable, and unused functions added to the runtime of P37 changed its times too, by up to 3%.
@@ -218,5 +252,5 @@ The versions in the other languages are written as people write them in those la
 
 - **The machine** still takes most of the time of code that calls functions. Arithmetic no longer leaves it (ADR-066), so what is left is mostly calling functions written in Istle.
 - **Fibers:** what pausing and resuming a fiber allocates.
-- **Plugins:** allocating the values that a plugin makes from the pools too, and making fewer handles, for `json`.
+- **Plugins:** making fewer handles, for `json`, which needs a change of the public API (ADR-070).
 - Left out of P28: folding constants, a linear intermediate representation, and pools for what plugins allocate.

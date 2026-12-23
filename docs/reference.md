@@ -1833,7 +1833,7 @@ This counts with the arrow up until `q` is pressed:
 - **Other keys** have a keyword: `:enter`, `:tab`, `:backspace`, `:escape`, `:up`, `:down`, `:left`, `:right`, `:home`, `:end`, `:page-up`, `:page-down`, `:insert`, `:delete`, and `:f1` to `:f12`.
 - **Same bytes.** A terminal sends the same for Ctrl-I and Tab, Ctrl-M and Enter, and Ctrl-H and, in some, Backspace: they are `:tab`, `:enter` and `:backspace`. Other sequences, that no key above sends, are skipped.
 - **A new size** arrives as the key `:resized`, and so does coming back after being suspended. `terminal-size` gives the size, and the next `draw-screen` draws everything.
-- **Escape** starts the sequences of other keys, so it is a key of its own once nothing follows it for 50 ms. Over a connection with longer gaps, an arrow can arrive as Escape and two characters.
+- **Escape** starts the sequences of other keys, so it is a key of its own once nothing follows it for 50 ms. Over a connection with longer gaps, an arrow can arrive in pieces, as `[` with `:alt` and `"A"`. A program that is busy for longer finds what was typed meanwhile together, so Escape and then a letter can become that letter with `:alt`.
 - **Limits.** When the limit runs out, the error has the kind `:timed-out`; 0 only looks, without pausing. A negative one is a fault. Without a limit, it waits for as long as it takes.
 - **Fibers.** The others run while one waits for a key, and a fiber that waits can be cancelled. When several wait, each key goes to one of them.
 - A pasted text arrives as its characters, one key each.

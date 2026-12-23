@@ -396,14 +396,36 @@ static void test_reading_keys(void) {
     CHECK(type("a") && expect("key a false false false\r\n"));
     CHECK(type("\x1b[1;2A") && expect("key :up false false true\r\n"));
     CHECK(type("\x1b") && expect("key :escape false false false\r\n"));
-    CHECK(type("\x1b[") && usleep(5000) == 0 && type("B"));
-    CHECK(expect("key :down false false false\r\n"));
     /* Several at once, with one that is unknown among them. */
     CHECK(type("x\x1b[99~\x1b[A\xc3\xa9\r"));
     CHECK(expect("key x false false false\r\nkey :up false false false\r\n"
                  "key \xc3\xa9 false false false\r\nkey :enter false false false\r\n"));
     CHECK(type("q") && expect("key q false false false\r\nafter\r\n"));
     CHECK(ends_with(0));
+}
+
+/*
+ * A sequence that arrives in two parts is a single key even when the program only looks again long
+ * after the first one. It waits for a file, which is made once the second part has been typed.
+ */
+static void test_late_reading(void) {
+    char typed[160];
+    char source[1024];
+    snprintf(typed, sizeof typed, "%s/typed", directory);
+    snprintf(source, sizeof source,
+             SHOW_KEY TAKE_KEYS "(show (read-key terminal))"
+                                "(loop () (do (sleep 60)"
+                                " (if (error? (open-file \"%s\" :read)) (again) nil)))"
+                                "(show (read-key terminal))" KEYS_ONLY,
+             typed);
+    CHECK(start(source));
+    CHECK(expect("ready\r\n") && type("x\x1b["));
+    CHECK(expect("key x false false false\r\n") && type("B"));
+    FILE *file = fopen(typed, "w");
+    CHECK(file != NULL && fclose(file) == 0);
+    CHECK(expect("key :down false false false\r\n"));
+    CHECK(ends_with(0));
+    remove(typed);
 }
 
 static void test_limits(void) {
@@ -745,6 +767,7 @@ int main(int argc, char **argv) {
     RUN(test_samples);
     RUN(test_other_bytes);
     RUN(test_reading_keys);
+    RUN(test_late_reading);
     RUN(test_limits);
     RUN(test_fibers);
     RUN(test_end_of_keys);

@@ -1171,7 +1171,9 @@ static char root[1024];
 /*
  * Hundreds of TLS connections open at once, each of which sends and receives before any of them
  * closes, then requests over https to http/serve. Clients connect one at a time, with a pause, so
- * that the backlog of macOS refuses none.
+ * that the backlog of macOS refuses none. The first server waits until all of them connected, which
+ * can take long, so servers have no limit of time. A client that fails reports why, since the
+ * program waits for a result from each.
  */
 static void test_tls(void) {
     istle_context *context = start();
@@ -1182,70 +1184,76 @@ static void test_tls(void) {
              "(define trusted (table :trust \"%s/tests/tls/authority.pem\"))",
              root, root, root);
     CHECK(istle_evaluate(context, "t", definitions, strlen(definitions), NULL) == ISTLE_OK);
-    CHECK(gives(context,
-                "(define listener (networking/listen \"127.0.0.1\" 0 30000))"
-                "(define port (networking/listening-port listener))"
-                "(define echo"
-                "  (function (connection)"
-                "    (let (secure (try (tls/server connection certificates))"
-                "          got (try (read secure))"
-                "          sent (try (write-all secure got))"
-                "          after (read secure))"
-                "      (close secure)"
-                "      after)))"
-                "(define server"
-                "  (start (function ()"
-                "    (loop (servers [])"
-                "      (let (connection (try (networking/accept listener)))"
-                "        (if connection"
-                "          (again (append servers (start echo connection)))"
-                "          (map wait servers)))))))"
-                "(define results (channel))"
-                "(define release (channel))"
-                "(define client"
-                "  (function (connection i)"
-                "    (let (secure (try (tls/client connection \"localhost\" trusted))"
-                "          message (buffer \"ping \" (text/of i))"
-                "          sent (try (write-all secure message))"
-                "          answer (try (read secure))"
-                "          reported (send results (= answer message))"
-                "          released (receive release))"
-                "      (close secure))))"
-                "(define total 300)"
-                "(define clients"
-                "  (map (function (i)"
-                "         (let (connection (try (networking/connect \"127.0.0.1\" port 30000)))"
-                "           (clock/sleep 2)"
-                "           (start client connection i)))"
-                "       (sequences/range 0 total)))"
-                "(define answers (map (function (i) (receive results)) (sequences/range 0 total)))"
-                "(close release)"
-                "(define ended (map wait clients))"
-                "(close listener)"
-                "(define web-listener (networking/listen \"127.0.0.1\" 0 30000))"
-                "(define web"
-                "  (start http/serve web-listener"
-                "         (function (request) (table :status 200 :body (get request :path)))"
-                "         (table :tls certificates)))"
-                "(define base (string \"https://localhost:\" (text/of (networking/listening-port "
-                "web-listener))))"
-                "(define ask"
-                "  (function (i)"
-                "    (let (path (string \"/\" (text/of i))"
-                "          response (try (http/request (table :url (string base path)"
-                "                                             :trust (get trusted :trust)))))"
-                "      (= (string (get response :body)) path))))"
-                "(define asked"
-                "  (map (function (i) (start (function () (map ask (sequences/range 0 10))))) "
-                "(sequences/range 0 10)))"
-                "(define statuses (reduce sequences/concatenate [] (map wait asked)))"
-                "(close web-listener)"
-                "(list (length (filter (function (answer) answer) answers))"
-                "      (length (filter error? ended))"
-                "      (length (filter (function (after) after) (wait server)))"
-                "      (length (filter (function (same) same) statuses))"
-                "      (wait web))",
-                "(300 0 0 100 nil)"));
+    CHECK(gives(
+        context,
+        "(define listener (networking/listen \"127.0.0.1\" 0))"
+        "(define port (networking/listening-port listener))"
+        "(define echo"
+        "  (function (connection)"
+        "    (let (secure (try (tls/server connection certificates))"
+        "          got (try (read secure))"
+        "          sent (try (write-all secure got))"
+        "          after (read secure))"
+        "      (close secure)"
+        "      after)))"
+        "(define server"
+        "  (start (function ()"
+        "    (loop (servers [])"
+        "      (let (connection (try (networking/accept listener)))"
+        "        (if connection"
+        "          (again (append servers (start echo connection)))"
+        "          (map wait servers)))))))"
+        "(define results (channel))"
+        "(define release (channel))"
+        "(define exchange"
+        "  (function (connection i)"
+        "    (let (secure (try (tls/client connection \"localhost\" trusted))"
+        "          message (buffer \"ping \" (text/of i))"
+        "          sent (try (write-all secure message))"
+        "          answer (try (read secure)))"
+        "      (if (= answer message) secure (error :wrong-answer \"not what was sent\")))))"
+        "(define client"
+        "  (function (connection i)"
+        "    (let (outcome (exchange connection i)"
+        "          reported (send results (if (error? outcome) (text/of outcome) true))"
+        "          released (receive release))"
+        "      (if (error? outcome) nil (close outcome)))))"
+        "(define total 300)"
+        "(define clients"
+        "  (map (function (i)"
+        "         (let (connection (try (networking/connect \"127.0.0.1\" port 30000)))"
+        "           (clock/sleep 2)"
+        "           (start client connection i)))"
+        "       (sequences/range 0 total)))"
+        "(define answers (map (function (i) (receive results)) (sequences/range 0 total)))"
+        "(close release)"
+        "(define ended (map wait clients))"
+        "(close listener)"
+        "(define web-listener (networking/listen \"127.0.0.1\" 0 30000))"
+        "(define web"
+        "  (start http/serve web-listener"
+        "         (function (request) (table :status 200 :body (get request :path)))"
+        "         (table :tls certificates)))"
+        "(define base (string \"https://localhost:\" (text/of (networking/listening-port "
+        "web-listener))))"
+        "(define ask"
+        "  (function (i)"
+        "    (let (path (string \"/\" (text/of i))"
+        "          response (try (http/request (table :url (string base path)"
+        "                                             :trust (get trusted :trust)))))"
+        "      (= (string (get response :body)) path))))"
+        "(define asked"
+        "  (map (function (i) (start (function () (map ask (sequences/range 0 10))))) "
+        "(sequences/range 0 10)))"
+        "(define statuses (reduce sequences/concatenate [] (map wait asked)))"
+        "(close web-listener)"
+        "(list (filter (function (answer) (not (= answer true))) answers)"
+        "      (error? ended)"
+        "      (let (served (wait server))"
+        "        (if (error? served) served (length (filter (function (after) after) served))))"
+        "      (length (filter (function (same) same) statuses))"
+        "      (wait web))",
+        "([] false 0 100 nil)"));
     istle_context_destroy(context);
 }
 
@@ -1510,6 +1518,7 @@ static void test_terminal(void) {
     pid_t process = fork();
     if (process == 0) {
         close(terminal);
+        test_failures = 0; /* those of the tests before */
         exit(count_keys(inner));
     }
     static char output[1 << 16];
@@ -1552,6 +1561,10 @@ int main(void) {
     }
     if (getcwd(root, sizeof root) == NULL) {
         perror("stress: cannot find the current directory");
+        return 1;
+    }
+    if (access("tests/tls/server.pem", R_OK) != 0) {
+        fprintf(stderr, "stress: run it from the root of the repository, not from %s\n", root);
         return 1;
     }
     char directory[] = "/tmp/istle-stress-XXXXXX";

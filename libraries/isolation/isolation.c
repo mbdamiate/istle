@@ -10,7 +10,7 @@
 #include <unistd.h>
 
 /*
- * The isolation plugin: isolation/evaluate runs code in a context of its own, with only plugins
+ * The isolation library: isolation/evaluate runs code in a context of its own, with only libraries
  * that reach nothing outside of it, and always with limits of steps and memory (ADR-056).
  *
  * The two contexts share no value. What goes in and what comes out is copied, and only data can be.
@@ -40,14 +40,14 @@ istle_init istle_isolation_init;
 static const struct {
     const char *name;
     istle_init *init;
-} plugins[] = {
+} libraries[] = {
     {"text", istle_text_init},           {"prelude", istle_prelude_init},
     {"sequences", istle_sequences_init}, {"json", istle_json_init},
     {"binary", istle_binary_init},       {"text-patterns", istle_text_patterns_init},
     {"dates", istle_dates_init},
 };
 
-enum { PLUGIN_COUNT = sizeof plugins / sizeof plugins[0] };
+enum { LIBRARY_COUNT = sizeof libraries / sizeof libraries[0] };
 
 /* What a call asks for. The handles belong to the context of the caller. */
 struct request {
@@ -55,7 +55,7 @@ struct request {
     size_t length;
     const char *name;
     istle_value values; /* a table, or NULL */
-    bool chosen[PLUGIN_COUNT];
+    bool chosen[LIBRARY_COUNT];
     int64_t steps;
     int64_t memory;
 };
@@ -243,35 +243,35 @@ static istle_status read_limit(istle_context *context, const char *option, istle
     return ISTLE_OK;
 }
 
-static istle_status choose_plugin(istle_context *context, istle_value value,
-                                  struct request *request) {
+static istle_status choose_library(istle_context *context, istle_value value,
+                                   struct request *request) {
     const char *name;
     if (istle_type_of(value) != ISTLE_KEYWORD ||
         istle_get_keyword(context, value, &name) != ISTLE_OK) {
-        return fault(context, "the :plugins must be keywords");
+        return fault(context, "the :libraries must be keywords");
     }
-    for (size_t i = 0; i < PLUGIN_COUNT; i++) {
-        if (strcmp(plugins[i].name, name) == 0) {
+    for (size_t i = 0; i < LIBRARY_COUNT; i++) {
+        if (strcmp(libraries[i].name, name) == 0) {
             request->chosen[i] = true;
             return ISTLE_OK;
         }
     }
-    return fault(context, "isolated code cannot have the plugin :%s", name);
+    return fault(context, "isolated code cannot have the library :%s", name);
 }
 
-static istle_status read_plugins(istle_context *context, istle_value value,
-                                 struct request *request) {
+static istle_status read_libraries(istle_context *context, istle_value value,
+                                   struct request *request) {
     istle_type type = istle_type_of(value);
     istle_value *names;
     size_t count;
     if ((type != ISTLE_VECTOR && type != ISTLE_LIST) ||
         istle_get_elements(context, value, &count, &names) != ISTLE_OK) {
-        return fault(context, "the :plugins must be a vector of keywords");
+        return fault(context, "the :libraries must be a vector of keywords");
     }
     memset(request->chosen, 0, sizeof request->chosen);
     istle_status status = ISTLE_OK;
     for (size_t i = 0; i < count && status == ISTLE_OK; i++) {
-        status = choose_plugin(context, names[i], request);
+        status = choose_library(context, names[i], request);
     }
     istle_free(names);
     return status;
@@ -291,8 +291,8 @@ static istle_status read_option(istle_context *context, istle_value key, istle_v
         return istle_type_of(value) == ISTLE_TABLE ? ISTLE_OK
                                                    : fault(context, "the :values must be a table");
     }
-    if (strcmp(name, "plugins") == 0) {
-        return read_plugins(context, value, request);
+    if (strcmp(name, "libraries") == 0) {
+        return read_libraries(context, value, request);
     }
     if (strcmp(name, "steps") == 0) {
         return read_limit(context, name, value, &request->steps);
@@ -438,8 +438,8 @@ static istle_status define_values(istle_context *context, istle_context *isolate
 /* Runs the code in the context made for it, until the fibers that it started have ended. */
 static istle_status run(istle_context *context, istle_context *isolated,
                         const struct request *request, istle_value *result) {
-    for (size_t i = 0; i < PLUGIN_COUNT; i++) {
-        if (request->chosen[i] && istle_plugin_load(isolated, plugins[i].init) != ISTLE_OK) {
+    for (size_t i = 0; i < LIBRARY_COUNT; i++) {
+        if (request->chosen[i] && istle_library_load(isolated, libraries[i].init) != ISTLE_OK) {
             return fault(context, "%s", istle_fault_message(isolated));
         }
     }
@@ -464,7 +464,7 @@ static istle_status run(istle_context *context, istle_context *isolated,
 static istle_status evaluate_isolated(istle_context *context, size_t count,
                                       const istle_value *arguments, istle_value *result) {
     struct request request = {.name = "isolated", .steps = DEFAULT_STEPS, .memory = DEFAULT_MEMORY};
-    for (size_t i = 0; i < PLUGIN_COUNT; i++) {
+    for (size_t i = 0; i < LIBRARY_COUNT; i++) {
         request.chosen[i] = true;
     }
     if (read_request(context, count, arguments, &request) != ISTLE_OK) {
@@ -485,7 +485,7 @@ static istle_status evaluate_isolated(istle_context *context, size_t count,
 }
 
 istle_status istle_isolation_init(istle_context *context) {
-    if (istle_plugin_declare(context, "isolation", ISTLE_ABI_VERSION) != ISTLE_OK ||
+    if (istle_library_declare(context, "isolation", ISTLE_ABI_VERSION) != ISTLE_OK ||
         istle_function_register(context, "evaluate", evaluate_isolated) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
@@ -493,6 +493,6 @@ istle_status istle_isolation_init(istle_context *context) {
         context, "evaluate",
         "`(isolation/evaluate source options)`: evaluates a source, a string or a buffer, in a "
         "context of its own, which reaches nothing outside and has limits, and gives a copy of its "
-        "value or an error. The options, a table, are optional: `:name`, `:values`, `:plugins`, "
+        "value or an error. The options, a table, are optional: `:name`, `:values`, `:libraries`, "
         "`:steps` and `:memory`.");
 }

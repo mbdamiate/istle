@@ -7,7 +7,7 @@
 #include <string.h>
 
 /*
- * The json plugin: values read from JSON and written as JSON, as ADR-026 describes. Invalid JSON
+ * The json library: values read from JSON and written as JSON, as ADR-026 describes. Invalid JSON
  * is an error, because it comes from outside the program; a value that JSON cannot represent is a
  * fault, because the program built it.
  */
@@ -269,7 +269,7 @@ static bool to_integer(const char *bytes, size_t length, int64_t *result) {
 
 /* Reads a float of JSON. Returns false if it does not fit in one. */
 static bool to_float(const char *bytes, size_t length, double *result) {
-    /* strtod expects the decimal point of the embedder's locale. */
+    /* strtod expects the decimal point of the locale of the process. */
     const char *point = localeconv()->decimal_point;
     size_t point_length = strlen(point);
     char *text = istle_allocate(length + point_length + 1);
@@ -1015,7 +1015,7 @@ istle_status istle_json_init(istle_context *context) {
          "`(json/parse text)`: the value that a string or a buffer of JSON writes, or an error."},
         {"of", json_of, "`(json/of value)`: a string with the value written as JSON."},
     };
-    if (istle_plugin_declare(context, "json", ISTLE_ABI_VERSION) != ISTLE_OK) {
+    if (istle_library_declare(context, "json", ISTLE_ABI_VERSION) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     for (size_t i = 0; i < sizeof functions / sizeof functions[0]; i++) {

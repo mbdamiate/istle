@@ -409,7 +409,7 @@
     (assert (= (filter (function (label) (not (text/position-of label "/"))) (labels state 2 11))
                ["shared-name" "sum-all" "sum" "send" "set-cell" "source-files" "start" "string"]))
     (assert (= (labels state 3 17) ["text/slice" "text/split"]))
-    ; A name that use brought in is that of the plugin.
+    ; A name that use brought in is that of the library.
     (assert (= (hover-text state 3 8)
                "```istle\n(sequences/sum sequence)\n```\n\nThe sum of the numbers, 0 when there are none.\n\nbuilt-in"))))
 

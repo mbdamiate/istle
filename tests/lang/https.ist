@@ -1,4 +1,4 @@
-; The http plugin over TLS: a server and its clients in the same program, with the certificates of
+; The http library over TLS: a server and its clients in the same program, with the certificates of
 ; tests/tls.
 
 (use clock)

@@ -21,7 +21,7 @@
 #include <unistd.h>
 
 /*
- * The terminal plugin in the istle executable, each time in a pseudo-terminal of its own. This
+ * The terminal library in the istle executable, each time in a pseudo-terminal of its own. This
  * process keeps the inner side open, to see the mode in which a program left it.
  */
 
@@ -63,7 +63,8 @@ static bool open_terminal(void) {
     return tcgetattr(session.inner, &session.before) == 0;
 }
 
-/* The program can write the names of the plugins that the tests need, on the line it starts with.
+/*
+ * The program can write the names of the libraries that the tests need, on the line it starts with.
  */
 static bool write_program(const char *source) {
     FILE *file = fopen(path, "w");

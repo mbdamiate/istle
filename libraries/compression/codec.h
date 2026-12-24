@@ -5,7 +5,7 @@
 
 /*
  * Compressing or decompressing in pieces, with zlib for gzip and with zstd. The other file of the
- * plugin only knows this interface.
+ * library only knows this interface.
  */
 
 enum format { FORMAT_GZIP, FORMAT_ZSTD };
@@ -28,7 +28,7 @@ int codec_highest_level(enum format format);
 
 /*
  * Each gives a new codec, or NULL with a fault in the context. The size is that of the whole input,
- * when it is known, or -1. The memory of the library is asked of the limit of the context.
+ * when it is known, or -1. The memory of zlib or zstd is asked of the limit of the context.
  */
 struct codec *codec_compressor(istle_context *context, enum format format, int level, int64_t size);
 struct codec *codec_decompressor(istle_context *context, enum format format);

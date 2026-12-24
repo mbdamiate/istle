@@ -1,8 +1,8 @@
-; The dates plugin: dates in the Gregorian calendar, at UTC or at a fixed offset, described in the
+; The dates library: dates in the Gregorian calendar, at UTC or at a fixed offset, described in the
 ; Istle Naming Guide and in ADR-031. It uses the prelude and text.
 ;
-; Everything is in one let, whose value is a vector with dates/of, dates/time-of and dates/text. The C part
-; of the plugin defines those three names, so the others stay private.
+; Everything is in one let, whose value is a vector with dates/of, dates/time-of and dates/text. The
+; C part of the library defines those three names, so the others stay private.
 ;
 ; A time is a count of milliseconds since the start of 1970, in UTC. Days are counted from the same
 ; moment, and the calendar works on years that start in March, so that the leap day is the last one

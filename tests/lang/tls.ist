@@ -1,4 +1,4 @@
-; The tls plugin: clients and servers in the same program, with the certificates of tests/tls.
+; The tls library: clients and servers in the same program, with the certificates of tests/tls.
 
 (use networking)
 (use sequences)

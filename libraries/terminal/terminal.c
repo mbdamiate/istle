@@ -15,7 +15,7 @@
 #include <unistd.h>
 
 /*
- * The terminal plugin (ADR-068): keys as they are pressed, colors, and the whole screen.
+ * The terminal library (ADR-068): keys as they are pressed, colors, and the whole screen.
  *
  * A program receives the terminal inside the action of terminal/take. Whoever takes it has a hold
  * on it too, which only terminal.ist sees: the terminal is given back when the hold is released,
@@ -606,7 +606,7 @@ static istle_status text_width(istle_context *context, size_t count, const istle
     return ISTLE_OK;
 }
 
-/* --- The plugin --- */
+/* --- The library --- */
 
 static const unsigned char source[] = {
 #include "terminal_source.inc"
@@ -669,7 +669,7 @@ static istle_status define_names(istle_context *context) {
 }
 
 istle_status istle_terminal_init(istle_context *context) {
-    if (istle_plugin_declare(context, "terminal", ISTLE_ABI_VERSION) != ISTLE_OK) {
+    if (istle_library_declare(context, "terminal", ISTLE_ABI_VERSION) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     return istle_names_define_later(context, NAME_COUNT, names, define_names);

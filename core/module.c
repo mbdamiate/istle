@@ -4,13 +4,13 @@
 
 /*
  * Modules (ADR-027). Before the code of a module is expanded, each name it writes becomes a unique
- * symbol of that module, except the globals that the core, plugins and the embedder share, unless
+ * symbol of that module, except the globals that the core, libraries and the owner share, unless
  * the module defines them. use loads a module once, and copies the values of the names it exports
  * into the names of whoever uses it.
  *
- * The names of a plugin start with the name of the plugin, and only a file that uses the plugin can
- * write them (ADR-073). What a program defines under a name that is shared becomes private too, so
- * that the code of plugins keeps the value they gave it.
+ * The names of a library start with the name of the library, and only a file that uses the library
+ * can write them (ADR-073). What a program defines under a name that is shared becomes private too,
+ * so that the code of libraries keeps the value they gave it.
  */
 
 /* --- Names of a module --- */
@@ -72,7 +72,7 @@ static struct module_name *add_name(istle_context *context, struct module *modul
     return name_entry(context, module, name, NULL);
 }
 
-/* --- Plugins --- */
+/* --- Libraries --- */
 
 /* The names of the file whose code is being evaluated. */
 static struct module *current_names(istle_context *context) {
@@ -85,27 +85,27 @@ static bool is_program(const istle_context *context) {
     return context->module == NULL && context->declared == NULL;
 }
 
-static void add_use(istle_context *context, uint16_t plugin, struct position place) {
+static void add_use(istle_context *context, uint16_t library, struct position place) {
     struct module *names = current_names(context);
     for (size_t i = 0; i < names->use_count; i++) {
-        if (names->uses[i].plugin == plugin) {
+        if (names->uses[i].library == library) {
             return;
         }
     }
     names->uses =
         core_make_room(names->uses, names->use_count, &names->use_capacity, sizeof names->uses[0]);
-    names->uses[names->use_count++] = (struct plugin_use){.plugin = plugin, .place = place};
+    names->uses[names->use_count++] = (struct library_use){.library = library, .place = place};
 }
 
-/* Whether the current file can write a name that starts with the name of its plugin. */
+/* Whether the current file can write a name that starts with the name of its library. */
 static bool can_write(istle_context *context, const struct symbol *name) {
     if (context->module == NULL && context->declared != NULL &&
-        context->declared->number == name->plugin) {
+        context->declared->number == name->library) {
         return true;
     }
     struct module *names = current_names(context);
     for (size_t i = 0; i < names->use_count; i++) {
-        if (names->uses[i].plugin == name->plugin) {
+        if (names->uses[i].library == name->library) {
             names->uses[i].read = true;
             return true;
         }
@@ -114,10 +114,10 @@ static bool can_write(istle_context *context, const struct symbol *name) {
 }
 
 /*
- * Faults if an element is a name of a plugin that the file does not use. A check reports the first
- * one of each plugin and goes on.
+ * Faults if an element is a name of a library that the file does not use. A check reports the first
+ * one of each library and goes on.
  */
-static istle_status check_plugin(istle_context *context, const struct node *element) {
+static istle_status check_library(istle_context *context, const struct node *element) {
     if (element->first.type != ISTLE_SYMBOL || !element->first.as.symbol->prefixed ||
         can_write(context, element->first.as.symbol)) {
         return ISTLE_OK;
@@ -130,38 +130,41 @@ static istle_status check_plugin(istle_context *context, const struct node *elem
         return ISTLE_FAULT;
     }
     core_keep_finding(context, ISTLE_PROBLEM, element->position);
-    add_use(context, name->plugin, (struct position){0});
+    add_use(context, name->library, (struct position){0});
     return ISTLE_OK;
 }
 
-/* Whether the name of a plugin, and a slash, start another. */
-static bool has_prefix(const struct plugin *plugin, const struct symbol *name) {
-    size_t length = strlen(plugin->name);
-    return strncmp(name->name, plugin->name, length) == 0 && name->name[length] == '/';
+/* Whether the name of a library, and a slash, start another. */
+static bool has_prefix(const struct library *library, const struct symbol *name) {
+    size_t length = strlen(library->name);
+    return strncmp(name->name, library->name, length) == 0 && name->name[length] == '/';
 }
 
-/* Whether a name starts with that of a plugin that has a prefix, though the plugin may lack it. */
-static bool of_a_plugin(const istle_context *context, const struct symbol *name) {
-    for (const struct plugin *plugin = context->plugins; plugin != NULL; plugin = plugin->next) {
-        if (plugin->prefixes && has_prefix(plugin, name)) {
+/*
+ * Whether a name starts with that of a library that has a prefix, though the library may lack it.
+ */
+static bool of_a_library(const istle_context *context, const struct symbol *name) {
+    for (const struct library *library = context->libraries; library != NULL;
+         library = library->next) {
+        if (library->prefixes && has_prefix(library, name)) {
             return true;
         }
     }
     return false;
 }
 
-istle_status core_check_owner(istle_context *context, const struct symbol *name) {
+istle_status core_check_definition(istle_context *context, const struct symbol *name) {
     bool own = context->module != NULL
-                   ? name->module == context->module && !of_a_plugin(context, name)
+                   ? name->module == context->module && !of_a_library(context, name)
                : context->declared != NULL
                    ? !context->declared->prefixes || has_prefix(context->declared, name)
-                   : !name->shared && !of_a_plugin(context, name);
+                   : !name->shared && !of_a_library(context, name);
     if (own) {
         return ISTLE_OK;
     }
     return core_fault(context, "define: a %s can only define its own names, not %.*s",
                       context->module != NULL     ? "module"
-                      : context->declared != NULL ? "plugin"
+                      : context->declared != NULL ? "library"
                                                   : "program",
                       core_shown_length(name), name->name);
 }
@@ -169,12 +172,12 @@ istle_status core_check_owner(istle_context *context, const struct symbol *name)
 void core_lint_uses(istle_context *context) {
     const struct module *names = current_names(context);
     for (size_t i = 0; i < names->use_count; i++) {
-        const struct plugin *plugin = context->plugins;
-        while (plugin != NULL && plugin->number != names->uses[i].plugin) {
-            plugin = plugin->next;
+        const struct library *library = context->libraries;
+        while (library != NULL && library->number != names->uses[i].library) {
+            library = library->next;
         }
-        if (!names->uses[i].read && plugin != NULL) {
-            core_lint_unused_plugin(context, plugin->name, names->uses[i].place);
+        if (!names->uses[i].read && library != NULL) {
+            core_lint_unused_library(context, library->name, names->uses[i].place);
         }
     }
 }
@@ -183,8 +186,8 @@ void core_lint_uses(istle_context *context) {
 
 /*
  * The symbol that stands for a name in the current file. In a module, definitions always make it
- * private. In a program, only those of a name that is shared do. Names of plugins stay as they are:
- * defining one is a fault.
+ * private. In a program, only those of a name that is shared do. Names of libraries stay as they
+ * are: defining one is a fault.
  */
 static struct value rename_symbol(istle_context *context, struct symbol *name, bool defining) {
     struct module *names = current_names(context);
@@ -241,13 +244,13 @@ static struct node *copy_node(istle_context *context, const struct node *element
 
 static struct value rename_form(istle_context *context, struct value form);
 
-/* Leaves the first fault, of a name of a plugin that the file does not use, in the context. */
+/* Leaves the first fault, of a name of a library that the file does not use, in the context. */
 static struct node *rename_elements(istle_context *context, const struct node *elements) {
     struct node *first = NULL;
     struct node **tail = &first;
     for (; elements != NULL; elements = elements->rest) {
         if (context->fault == NULL) {
-            check_plugin(context, elements);
+            check_library(context, elements);
         }
         *tail = copy_node(context, elements, rename_form(context, elements->first), NULL);
         tail = &(*tail)->rest;
@@ -326,7 +329,7 @@ static struct value rename_form(istle_context *context, struct value form) {
 
 istle_status core_rename(istle_context *context, const struct node *at, struct node **renamed) {
     core_clear_fault(context);
-    check_plugin(context, at);
+    check_library(context, at);
     *renamed = copy_node(context, at, rename_form(context, at->first), NULL);
     return context->fault == NULL ? ISTLE_OK : ISTLE_FAULT;
 }
@@ -415,7 +418,7 @@ static istle_status fault_cycle(istle_context *context, const struct module *mod
     for (; link != NULL && link != module; link = link->user) {
         length += strlen(link->path->name) + arrow_size;
     }
-    if (link == NULL) { /* used again by code that a plugin evaluates */
+    if (link == NULL) { /* used again by code that a library evaluates */
         return core_fault(context, "use: %s is still loading", module->path->name);
     }
     char *cycle = istle_allocate(length);
@@ -538,8 +541,9 @@ static istle_status check_name_operand(istle_context *context, const char *form,
 static istle_status check_use(istle_context *context, const struct node *operands) {
     if (operands == NULL ||
         (operands->first.type != ISTLE_STRING && operands->first.type != ISTLE_SYMBOL)) {
-        return core_fault(context, "use: expected the name of a plugin, or the path of a module as "
-                                   "a string");
+        return core_fault(context,
+                          "use: expected the name of a library, or the path of a module as "
+                          "a string");
     }
     if (operands->first.type == ISTLE_STRING) {
         const struct string *path = operands->first.as.string;
@@ -557,8 +561,8 @@ static istle_status check_use(istle_context *context, const struct node *operand
 }
 
 /*
- * Copies the value of a name, which a module exports or a plugin has, into a name of the current
- * code. Bringing in again what the name already has from a plugin does nothing.
+ * Copies the value of a name, which a module exports or a library has, into a name of the current
+ * code. Bringing in again what the name already has from a library does nothing.
  */
 static istle_status bring_in(istle_context *context, const struct node *at,
                              const struct symbol *source) {
@@ -622,23 +626,23 @@ static istle_status use_module(istle_context *context, const struct symbol *sour
     return ISTLE_OK;
 }
 
-static istle_status use_plugin(istle_context *context, const struct node *operands) {
+static istle_status use_library(istle_context *context, const struct node *operands) {
     const char *name = operands->first.as.symbol->name;
-    const struct plugin *plugin = context->plugins;
-    while (plugin != NULL && strcmp(plugin->name, name) != 0) {
-        plugin = plugin->next;
+    const struct library *library = context->libraries;
+    while (library != NULL && strcmp(library->name, name) != 0) {
+        library = library->next;
     }
-    if (plugin == NULL && !is_program(context) && context->module == NULL &&
+    if (library == NULL && !is_program(context) && context->module == NULL &&
         operands->rest == NULL) {
-        return ISTLE_OK; /* a plugin can do without another: using a name of it is what faults */
+        return ISTLE_OK; /* a library can do without another: using a name of it is what faults */
     }
-    if (plugin == NULL) {
-        return core_fault(context, "use: there is no plugin %s", name);
+    if (library == NULL) {
+        return core_fault(context, "use: there is no library %s", name);
     }
-    if (!plugin->prefixes) {
+    if (!library->prefixes) {
         return core_fault(context, "use: the names of %s are always there", name);
     }
-    add_use(context, plugin->number, operands->position);
+    add_use(context, library->number, operands->position);
     size_t prefix = strlen(name);
     for (const struct node *node = operands->rest; node != NULL; node = node->rest) {
         const struct symbol *short_name = node->first.as.symbol;
@@ -649,7 +653,7 @@ static istle_status use_plugin(istle_context *context, const struct node *operan
         const struct symbol *symbol = core_intern(context, whole, prefix + 1 + short_name->length);
         istle_free(whole);
         if (!symbol->prefixed) {
-            return core_fault(context, "use: plugin %s does not have %s", name, short_name->name);
+            return core_fault(context, "use: library %s does not have %s", name, short_name->name);
         }
         if (core_define_pending(context, symbol) != ISTLE_OK ||
             bring_in(context, node, symbol) != ISTLE_OK) {
@@ -684,7 +688,7 @@ istle_status core_use(istle_context *context, const struct symbol *source, const
     istle_status status = check_use(context, operands);
     if (status == ISTLE_OK) {
         status = operands->first.type == ISTLE_STRING ? use_module(context, source, operands)
-                                                      : use_plugin(context, operands);
+                                                      : use_library(context, operands);
     }
     if (status != ISTLE_OK) {
         core_locate_fault(context, at->position);

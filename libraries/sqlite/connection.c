@@ -176,7 +176,7 @@ static int start_allocator(void *data) {
 
 static void stop_allocator(void *data) { (void)data; }
 
-/* If the program that embeds Istle already uses SQLite, this fails and its allocator stays. */
+/* If something else in the process already uses SQLite, this fails and its allocator stays. */
 static void configure(void) {
     static const sqlite3_mem_methods methods = {allocate, release,         reallocate,     size_of,
                                                 round_up, start_allocator, stop_allocator, NULL};

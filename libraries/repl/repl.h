@@ -8,7 +8,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-/* What the files of the repl plugin share. */
+/* What the files of the repl library share. */
 
 struct text {
     char *bytes;

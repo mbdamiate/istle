@@ -33,9 +33,9 @@ istle_init istle_sqlite_init;
 
 static istle_context *create_context(void) {
     istle_context *context = istle_context_create(NULL);
-    CHECK(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK);
+    CHECK(istle_library_load(context, istle_event_loop_init) == ISTLE_OK);
     CHECK(load_and_use(context, istle_clock_init, "clock") == ISTLE_OK);
-    CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
+    CHECK(istle_library_load(context, istle_prelude_init) == ISTLE_OK);
     CHECK(load_and_use(context, istle_sequences_init, "sequences") == ISTLE_OK);
     CHECK(load_and_use(context, istle_sqlite_init, "sqlite") == ISTLE_OK);
     return context;

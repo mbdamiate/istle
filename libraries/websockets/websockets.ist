@@ -1,8 +1,8 @@
-; The handshake of WebSocket (RFC 6455), over the http plugin, as ADR-065 describes. What comes after
-; it is in C.
+; The handshake of WebSocket (RFC 6455), over the http library, as ADR-065 describes. What comes
+; after it is in C.
 ;
-; As in the http plugin, everything is in one let, whose value is a vector with the functions that
-; the C part gives their names to. This source finds functions in C under names of the plugin until
+; As in the http library, everything is in one let, whose value is a vector with the functions that
+; the C part gives their names to. This source finds functions in C under names of the library until
 ; its own values take their place.
 
 (use http)
@@ -142,7 +142,7 @@
         (error :invalid-url (string "expected a URL such as ws://host:port/path, got " url)
                (table :url url)))
 
-      ; Whether the plugin writes this header itself.
+      ; Whether the library writes this header itself.
       reserved?
       (function (name)
         (and (= (type-of name) :string)

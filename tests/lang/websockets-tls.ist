@@ -1,4 +1,4 @@
-; The websockets plugin over TLS, with the certificates of tests/tls.
+; The websockets library over TLS, with the certificates of tests/tls.
 
 (use clock)
 (use http)

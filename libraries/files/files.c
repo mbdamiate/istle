@@ -17,7 +17,7 @@
 #include <unistd.h>
 
 /*
- * The files plugin: files as streams and at any position, waiting until they reach the disk,
+ * The files library: files as streams and at any position, waiting until they reach the disk,
  * locking, deleting, renaming and describing them, directories and trees of them.
  *
  * Descriptors are opened as non-blocking, which matters for named pipes and devices. The operating
@@ -1019,7 +1019,7 @@ istle_status istle_files_init(istle_context *context) {
          "and "
          "gives `nil`."},
     };
-    if (istle_plugin_declare(context, "files", ISTLE_ABI_VERSION) != ISTLE_OK) {
+    if (istle_library_declare(context, "files", ISTLE_ABI_VERSION) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     for (size_t i = 0; i < sizeof functions / sizeof functions[0]; i++) {

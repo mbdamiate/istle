@@ -6,7 +6,7 @@
 #include "pattern.h"
 
 /*
- * The text-patterns plugin: finding and replacing the parts of a text that a pattern describes
+ * The text-patterns library: finding and replacing the parts of a text that a pattern describes
  * (ADR-059). A pattern is data that the program built, so a malformed one is a fault, and a text
  * without what it describes gives nil. pattern.c prepares patterns and search.c looks for them.
  */
@@ -407,7 +407,7 @@ static istle_status replace_build(istle_context *context, size_t count,
     return status;
 }
 
-/* --- The plugin --- */
+/* --- The library --- */
 
 static const unsigned char source[] = {
 #include "text_patterns_source.inc"
@@ -461,7 +461,7 @@ istle_status istle_text_patterns_init(istle_context *context) {
          "match of a "
          "pattern replaced by a text, or by what a function gives for the match."},
     };
-    if (istle_plugin_declare(context, "text-patterns", ISTLE_ABI_VERSION) != ISTLE_OK ||
+    if (istle_library_declare(context, "text-patterns", ISTLE_ABI_VERSION) != ISTLE_OK ||
         define_replace_text(context) != ISTLE_OK) {
         return ISTLE_FAULT;
     }

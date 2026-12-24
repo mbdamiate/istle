@@ -1,7 +1,7 @@
 #ifndef ISTLE_INTERNAL_H
 #define ISTLE_INTERNAL_H
 
-/* Shared by the files of the core. Plugins never include this header. */
+/* Shared by the files of the core. Libraries never include this header. */
 
 #include "istle.h"
 
@@ -49,7 +49,7 @@ struct object {
 
 /*
  * In resolved code only (ADR-032), a symbol that names a local is found by its place in the frames
- * of its scope: depth and slot, which programs and plugins never see.
+ * of its scope: depth and slot, which programs and libraries never see.
  */
 struct value {
     istle_type type;
@@ -122,11 +122,11 @@ struct symbol {
     enum special_form special;
     bool defined;
     bool macro;                  /* defined as one, so the global is its function and not a value */
-    bool shared;                 /* defined by the core, a plugin or the embedder: modules see it */
+    bool shared;                 /* defined by the core, a library or the owner: modules see it */
     bool known;                  /* given by a define that istle_check did not evaluate (ADR-047) */
-    bool prefixed;               /* with the name of its plugin first, which files have to use */
+    bool prefixed;               /* with the name of its library first, which files have to use */
     uint8_t definitions;         /* the define forms that istle_check saw for it, up to two */
-    uint16_t plugin;             /* the number of the one that shared it last, or 0 if none did */
+    uint16_t library;            /* the number of the one that shared it last, or 0 if none did */
     struct later *later;         /* what gives it a value at its first use (ADR-062); or NULL */
     struct value global;         /* meaningful when defined */
     const struct module *module; /* the one whose private name it is, if any */
@@ -234,9 +234,9 @@ struct frame {
 
 /*
  * A function of the core that works on values directly, without the handles and scopes of the
- * plugin API. The caller owns the arguments, which the function may take, leaving nil, as an update
- * reuses a value that nothing else refers to. The function owns the result it gives. It can pause
- * the fiber as a function of a plugin does, but cannot run code.
+ * library API. The caller owns the arguments, which the function may take, leaving nil, as an
+ * update reuses a value that nothing else refers to. The function owns the result it gives. It can
+ * pause the fiber as a function of a library does, but cannot run code.
  */
 typedef istle_status core_native(istle_context *context, size_t count, struct value *arguments,
                                  struct value *result);
@@ -247,7 +247,7 @@ istle_status core_check_value_type(istle_context *context, const char *name, str
 
 struct function {
     struct object object;
-    istle_function *native; /* of a plugin, or of the core through the plugin API */
+    istle_function *native; /* of a library, or of the core through the library API */
     core_native *core;      /* of the core, on values; both are NULL for a function in Istle */
     struct node *parameters;
     struct node *body;
@@ -523,12 +523,12 @@ struct watch {
     bool writing;
 };
 
-/* --- Modules (ADR-027) and what files use of plugins (ADR-073) --- */
+/* --- Modules (ADR-027) and what files use of libraries (ADR-073) --- */
 
-/* A plugin that a file uses, so that it can write its names. */
-struct plugin_use {
-    uint16_t plugin; /* its number */
-    bool read;       /* whether a name of it was written, for istle_lint */
+/* A library that a file uses, so that it can write its names. */
+struct library_use {
+    uint16_t library; /* its number */
+    bool read;        /* whether a name of it was written, for istle_lint */
     struct position place;
 };
 
@@ -544,7 +544,7 @@ enum module_state { MODULE_LOADING, MODULE_LOADED, MODULE_FAILED };
 
 /*
  * The names of a file. Besides those of modules, a context has one of these for the program, whose
- * only private names are those it defines although they were shared, and each plugin has one for
+ * only private names are those it defines although they were shared, and each library has one for
  * its source in Istle.
  */
 struct module {
@@ -557,7 +557,7 @@ struct module {
     size_t name_capacity;
     size_t *index; /* open addressing by the hash of the name: 0 is empty, i is names[i - 1] */
     size_t index_capacity;
-    struct plugin_use *uses;
+    struct library_use *uses;
     size_t use_count;
     size_t use_capacity;
 };
@@ -607,9 +607,9 @@ struct pin {
     struct pin **link; /* the pointer to this pin, in the list or in the previous pin */
 };
 
-/* A plugin that declared its name. */
-struct plugin {
-    struct plugin *next;
+/* A library that declared its name. */
+struct library {
+    struct library *next;
     uint16_t number;     /* in the order in which they declared their names, from 1 */
     bool prefixes;       /* whether its names start with its own name (ADR-073) */
     struct module names; /* of its source in Istle */
@@ -630,10 +630,10 @@ struct istle_context {
     int64_t steps_left;
     bool steps_limited;
     bool time_limited;
-    uint16_t plugin_count; /* of those that declared a name; here only for its size */
-    int64_t time_limit;    /* a moment of the clock of the event loop */
-    int pending_limit;     /* found where nothing could fault yet, or CORE_NO_LIMIT */
-    size_t nesting_limit;  /* of calls in a fiber */
+    uint16_t library_count; /* of those that declared a name; here only for its size */
+    int64_t time_limit;     /* a moment of the clock of the event loop */
+    int pending_limit;      /* found where nothing could fault yet, or CORE_NO_LIMIT */
+    size_t nesting_limit;   /* of calls in a fiber */
 
     struct hash_seed seed;
     struct symbol **buckets;
@@ -643,12 +643,12 @@ struct istle_context {
     uint64_t unique_count; /* of unique symbols created */
     struct slot_chunk *slots;
     struct pin *pins;
-    size_t depth;            /* of recursion in C */
-    struct plugin *plugins;  /* those loaded */
-    struct plugin *declared; /* the one whose init function is running; NULL until it declares */
-    struct later *later;     /* the names that plugins define at their first use (ADR-062) */
-    char *fault;             /* the message; NULL when there is none */
-    bool embedding;          /* whether the init function running is one of the embedder */
+    size_t depth;              /* of recursion in C */
+    struct library *libraries; /* those loaded */
+    struct library *declared;  /* the one whose init function is running; NULL until it declares */
+    struct later *later;       /* the names that libraries define at their first use (ADR-062) */
+    char *fault;               /* the message; NULL when there is none */
+    bool by_owner; /* whether the init function running is one of the owner of the context */
     bool fault_located;
     int reached;          /* the istle_limit that the fault is about, or CORE_NO_LIMIT */
     bool fault_at_caller; /* whether a fault of a module points to the code that called it */
@@ -1000,30 +1000,30 @@ struct core_limits_state {
 struct core_limits_state core_limits_suspend(istle_context *context);
 void core_limits_resume(istle_context *context, const struct core_limits_state *state);
 
-/* later.c: names that plugins define at their first use (ADR-062) */
+/* later.c: names that libraries define at their first use (ADR-062) */
 
 /* Whether the name gets its value only when something asks for it with core_define_pending. */
 bool core_is_pending(const struct symbol *symbol);
 
 /*
  * Gives a pending name its value, and does nothing for any other. It can run while anything else
- * does, and faults only if the plugin does, as when it reaches the limit of memory.
+ * does, and faults only if the library does, as when it reaches the limit of memory.
  */
 istle_status core_define_pending(istle_context *context, const struct symbol *symbol);
 istle_status core_define_all_pending(istle_context *context);
 
 /*
- * To call before a name gets another value. The plugins loaded after it was defined could see it,
+ * To call before a name gets another value. The libraries loaded after it was defined could see it,
  * so those that still have pending names define them now, and find what they would have found when
  * they were loaded.
  */
 istle_status core_prepare_definition(istle_context *context, const struct symbol *symbol);
 
-/* Forgets the pending names of a plugin that could not be loaded, or of all of them with NULL. */
-void core_later_forget(istle_context *context, const struct plugin *plugin);
+/* Forgets the pending names of a library that could not be loaded, or of all of them with NULL. */
+void core_later_forget(istle_context *context, const struct library *library);
 
-/* Whether a plugin has pending names, or is defining them. */
-bool core_has_later(const istle_context *context, const struct plugin *plugin);
+/* Whether a library has pending names, or is defining them. */
+bool core_has_later(const istle_context *context, const struct library *library);
 
 /* error.c */
 
@@ -1067,7 +1067,7 @@ void core_define(istle_context *context, struct symbol *symbol,
                  struct value value);                              /* takes over the value */
 void core_undefine(istle_context *context, struct symbol *symbol); /* as before any value */
 
-/* Shows a name to modules, as one of the plugin that is being loaded, if any. */
+/* Shows a name to modules, as one of the library that is being loaded, if any. */
 void core_share(const istle_context *context, struct symbol *symbol);
 void core_define_macro(istle_context *context, struct symbol *symbol,
                        struct value function); /* takes it over */
@@ -1367,12 +1367,12 @@ void core_states_destroy(istle_context *context);
 /* api.c */
 
 /*
- * The symbol of a global that the init function of a plugin or the embedder defines, which starts
- * with the name of the plugin (ADR-073). Gives NULL if the name is not valid.
+ * The symbol of a global that the init function of a library or the owner defines, which starts
+ * with the name of the library (ADR-073). Gives NULL if the name is not valid.
  */
 struct symbol *core_own_name(istle_context *context, const char *name);
 
-void core_plugin_free(struct plugin *plugin);
+void core_library_free(struct library *library);
 
 /* Reads and evaluates source text, as istle_evaluate does, in the current module. */
 istle_status core_evaluate_source(istle_context *context, const struct symbol *name,
@@ -1541,8 +1541,8 @@ void core_lint_dropped(istle_context *context, const struct node *element);
 void core_lint_try(istle_context *context, const struct node *form, struct position place);
 void core_lint_table(istle_context *context, const struct node *call);
 
-/* Warns about a plugin that the source uses, at a place, without writing any of its names. */
-void core_lint_unused_plugin(istle_context *context, const char *name, struct position place);
+/* Warns about a library that the source uses, at a place, without writing any of its names. */
+void core_lint_unused_library(istle_context *context, const char *name, struct position place);
 
 /* Finds the names that are never used, once the source given has been checked. */
 void core_lint_names(istle_context *context);
@@ -1551,13 +1551,13 @@ void core_lint_names(istle_context *context);
 
 /*
  * Copies a node by itself, with the names in its first element made those of the current file.
- * Faults if one is of a plugin that the file does not use, but gives the copy all the same.
+ * Faults if one is of a library that the file does not use, but gives the copy all the same.
  */
 istle_status core_rename(istle_context *context, const struct node *at, struct node **renamed);
 
 /*
- * Before the source of a plugin runs, makes each name that a define at its top level gives stand
- * for the one that starts with the name of the plugin. Does nothing for other sources.
+ * Before the source of a library runs, makes each name that a define at its top level gives stand
+ * for the one that starts with the name of the library. Does nothing for other sources.
  */
 void core_own_definitions(istle_context *context, const struct node *program);
 
@@ -1568,9 +1568,9 @@ void core_own_definitions(istle_context *context, const struct node *program);
 void core_forget_names(istle_context *context);
 
 /* Faults unless the code being evaluated can define a name: that of its file (ADR-027, ADR-073). */
-istle_status core_check_owner(istle_context *context, const struct symbol *name);
+istle_status core_check_definition(istle_context *context, const struct symbol *name);
 
-/* Warns, under istle_lint, about each plugin that the current file uses in vain. */
+/* Warns, under istle_lint, about each library that the current file uses in vain. */
 void core_lint_uses(istle_context *context);
 
 /* Carry out use and export, written at the top level of the source with this name, if any. */

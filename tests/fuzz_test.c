@@ -523,7 +523,7 @@ static istle_status simulated_clock_init(istle_context *context) {
     static const istle_event_loop event_loop = {
         .watch = watch_nothing, .wait = wait_simulated, .now = now_simulated};
     simulated_time = 0;
-    if (istle_plugin_declare(context, "clock", ISTLE_ABI_VERSION) != ISTLE_OK ||
+    if (istle_library_declare(context, "clock", ISTLE_ABI_VERSION) != ISTLE_OK ||
         istle_event_loop_set(context, &event_loop, NULL) != ISTLE_OK ||
         istle_function_register(context, "sleep", sleep_simulated) != ISTLE_OK ||
         istle_function_register(context, "running-time", time_simulated) != ISTLE_OK ||
@@ -533,11 +533,11 @@ static istle_status simulated_clock_init(istle_context *context) {
     return ISTLE_OK;
 }
 
-/* The plugin standard-streams, with an output that takes everything and writes it nowhere. */
+/* The library standard-streams, with an output that takes everything and writes it nowhere. */
 static istle_status silent_streams_init(istle_context *context) {
     static const istle_stream_operations operations = {.write = write_nowhere};
     static const istle_resource_type type = {.name = "nowhere", .stream = &operations};
-    if (istle_plugin_declare(context, "standard-streams", ISTLE_ABI_VERSION) != ISTLE_OK ||
+    if (istle_library_declare(context, "standard-streams", ISTLE_ABI_VERSION) != ISTLE_OK ||
         istle_global_define(context, "output", istle_resource(context, &type, NULL)) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
@@ -554,10 +554,10 @@ static istle_context *create_context(bool tree_walker, bool for_calls) {
     context->tree_walker = tree_walker;
     module_reads = 0;
     istle_set_module_reader(context, read_any_module, &module_reads);
-    require((for_calls ? istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK &&
+    require((for_calls ? istle_library_load(context, istle_event_loop_init) == ISTLE_OK &&
                              load_and_use(context, istle_clock_init, "clock") == ISTLE_OK
                        : load_and_use(context, simulated_clock_init, "clock") == ISTLE_OK) &&
-                istle_plugin_load(context, istle_prelude_init) == ISTLE_OK &&
+                istle_library_load(context, istle_prelude_init) == ISTLE_OK &&
                 load_and_use(context, istle_sequences_init, "sequences") == ISTLE_OK &&
                 load_and_use(context, istle_text_init, "text") == ISTLE_OK &&
                 load_and_use(context, istle_json_init, "json") == ISTLE_OK &&
@@ -597,12 +597,12 @@ static void run_on(const struct string *source, bool tree_walker, int64_t steps,
     writes = 0;
     istle_context *context = create_context(tree_walker, false);
     /*
-     * The tree walker has every name of the plugins from the start, and the machine only once
+     * The tree walker has every name of the libraries from the start, and the machine only once
      * something uses one, which programs must not notice (ADR-062). Limited memory is left out,
      * since it tells them apart, and those runs are not compared.
      */
     require(!tree_walker || bytes > 0 || core_define_all_pending(context) == ISTLE_OK,
-            "a plugin cannot define its names");
+            "a library cannot define its names");
     require(istle_limit_set(context, ISTLE_LIMIT_STEPS, steps) == ISTLE_OK &&
                 istle_limit_set(context, ISTLE_LIMIT_MEMORY, bytes) == ISTLE_OK,
             "cannot set the limits");
@@ -659,8 +659,8 @@ static bool reaches_depth(void) {
 }
 
 /*
- * The tree walker defines the names of the plugins at once, which takes numbers of unique names, so
- * a program that shows one of them, such as `x.2`, shows another number on each.
+ * The tree walker defines the names of the libraries at once, which takes numbers of unique names,
+ * so a program that shows one of them, such as `x.2`, shows another number on each.
  */
 static bool shows_unique_name(void) {
     for (size_t i = 1; i + 1 < transcript.length; i++) {
@@ -1948,8 +1948,8 @@ static size_t oracle_find(const struct piece_node *piece, size_t from, bool whol
 }
 
 /*
- * A random pattern looked for in a random text by the plugin and by the oracle, which must find the
- * same: in the whole text, from a position on, every match, and each one replaced.
+ * A random pattern looked for in a random text by the library and by the oracle, which must find
+ * the same: in the whole text, from a position on, every match, and each one replaced.
  */
 static void run_text_patterns(void) {
     char text[12];
@@ -2170,7 +2170,7 @@ static istle_status store_bytes(istle_context *context, size_t count, const istl
 }
 
 static istle_status store_init(istle_context *context) {
-    if (istle_plugin_declare(context, "store", ISTLE_ABI_VERSION) != ISTLE_OK ||
+    if (istle_library_declare(context, "store", ISTLE_ABI_VERSION) != ISTLE_OK ||
         istle_function_register(context, "store-bytes", store_bytes) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
@@ -2213,7 +2213,7 @@ static void run_compression(void) {
     bool gzip = below(2) == 0;
     istle_value format;
     require(
-        istle_embedder_load(context, store_init) == ISTLE_OK &&
+        istle_owner_load(context, store_init) == ISTLE_OK &&
             istle_keyword(context, gzip ? "gzip" : "zstd", &format) == ISTLE_OK &&
             istle_global_define(context, "format", format) == ISTLE_OK &&
             istle_global_define(context, "level", istle_integer(context, 1 + (int64_t)below(9))) ==
@@ -2347,10 +2347,10 @@ static const char *keyword_of(istle_context *context, const char *source, const 
 
 static istle_context *create_http_context(void) {
     istle_context *context = istle_context_create(NULL);
-    require(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK &&
+    require(istle_library_load(context, istle_event_loop_init) == ISTLE_OK &&
                 load_and_use(context, istle_networking_init, "networking") == ISTLE_OK &&
                 load_and_use(context, istle_text_init, "text") == ISTLE_OK &&
-                istle_plugin_load(context, istle_prelude_init) == ISTLE_OK &&
+                istle_library_load(context, istle_prelude_init) == ISTLE_OK &&
                 load_and_use(context, istle_http_init, "http") == ISTLE_OK &&
                 load_and_use(context, istle_compression_init, "compression") == ISTLE_OK &&
                 load_and_use(context, istle_sequences_init, "sequences") == ISTLE_OK,
@@ -2808,9 +2808,9 @@ static const struct piece tls_pieces[] = {
  */
 static void run_tls(void) {
     istle_context *context = istle_context_create(NULL);
-    require(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK &&
+    require(istle_library_load(context, istle_event_loop_init) == ISTLE_OK &&
                 load_and_use(context, istle_networking_init, "networking") == ISTLE_OK &&
-                istle_plugin_load(context, istle_prelude_init) == ISTLE_OK &&
+                istle_library_load(context, istle_prelude_init) == ISTLE_OK &&
                 load_and_use(context, istle_tls_init, "tls") == ISTLE_OK,
             "cannot load tls");
     char bytes[512];
@@ -2968,8 +2968,8 @@ static void run_system(void) {
     require(mkdtemp(directory) != NULL && chdir(directory) == 0, "cannot use a directory");
     require(setenv("HOME", directory, 1) == 0, "cannot set HOME");
     istle_context *context = istle_context_create(NULL);
-    require(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK &&
-                istle_plugin_load(context, istle_prelude_init) == ISTLE_OK &&
+    require(istle_library_load(context, istle_event_loop_init) == ISTLE_OK &&
+                istle_library_load(context, istle_prelude_init) == ISTLE_OK &&
                 load_and_use(context, istle_files_init, "files") == ISTLE_OK &&
                 load_and_use(context, istle_system_init, "system") == ISTLE_OK,
             "cannot load files and system");
@@ -3106,8 +3106,8 @@ static void run_sqlite(void) {
     char directory[] = "/tmp/istle-fuzz-XXXXXX";
     require(mkdtemp(directory) != NULL && chdir(directory) == 0, "cannot use a directory");
     istle_context *context = istle_context_create(NULL);
-    require(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK &&
-                istle_plugin_load(context, istle_prelude_init) == ISTLE_OK &&
+    require(istle_library_load(context, istle_event_loop_init) == ISTLE_OK &&
+                istle_library_load(context, istle_prelude_init) == ISTLE_OK &&
                 load_and_use(context, istle_sqlite_init, "sqlite") == ISTLE_OK,
             "cannot load sqlite");
     static const char setup[] = "(define d (sqlite/open-database \"file.db\"))"
@@ -3249,7 +3249,7 @@ static istle_status type_keys(istle_context *context, size_t count, const istle_
 }
 
 static istle_status typing_init(istle_context *context) {
-    if (istle_plugin_declare(context, "typing", ISTLE_ABI_VERSION) != ISTLE_OK) {
+    if (istle_library_declare(context, "typing", ISTLE_ABI_VERSION) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     return istle_function_register(context, "type-keys", type_keys);
@@ -3326,7 +3326,7 @@ static void run_terminal(void) {
             "cannot use the terminal");
     setenv("TERM", "xterm", 1);
     istle_context *context = istle_context_create(NULL);
-    require(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK &&
+    require(istle_library_load(context, istle_event_loop_init) == ISTLE_OK &&
                 load_and_use(context, istle_terminal_init, "terminal") == ISTLE_OK,
             "cannot load the terminal");
     char bytes[300];
@@ -3346,7 +3346,7 @@ static void run_terminal(void) {
     typed_terminal = terminal;
     istle_value result;
     bool passed =
-        istle_embedder_load(context, typing_init) == ISTLE_OK &&
+        istle_owner_load(context, typing_init) == ISTLE_OK &&
         istle_evaluate(context, "terminal", source, sizeof source - 1, &result) == ISTLE_OK;
     if (!passed) {
         fprintf(stderr, "%s\n", istle_fault_message(context));

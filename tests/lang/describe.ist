@@ -21,7 +21,7 @@
 (repl/describe sides)
 (repl/describe later)
 
-; Special forms, functions in C, and what the plugins define in Istle.
+; Special forms, functions in C, and what the libraries define in Istle.
 (repl/describe if)
 (repl/describe first)
 (repl/describe map)

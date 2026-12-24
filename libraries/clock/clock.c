@@ -6,13 +6,13 @@
 #include <time.h>
 
 /*
- * The clock plugin: the time, and functions that wait for it to pass. Programs count it in whole
+ * The clock library: the time, and functions that wait for it to pass. Programs count it in whole
  * milliseconds.
  */
 
 #define NANOSECONDS 1000000 /* in a millisecond */
 
-/* When the plugin was first loaded in this process, or 0 before that. */
+/* When the library was first loaded in this process, or 0 before that. */
 static _Atomic int64_t start;
 
 /* In nanoseconds, since any moment. Never goes back. */
@@ -108,7 +108,7 @@ istle_status istle_clock_init(istle_context *context) {
     istle_value every;
     int64_t unset = 0;
     atomic_compare_exchange_strong(&start, &unset, read_monotonic());
-    if (istle_plugin_declare(context, "clock", ISTLE_ABI_VERSION) != ISTLE_OK ||
+    if (istle_library_declare(context, "clock", ISTLE_ABI_VERSION) != ISTLE_OK ||
         istle_function_register(context, "sleep", sleep_for) != ISTLE_OK ||
         istle_function_register(context, "running-time", running_time) != ISTLE_OK ||
         istle_function_register(context, "current-time", current_time) != ISTLE_OK ||

@@ -17,7 +17,7 @@
 #endif
 
 /*
- * The event-loop plugin: waits for descriptors and deadlines with epoll on Linux, and with kqueue
+ * The event-loop library: waits for descriptors and deadlines with epoll on Linux, and with kqueue
  * on macOS and the BSDs.
  */
 
@@ -148,7 +148,7 @@ istle_init istle_event_loop_init;
 istle_status istle_event_loop_init(istle_context *context) {
     static const istle_event_loop event_loop = {
         .watch = watch, .wait = wait_for_any, .now = now, .release = release};
-    if (istle_plugin_declare(context, "event-loop", ISTLE_ABI_VERSION) != ISTLE_OK) {
+    if (istle_library_declare(context, "event-loop", ISTLE_ABI_VERSION) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     int queue = open_queue();

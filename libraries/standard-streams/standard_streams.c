@@ -9,7 +9,7 @@
 #include <unistd.h>
 
 /*
- * The standard-streams plugin: standard input, output and error as streams.
+ * The standard-streams library: standard input, output and error as streams.
  *
  * The descriptors belong to the process, so closing a stream leaves its descriptor open. They may
  * also be shared with other processes, such as the shell, so they are not made non-blocking.
@@ -137,7 +137,7 @@ static istle_status print(istle_context *context, size_t count, const istle_valu
     return write_all(context, 2, values, result);
 }
 
-/* --- The plugin --- */
+/* --- The library --- */
 
 istle_init istle_standard_streams_init;
 
@@ -161,7 +161,7 @@ istle_status istle_standard_streams_init(istle_context *context) {
          {STDERR_FILENO, "cannot write to standard error"},
          "The stream that the process writes its messages to, apart from its output."},
     };
-    if (istle_plugin_declare(context, "standard-streams", ISTLE_ABI_VERSION) != ISTLE_OK) {
+    if (istle_library_declare(context, "standard-streams", ISTLE_ABI_VERSION) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     for (size_t i = 0; i < sizeof streams / sizeof streams[0]; i++) {

@@ -32,7 +32,7 @@ static bool gives(istle_context *context, const char *source, const char *expect
     return same;
 }
 
-/* The plugin needs no other. */
+/* The library needs no other. */
 static istle_context *create_context(void) {
     istle_context *context = istle_context_create(NULL);
     CHECK(load_and_use(context, istle_binary_init, "binary") == ISTLE_OK);

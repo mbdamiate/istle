@@ -10,10 +10,10 @@
 #include <zstd_errors.h>
 
 #if ZLIB_VERNUM < 0x12b0
-#error "the compression plugin needs zlib 1.2.11 or later"
+#error "the compression library needs zlib 1.2.11 or later"
 #endif
 #if ZSTD_VERSION_NUMBER < 10400
-#error "the compression plugin needs zstd 1.4.0 or later"
+#error "the compression library needs zstd 1.4.0 or later"
 #endif
 
 enum {
@@ -46,7 +46,7 @@ int codec_highest_level(enum format format) { return format == FORMAT_GZIP ? 9 :
 
 /* --- Memory --- */
 
-/* The libraries take NULL well, and give an error that ends as the fault already in the context. */
+/* zlib and zstd take NULL well, and give an error that ends as the fault already in the context. */
 static void *allocate(void *data, size_t size) {
     struct codec *codec = data;
     if (codec->refused || istle_limit_spend(codec->context, 0, size) != ISTLE_OK) {
@@ -219,8 +219,10 @@ static istle_status decompress_gzip(istle_context *context, struct codec *codec,
     }
 }
 
-/* Whether a frame of zstd can start so. The library may also read formats older than the first
- * stable one, which start otherwise, without the allocator. */
+/*
+ * Whether a frame of zstd can start so. zstd may also read formats older than the first stable one,
+ * which start otherwise, without the allocator.
+ */
 static bool starts_frame(char byte) {
     unsigned char first = (unsigned char)byte;
     return first == 0x28 || (first & 0xF0) == 0x50; /* data, or a frame to skip */

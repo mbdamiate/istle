@@ -2,8 +2,8 @@
 #define ISTLE_OPENSSL_H
 
 /*
- * OpenSSL for the plugins that use it, loaded when a program first needs it, since most programs
- * never do and loading it takes more than all the rest of a start (ADR-079). This is not a plugin.
+ * OpenSSL for the libraries that use it, loaded when a program first needs it, since most programs
+ * never do and loading it takes more than all the rest of a start (ADR-079). This is not a library.
  *
  * It includes the headers of OpenSSL, after which each function named below is called by its own
  * name, through a table. A function that is missing here does not link: add it to its list and to
@@ -115,14 +115,18 @@ extern struct openssl_functions openssl;
 enum openssl_library { OPENSSL_CRYPTO, OPENSSL_SSL };
 
 /*
- * Loads the library unless it was loaded before, and gives OpenSSL the allocator of the core. Every
- * function that programs call does this before it uses OpenSSL. When it cannot be loaded, this is
- * a fault of the caller, whose name it gets, and the same one each time in this process.
+ * Loads the shared library unless it was loaded before, and gives OpenSSL the allocator of the
+ * core. Every function that programs call does this before it uses OpenSSL. When it cannot be
+ * loaded, this is a fault of the caller, whose name it gets, and the same one each time in this
+ * process.
  */
 istle_status openssl_require(istle_context *context, const char *caller,
                              enum openssl_library library);
 
-/* For the tests: opens other libraries in place of those of the build. Before the first load. */
+/*
+ * For the tests: opens other shared libraries in place of those of the build. Before the first
+ * load.
+ */
 void openssl_choose_libraries(const char *crypto, const char *ssl);
 
 #ifndef ISTLE_OPENSSL_IMPLEMENTATION

@@ -17,7 +17,7 @@
 #include <unistd.h>
 
 /*
- * The networking plugin: connections as streams and listeners that accept them, over TCP (ADR-022)
+ * The networking library: connections as streams and listeners that accept them, over TCP (ADR-022)
  * and Unix sockets, and datagrams, whose functions are in datagrams.c (ADR-072).
  */
 
@@ -942,7 +942,7 @@ istle_status istle_networking_init(istle_context *context) {
         {"host-addresses", host_addresses,
          "`(networking/host-addresses host)`: a vector with the addresses of a host, as numbers."},
     };
-    if (istle_plugin_declare(context, "networking", ISTLE_ABI_VERSION) != ISTLE_OK) {
+    if (istle_library_declare(context, "networking", ISTLE_ABI_VERSION) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     for (size_t i = 0; i < sizeof functions / sizeof functions[0]; i++) {

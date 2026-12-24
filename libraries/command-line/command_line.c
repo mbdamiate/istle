@@ -1,7 +1,7 @@
 #include "istle.h"
 
 /*
- * The command-line plugin: evaluates command-line.ist, whose bytes the Makefile puts in
+ * The command-line library: evaluates command-line.ist, whose bytes the Makefile puts in
  * command_line_source.inc (ADR-061).
  *
  * The source gives a vector with command-line/parse-arguments and command-line/help, which only
@@ -19,7 +19,7 @@ static const char *const names[] = {"parse-arguments", "help"};
 
 enum { NAME_COUNT = sizeof names / sizeof names[0] };
 
-/* The source has no name, so that faults point to the program that uses the plugin. */
+/* The source has no name, so that faults point to the program that uses the library. */
 static istle_status define_names(istle_context *context) {
     static const char *const texts[] = {
         "A table with the values that the arguments give to the options and the arguments of a "
@@ -46,10 +46,10 @@ static istle_status define_names(istle_context *context) {
 }
 
 istle_status istle_command_line_init(istle_context *context) {
-    if (istle_plugin_declare(context, "command-line", ISTLE_ABI_VERSION) != ISTLE_OK ||
-        istle_plugin_require(context, "prelude") != ISTLE_OK ||
-        istle_plugin_require(context, "sequences") != ISTLE_OK ||
-        istle_plugin_require(context, "text") != ISTLE_OK) {
+    if (istle_library_declare(context, "command-line", ISTLE_ABI_VERSION) != ISTLE_OK ||
+        istle_library_require(context, "prelude") != ISTLE_OK ||
+        istle_library_require(context, "sequences") != ISTLE_OK ||
+        istle_library_require(context, "text") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     return istle_names_define_later(context, NAME_COUNT, names, define_names);

@@ -40,8 +40,8 @@ static void collect(istle_context *context, istle_finding finding, const char *m
 
 static bool warns(const char *source, const char *expected) {
     istle_context *context = istle_context_create(NULL);
-    CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
-    CHECK(istle_embedder_load(context, register_print) == ISTLE_OK);
+    CHECK(istle_library_load(context, istle_prelude_init) == ISTLE_OK);
+    CHECK(istle_owner_load(context, register_print) == ISTLE_OK);
     istle_set_module_reader(context, read_module, NULL);
     found[0] = '\0';
     CHECK(istle_lint(context, "a.ist", source, strlen(source), collect, NULL) == ISTLE_OK);

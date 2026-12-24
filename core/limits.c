@@ -138,7 +138,7 @@ void core_limits_resume(istle_context *context, const struct core_limits_state *
     context->time_limited = state->time_limited;
 }
 
-/* --- For embedders and plugins --- */
+/* --- For owners and libraries --- */
 
 /* The moment when the time is over. One more millisecond makes up for the fraction left out. */
 static istle_status set_time(istle_context *context, int64_t value) {

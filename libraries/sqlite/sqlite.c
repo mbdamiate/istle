@@ -7,7 +7,7 @@
 #include <string.h>
 
 /*
- * The sqlite plugin: databases of SQLite, whose statements run in a thread for each connection
+ * The sqlite library: databases of SQLite, whose statements run in a thread for each connection
  * while the other fibers go on (ADR-060). connection.c has the thread, and this file turns values
  * into jobs, waits for them, and turns what comes of them into values.
  */
@@ -625,7 +625,7 @@ static istle_status step_transaction(istle_context *context, size_t count,
                    "commit the transaction", istle_nil(context), result);
 }
 
-/* --- The plugin --- */
+/* --- The library --- */
 
 static const unsigned char source[] = {
 #include "sqlite_source.inc"
@@ -655,7 +655,7 @@ istle_status istle_sqlite_init(istle_context *context) {
          "is an error."},
     };
     istle_value run_transaction;
-    if (istle_plugin_declare(context, "sqlite", ISTLE_ABI_VERSION) != ISTLE_OK ||
+    if (istle_library_declare(context, "sqlite", ISTLE_ABI_VERSION) != ISTLE_OK ||
         istle_function_register(context, "open-database", open_database) != ISTLE_OK ||
         istle_function_register(context, "query-database", query_database) != ISTLE_OK ||
         istle_function_register(context, "execute-statement", execute_statement) != ISTLE_OK ||

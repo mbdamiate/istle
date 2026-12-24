@@ -5,7 +5,7 @@
 #include <string.h>
 
 /*
- * The websockets plugin: evaluates websockets.ist, which has the handshake, over the functions
+ * The websockets library: evaluates websockets.ist, which has the handshake, over the functions
  * below and those of connection.c (ADR-065).
  *
  * The handshake asks for SHA-1, which nothing should use to protect anything, and which only shows
@@ -78,14 +78,14 @@ static istle_status answer_key(istle_context *context, size_t count, const istle
     memcpy(joined, key, KEY_LENGTH);
     memcpy(joined + KEY_LENGTH, suffix, sizeof suffix);
     if (EVP_Digest(joined, sizeof joined - 1, digest, NULL, EVP_sha1(), NULL) != 1) {
-        ERR_clear_error(); /* or the tls plugin would find it */
+        ERR_clear_error(); /* or the tls library would find it */
         return istle_fault(context, "OpenSSL cannot compute the answer of a WebSocket");
     }
     EVP_EncodeBlock(text, digest, sizeof digest);
     return istle_string(context, (const char *)text, ANSWER_LENGTH, result);
 }
 
-/* --- The plugin --- */
+/* --- The library --- */
 
 static const unsigned char source[] = {
 #include "websockets_source.inc"
@@ -104,7 +104,7 @@ enum {
 
 /*
  * The source receives three functions under names that then get their own values. It has no name,
- * so that faults point to the program that uses the plugin.
+ * so that faults point to the program that uses the library.
  */
 static istle_status define_names(istle_context *context) {
     static istle_function *const functions[] = {
@@ -150,10 +150,10 @@ static istle_status define_names(istle_context *context) {
 }
 
 istle_status istle_websockets_init(istle_context *context) {
-    if (istle_plugin_declare(context, "websockets", ISTLE_ABI_VERSION) != ISTLE_OK ||
-        istle_plugin_require(context, "prelude") != ISTLE_OK ||
-        istle_plugin_require(context, "text") != ISTLE_OK ||
-        istle_plugin_require(context, "http") != ISTLE_OK) {
+    if (istle_library_declare(context, "websockets", ISTLE_ABI_VERSION) != ISTLE_OK ||
+        istle_library_require(context, "prelude") != ISTLE_OK ||
+        istle_library_require(context, "text") != ISTLE_OK ||
+        istle_library_require(context, "http") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     return istle_names_define_later(context, NAME_COUNT, names, define_names);

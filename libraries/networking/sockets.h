@@ -8,12 +8,12 @@
 #include <stdint.h>
 #include <sys/socket.h>
 
-/* What every kind of socket of the plugin shares: errors, limits of time and preparing one. */
+/* What every kind of socket of the library shares: errors, limits of time and preparing one. */
 
 /*
- * Writing to a connection that the other side closed must not end the process with SIGPIPE, even in
- * a program that embeds Istle and does not ignore it. macOS has an option of the socket for that,
- * and other systems a flag of each write.
+ * Writing to a connection that the other side closed must not end the process with SIGPIPE, which
+ * nothing here ignores. macOS has an option of the socket for that, and other systems a flag of
+ * each write.
  */
 #ifdef SO_NOSIGPIPE
 #define SEND_FLAGS 0

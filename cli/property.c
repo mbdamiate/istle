@@ -22,7 +22,7 @@ struct input {
     istle_value value; /* pinned */
 };
 
-/* The run in progress. As a function of a plugin receives no data of its own, it is global. */
+/* The run in progress. As a function of a library receives no data of its own, it is global. */
 static struct {
     const struct cli_choices *given; /* or NULL when they are random */
     uint64_t random;

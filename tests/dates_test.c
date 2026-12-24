@@ -4,7 +4,9 @@
 
 #include <string.h>
 
-/* Covers libraries/dates/: the calendar at its edges, offsets, text and the faults of each function.
+/*
+ * Covers libraries/dates/: the calendar at its edges, offsets, text and the faults of each
+ * function.
  */
 
 istle_init istle_prelude_init;
@@ -32,16 +34,16 @@ static bool gives(istle_context *context, const char *source, const char *expect
 
 static istle_context *create_context(void) {
     istle_context *context = istle_context_create(NULL);
-    CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
+    CHECK(istle_library_load(context, istle_prelude_init) == ISTLE_OK);
     CHECK(load_and_use(context, istle_text_init, "text") == ISTLE_OK);
     CHECK(load_and_use(context, istle_dates_init, "dates") == ISTLE_OK);
     return context;
 }
 
-/* The plugin needs the prelude and text, and leaves only its three names. */
+/* The library needs the prelude and text, and leaves only its three names. */
 static void test_requirements(void) {
     istle_context *context = istle_context_create(NULL);
-    CHECK(istle_plugin_load(context, istle_dates_init) == ISTLE_FAULT);
+    CHECK(istle_library_load(context, istle_dates_init) == ISTLE_FAULT);
     istle_context_destroy(context);
     context = create_context();
     CHECK(gives(context, "(type-of dates/of)", ":function"));

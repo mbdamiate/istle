@@ -1,7 +1,7 @@
 #include "istle.h"
 
 /*
- * The dates plugin: evaluates dates.ist, whose bytes the Makefile puts in dates_source.inc
+ * The dates library: evaluates dates.ist, whose bytes the Makefile puts in dates_source.inc
  * (ADR-031).
  *
  * The source gives a vector with dates/of, dates/time-of and dates/text, which only this function
@@ -19,7 +19,7 @@ static const char *const names[] = {"of", "time-of", "text"};
 
 enum { NAME_COUNT = sizeof names / sizeof names[0] };
 
-/* The source has no name, so that faults point to the program that uses the plugin. */
+/* The source has no name, so that faults point to the program that uses the library. */
 static istle_status define_names(istle_context *context) {
     static const char *const texts[] = {
         "A table with the fields of the date of a time, in milliseconds since 1970. The offset "
@@ -49,9 +49,9 @@ static istle_status define_names(istle_context *context) {
 }
 
 istle_status istle_dates_init(istle_context *context) {
-    if (istle_plugin_declare(context, "dates", ISTLE_ABI_VERSION) != ISTLE_OK ||
-        istle_plugin_require(context, "prelude") != ISTLE_OK ||
-        istle_plugin_require(context, "text") != ISTLE_OK) {
+    if (istle_library_declare(context, "dates", ISTLE_ABI_VERSION) != ISTLE_OK ||
+        istle_library_require(context, "prelude") != ISTLE_OK ||
+        istle_library_require(context, "text") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     return istle_names_define_later(context, NAME_COUNT, names, define_names);

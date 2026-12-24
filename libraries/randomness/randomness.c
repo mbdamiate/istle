@@ -6,7 +6,7 @@
 #include <unistd.h>
 
 /*
- * The randomness plugin: integers, floats and bytes that nobody can predict, which come straight
+ * The randomness library: integers, floats and bytes that nobody can predict, which come straight
  * from the operating system and are good enough for passwords and keys (ADR-021). Each function
  * also takes a generator as its last argument, whose values repeat from a seed (ADR-036).
  */
@@ -264,7 +264,7 @@ istle_init istle_randomness_init;
  */
 istle_status istle_randomness_init(istle_context *context) {
     istle_value shuffle;
-    if (istle_plugin_declare(context, "randomness", ISTLE_ABI_VERSION) != ISTLE_OK ||
+    if (istle_library_declare(context, "randomness", ISTLE_ABI_VERSION) != ISTLE_OK ||
         istle_function_register(context, "integer", random_integer) != ISTLE_OK ||
         istle_function_register(context, "float", random_float) != ISTLE_OK ||
         istle_function_register(context, "buffer", random_buffer) != ISTLE_OK ||

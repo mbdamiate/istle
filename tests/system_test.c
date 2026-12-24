@@ -16,7 +16,7 @@
 
 /*
  * Covers libraries/system/. SIGPIPE keeps its default action here, so that a write to a child that
- * closed its input would end the test if the plugin let it through.
+ * closed its input would end the test if the library let it through.
  */
 
 istle_init istle_event_loop_init;
@@ -47,9 +47,9 @@ static bool gives(istle_context *context, const char *source, const char *expect
 
 static istle_context *create_context(void) {
     istle_context *context = istle_context_create(NULL);
-    CHECK(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK);
+    CHECK(istle_library_load(context, istle_event_loop_init) == ISTLE_OK);
     CHECK(load_and_use(context, istle_clock_init, "clock") == ISTLE_OK);
-    CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
+    CHECK(istle_library_load(context, istle_prelude_init) == ISTLE_OK);
     CHECK(load_and_use(context, istle_text_init, "text") == ISTLE_OK);
     CHECK(load_and_use(context, istle_sequences_init, "sequences") == ISTLE_OK);
     CHECK(load_and_use(context, istle_system_init, "system") == ISTLE_OK);

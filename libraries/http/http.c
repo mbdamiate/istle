@@ -6,13 +6,13 @@
 #include <string.h>
 
 /*
- * The http plugin: evaluates http.ist, whose bytes the Makefile puts in http_source.inc (ADR-028),
+ * The http library: evaluates http.ist, whose bytes the Makefile puts in http_source.inc (ADR-028),
  * over the parts below in C (ADR-058): the stream of a body that arrives, since only C can make
  * streams, that of a connection that left HTTP (ADR-065), and percent-encoding, which goes byte by
  * byte. connections.c keeps the connections of a client, and multipart.c reads forms (ADR-076).
  *
- * The source gives a vector with the functions of the plugin, which only this file defines, so that
- * the functions they use stay out of the global names.
+ * The source gives a vector with the functions of the library, which only this file defines, so
+ * that the functions they use stay out of the global names.
  */
 
 enum {
@@ -506,7 +506,7 @@ static istle_status percent_encode(istle_context *context, size_t count,
     return status;
 }
 
-/* --- The plugin --- */
+/* --- The library --- */
 
 static const unsigned char source[] = {
 #include "http_source.inc"
@@ -514,7 +514,9 @@ static const unsigned char source[] = {
 
 istle_init istle_http_init;
 
-/* The names of the plugin, what they are for, and a function in C that the source finds under them.
+/*
+ * The names of the library, what they are for, and a function in C that the source finds under
+ * them.
  */
 static const struct {
     const char *name;
@@ -554,8 +556,8 @@ static const struct {
 enum { NAME_COUNT = sizeof functions / sizeof functions[0] };
 
 /*
- * The source receives the functions above under names of the plugin, which its own functions then
- * take. It has no name, so that faults point to the program that uses the plugin.
+ * The source receives the functions above under names of the library, which its own functions then
+ * take. It has no name, so that faults point to the program that uses the library.
  */
 static istle_status define_names(istle_context *context) {
     istle_value result;
@@ -582,10 +584,10 @@ static istle_status define_names(istle_context *context) {
 }
 
 istle_status istle_http_init(istle_context *context) {
-    if (istle_plugin_declare(context, "http", ISTLE_ABI_VERSION) != ISTLE_OK ||
-        istle_plugin_require(context, "prelude") != ISTLE_OK ||
-        istle_plugin_require(context, "networking") != ISTLE_OK ||
-        istle_plugin_require(context, "text") != ISTLE_OK) {
+    if (istle_library_declare(context, "http", ISTLE_ABI_VERSION) != ISTLE_OK ||
+        istle_library_require(context, "prelude") != ISTLE_OK ||
+        istle_library_require(context, "networking") != ISTLE_OK ||
+        istle_library_require(context, "text") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     /* Defined when one of them is first used (ADR-062). */

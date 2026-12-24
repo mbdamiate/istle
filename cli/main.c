@@ -9,7 +9,7 @@
 #include <sys/random.h>
 #include <unistd.h>
 
-/* The istle executable: the core plus the bundled plugins. */
+/* The istle executable: the core plus the bundled libraries. */
 
 istle_init istle_event_loop_init;
 istle_init istle_standard_streams_init;
@@ -103,7 +103,7 @@ static istle_status exit_program(istle_context *context, size_t count, const ist
 }
 
 istle_status cli_command_line_init(istle_context *context) {
-    if (istle_plugin_declare(context, "executable", ISTLE_ABI_VERSION) != ISTLE_OK ||
+    if (istle_library_declare(context, "executable", ISTLE_ABI_VERSION) != ISTLE_OK ||
         istle_function_register(context, "exit", exit_program) != ISTLE_OK ||
         istle_documentation_set(context, "exit",
                                 "`(exit status)`: ends the program at once with the status, an "
@@ -142,8 +142,8 @@ static istle_status define_arguments(istle_context *context, size_t count, char 
     return status;
 }
 
-istle_context *cli_create_context(istle_init *last_plugin, istle_status *status) {
-    static istle_init *const plugins[] = {
+istle_context *cli_create_context(istle_init *last_library, istle_status *status) {
+    static istle_init *const libraries[] = {
         istle_event_loop_init,    istle_standard_streams_init,
         istle_files_init,         istle_system_init,
         istle_clock_init,         istle_randomness_init,
@@ -165,11 +165,11 @@ istle_context *cli_create_context(istle_init *last_plugin, istle_status *status)
     istle_context *context = istle_context_create(seed);
     istle_set_module_reader(context, cli_read_module, NULL);
     *status = ISTLE_OK;
-    for (size_t i = 0; i < sizeof plugins / sizeof *plugins && *status == ISTLE_OK; i++) {
-        *status = istle_plugin_load(context, plugins[i]);
+    for (size_t i = 0; i < sizeof libraries / sizeof *libraries && *status == ISTLE_OK; i++) {
+        *status = istle_library_load(context, libraries[i]);
     }
     if (*status == ISTLE_OK) {
-        *status = istle_embedder_load(context, last_plugin);
+        *status = istle_owner_load(context, last_library);
     }
     return context;
 }

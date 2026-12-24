@@ -93,14 +93,14 @@ void core_undefine(istle_context *context, struct symbol *symbol) {
 
 void core_share(const istle_context *context, struct symbol *symbol) {
     symbol->shared = true;
-    symbol->plugin = context->declared == NULL ? 0 : context->declared->number;
+    symbol->library = context->declared == NULL ? 0 : context->declared->number;
     symbol->prefixed = context->declared != NULL && context->declared->prefixes;
 }
 
-void core_plugin_free(struct plugin *plugin) {
-    if (plugin != NULL) {
-        core_module_empty(&plugin->names);
-        istle_free(plugin);
+void core_library_free(struct library *library) {
+    if (library != NULL) {
+        core_module_empty(&library->names);
+        istle_free(library);
     }
 }
 
@@ -369,10 +369,10 @@ void istle_context_destroy(istle_context *context) {
     }
     core_release_object(context, context->lost_errors); /* after everything that may end a fiber */
     core_modules_destroy(context);
-    while (context->plugins != NULL) {
-        struct plugin *next = context->plugins->next;
-        core_plugin_free(context->plugins);
-        context->plugins = next;
+    while (context->libraries != NULL) {
+        struct library *next = context->libraries->next;
+        core_library_free(context->libraries);
+        context->libraries = next;
     }
     core_free(context, context->buckets, context->bucket_count * sizeof(struct symbol *));
     istle_free(context->fault);

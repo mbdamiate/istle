@@ -24,7 +24,7 @@ HTTP/1.1 413 Content Too Large | Content-Length: 0 | Connection: close |  |
 HTTP/1.1 413 Content Too Large | Content-Length: 0 | Connection: close |  | 
 -- the handler gives an error
 HTTP/1.1 500 Internal Server Error | Content-Length: 0 | Connection: close |  | 
--- a JSON service, with the client of the plugin
+-- a JSON service, with the client of the library
 200 application/json hello, Ada
 -- the client
 200 11 GET /x y=2 

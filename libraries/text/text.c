@@ -7,7 +7,7 @@
 #include <string.h>
 
 /*
- * The text plugin: numbers written as text and values as text, parts of strings and buffers, case,
+ * The text library: numbers written as text and values as text, parts of strings and buffers, case,
  * trimming and replacing. Positions count bytes, in strings too, as ADR-023 describes, and case and
  * white space cover ASCII only, as ADR-031 does.
  */
@@ -138,7 +138,7 @@ static bool parse_integer(const char *bytes, size_t length, int64_t *result) {
 
 /* Reads a float that check_number accepted. Returns false if it does not fit in one. */
 static bool parse_float(const char *bytes, size_t length, double *result) {
-    /* strtod expects the decimal point of the embedder's locale. */
+    /* strtod expects the decimal point of the locale of the process. */
     const char *point = localeconv()->decimal_point;
     size_t point_length = strlen(point);
     char *text = istle_allocate(length + point_length + 1);
@@ -527,7 +527,7 @@ istle_status istle_text_init(istle_context *context) {
          "`(text/replace text piece replacement)`: a string or a buffer with every piece "
          "replaced."},
     };
-    if (istle_plugin_declare(context, "text", ISTLE_ABI_VERSION) != ISTLE_OK) {
+    if (istle_library_declare(context, "text", ISTLE_ABI_VERSION) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     for (size_t i = 0; i < sizeof functions / sizeof functions[0]; i++) {

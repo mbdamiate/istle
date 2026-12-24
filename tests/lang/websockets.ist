@@ -1,4 +1,4 @@
-; The websockets plugin: conversations between Istle and itself, and frames written by hand.
+; The websockets library: conversations between Istle and itself, and frames written by hand.
 
 (use binary)
 (use clock)

@@ -16,11 +16,11 @@
 #include <unistd.h>
 
 /*
- * The system plugin: child processes, with a stream for each of their standard streams, and the
+ * The system library: child processes, with a stream for each of their standard streams, and the
  * environment of the process (ADR-030).
  *
- * No handler of SIGCHLD is installed, since signals belong to whoever embeds Istle. A fiber that
- * waits for a child asks the system again after waits that grow up to LONGEST_WAIT.
+ * No handler of SIGCHLD is installed, since signals belong to the process. A fiber that waits for a
+ * child asks the system again after waits that grow up to LONGEST_WAIT.
  */
 
 extern char **environ;
@@ -673,7 +673,7 @@ istle_status istle_system_init(istle_context *context) {
          "`nil` if "
          "it is not set."},
     };
-    if (istle_plugin_declare(context, "system", ISTLE_ABI_VERSION) != ISTLE_OK) {
+    if (istle_library_declare(context, "system", ISTLE_ABI_VERSION) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     for (size_t i = 0; i < sizeof functions / sizeof functions[0]; i++) {

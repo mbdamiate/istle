@@ -9,7 +9,7 @@
 #include <string.h>
 
 /*
- * A terminal in memory, which understands only the sequences that the terminal plugin writes and
+ * A terminal in memory, which understands only the sequences that the terminal library writes and
  * notes when it receives any other. Each cell has its text and the style that it was written with.
  */
 

@@ -5,10 +5,10 @@
 #include <unistd.h>
 
 /*
- * The repl plugin: reads expressions, evaluates them and writes the results to the stream
+ * The repl library: reads expressions, evaluates them and writes the results to the stream
  * standard-streams/output. Faults go to standard-streams/error, and the session goes on. Lines come
  * from the terminal, where they can be edited, or else from the stream standard-streams/input. The
- * streams are global names, which another plugin defines.
+ * streams are global names, which another library defines.
  *
  * Other fibers run while the REPL waits. Without an event loop, it blocks in a terminal.
  */
@@ -377,7 +377,7 @@ static const unsigned char source[] = {
 istle_init istle_repl_init;
 
 istle_status istle_repl_init(istle_context *context) {
-    if (istle_plugin_declare(context, "repl", ISTLE_ABI_VERSION) != ISTLE_OK ||
+    if (istle_library_declare(context, "repl", ISTLE_ABI_VERSION) != ISTLE_OK ||
         istle_function_register(context, "start", repl) != ISTLE_OK ||
         istle_function_register(context, "name-description", name_description) != ISTLE_OK ||
         istle_evaluate(context, NULL, (const char *)source, sizeof source, NULL) != ISTLE_OK ||

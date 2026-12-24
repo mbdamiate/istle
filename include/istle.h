@@ -2,7 +2,7 @@
 #define ISTLE_H
 
 /*
- * The public API of Istle, for embedders and plugins.
+ * The public API of Istle, for the owners of contexts and for libraries.
  *
  * The ABI version grows only when something that exists changes in an incompatible way. Additions
  * do not change it, so a switch over the enumerations below needs a default case.
@@ -31,7 +31,7 @@ typedef struct istle_context istle_context;
 
 /*
  * An opaque value. It stays valid until the scope it was created in closes: the innermost one
- * opened with istle_scope_open, otherwise the plugin call that received or created it, otherwise
+ * opened with istle_scope_open, otherwise the library call that received or created it, otherwise
  * the context. It belongs to a single context.
  */
 typedef const struct istle_slot *istle_value;
@@ -60,20 +60,20 @@ typedef enum {
 } istle_type;
 
 /*
- * The single entry point of a plugin. It calls istle_plugin_declare first, then registers the
- * plugin's functions and defines its other values.
+ * The single entry point of a library. It calls istle_library_declare first, then registers the
+ * library's functions and defines its other values.
  */
 typedef istle_status istle_init(istle_context *context);
 
 /*
- * A function provided by a plugin. *result starts as nil. To report an error, make it the result,
+ * A function provided by a library. *result starts as nil. To report an error, make it the result,
  * as in return istle_error(...). To fault, return istle_fault(...) or the status of another call
  * that faulted.
  */
 typedef istle_status istle_function(istle_context *context, size_t count,
                                     const istle_value *arguments, istle_value *result);
 
-/* --- For embedders --- */
+/* --- For owners --- */
 
 #define ISTLE_SEED_SIZE 16 /* in bytes */
 
@@ -86,14 +86,14 @@ typedef istle_status istle_function(istle_context *context, size_t count,
 istle_context *istle_context_create(const unsigned char seed[ISTLE_SEED_SIZE]);
 void istle_context_destroy(istle_context *context);
 
-/* Runs a plugin's init function. Faults if the plugin was built for another ABI version. */
-istle_status istle_plugin_load(istle_context *context, istle_init *init);
+/* Runs a library's init function. Faults if the library was built for another ABI version. */
+istle_status istle_library_load(istle_context *context, istle_init *init);
 
 /*
- * Runs an init function of the embedder itself, as istle_plugin_load does with those of plugins,
+ * Runs an init function of the owner itself, as istle_library_load does with those of libraries,
  * but the names that it defines have no prefix (ADR-073), so programs write them without a use.
  */
-istle_status istle_embedder_load(istle_context *context, istle_init *init);
+istle_status istle_owner_load(istle_context *context, istle_init *init);
 
 /*
  * Reads all of the source, then evaluates each expression in order. *result receives the value of
@@ -159,7 +159,7 @@ istle_status istle_lint(istle_context *context, const char *name, const char *so
 
 /* What istle_check_names reports of a name (ADR-049). */
 typedef enum {
-    ISTLE_NAME_BUILT_IN,  /* a global of the core, a plugin or the embedder, or a special form */
+    ISTLE_NAME_BUILT_IN,  /* a global of the core, a library or the owner, or a special form */
     ISTLE_NAME_FUNCTION,  /* a global whose define gives a function */
     ISTLE_NAME_MACRO,     /* a global whose define gives a macro */
     ISTLE_NAME_VALUE,     /* any other global that a define gives */
@@ -191,12 +191,11 @@ typedef struct {
 typedef void istle_names_report(istle_context *context, const istle_name *name, void *data);
 
 /*
- * Checks the source as istle_check does, and reports the built-ins, then each definition, then
- * each use of a name in the source and in the modules that it uses (ADR-049). A source that cannot
- * be read gives no names, not even the built-ins. The problems go to the report, which may be NULL
- * to leave them out. Gives ISTLE_OK when the check ran, and
- * ISTLE_FAULT, with a message, only if names is NULL or if a plugin faults as it defines the names
- * that it left for later.
+ * Checks the source as istle_check does, and reports the built-ins, then each definition, then each
+ * use of a name in the source and in the modules that it uses (ADR-049). A source that cannot be
+ * read gives no names, not even the built-ins. The problems go to the report, which may be NULL to
+ * leave them out. Gives ISTLE_OK when the check ran, and ISTLE_FAULT, with a message, only if names
+ * is NULL or if a library faults as it defines the names that it left for later.
  */
 istle_status istle_check_names(istle_context *context, const char *name, const char *source,
                                size_t length, istle_check_report *report, istle_names_report *names,
@@ -204,10 +203,10 @@ istle_status istle_check_names(istle_context *context, const char *name, const c
 
 /*
  * Reports each special form and each global name that has a value, in the order of their names
- * (ADR-051): as ISTLE_NAME_BUILT_IN when the core, a plugin or the embedder defined it, and
- * otherwise as a function, a macro or a value. None has a place. The private names of modules are
- * left out. Faults if the report is NULL, or if a plugin faults as it defines the names that it
- * left for later.
+ * (ADR-051): as ISTLE_NAME_BUILT_IN when the core, a library or the owner defined it, and otherwise
+ * as a function, a macro or a value. None has a place. The private names of modules are left out.
+ * Faults if the report is NULL, or if a library faults as it defines the names that it left for
+ * later.
  */
 istle_status istle_global_names(istle_context *context, istle_names_report *report, void *data);
 
@@ -228,7 +227,7 @@ typedef enum {
  *
  * Once the steps or the time are over, every evaluation faults, and so does istle_run, until the
  * limit is set again. After a fault for memory, evaluation goes on as soon as less is in use. A
- * function in C is not stopped in the middle: the fault comes when it returns. What plugins
+ * function in C is not stopped in the middle: the fault comes when it returns. What libraries
  * allocate for themselves is not counted.
  */
 istle_status istle_limit_set(istle_context *context, istle_limit limit, int64_t value);
@@ -237,7 +236,7 @@ istle_status istle_limit_set(istle_context *context, istle_limit limit, int64_t 
 bool istle_limit_reached(const istle_context *context, istle_limit *limit);
 
 /*
- * For functions of plugins that can take long or allocate much for what a program gives them:
+ * For functions of libraries that can take long or allocate much for what a program gives them:
  * spends this many steps, and faults if a limit was reached or if allocating this many more bytes
  * would go beyond that of memory. It allocates nothing, and either count can be 0.
  */
@@ -261,8 +260,8 @@ void istle_set_module_reader(istle_context *context, istle_module_reader *reader
 
 /*
  * Closing a scope releases every value created since it was opened. Scopes nest, and closing one
- * closes those opened after it. A plugin function closes only the scopes it opened; those left open
- * close when it returns.
+ * closes those opened after it. A library function closes only the scopes it opened; those left
+ * open close when it returns.
  */
 typedef size_t istle_scope;
 
@@ -288,31 +287,31 @@ void istle_free(void *memory);                     /* ignores NULL */
 /* --- For init functions --- */
 
 /*
- * abi_version is always ISTLE_ABI_VERSION, as the plugin saw it when it was compiled.
+ * abi_version is always ISTLE_ABI_VERSION, as the library saw it when it was compiled.
  *
- * Every name that the plugin defines from here on, in C or in Istle, starts with this name and a
- * slash (ADR-073): slice of the plugin text is text/slice. Programs write it after (use text). The
+ * Every name that the library defines from here on, in C or in Istle, starts with this name and a
+ * slash (ADR-073): slice of the library text is text/slice. Programs write it after (use text). The
  * functions below that define a name take it without the prefix, and those that read one take the
- * whole name. Only the names of the plugin prelude have no prefix. The name is that of a symbol,
+ * whole name. Only the names of the library prelude have no prefix. The name is that of a symbol,
  * without a slash.
  */
-istle_status istle_plugin_declare(istle_context *context, const char *name, uint32_t abi_version);
+istle_status istle_library_declare(istle_context *context, const char *name, uint32_t abi_version);
 
 /*
- * Faults unless the plugin with this name is already loaded. A plugin that uses the names of
- * another calls this right after istle_plugin_declare.
+ * Faults unless the library with this name is already loaded. A library that uses the names of
+ * another calls this right after istle_library_declare.
  */
-istle_status istle_plugin_require(istle_context *context, const char *name);
+istle_status istle_library_require(istle_context *context, const char *name);
 
 istle_status istle_function_register(istle_context *context, const char *name,
                                      istle_function *function);
 
 /*
- * Lists names that the plugin defines only when something first uses one of them (ADR-062), which
+ * Lists names that the library defines only when something first uses one of them (ADR-062), which
  * saves the time of evaluating a source that most programs do not need. The function defines all of
- * them then, as an init function does, but without istle_plugin_declare. Until that, nothing tells
+ * them then, as an init function does, but without istle_library_declare. Until that, nothing tells
  * them from names with values, but that their memory is not taken yet. They are also defined before
- * anything gives another value to a name that was there when the plugin was loaded.
+ * anything gives another value to a name that was there when the library was loaded.
  *
  * The function can run in the middle of an evaluation, whose limits of steps and of time it does
  * not spend. If it faults, so does what used the name, and the next use runs it again. It faults if
@@ -326,7 +325,7 @@ istle_status istle_names_define_later(istle_context *context, size_t count,
 
 /*
  * Gives the name a value, which programs see as one of the language. In an init function the name
- * gets the prefix of the plugin. Faults if the name is not valid.
+ * gets the prefix of the library. Faults if the name is not valid.
  */
 istle_status istle_global_define(istle_context *context, const char *name, istle_value value);
 
@@ -335,7 +334,7 @@ istle_status istle_global_get(istle_context *context, const char *name, istle_va
 
 /*
  * Says what a global name is for, as the text of a define does (ADR-050), until the name gets
- * another value. In an init function the name gets the prefix of the plugin. The text is Markdown,
+ * another value. In an init function the name gets the prefix of the library. The text is Markdown,
  * and is copied. Faults if the name has no value, or if the text is not valid UTF-8.
  */
 istle_status istle_documentation_set(istle_context *context, const char *name, const char *text);
@@ -438,7 +437,7 @@ typedef struct {
 } istle_stream_answer;
 
 /*
- * How a plugin implements a stream. The operations never block. They fill in the answer, which
+ * How a library implements a stream. The operations never block. They fill in the answer, which
  * starts as ready, with a count of 0, nothing to wait for and no error, and they return ISTLE_OK
  * unless they fault.
  *
@@ -456,7 +455,7 @@ typedef struct {
 } istle_stream_operations;
 
 /*
- * Use a stream from C, as plugins that build one stream on top of another do. They fault if the
+ * Use a stream from C, as libraries that build one stream on top of another do. They fault if the
  * value is not a stream, if it is closed or if it does not support the operation. Closing a closed
  * stream does nothing.
  */
@@ -506,7 +505,7 @@ typedef struct {
 } istle_event;
 
 /*
- * How a plugin implements an event loop. It knows nothing about fibers: the core tells it which
+ * How a library implements an event loop. It knows nothing about fibers: the core tells it which
  * descriptors to watch and how long to wait, and it tells the core which ones are ready.
  *
  * watch replaces what is watched about a descriptor, which is nothing when the event has neither
@@ -543,7 +542,7 @@ istle_status istle_event_loop_set(istle_context *context, const istle_event_loop
 /* --- Resources --- */
 
 /*
- * A type of value that belongs to a plugin, such as a file. It must outlive the contexts that use
+ * A type of value that belongs to a library, such as a file. It must outlive the contexts that use
  * it, so it is usually static. Its address tells it from the others.
  *
  * release, which may be NULL, is called exactly once, when nothing refers to the resource anymore.

@@ -11,7 +11,7 @@
 #include <unistd.h>
 
 /*
- * The cryptography plugin: digests, authentication codes, keys made from others, authenticated
+ * The cryptography library: digests, authentication codes, keys made from others, authenticated
  * encryption and hashes of passwords, with OpenSSL (ADR-057). What comes from outside the program,
  * such as an encrypted message, gives an error, and a key of the wrong size is a fault.
  */
@@ -54,7 +54,7 @@ static istle_status openssl_fault(const struct caller *caller) {
     if (reason != NULL) {
         snprintf(problem, sizeof problem, "OpenSSL failed: %s", reason);
     }
-    ERR_clear_error(); /* or the tls plugin would find it */
+    ERR_clear_error(); /* or the tls library would find it */
     return fault(caller, problem);
 }
 
@@ -312,7 +312,7 @@ static istle_status encrypt_data(istle_context *context, size_t count, const ist
         return ISTLE_FAULT;
     }
     unsigned char *output = istle_allocate(length);
-    if (getentropy(output, NONCE_SIZE) != 0) { /* a fault, as in the randomness plugin (ADR-021) */
+    if (getentropy(output, NONCE_SIZE) != 0) { /* a fault, as in the randomness library (ADR-021) */
         istle_free(output);
         return fault(&caller, "the operating system gave no random bytes");
     }
@@ -523,7 +523,7 @@ istle_status istle_cryptography_init(istle_context *context) {
          "a time that "
          "does not tell where they differ."},
     };
-    if (istle_plugin_declare(context, "cryptography", ISTLE_ABI_VERSION) != ISTLE_OK) {
+    if (istle_library_declare(context, "cryptography", ISTLE_ABI_VERSION) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     for (size_t i = 0; i < sizeof functions / sizeof functions[0]; i++) {

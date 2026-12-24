@@ -1,8 +1,8 @@
-; The command-line plugin: reading the arguments of a program and writing its help, described in
+; The command-line library: reading the arguments of a program and writing its help, described in
 ; Istle Reference and in ADR-061. It uses the prelude, sequences and text.
 ;
-; Everything is in one let, whose value is a vector with command-line/parse-arguments and command-line/help. The C
-; part of the plugin defines those two names, so the others stay private.
+; Everything is in one let, whose value is a vector with command-line/parse-arguments and
+; command-line/help. The C part of the library defines those two names, so the others stay private.
 ;
 ; A description is checked whole at each call, so that a mistake in it shows at once, whatever the
 ; arguments are. The check gives an item for each option and argument: its table, with what it

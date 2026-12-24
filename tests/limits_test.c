@@ -41,7 +41,7 @@ enum { PURE = sizeof pure / sizeof pure[0], MEGABYTE = 1 << 20 };
 static istle_context *create(void) {
     istle_context *context = istle_context_create(NULL);
     for (size_t i = 0; i < PURE; i++) {
-        CHECK(istle_plugin_load(context, pure[i]) == ISTLE_OK);
+        CHECK(istle_library_load(context, pure[i]) == ISTLE_OK);
     }
     CHECK(istle_evaluate(context, "use", uses, sizeof uses - 1, NULL) == ISTLE_OK);
     return context;
@@ -251,8 +251,8 @@ static void test_shared_values(void) {
     }
 }
 
-/* The embedder's own calls cannot take forever either. */
-static void test_text_for_the_embedder(void) {
+/* The calls of the owner itself cannot take forever either. */
+static void test_text_for_the_owner(void) {
     istle_context *context = create();
     istle_value value;
     CHECK(istle_evaluate(context, "t", SHARED, strlen(SHARED), &value) == ISTLE_OK);
@@ -291,7 +291,7 @@ static void test_time(void) {
     istle_context_destroy(context);
     for (size_t i = 0; i < sizeof waits / sizeof waits[0]; i++) {
         context = create();
-        CHECK(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK);
+        CHECK(istle_library_load(context, istle_event_loop_init) == ISTLE_OK);
         CHECK(load_and_use(context, istle_clock_init, "clock") == ISTLE_OK);
         int64_t start = now(context);
         CHECK(istle_limit_set(context, ISTLE_LIMIT_TIME, 30) == ISTLE_OK);
@@ -311,7 +311,7 @@ static void test_time(void) {
 static void test_time_of_run(void) {
     istle_context *context = create();
     istle_limit limit = ISTLE_LIMIT_MEMORY;
-    CHECK(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK);
+    CHECK(istle_library_load(context, istle_event_loop_init) == ISTLE_OK);
     CHECK(load_and_use(context, istle_clock_init, "clock") == ISTLE_OK);
     CHECK(works(context, "(start (function () (clock/sleep 60000)))"));
     CHECK(istle_limit_set(context, ISTLE_LIMIT_TIME, 10) == ISTLE_OK);
@@ -353,14 +353,14 @@ static istle_status spend(istle_context *context, size_t count, const istle_valu
 }
 
 static istle_status spend_init(istle_context *context) {
-    return istle_plugin_declare(context, "spend", ISTLE_ABI_VERSION) == ISTLE_OK
+    return istle_library_declare(context, "spend", ISTLE_ABI_VERSION) == ISTLE_OK
                ? istle_function_register(context, "spend", spend)
                : ISTLE_FAULT;
 }
 
-static void test_plugins(void) {
+static void test_libraries(void) {
     istle_context *context = create();
-    CHECK(istle_embedder_load(context, spend_init) == ISTLE_OK);
+    CHECK(istle_owner_load(context, spend_init) == ISTLE_OK);
     CHECK(works(context, "(spend 9000000000000000000 9000000000000000000)"));
     CHECK(istle_limit_set(context, ISTLE_LIMIT_MEMORY, MEGABYTE) == ISTLE_OK);
     CHECK(istle_limit_set(context, ISTLE_LIMIT_STEPS, 1000) == ISTLE_OK);
@@ -415,8 +415,8 @@ static void find_name(istle_context *context, const istle_name *name, void *data
 }
 
 /*
- * With only the plugins that calculate, no name reaches files, networks, processes, the clock or
- * randomness: none of those that the other plugins define is there.
+ * With only the libraries that calculate, no name reaches files, networks, processes, the clock or
+ * randomness: none of those that the other libraries define is there.
  */
 static void test_sandbox(void) {
     static istle_init *const reaching[] = {
@@ -443,9 +443,9 @@ static void test_sandbox(void) {
     for (size_t i = 0; i < sizeof reaching / sizeof reaching[0]; i++) {
         istle_context *context = create();
         if (reaching[i] != istle_event_loop_init) {
-            CHECK(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK);
+            CHECK(istle_library_load(context, istle_event_loop_init) == ISTLE_OK);
         }
-        CHECK(istle_plugin_load(context, reaching[i]) == ISTLE_OK);
+        CHECK(istle_library_load(context, reaching[i]) == ISTLE_OK);
         struct names all = {NULL, 0};
         struct names outside = {sandbox, 0};
         CHECK(istle_global_names(context, find_name, &all) == ISTLE_OK);
@@ -458,7 +458,7 @@ static void test_sandbox(void) {
         CHECK(evaluate(sandbox, missing[i]) == ISTLE_FAULT);
     }
     CHECK(evaluate(sandbox, "(use files)") == ISTLE_FAULT);
-    CHECK(strstr(istle_fault_message(sandbox), "there is no plugin files") != NULL);
+    CHECK(strstr(istle_fault_message(sandbox), "there is no library files") != NULL);
     CHECK(evaluate(sandbox, "(use \"module\" name)") == ISTLE_FAULT);
     CHECK(strstr(istle_fault_message(sandbox), "no module reader") != NULL);
     CHECK(works(sandbox, "(json/of (map (function (x) (* x x)) [1 2 3]))"));
@@ -472,11 +472,11 @@ int main(void) {
     RUN(test_memory_given_back);
     RUN(test_large_requests);
     RUN(test_shared_values);
-    RUN(test_text_for_the_embedder);
+    RUN(test_text_for_the_owner);
     RUN(test_time);
     RUN(test_time_of_run);
     RUN(test_nesting);
-    RUN(test_plugins);
+    RUN(test_libraries);
     RUN(test_setting);
     RUN(test_sandbox);
     return test_report("limits");

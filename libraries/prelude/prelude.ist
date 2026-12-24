@@ -38,7 +38,7 @@
 
 ; The code holds the functions themselves, so a name of the caller cannot get in the way. An error
 ; counts as true, but a condition that gives one was not met either. Without a message, a comparison
-; shows the two values that it compared, each evaluated once. Only this macro needs the plugin of
+; shows the two values that it compared, each evaluated once. Only this macro needs the library of
 ; text, so the prelude loads without it.
 (define assert
   "A fault if the condition gives `false`, `nil` or an error, and otherwise gives `nil`. The

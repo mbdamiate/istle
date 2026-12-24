@@ -33,7 +33,7 @@ static bool gives(istle_context *context, const char *source, const char *expect
     return same;
 }
 
-/* The plugin needs no other. */
+/* The library needs no other. */
 static istle_context *create_context(void) {
     istle_context *context = istle_context_create(NULL);
     CHECK(load_and_use(context, istle_text_patterns_init, "text-patterns") == ISTLE_OK);
@@ -225,7 +225,7 @@ static void test_replacing(void) {
                 "\"1=x, 2=y\""));
     CHECK(
         gives(context, "(text-patterns/replace \"abc\" \"x\" (function (found) nil))", "\"abc\""));
-    /* The program can give its own meaning to the names that the plugin uses. */
+    /* The program can give its own meaning to the names that the library uses. */
     CHECK(gives(context,
                 "(do (define find-all nil)"
                 "  (text-patterns/replace \"ab\" \"b\" (function (found) \"c\")))",

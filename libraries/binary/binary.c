@@ -9,7 +9,7 @@
 #include "encoding.h"
 
 /*
- * The binary plugin: tables read from bytes and written as bytes, as a format describes them, and
+ * The binary library: tables read from bytes and written as bytes, as a format describes them, and
  * checksums (ADR-038), and bytes as text in hexadecimal and base64 (ADR-057). Bytes that stand for
  * no value are an error, because they come from outside the program; a format or a table that does
  * not fit is a fault, because the program built it.
@@ -976,7 +976,7 @@ istle_status istle_binary_init(istle_context *context) {
          "URLs "
          "stands for."},
     };
-    if (istle_plugin_declare(context, "binary", ISTLE_ABI_VERSION) != ISTLE_OK) {
+    if (istle_library_declare(context, "binary", ISTLE_ABI_VERSION) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     for (size_t i = 0; i < sizeof functions / sizeof functions[0]; i++) {

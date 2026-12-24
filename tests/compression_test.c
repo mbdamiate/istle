@@ -159,7 +159,7 @@ static istle_status memory_closings(istle_context *context, size_t count,
 }
 
 static istle_status memory_init(istle_context *context) {
-    if (istle_plugin_declare(context, "memory", ISTLE_ABI_VERSION) != ISTLE_OK ||
+    if (istle_library_declare(context, "memory", ISTLE_ABI_VERSION) != ISTLE_OK ||
         istle_function_register(context, "memory", create_memory) != ISTLE_OK ||
         istle_function_register(context, "memory-bytes", memory_bytes) != ISTLE_OK) {
         return ISTLE_FAULT;
@@ -198,13 +198,13 @@ static const char definitions[] =
 static istle_context *create_context(bool with_event_loop) {
     istle_context *context = istle_context_create(NULL);
     if (with_event_loop) {
-        CHECK(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK);
+        CHECK(istle_library_load(context, istle_event_loop_init) == ISTLE_OK);
     }
     CHECK(load_and_use(context, istle_text_init, "text") == ISTLE_OK);
-    CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
+    CHECK(istle_library_load(context, istle_prelude_init) == ISTLE_OK);
     CHECK(load_and_use(context, istle_sequences_init, "sequences") == ISTLE_OK);
     CHECK(load_and_use(context, istle_compression_init, "compression") == ISTLE_OK);
-    CHECK(istle_embedder_load(context, memory_init) == ISTLE_OK);
+    CHECK(istle_owner_load(context, memory_init) == ISTLE_OK);
     CHECK(istle_evaluate(context, "t", definitions, strlen(definitions), NULL) == ISTLE_OK);
     return context;
 }

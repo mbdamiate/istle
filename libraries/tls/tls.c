@@ -9,11 +9,11 @@
 #include <string.h>
 
 /*
- * The tls plugin: TLS streams over other streams, with OpenSSL (ADR-029).
+ * The tls library: TLS streams over other streams, with OpenSSL (ADR-029).
  *
- * OpenSSL never touches the stream below. It reads from a buffer in memory, which this plugin fills
- * with what the stream below gives, and writes to another, which this plugin empties into the
- * stream below. So every wait is a wait of the stream below, with its limits of time and its
+ * OpenSSL never touches the stream below. It reads from a buffer in memory, which this library
+ * fills with what the stream below gives, and writes to another, which this library empties into
+ * the stream below. So every wait is a wait of the stream below, with its limits of time and its
  * errors.
  */
 
@@ -636,7 +636,7 @@ istle_status istle_tls_init(istle_context *context) {
          "`(tls/server stream options)`: speaks TLS as a server over a stream, with the "
          "certificate and the key that the options name, and gives a new stream."},
     };
-    if (istle_plugin_declare(context, "tls", ISTLE_ABI_VERSION) != ISTLE_OK) {
+    if (istle_library_declare(context, "tls", ISTLE_ABI_VERSION) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     for (size_t i = 0; i < sizeof functions / sizeof functions[0]; i++) {

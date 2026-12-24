@@ -355,8 +355,8 @@
                         (= (sequences/get-in names [:definitions (get entry :definition) :kind]) :built-in)))
                  (get names :uses)))))
 
-; The names visible at a column of a line of the document, each once: its local names, its
-; globals, those that modules export, those of plugins that use brought in, and the built-ins.
+; The names visible at a column of a line of the document, each once: its local names, its globals,
+; those that modules export, those of libraries that use brought in, and the built-ins.
 (define visible-names
   (function (names path line column)
     (let (visible? (function (definition)

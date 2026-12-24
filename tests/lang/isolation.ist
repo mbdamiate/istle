@@ -16,6 +16,6 @@
 (print (isolation/evaluate "(quote (1 2))"))
 (let (result (isolation/evaluate "(error :limit-reached \"not really\")"))
   (print (kind result) (get (context result) :kind)))
-(print (isolation/evaluate "(use json) (json/of [1])" (table :plugins [:json])))
-(print (kind (isolation/evaluate "(use json) (json/of [1])" (table :plugins []))))
+(print (isolation/evaluate "(use json) (json/of [1])" (table :libraries [:json])))
+(print (kind (isolation/evaluate "(use json) (json/of [1])" (table :libraries []))))
 (print (isolation/evaluate "(define c (channel)) (start (function () (send c 7))) (receive c)"))

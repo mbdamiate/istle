@@ -14,7 +14,7 @@
  */
 istle_function websockets_create;
 
-/* The functions of the plugin with these names, as Istle Reference describes them. */
+/* The functions of the library with these names, as Istle Reference describes them. */
 istle_function websockets_send;
 istle_function websockets_receive;
 istle_function websockets_close;

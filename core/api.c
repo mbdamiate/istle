@@ -5,75 +5,76 @@
 
 /* The public API, apart from creating and destroying contexts (context.c). */
 
-/* --- Plugins --- */
+/* --- Libraries --- */
 
-static istle_status load(istle_context *context, istle_init *init, bool embedding) {
-    struct plugin *outer = context->declared;
-    bool outer_embedding = context->embedding;
+static istle_status load(istle_context *context, istle_init *init, bool by_owner) {
+    struct library *outer = context->declared;
+    bool outer_by_owner = context->by_owner;
     context->declared = NULL;
-    context->embedding = embedding;
+    context->by_owner = by_owner;
     istle_scope scope = istle_scope_open(context);
     core_clear_fault(context);
     istle_status status = init(context);
     if (status != ISTLE_OK && context->fault == NULL) {
-        core_fault(context, "plugin faulted without a message");
+        core_fault(context, "library faulted without a message");
     } else if (status == ISTLE_OK && context->declared == NULL) {
-        status = core_fault(context, "plugin did not declare its name and ABI version");
+        status = core_fault(context, "library did not declare its name and ABI version");
     }
     if (status == ISTLE_OK) {
-        context->declared->next = context->plugins;
-        context->plugins = context->declared;
+        context->declared->next = context->libraries;
+        context->libraries = context->declared;
     } else if (context->declared != NULL) {
         core_later_forget(context, context->declared);
-        core_plugin_free(context->declared);
+        core_library_free(context->declared);
     }
     istle_scope_close(context, scope);
     context->declared = outer;
-    context->embedding = outer_embedding;
+    context->by_owner = outer_by_owner;
     return status == ISTLE_OK ? ISTLE_OK : ISTLE_FAULT;
 }
 
-istle_status istle_plugin_load(istle_context *context, istle_init *init) {
+istle_status istle_library_load(istle_context *context, istle_init *init) {
     return load(context, init, false);
 }
 
-istle_status istle_embedder_load(istle_context *context, istle_init *init) {
+istle_status istle_owner_load(istle_context *context, istle_init *init) {
     return load(context, init, true);
 }
 
-istle_status istle_plugin_declare(istle_context *context, const char *name, uint32_t abi_version) {
+istle_status istle_library_declare(istle_context *context, const char *name, uint32_t abi_version) {
     if (abi_version != ISTLE_ABI_VERSION) {
-        return core_fault(context, "plugin %s was built for ABI %lu, but this is ABI %lu", name,
+        return core_fault(context, "library %s was built for ABI %lu, but this is ABI %lu", name,
                           (unsigned long)abi_version, (unsigned long)ISTLE_ABI_VERSION);
     }
     if (context->declared != NULL && core_has_later(context, context->declared)) {
-        return core_fault(context, "plugin %s was declared already", context->declared->name);
+        return core_fault(context, "library %s was declared already", context->declared->name);
     }
     if (!core_is_symbol_name(name) || strchr(name, '/') != NULL) {
-        return core_fault(context, "a plugin cannot have the name: %s", name);
+        return core_fault(context, "a library cannot have the name: %s", name);
     }
     size_t size = strlen(name) + 1;
-    struct plugin *plugin = istle_allocate(sizeof *plugin + size);
-    *plugin = (struct plugin){
-        .number = ++context->plugin_count,
-        .prefixes = !context->embedding && strcmp(name, "prelude") != 0,
+    struct library *library = istle_allocate(sizeof *library + size);
+    *library = (struct library){
+        .number = ++context->library_count,
+        .prefixes = !context->by_owner && strcmp(name, "prelude") != 0,
     };
-    memcpy(plugin->name, name, size);
-    core_plugin_free(context->declared);
-    context->declared = plugin;
+    memcpy(library->name, name, size);
+    core_library_free(context->declared);
+    context->declared = library;
     return ISTLE_OK;
 }
 
-istle_status istle_plugin_require(istle_context *context, const char *name) {
+istle_status istle_library_require(istle_context *context, const char *name) {
     if (context->declared == NULL) {
-        return core_fault(context, "cannot require %s before istle_plugin_declare", name);
+        return core_fault(context, "cannot require %s before istle_library_declare", name);
     }
-    for (const struct plugin *plugin = context->plugins; plugin != NULL; plugin = plugin->next) {
-        if (strcmp(plugin->name, name) == 0) {
+    for (const struct library *library = context->libraries; library != NULL;
+         library = library->next) {
+        if (strcmp(library->name, name) == 0) {
             return ISTLE_OK;
         }
     }
-    return core_fault(context, "plugin %s needs %s, which is not loaded", context->declared->name,
+    return core_fault(context, "library %s needs %s, which is not loaded", context->declared->name,
                       name);
 }
 
@@ -81,17 +82,17 @@ struct symbol *core_own_name(istle_context *context, const char *name) {
     if (!core_is_symbol_name(name)) {
         return NULL;
     }
-    const struct plugin *plugin = context->declared;
+    const struct library *library = context->declared;
     struct symbol *symbol;
-    if (plugin == NULL || !plugin->prefixes) {
+    if (library == NULL || !library->prefixes) {
         symbol = core_intern(context, name, strlen(name));
     } else if (strchr(name, '/') != NULL) {
         return NULL;
     } else {
-        size_t prefix = strlen(plugin->name);
+        size_t prefix = strlen(library->name);
         size_t length = strlen(name);
         char *whole = istle_allocate(prefix + 1 + length + 1);
-        memcpy(whole, plugin->name, prefix);
+        memcpy(whole, library->name, prefix);
         whole[prefix] = '/';
         memcpy(whole + prefix + 1, name, length + 1);
         symbol = core_intern(context, whole, prefix + 1 + length);
@@ -103,7 +104,7 @@ struct symbol *core_own_name(istle_context *context, const char *name) {
 istle_status istle_function_register(istle_context *context, const char *name,
                                      istle_function *function) {
     if (context->declared == NULL) {
-        return core_fault(context, "cannot register %s before istle_plugin_declare", name);
+        return core_fault(context, "cannot register %s before istle_library_declare", name);
     }
     struct symbol *symbol = core_own_name(context, name);
     if (symbol == NULL) {
@@ -212,7 +213,7 @@ istle_status istle_evaluate(istle_context *context, const char *name, const char
     }
     const struct symbol *source_name =
         name == NULL ? NULL : core_intern(context, name, strlen(name));
-    struct module *outer = context->module; /* a plugin may evaluate code while a module loads */
+    struct module *outer = context->module; /* a library may evaluate code while a module loads */
     context->module = NULL;
     struct value last;
     istle_status status =

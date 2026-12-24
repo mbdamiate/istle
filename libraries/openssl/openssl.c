@@ -98,7 +98,7 @@ static void load_crypto(void) {
         return;
     }
     OPENSSL_CRYPTO_FUNCTIONS(FIND_CRYPTO)
-    /* OpenSSL refuses this once it has allocated, as when whoever embeds Istle uses it too. */
+    /* OpenSSL refuses this once it has allocated, as when something else in the process uses it. */
     openssl.CRYPTO_set_mem_functions(allocate, reallocate, release_memory);
 }
 

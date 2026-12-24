@@ -65,7 +65,7 @@ static const char helpers[] =
 
 static istle_context *create_context(void) {
     istle_context *context = istle_context_create(NULL);
-    CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
+    CHECK(istle_library_load(context, istle_prelude_init) == ISTLE_OK);
     CHECK(load_and_use(context, istle_sequences_init, "sequences") == ISTLE_OK);
     CHECK(load_and_use(context, istle_text_init, "text") == ISTLE_OK);
     CHECK(load_and_use(context, istle_command_line_init, "command-line") == ISTLE_OK);
@@ -73,10 +73,10 @@ static istle_context *create_context(void) {
     return context;
 }
 
-/* The plugin needs three others, but not system, and leaves only its two names. */
+/* The library needs three others, but not system, and leaves only its two names. */
 static void test_requirements(void) {
     istle_context *context = istle_context_create(NULL);
-    CHECK(istle_plugin_load(context, istle_command_line_init) == ISTLE_FAULT);
+    CHECK(istle_library_load(context, istle_command_line_init) == ISTLE_FAULT);
     istle_context_destroy(context);
     context = create_context();
     CHECK(gives(context, "(type-of command-line/parse-arguments)", ":function"));

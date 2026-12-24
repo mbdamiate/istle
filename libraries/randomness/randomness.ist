@@ -1,6 +1,6 @@
-; The shuffle of the randomness plugin (ADR-036). The C part does the work, and gives a vector,
-; under this name until the value of this source takes its place. Only the core is used here, as
-; the plugin needs no other.
+; The shuffle of the randomness library (ADR-036). The C part does the work, and gives a vector,
+; under this name until the value of this source takes its place. Only the core is used here, as the
+; library needs no other.
 
 (use randomness)
 

@@ -1,6 +1,6 @@
-; The sqlite/run-transaction of the sqlite plugin (ADR-060). The C part starts, commits and undoes a
-; transaction, under this name until the value of this source takes its place. Only the core and the
-; rest of the plugin are used here.
+; The sqlite/run-transaction of the sqlite library (ADR-060). The C part starts, commits and undoes
+; a transaction, under this name until the value of this source takes its place. Only the core and
+; the rest of the library are used here.
 ;
 ; A fiber that is cancelled inside the action lets go of the transaction, and releasing it undoes it.
 

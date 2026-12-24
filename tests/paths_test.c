@@ -61,11 +61,11 @@ static istle_context *create_context(bool with_event_loop) {
         "  (if (error? value) (get (error-data value) :kind) value)))";
     istle_context *context = istle_context_create(NULL);
     if (with_event_loop) {
-        CHECK(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK);
+        CHECK(istle_library_load(context, istle_event_loop_init) == ISTLE_OK);
     }
     CHECK(load_and_use(context, istle_clock_init, "clock") == ISTLE_OK);
     CHECK(load_and_use(context, istle_networking_init, "networking") == ISTLE_OK);
-    CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
+    CHECK(istle_library_load(context, istle_prelude_init) == ISTLE_OK);
     CHECK(istle_evaluate(context, "t", definitions, strlen(definitions), NULL) == ISTLE_OK);
     define_text(context, "path", path);
     return context;

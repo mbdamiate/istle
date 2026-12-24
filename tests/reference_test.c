@@ -5,7 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Covers docs/reference.md: every global name of the core and of the bundled plugins is there. */
+/* Covers docs/reference.md: every global name of the core and of the bundled libraries is there. */
 
 istle_init istle_event_loop_init;
 istle_init istle_standard_streams_init;
@@ -74,7 +74,7 @@ static void test_every_global_is_in_the_reference(void) {
         return;
     }
     istle_context *context = istle_context_create(NULL);
-    istle_init *plugins[] = {
+    istle_init *libraries[] = {
         istle_event_loop_init,    istle_standard_streams_init,
         istle_files_init,         istle_system_init,
         istle_clock_init,         istle_randomness_init,
@@ -88,8 +88,8 @@ static void test_every_global_is_in_the_reference(void) {
         istle_websockets_init,    istle_compression_init,
         istle_terminal_init,      istle_repl_init,
     };
-    for (size_t i = 0; i < sizeof plugins / sizeof plugins[0]; i++) {
-        CHECK(istle_plugin_load(context, plugins[i]) == ISTLE_OK);
+    for (size_t i = 0; i < sizeof libraries / sizeof libraries[0]; i++) {
+        CHECK(istle_library_load(context, libraries[i]) == ISTLE_OK);
     }
     CHECK(core_define_all_pending(context) == ISTLE_OK);
     size_t count = 0;

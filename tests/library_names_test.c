@@ -5,7 +5,9 @@
 
 istle_init istle_prelude_init;
 
-/* Covers the names of plugins (ADR-073), in core/api.c and core/module.c, with small plugins. */
+/*
+ * Covers the names of libraries (ADR-073), in core/api.c and core/module.c, with small libraries.
+ */
 
 static istle_status give_two(istle_context *context, size_t count, const istle_value *arguments,
                              istle_value *result) {
@@ -26,7 +28,7 @@ static istle_status shapes_init(istle_context *context) {
         "(define area (function (side) (reduce + 0 [(double side) (shapes/double side)])))\n"
         "(define when-large (macro (x form) (template (if (< 9 (shapes/area (unquote x)))\n"
         "  (unquote form) nil))))";
-    if (istle_plugin_declare(context, "shapes", ISTLE_ABI_VERSION) != ISTLE_OK ||
+    if (istle_library_declare(context, "shapes", ISTLE_ABI_VERSION) != ISTLE_OK ||
         istle_function_register(context, "two", give_two) != ISTLE_OK ||
         istle_global_define(context, "sides", istle_integer(context, 4)) != ISTLE_OK ||
         istle_documentation_set(context, "sides", "Of a square.") != ISTLE_OK) {
@@ -40,23 +42,23 @@ static istle_status solids_init(istle_context *context) {
     static const char source[] = "(use shapes area)\n"
                                  "(define volume (function (side) (* side (area side))))\n"
                                  "(define sides 6)";
-    if (istle_plugin_declare(context, "solids", ISTLE_ABI_VERSION) != ISTLE_OK ||
-        istle_plugin_require(context, "shapes") != ISTLE_OK) {
+    if (istle_library_declare(context, "solids", ISTLE_ABI_VERSION) != ISTLE_OK ||
+        istle_library_require(context, "shapes") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     return define_source(context, "solids.ist", source);
 }
 
-/* Can do without a plugin that is not there. */
+/* Can do without a library that is not there. */
 static istle_status optional_init(istle_context *context) {
-    return istle_plugin_declare(context, "optional", ISTLE_ABI_VERSION) != ISTLE_OK
+    return istle_library_declare(context, "optional", ISTLE_ABI_VERSION) != ISTLE_OK
                ? ISTLE_FAULT
                : define_source(context, "optional.ist",
                                "(use absent) (define try-it (function () (absent/name 1)))");
 }
 
 static istle_status program_init(istle_context *context) {
-    return istle_plugin_declare(context, "program", ISTLE_ABI_VERSION) != ISTLE_OK
+    return istle_library_declare(context, "program", ISTLE_ABI_VERSION) != ISTLE_OK
                ? ISTLE_FAULT
                : istle_global_define(context, "arguments", istle_integer(context, 7));
 }
@@ -72,11 +74,11 @@ static istle_status read_module(istle_context *context, const char *path, void *
 static istle_context *create(const char *module) {
     istle_context *context = istle_context_create(NULL);
     istle_set_module_reader(context, read_module, (void *)module);
-    CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
-    CHECK(istle_plugin_load(context, shapes_init) == ISTLE_OK);
-    CHECK(istle_plugin_load(context, solids_init) == ISTLE_OK);
-    CHECK(istle_plugin_load(context, optional_init) == ISTLE_OK);
-    CHECK(istle_embedder_load(context, program_init) == ISTLE_OK);
+    CHECK(istle_library_load(context, istle_prelude_init) == ISTLE_OK);
+    CHECK(istle_library_load(context, shapes_init) == ISTLE_OK);
+    CHECK(istle_library_load(context, solids_init) == ISTLE_OK);
+    CHECK(istle_library_load(context, optional_init) == ISTLE_OK);
+    CHECK(istle_owner_load(context, program_init) == ISTLE_OK);
     return context;
 }
 
@@ -112,7 +114,7 @@ static void test_whole_names(void) {
     CHECK(runs("", "(use shapes) [(shapes/when-large 1 :a) (shapes/when-large 3 :a)]", "[nil :a]"));
     CHECK(runs("", "(use shapes) [(documentation shapes/double) (documentation shapes/sides)]",
                "[\"Twice.\" \"Of a square.\"]"));
-    /* What the embedder defines has no prefix. */
+    /* What the owner defines has no prefix. */
     CHECK(runs("", "arguments", "7"));
     CHECK(runs("", "program/arguments", "t:1:1: undefined name: program/arguments"));
     /* The short name is free. */
@@ -129,7 +131,7 @@ static void test_without_use(void) {
         runs("", "shapes/sides (use shapes)", "t:1:1: shapes/sides needs (use shapes) before it"));
     /* Quoted, it is data. */
     CHECK(runs("", "(quote shapes/sides)", "shapes/sides"));
-    /* A name that the plugin does not have. */
+    /* A name that the library does not have. */
     CHECK(runs("", "(use shapes) (shapes/none)", "t:1:15: undefined name: shapes/none"));
     /* Each file has its own uses, and so has the code of a macro. */
     CHECK(runs("(export f) (define f (function () (shapes/two)))", "(use shapes) (use \"m\" f)",
@@ -150,8 +152,8 @@ static void test_short_names(void) {
                "(use \"m\" f) (f)", "12"));
     CHECK(runs("(export area) (use shapes area)", "(use \"m\" area)",
                "t:1:1: module m.ist exports area, which it brought in with use"));
-    CHECK(runs("", "(use shapes none)", "t:1:1: use: plugin shapes does not have none"));
-    CHECK(runs("", "(use nothing)", "t:1:1: use: there is no plugin nothing"));
+    CHECK(runs("", "(use shapes none)", "t:1:1: use: library shapes does not have none"));
+    CHECK(runs("", "(use nothing)", "t:1:1: use: there is no library nothing"));
     CHECK(runs("", "(use shapes 1)", "t:1:1: use: expected names, got an integer"));
     CHECK(runs("", "(define area 1) (use shapes area)", "t:1:17: use: area is already defined"));
     CHECK(
@@ -160,7 +162,7 @@ static void test_short_names(void) {
     CHECK(runs("", "(use shapes sides) (use shapes sides) sides", "4"));
 }
 
-/* What a program or a module defines is for its own code: plugins keep what they had. */
+/* What a program or a module defines is for its own code: libraries keep what they had. */
 static void test_definitions(void) {
     static const char redefined[] = "(define reduce (function (x) x))";
     char module[256];
@@ -187,7 +189,7 @@ static void test_definitions(void) {
 
     CHECK(runs("", "(use shapes) (define shapes/area 1)",
                "t:1:14: define: a program can only define its own names, not shapes/area"));
-    /* A name that the plugin lacks could be one of its own later. */
+    /* A name that the library lacks could be one of its own later. */
     CHECK(runs("", "(define shapes/none 1)",
                "t:1:1: define: a program can only define its own names, not shapes/none"));
     CHECK(runs("(define shapes/none 1)", "(use \"m\")",
@@ -197,49 +199,50 @@ static void test_definitions(void) {
                "m.ist:1:14: define: a module can only define its own names, not shapes/area"));
 }
 
-/* --- What a plugin cannot do --- */
+/* --- What a library cannot do --- */
 
 static istle_status slash_init(istle_context *context) {
-    return istle_plugin_declare(context, "a/b", ISTLE_ABI_VERSION);
+    return istle_library_declare(context, "a/b", ISTLE_ABI_VERSION);
 }
 
 static istle_status old_init(istle_context *context) {
-    return istle_plugin_declare(context, "old", 3);
+    return istle_library_declare(context, "old", 3);
 }
 
 static istle_status nested_init(istle_context *context) {
-    return istle_plugin_declare(context, "nested", ISTLE_ABI_VERSION) != ISTLE_OK
+    return istle_library_declare(context, "nested", ISTLE_ABI_VERSION) != ISTLE_OK
                ? ISTLE_FAULT
                : define_source(context, "nested.ist", "(do (define hidden 1))");
 }
 
 static istle_status intruding_init(istle_context *context) {
-    return istle_plugin_declare(context, "intruding", ISTLE_ABI_VERSION) != ISTLE_OK
+    return istle_library_declare(context, "intruding", ISTLE_ABI_VERSION) != ISTLE_OK
                ? ISTLE_FAULT
                : define_source(context, "intruding.ist", "(define shapes/area 1)");
 }
 
 static istle_status careless_init(istle_context *context) {
-    return istle_plugin_declare(context, "careless", ISTLE_ABI_VERSION) != ISTLE_OK
+    return istle_library_declare(context, "careless", ISTLE_ABI_VERSION) != ISTLE_OK
                ? ISTLE_FAULT
                : define_source(context, "careless.ist", "(define f (function () (shapes/two)))");
 }
 
-static void test_plugins(void) {
+static void test_libraries(void) {
     static const struct {
         istle_init *init;
         const char *message;
     } wrong[] = {
-        {slash_init, "a plugin cannot have the name: a/b"},
-        {old_init, "plugin old was built for ABI 3, but this is ABI 4"},
-        {nested_init, "nested.ist:1:5: define: a plugin can only define its own names, not hidden"},
+        {slash_init, "a library cannot have the name: a/b"},
+        {old_init, "library old was built for ABI 3, but this is ABI 4"},
+        {nested_init,
+         "nested.ist:1:5: define: a library can only define its own names, not hidden"},
         {intruding_init,
-         "intruding.ist:1:1: define: a plugin can only define its own names, not shapes/area"},
+         "intruding.ist:1:1: define: a library can only define its own names, not shapes/area"},
         {careless_init, "careless.ist:1:25: shapes/two needs (use shapes) before it"},
     };
     for (size_t i = 0; i < sizeof wrong / sizeof wrong[0]; i++) {
         istle_context *context = create("");
-        CHECK(istle_plugin_load(context, wrong[i].init) == ISTLE_FAULT);
+        CHECK(istle_library_load(context, wrong[i].init) == ISTLE_FAULT);
         const char *message = fault_line(istle_fault_message(context));
         bool same = strcmp(message, wrong[i].message) == 0;
         CHECK(same);
@@ -248,7 +251,7 @@ static void test_plugins(void) {
         }
         istle_context_destroy(context);
     }
-    /* Only a call of the plugin that is not there faults. */
+    /* Only a call of the library that is not there faults. */
     CHECK(runs("", "(use optional) (optional/try-it)",
                "optional.ist:1:43: undefined name: absent/name"));
 }
@@ -292,7 +295,7 @@ static bool finds(const char *source, const char *problems, const char *warnings
 
 static void test_checks(void) {
     CHECK(finds("(use shapes area) [(area 1) (shapes/two)]", "", ""));
-    /* Each plugin shows once. */
+    /* Each library shows once. */
     CHECK(finds("(shapes/two) (shapes/two) (solids/volume 1)",
                 "P t:1:2: shapes/two needs (use shapes) before it\n"
                 "P t:1:28: solids/volume needs (use solids) before it",
@@ -300,10 +303,10 @@ static void test_checks(void) {
     CHECK(finds("(use shapes) (shapes/area 1 2)",
                 "P t:1:14: shapes/area: expected 1 argument, got 2", ""));
     CHECK(finds("(use shapes area) (area 1 2)", "P t:1:19: area: expected 1 argument, got 2", ""));
-    CHECK(finds("(use nothing)", "P t:1:1: use: there is no plugin nothing", ""));
-    CHECK(finds("(use shapes none)", "P t:1:1: use: plugin shapes does not have none",
-                "W t:1:6: unused plugin: shapes"));
-    CHECK(finds("(use shapes)", "", "W t:1:6: unused plugin: shapes"));
+    CHECK(finds("(use nothing)", "P t:1:1: use: there is no library nothing", ""));
+    CHECK(finds("(use shapes none)", "P t:1:1: use: library shapes does not have none",
+                "W t:1:6: unused library: shapes"));
+    CHECK(finds("(use shapes)", "", "W t:1:6: unused library: shapes"));
     CHECK(finds("(use shapes area sides) sides", "", "W t:1:13: unused name: area"));
 }
 
@@ -312,7 +315,7 @@ int main(void) {
     RUN(test_without_use);
     RUN(test_short_names);
     RUN(test_definitions);
-    RUN(test_plugins);
+    RUN(test_libraries);
     RUN(test_checks);
-    return test_report("plugin_names");
+    return test_report("library_names");
 }

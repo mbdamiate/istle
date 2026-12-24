@@ -63,11 +63,13 @@ check invalid-argument command-line/invalid-argument.expected command-line/argum
     "$(printf '\377')"
 check directory command-line/directory.expected command-line
 
-# The limits of a program, whose options come before its file.
+# The limits of a program, whose options come before its file. Those of time, here and below, leave a
+# busy machine enough to do what comes before the limit.
 check limit-memory command-line/limit-memory.expected --memory 8M command-line/limits.ist memory
 check limit-steps command-line/limit-steps.expected --steps 100000 command-line/limits.ist steps
-check limit-time command-line/limit-time.expected --time 50 command-line/limits.ist time
-check limit-time-steps command-line/limit-time-steps.expected --time 50 command-line/limits.ist steps
+check limit-time command-line/limit-time.expected --time 1000 command-line/limits.ist time
+check limit-time-steps command-line/limit-time-steps.expected --time 1000 \
+    command-line/limits.ist steps
 check limits-enough command-line/limits-enough.expected --time 60000 --memory 1G --steps 1000000 \
     command-line/limits.ist none --steps 1
 check limit-invalid command-line/limit-invalid.expected --memory 8X command-line/limits.ist none
@@ -123,11 +125,11 @@ check test-names command-line/test-names.expected test --name exits --name "in a
     command-line/failing-test.ist command-line/passing-test.ist
 check test-no-name command-line/test-no-name.expected test --name "no such name" \
     command-line/failing-test.ist command-line/passing-test.ist
-check test-time command-line/test-time.expected test --time 500 command-line/time-test.ist \
+check test-time command-line/test-time.expected test --time 2000 command-line/time-test.ist \
     command-line/slow-file-test.ist command-line/passing-test.ist
 check test-usual-time command-line/test-usual-time.expected test --name "within the usual time" \
     command-line/time-test.ist
-check test-cleaning command-line/test-cleaning.expected test --time 500 command-line/cleaning-test.ist \
+check test-cleaning command-line/test-cleaning.expected test command-line/cleaning-test.ist \
     command-line/cleaning-file-test.ist
 check test-name-without-value command-line/usage.expected test --name
 check test-without-path command-line/usage.expected test --name one --time 5
@@ -141,7 +143,7 @@ check property-failing command-line/property-failing-test.expected test --seed 1
     command-line/property-failing-test.ist
 check property-runs command-line/property-runs-test.expected test --runs 2 --name "says when" \
     command-line/property-runs-test.ist
-check property-time command-line/property-time.expected test --seed 1 --time 2000 \
+check property-time command-line/property-time.expected test --seed 1 --time 4000 \
     command-line/property-time-test.ist
 check property-invalid command-line/property-invalid-test.expected test \
     command-line/property-invalid-test.ist

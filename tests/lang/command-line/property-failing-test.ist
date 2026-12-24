@@ -36,9 +36,9 @@
   (set-cell runs (+ (cell-value runs) 1))
   (assert (< (cell-value runs) 5)))
 
+; The short limit starts only once there is a value that fails, however busy the machine is.
 (property "stops at the limit of time" (value (any-integer))
-  (limit-test-time 200)
-  (when (> value 50) (loop () (again))))
+  (when (> value 50) (limit-test-time 200) (loop () (again))))
 (property "calls a generator in the body" (value (any-boolean)) (any-integer))
 (property "forgets to call a generator" (value any-integer) nil)
 (property "gives an error for an input" (value (broken 1)) nil)

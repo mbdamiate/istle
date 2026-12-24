@@ -18,6 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <sys/wait.h>
 #include <termios.h>
 #include <time.h>
@@ -3452,11 +3453,16 @@ static void run_screens(void) {
 static void run_seed(uint64_t seed, bool verbose) {
     /*
      * In seconds. Some changes make a program repeat forever, so a program stops soon. The other
-     * cases always end, and only a slow machine, such as a runner of CI, makes them take long.
+     * cases always end. Both limits are of the time of the processor, which other processes do not
+     * use up on a busy machine; the last one, of the time that passes, ends a case that waits
+     * forever for something.
      */
-    enum { LONGEST_PROGRAM = 2, LONGEST = 30 };
+    enum { LONGEST_PROGRAM = 2, LONGEST = 30, LONGEST_WAIT = 300 };
+    const time_t longest = is_program(seed) ? LONGEST_PROGRAM : LONGEST;
+    const struct itimerval limit = {.it_value.tv_sec = longest};
     state = seed;
-    alarm(is_program(seed) ? LONGEST_PROGRAM : LONGEST);
+    require(setitimer(ITIMER_PROF, &limit, NULL) == 0, "cannot limit the time of the processor");
+    alarm(LONGEST_WAIT);
     if (seed % 4 == 0) {
         for (int i = 0; i < 10; i++) {
             core_release_object(program_context, run_value());
@@ -3536,7 +3542,9 @@ int main(int argc, char **argv) {
         }
         int status = -1;
         waitpid(process, &status, 0);
-        if (WIFSIGNALED(status) && WTERMSIG(status) == SIGALRM && is_program(seed)) {
+        bool is_out_of_time =
+            WIFSIGNALED(status) && (WTERMSIG(status) == SIGPROF || WTERMSIG(status) == SIGALRM);
+        if (is_out_of_time && is_program(seed)) {
             unfinished++;
             printf("fuzz: seed %llu never ended\n", (unsigned long long)seed);
         } else if (status != 0) {

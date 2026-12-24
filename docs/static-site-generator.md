@@ -162,4 +162,4 @@ Inlines are a vector of strings, which are plain text, and of `[:strong inlines]
 - Every text in the table but the `:content` needs `escape-html`. `page-html`, also exported, is the layout that the generator uses.
 - The other options are `:title`, `:style`, the text of the CSS file, and `:link-titles`.
 - The result has the paths `:written`, the links that are `:broken`, each a table with its `:page` and its `:address`, and the paths `:left` by an earlier run that are no longer part of the site.
-- The errors have the kinds `:output-inside-input`, `:same-path`, `:not-written-here`, for a file in the way, `:invalid-list`, for a list of written files that was changed, and `:invalid-text`, for a document that is not UTF-8, with the `:path` in their context. Those of the `files` plugin pass through.
+- The errors have the kinds `:output-inside-input`, `:same-path`, `:not-written-here`, for a file in the way, `:invalid-list`, for a list of written files that was changed, and `:invalid-text`, for a document that is not UTF-8, with the `:path` in their context. Those of the `files` library pass through.

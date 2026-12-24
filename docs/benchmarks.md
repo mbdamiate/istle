@@ -21,7 +21,7 @@ Each program in `tests/bench/` exercises one part of the runtime and prints a re
 
 ## Results
 
-`make bench`, on December 16, 2026, after P28: Apple M2 with 16 GB, macOS 27.0, Apple clang 21, with `-O2`. Each time is the median of five runs, and it includes starting `istle` and loading its plugins. The memory is the largest peak of the five runs.
+`make bench`, on December 16, 2026, after P28: Apple M2 with 16 GB, macOS 27.0, Apple clang 21, with `-O2`. Each time is the median of five runs, and it includes starting `istle` and loading its libraries. The memory is the largest peak of the five runs.
 
 | Program | Median | Fastest | Memory | Per unit of work |
 | --- | --- | --- | --- | --- |
@@ -78,11 +78,11 @@ P41 added functions that give a result for each key, written in Istle. On Decemb
 | `sequences/group-by` | 105 ms | 1,251 ms | 0.5 to 0.6 µs |
 | Adding up each group of `sequences/group-by` | 52 ms | 553 ms | 0.3 µs |
 
-Reading an event from an event store takes 5 to 6 µs, more than ten times as long as adding it to a total. Writing these functions in C would need a way for plugins to call functions of Istle, which the API does not have (ADR-010).
+Reading an event from an event store takes 5 to 6 µs, more than ten times as long as adding it to a total. Writing these functions in C would need a way for libraries to call functions of Istle, which the API does not have (ADR-010).
 
 ## Starting
 
-P58 made the plugins written in Istle wait until a program uses them (ADR-062). On December 22, 2026, on the same machine, busy with other work, the smallest of three counts of instructions, which vary by about 1%:
+P58 made the libraries written in Istle wait until a program uses them (ADR-062). On December 22, 2026, on the same machine, busy with other work, the smallest of three counts of instructions, which vary by about 1%:
 
 | Program | P57 | P58 |
 | --- | --- | --- |
@@ -95,7 +95,7 @@ P58 made the plugins written in Istle wait until a program uses them (ADR-062). 
 | `istle test` with 200 tests of one `assert` | 10,059 million | 5,005 million |
 
 - `hello.ist` takes 5.3 ms of processor instead of 8.2 ms, the median of 200 runs that alternated the versions, and 1.3 MB of memory instead of 3.2 MB. Isolated code takes 0.07 ms for each call instead of 1 ms, and each test 2.6 ms instead of 5.7 ms, start included.
-- Before, the 28 million instructions of the plugins went to `http` (11 million), `command-line` (6.6), `dates` (3.9), `sequences` (3), `prelude` (2) and the rest. A third went to compiling, a quarter to reading, a quarter to expanding, and the rest almost all to freeing what was read.
+- Before, the 28 million instructions of the libraries went to `http` (11 million), `command-line` (6.6), `dates` (3.9), `sequences` (3), `prelude` (2) and the rest. A third went to compiling, a quarter to reading, a quarter to expanding, and the rest almost all to freeing what was read.
 - Of the 46 million that are left, about 9 are those of a process that does nothing, and 27 load the libraries of OpenSSL, which P76 puts off.
 - In `make bench`, each program executes 25 to 103 million instructions fewer, up to 4%.
 
@@ -164,7 +164,7 @@ The programs of `make bench`, in millions, as the smallest of three counts:
 - **The pools** matter to large documents alone. With no limit to what they keep, and nothing else changed, reading the largest took 28% fewer instructions, and the answer of an API the same.
 - **Memory.** The peak of `json.ist` went from 41 to 38 MB, since objects share the strings of their keys. After reading and dropping a document of 17 MB, a process at rest takes 94 MB instead of 66.
 - **Reading the text** without making any value took 33 thousand instructions for the answer of an API in a prototype, 44% of what reading takes. The rest is making strings, vectors and tables.
-- **Where the time of `json.ist` goes now,** sampled as below: 23% allocation, 7% reference counts, 8% handles and 62% the rest, half of it the plugin itself. After P28, allocation was 54%.
+- **Where the time of `json.ist` goes now,** sampled as below: 23% allocation, 7% reference counts, 8% handles and 62% the rest, half of it the library itself. After P28, allocation was 54%.
 - **On Linux,** in the container of CI on the same machine, where `malloc` is another, `json.ist` takes 0.19 s of processor instead of 0.40, and `json-messages.ist` 0.20 instead of 0.39, as the fastest of seven runs that alternated the versions.
 - **The same results.** 40,000 random documents, many of them damaged, gave the same values, messages and positions as before.
 
@@ -233,7 +233,7 @@ The runtimes of P26, P27 and P28 ran on the same machine, alternating at each ru
 - **Direct calls** (ADR-034). A call of a function of the core by its name checks that the name still holds it, and calls it without putting it on the stack; the usual case stays in the loop of the machine.
 - **Text.** UTF-8 is checked eight bytes of ASCII at a time.
 
-`json.ist` was to be 15% faster than after P27. What is left of its time is mostly the plugin reading and writing text, and the handles of the plugin API, not the allocation of the core.
+`json.ist` was to be 15% faster than after P27. What is left of its time is mostly the library reading and writing text, and the handles of the library API, not the allocation of the core.
 
 ## P27
 
@@ -245,7 +245,7 @@ The changes of P26, measured the same way against the runtime before it, made `c
 
 - **Buffers** share a storage that grows at its end, so joining a piece to a buffer no longer copies it, and `text.ist` grows linearly.
 - **Numbers** are written by the core without `snprintf`, with the same text as before.
-- **Functions of the core** that need no plugin API work on the values of the fiber, without handles and scopes.
+- **Functions of the core** that need no library API work on the values of the fiber, without handles and scopes.
 - **Local names** are found by their place in the frames around them (ADR-032), and global names without walking the local frames.
 
 ## Compared with Lua and Janet
@@ -280,7 +280,7 @@ The versions in the other languages are written as people write them in those la
 - **Machine:** the loop of the machine and the calls that it makes, with their frames and stacks.
 - **Reference counts:** freeing objects whose last reference goes, and what they refer to.
 - **Allocation:** the pools, `malloc`, `free` and `realloc`, with what they call, and moving memory.
-- **Handles:** the handles and scopes of the plugin API (ADR-010), which only plugins and a few functions of the core still use.
+- **Handles:** the handles and scopes of the library API (ADR-010), which only libraries and a few functions of the core still use.
 
 | Program | Machine | Reference counts | Allocation | Handles | Other |
 | --- | --- | --- | --- | --- | --- |
@@ -292,11 +292,11 @@ The versions in the other languages are written as people write them in those la
 
 - In `calls` and `loop`, allocation is no longer a large part: frames come from the pools. Most of the time is the machine choosing the next instruction and calling functions.
 - In `fibers`, allocation is still a fifth of the time, outside frames: what a fiber and a channel allocate when a fiber pauses and resumes.
-- In `json`, the plugin allocates the many small values of a document one at a time and frees them all at once, more than a pool keeps, so most of them still go through `malloc` and `free`.
+- In `json`, the library allocates the many small values of a document one at a time and frees them all at once, more than a pool keeps, so most of them still go through `malloc` and `free`.
 
 ## What comes next
 
 - **The machine** still takes most of the time of code that calls functions. Arithmetic no longer leaves it (ADR-066), and most calls allocate nothing (ADR-078), so what is left is choosing instructions and moving values on the stack.
 - **Fibers:** what pausing and resuming a fiber allocates.
-- **Plugins:** making fewer handles, for `json`, which needs a change of the public API (ADR-070).
-- Left out of P28: folding constants, a linear intermediate representation, and pools for what plugins allocate.
+- **Libraries:** making fewer handles, for `json`, which needs a change of the API (ADR-070).
+- Left out of P28: folding constants, a linear intermediate representation, and pools for what libraries allocate.

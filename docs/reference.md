@@ -14,7 +14,7 @@ A block of code followed at once by its output is an example that runs in `make 
 3
 ```
 
-Other blocks of code show a part of a program and do not run, so they leave out the `use` of the plugins whose names they write. Those with tests run with `istle test`.
+Other blocks of code show a part of a program and do not run, so they leave out the `use` of the libraries whose names they write. Those with tests run with `istle test`.
 
 ## Names
 
@@ -26,7 +26,7 @@ ADR-002 in *Istle ADRs* explains these rules.
 - A function that answers true or false ends in `?`: `empty?`.
 - Arithmetic and comparison use their usual symbols.
 - The names that the language defines have no abbreviations, except established acronyms such as `json`. Parameters and the names of a program are free.
-- The names of a plugin start with its name and a slash: `text/slice`. A file declares each plugin that it uses, as *Names of plugins* below shows. Only the names of the core and of the prelude, and those that the `istle` executable defines, have no prefix.
+- The names of a library start with its name and a slash: `text/slice`. A file declares each library that it uses, as *Names of libraries* below shows. Only the names of the core and of the prelude, and those that the `istle` executable defines, have no prefix.
 - Everything else prefers words to punctuation, in syntax and in macros too. Any new punctuation is decided with the user first.
 
 ## Reading and truth
@@ -39,7 +39,7 @@ ADR-002 in *Istle ADRs* explains these rules.
 - `:name` is a keyword. It evaluates to itself, and its name follows the rules for names.
 - A float has a fraction, an exponent or both, with digits on both sides of the point: `1.5`, `-0.5`, `1e3`, `1.5e-3`. It is written with the fewest digits that read back as the same float, and never as an integer: `2.0`.
 - Strings are between double quotes, may span lines and accept the escapes `\n`, `\t`, `\r`, `\"` and `\\`.
-- Names use letters, digits, any character outside ASCII and `+ - * / = < > ! ? _ % &`. The slash separates the name of a plugin from the rest, as in `text/slice`, so avoid it in names of your own. They do not start like a number.
+- Names use letters, digits, any character outside ASCII and `+ - * / = < > ! ? _ % &`. The slash separates the name of a library from the rest, as in `text/slice`, so avoid it in names of your own. They do not start like a number.
 - All other characters are reserved for later phases and are faults until then.
 
 ## Special forms
@@ -60,7 +60,7 @@ ADR-002 in *Istle ADRs* explains these rules.
 | `template` | `(template form)` | Gives a copy of the form with its gaps filled |
 | `unquote` | `(unquote expression)` | A gap of a template, for the value of the expression |
 | `unquote-splicing` | `(unquote-splicing expression)` | A gap of a template, for each element of a list or a vector |
-| `use` | `(use plugin name...)` | Declares that the file uses a plugin, and brings in the names listed without their prefix; only at the top level |
+| `use` | `(use library name...)` | Declares that the file uses a library, and brings in the names listed without their prefix; only at the top level |
 | `use` | `(use "path" name...)` | Loads a module and brings in the names listed; only at the top level |
 | `export` | `(export name...)` | Offers names of a module to those that use it; only at the top level of a module |
 | `documentation` | `(documentation name)` | Gives the documentation of a global name or a special form, or `nil` if it has none |
@@ -90,7 +90,7 @@ Parameters and bindings are lists, because code is represented as lists (ADR-003
 
 - A function takes exactly as many arguments as it has parameters, unless the last one is `(rest name)`. That name receives a list with the remaining arguments, which may be empty: `(function (a (rest others)) others)`.
 - A body with no expressions gives `nil`.
-- The names of special forms cannot be given to anything else. The names of core functions can, and so can those of the prelude: a definition holds for the code that comes after it in the program or in the module, while the core, the plugins and the other files keep the original. Inside such a definition the name already means the new one, so to call the original, give it another name first: `(define whole-map map)`.
+- The names of special forms cannot be given to anything else. The names of core functions can, and so can those of the prelude: a definition holds for the code that comes after it in the program or in the module, while the core, the libraries and the other files keep the original. Inside such a definition the name already means the new one, so to call the original, give it another name first: `(define whole-map map)`.
 
 ### Documentation
 
@@ -122,7 +122,7 @@ The elements from the last to the first.
 - It must be a string as written, or as a macro writes it: `(define name (string "a" "b") 1)` is a fault.
 - Defining the name again without a text leaves it without one.
 - `use` brings the text along with the name.
-- Every special form and every name of the core, the plugins and the `istle` executable has a text.
+- Every special form and every name of the core, the libraries and the `istle` executable has a text.
 - `(documentation name)` of a name that is not defined is a fault, and so is that of a parameter or a local name, which cannot have a text.
 - The REPL writes the text as in source code. `repl/describe` shows its lines, after how the name is called.
 - ADR-050 in *Istle ADRs* explains the rest.
@@ -312,7 +312,7 @@ An error is a value that a function returns when something goes wrong in a corre
         (error :missing-setting "no port" (table :path path))))))
 ```
 
-- Most core functions only fail with faults. Errors come from plugins, from functions written in Istle, from `string` and from the functions that use a stream.
+- Most core functions only fail with faults. Errors come from libraries, from functions written in Istle, from `string` and from the functions that use a stream.
 - An error that nobody receives is a fault: one that is not the last value of a body, or that is at the top level of a file. A `define` keeps its value, so it does not count. To ignore an error on purpose, name it with `let`.
 - `try` outside any function turns an error into a fault.
 - An error is not a collection: `get` on one is a fault, and `error-data` gives the table to read.
@@ -341,7 +341,7 @@ main.ist:3:23: +: expected a number, got a string
 
 - A function is named by the first `define` that gave it a name, and a function without one by `function`.
 - A call in tail position replaces its caller (ADR-012), so the caller is not in the list.
-- Functions of plugins, including those written in Istle such as `map`, are not in the list. A function of the program that one of them calls is, with the position of the call in the program.
+- Functions of libraries, including those written in Istle such as `map`, are not in the list. A function of the program that one of them calls is, with the position of the call in the program.
 - A list of more than 20 calls keeps the 10 innermost and the 10 outermost, with a line that counts the others: `  ... 99980 more`.
 
 ## Macros
@@ -405,15 +405,15 @@ A program can be split into files. `geometry.ist` offers two names and keeps a t
 - The path is relative to the directory of the file that contains the `use`, without `.ist`: `(use "shapes/circle" radius)`. In the REPL it is relative to the current directory.
 - Bringing in a name that is already defined is a fault, and so is asking for one that the module does not export.
 - The names of a module are its own, unless they are globals of the core or of the prelude that it does not define. A module can define `map` without changing the one of other files.
-- A module declares the plugins that it uses, whatever the file that uses the module declares.
+- A module declares the libraries that it uses, whatever the file that uses the module declares.
 - A module runs once, the first time it is used. Modules that use each other in a cycle are a fault.
 - An exported macro can call the private functions of its module.
 - Names that a module brings in are private to it, and it cannot export them.
 - ADR-027 in *Istle ADRs* explains the rest.
 
-## Names of plugins
+## Names of libraries
 
-What is not in the core comes from plugins. Each one has names of its own, which start with its name and a slash, and a file declares with `use` each plugin whose names it writes:
+What is not in the core comes from the standard library, which is a set of libraries. Every program has all of them, with the version of the language, and there is nothing to install. Each library has names of its own, which start with its name and a slash, and a file declares with `use` each one whose names it writes:
 
 ```lisp
 (use json)
@@ -429,20 +429,20 @@ What is not in the core comes from plugins. Each one has names of its own, which
 ISTLE
 ```
 
-- After `(use text)`, the names of the plugin are written whole: `text/slice`. Names listed after it can also be written alone: `(use text slice trim)` brings in `slice` and `trim`. There is no form that brings in every name.
-- Writing `text/slice` without the `use` is a fault, `text/slice needs (use text) before it`, even in code that never runs. `istle check` shows it once for each plugin.
-- Each file declares its own plugins, and so does the code that `isolation/evaluate` receives. A `use` can come again, and starts nothing: the plugins are there from the start.
-- A name that is already defined cannot be brought in: `(use sequences range)` is a fault after `(define range 1)`. Two plugins can have the same name, such as `files/open` and `websockets/open`, since the prefix tells them apart.
-- No file can define a name with the prefix of a plugin.
+- After `(use text)`, the names of the library are written whole: `text/slice`. Names listed after it can also be written alone: `(use text slice trim)` brings in `slice` and `trim`. There is no form that brings in every name.
+- Writing `text/slice` without the `use` is a fault, `text/slice needs (use text) before it`, even in code that never runs. `istle check` shows it once for each library.
+- Each file declares its own libraries, and so does the code that `isolation/evaluate` receives. A `use` can come again, and starts nothing: the libraries are there from the start, and only isolated code can have fewer of them.
+- A name that is already defined cannot be brought in: `(use sequences range)` is a fault after `(define range 1)`. Two libraries can have the same name, such as `files/open` and `websockets/open`, since the prefix tells them apart.
+- No file can define a name with the prefix of a library.
 - Quoted code is data, so it can write any name.
-- `(use text)`, without quotes, is a plugin, and `(use "text")` a module: the file `text.ist`.
+- `(use text)`, without quotes, is a library, and `(use "text")` a module: the file `text.ist`.
 - ADR-073 in *Istle ADRs* explains the rest.
 
-This is the usual way to write it: `(use standard-streams print)`, with `print` alone since nearly every program calls it, and the other plugins without names, so that each call tells where its function comes from.
+This is the usual way to write it: `(use standard-streams print)`, with `print` alone since nearly every program calls it, and the other libraries without names, so that each call tells where its function comes from.
 
 ## Prelude
 
-The `prelude` plugin adds these names, which are written in Istle. ADR-018 in *Istle ADRs* explains how.
+The `prelude` library adds these names, which are written in Istle. ADR-018 in *Istle ADRs* explains how.
 
 | Name | Meaning |
 | --- | --- |
@@ -495,7 +495,7 @@ Without the message, a condition that is not met shows its code, and a compariso
 
 - `or`, `and`, `when`, `unless` and `assert` are macros, and the others are functions. `or` and `and` evaluate nothing after the expression that decides.
 - The last expression of `or`, `and`, `when` and `unless` is in tail position.
-- `assert` points to itself, in a module too, and lists the calls that led to it. It cannot be turned off, and evaluates its message only when it fails. It uses the `text` plugin; the rest of the prelude does not.
+- `assert` points to itself, in a module too, and lists the calls that led to it. It cannot be turned off, and evaluates its message only when it fails. It uses the `text` library; the rest of the prelude does not.
 - The comparisons that show their values are `=`, `<`, `>`, `<=` and `>=` with two arguments. Each side is evaluated once.
 - An error counts as true for `or`, `and`, `when` and `unless`, as it does for `if`. Use `try` to propagate it: `(and (try (load path)) 1)`.
 - `map` and `filter` give a sequence of the same type they receive.
@@ -507,7 +507,7 @@ Without the message, a condition that is not met shows its code, and a compariso
 
 ## Sequences
 
-The `sequences` plugin adds these functions, which are written in Istle and use the prelude.
+The `sequences` library adds these functions, which are written in Istle and use the prelude.
 
 | Name | Meaning |
 | --- | --- |
@@ -576,7 +576,7 @@ The functions by key take the elements in one pass. Given the results so far, a 
 
 ### Tables
 
-The `sequences` plugin also has functions for the pairs of a table:
+The `sequences` library also has functions for the pairs of a table:
 
 | Name | Meaning |
 | --- | --- |
@@ -670,7 +670,7 @@ And functions for a value inside collections that are inside others. A path is a
 
 ## Files
 
-The `files` plugin adds these functions.
+The `files` library adds these functions.
 
 | Name | Meaning |
 | --- | --- |
@@ -845,7 +845,7 @@ This function gives up on a fiber that takes too long, as one that reads from a 
 - A cancelled fiber leaves what it waits for: a stream, the network, the clock, a channel or another fiber. A value that it was sending and nobody took leaves the channel. What it was doing is dropped, so a stream that only it referred to is closed as any other. The fibers that it started go on.
 - The value of a cancelled fiber is an error of the kind `:cancelled`, which `wait` gives. Nobody has to receive it.
 - Cancelling a fiber that has ended does nothing. A fiber that cancels itself is a fault.
-- A fiber that runs inside a function of a plugin, which runs the others meanwhile, is cancelled once that function returns and the fiber pauses.
+- A fiber that runs inside a function of a library, which runs the others meanwhile, is cancelled once that function returns and the fiber pauses.
 
 ## State and channels
 
@@ -935,7 +935,7 @@ nothing to do
 
 ## Time
 
-The `clock` plugin adds these functions. They count time in milliseconds, as integers.
+The `clock` library adds these functions. They count time in milliseconds, as integers.
 
 | Name | Meaning |
 | --- | --- |
@@ -968,7 +968,7 @@ The `clock` plugin adds these functions. They count time in milliseconds, as int
 
 ## Networking
 
-The `networking` plugin adds these functions, for connections over TCP. *Unix sockets* and *Datagrams*, below, have the others.
+The `networking` library adds these functions, for connections over TCP. *Unix sockets* and *Datagrams*, below, have the others.
 
 | Name | Meaning |
 | --- | --- |
@@ -1132,7 +1132,7 @@ nil
 
 ## Randomness
 
-The `randomness` plugin adds these functions. Without a generator, nobody can predict what they give, so they are good enough for passwords and keys.
+The `randomness` library adds these functions. Without a generator, nobody can predict what they give, so they are good enough for passwords and keys.
 
 | Name | Meaning |
 | --- | --- |
@@ -1179,7 +1179,7 @@ true
 
 ## Text
 
-The `text` plugin adds these functions, written in C. ADR-023 and ADR-031 in *Istle ADRs* explain their choices.
+The `text` library adds these functions, written in C. ADR-023 and ADR-031 in *Istle ADRs* explain their choices.
 
 | Name | Meaning |
 | --- | --- |
@@ -1242,7 +1242,7 @@ CAFé both sides ba
 
 ## Text patterns
 
-The `text-patterns` plugin adds these functions, which look for text by its shape. ADR-059 in *Istle ADRs* explains their choices.
+The `text-patterns` library adds these functions, which look for text by its shape. ADR-059 in *Istle ADRs* explains their choices.
 
 | Name | Meaning |
 | --- | --- |
@@ -1336,7 +1336,7 @@ Since a pattern is a value, one can be part of another:
 
 ## Dates
 
-The `dates` plugin adds these functions, written in Istle. They use the time of the `clock` plugin, milliseconds since the start of 1970 in UTC. ADR-031 in *Istle ADRs* explains their choices.
+The `dates` library adds these functions, written in Istle. They use the time of the `clock` library, milliseconds since the start of 1970 in UTC. ADR-031 in *Istle ADRs* explains their choices.
 
 | Name | Meaning |
 | --- | --- |
@@ -1378,7 +1378,7 @@ The `dates` plugin adds these functions, written in Istle. They use the time of 
 
 ## JSON
 
-The `json` plugin adds these functions, written in C. ADR-026 in *Istle ADRs* explains their choices.
+The `json` library adds these functions, written in C. ADR-026 in *Istle ADRs* explains their choices.
 
 | Name | Meaning |
 | --- | --- |
@@ -1415,7 +1415,7 @@ This function answers a request whose body is JSON with a greeting, or explains 
 
 ## Binary data
 
-The `binary` plugin adds these functions, written in C. ADR-038 in *Istle ADRs* explains their choices.
+The `binary` library adds these functions, written in C. ADR-038 in *Istle ADRs* explains their choices.
 
 | Name | Meaning |
 | --- | --- |
@@ -1539,7 +1539,7 @@ true
 
 ## Cryptography
 
-The `cryptography` plugin adds these functions, written in C over OpenSSL, which is loaded when one of them is first used. If it cannot be loaded, they are faults that say why. ADR-057 and ADR-079 in *Istle ADRs* explain these choices. Data, passwords and what is associated with a message are strings or buffers.
+The `cryptography` library adds these functions, written in C over OpenSSL, which is loaded when one of them is first used. If it cannot be loaded, because it is missing or is not of the major version that Istle was built for, they are faults that say why, until the process ends. ADR-057 and ADR-079 in *Istle ADRs* explain these choices. Data, passwords and what is associated with a message are strings or buffers.
 
 | Name | Meaning |
 | --- | --- |
@@ -1621,7 +1621,7 @@ false
 
 ## Compression
 
-The `compression` plugin adds these functions, written in C over zlib and zstd. ADR-064 in *Istle ADRs* explains their choices. The format is `:gzip` or `:zstd`, and the options, a table, are optional.
+The `compression` library adds these functions, written in C over zlib and zstd. ADR-064 in *Istle ADRs* explains their choices. The format is `:gzip` or `:zstd`, and the options, a table, are optional.
 
 | Name | Meaning |
 | --- | --- |
@@ -1681,7 +1681,7 @@ second line
 
 ## Databases
 
-The `sqlite` plugin adds these functions, for databases of SQLite. ADR-060 in *Istle ADRs* explains their choices.
+The `sqlite` library adds these functions, for databases of SQLite. ADR-060 in *Istle ADRs* explains their choices.
 
 | Name | Meaning |
 | --- | --- |
@@ -1779,7 +1779,7 @@ The options are a table:
 
 ## HTTP
 
-The `http` plugin adds these functions, written in Istle over `networking` and `text`. ADR-028, ADR-058, ADR-076 and ADR-081 in *Istle ADRs* explain their choices. *Istle Web Framework* adds routes, HTML and cookies over them.
+The `http` library adds these functions, written in Istle over `networking` and `text`. ADR-028, ADR-058, ADR-076 and ADR-081 in *Istle ADRs* explain their choices. *Istle Web Framework* adds routes, HTML and cookies over them.
 
 | Name | Meaning |
 | --- | --- |
@@ -1828,15 +1828,15 @@ hello, Ada
 
 - A request is a table with `:method`, `:path` and `:query`, strings as the request wrote them, without decoding; `:query` is `nil` without `?`. It also has `:headers`, `:body`, a buffer that is empty when there is none, and the `:address` and `:port` of the client.
 - Headers are a table whose names are strings in lower case. A header that repeats has its values joined with `", "`.
-- A response is a table with `:status`, from 200 to 599, and optionally `:headers`, a table of strings, `:set-cookies`, a vector of strings, and `:body`, a string, a buffer or a stream. The status 101 is for *Other protocols*, below. The plugin writes `content-length` and `connection` itself, and a response cannot have them, nor `transfer-encoding`. A response to `HEAD` has no body, and those of 204 and 304 have neither a body nor its length.
+- A response is a table with `:status`, from 200 to 599, and optionally `:headers`, a table of strings, `:set-cookies`, a vector of strings, and `:body`, a string, a buffer or a stream. The status 101 is for *Other protocols*, below. The library writes `content-length` and `connection` itself, and a response cannot have them, nor `transfer-encoding`. A response to `HEAD` has no body, and those of 204 and 304 have neither a body nor its length.
 - A handler runs in the fiber of its connection, so it can pause. If it gives an error, the client receives 500. A response that is not a table as above is a fault.
 - A connection stays open for the next request, unless the client is on HTTP/1.0 or asked to close it.
-- The plugin answers by itself, and then closes the connection: 400 for a request that is not valid HTTP, 431 for a head larger than 64 KiB and 413 for a body larger than the limit. The limit is 1 MiB, or `(table :body-limit bytes)` in the options.
+- The library answers by itself, and then closes the connection: 400 for a request that is not valid HTTP, 431 for a head larger than 64 KiB and 413 for a body larger than the limit. The limit is 1 MiB, or `(table :body-limit bytes)` in the options.
 - The limit of time of the listener covers each wait for a request. Without one, a connection that stays open waits for as long as the client wants.
 - A request for `http/request` has the `:url`, such as `"http://host:8080/path?query"`, and optionally the `:method`, `"GET"` when left out, `:headers`, `:body`, a string, a buffer or a stream, and a `:limit` of time, as `networking/connect` takes. The port is 80 when left out, and an address of IPv6 goes between brackets.
 - A URL of `https://` speaks TLS, with port 443 when it is left out, and the request may have `:trust`, as `tls/client` takes.
 - `(table :tls (table :certificate path :key path))` in the options of `http/serve` makes it speak TLS on each connection, as `tls/server` does. A server that cannot read its certificate or its key is a fault, at the first connection; any other failure of TLS closes the connection.
-- The plugin writes `host`, `content-length` and `connection` itself, and the headers of a request cannot have them, nor `transfer-encoding`.
+- The library writes `host`, `content-length` and `connection` itself, and the headers of a request cannot have them, nor `transfer-encoding`.
 - Each string in `:set-cookies` goes in a header `set-cookie` of its own, as `"theme=dark; Path=/"`, since the values of this one cannot be joined. With it, the `:headers` cannot have `set-cookie`.
 - A response of `http/request` has the `:status`, the `:headers`, the `:body`, a buffer, and the `:url` that gave it. It also has `:set-cookies`, a vector with the value of each `set-cookie`, which is empty when there is none. In the `:headers` they are joined, like any other. A status of 4xx or 5xx is a response like any other.
 - The body of a response goes up to 64 MiB, or up to the `:body-limit` of the request. Beyond it, `http/request` gives an error of the kind `:body-too-large`.
@@ -1916,7 +1916,7 @@ A body that is a stream never has to be whole in memory. This server sends a fil
 11
 ```
 
-- **Sending.** Any stream that can be read can be the `:body` of a response or of a request. Each piece goes as soon as it is read, in a chunk of its own, so a response can last for as long as its stream does. A client on HTTP/1.0 receives it until the connection closes. The plugin closes the stream in the end, also when it fails or is not read, as for `HEAD`.
+- **Sending.** Any stream that can be read can be the `:body` of a response or of a request. Each piece goes as soon as it is read, in a chunk of its own, so a response can last for as long as its stream does. A client on HTTP/1.0 receives it until the connection closes. The library closes the stream in the end, also when it fails or is not read, as for `HEAD`.
 - **When the stream that is sent gives an error,** `http/request` gives that error, and `http/serve` closes the connection without the end of the body, so that the client knows that a part is missing.
 - `http/request` reads the response only after it sent the whole body. A server that answers with the stream it receives, as it comes, needs a client that reads and writes at the same time, or both wait for each other once the body is large.
 - **Receiving.** With `:stream true`, in the options of `http/serve` or in the request for `http/request`, the `:body` is a stream, even when it is empty. There is no limit then, unless `:body-limit` gives one.
@@ -2070,7 +2070,7 @@ gzip true
 
 - **Do not compress a response that has a secret next to text that comes from outside,** such as a token in a page that repeats what was searched for. Over TLS, whoever sees the sizes of many such responses can find the secret. This is why each response asks for it, and not the server.
 - With `:compress true`, the response is compressed with zstd or gzip, as the client prefers, if the body is whole and has at least 1 KiB. Otherwise it goes as it is: for a client that accepts neither, a body that is a stream, a status 206, or a response that already has `content-encoding`.
-- The plugin adds `content-encoding`, and `vary: accept-encoding` to each response with `:compress true`, for the caches on the way. An `etag` becomes a weak one, with `W/` before it, when the body is compressed.
+- The library adds `content-encoding`, and `vary: accept-encoding` to each response with `:compress true`, for the caches on the way. An `etag` becomes a weak one, with `W/` before it, when the body is compressed.
 - With `:decompress true`, `http/request` sends `accept-encoding`, which the headers then cannot have, and gives the body decompressed, whole or as a stream, without `content-encoding` and `content-length` in the headers. A response in another format comes as it is.
 - `:body-limit` holds for the bytes that arrive, whose error is `:body-too-large`, and for the decompressed ones, whose error is `:decompressed-too-large`. Data that is not valid gives `:invalid-compressed-data`.
 
@@ -2117,13 +2117,13 @@ A connection can leave HTTP for another protocol that both sides agree on, as th
 101 HELLO
 ```
 
-- A response with the `:status` 101 has an `:upgrade`, a function, and no `:body`. The function receives the connection as a stream that reads and writes, in the fiber of the connection, which closes when the function ends. The response names the protocol in the header `upgrade`, and the plugin writes `connection`.
+- A response with the `:status` 101 has an `:upgrade`, a function, and no `:body`. The function receives the connection as a stream that reads and writes, in the fiber of the connection, which closes when the function ends. The response names the protocol in the header `upgrade`, and the library writes `connection`.
 - The handler checks that the request asked for the protocol, in its header `upgrade`. A client on HTTP/1.0, or one that sent a body that the handler did not read, receives 400 instead.
 - `:upgrade` in the request for `http/request` is the name of a protocol. If the server agrees, the response has the `:status` 101 and its `:body` is a stream that reads and writes. If not, it is a response like any other.
 
 ## WebSockets
 
-The `websockets` plugin adds these functions, for conversations with messages in both directions over a connection that stays open (RFC 6455). ADR-065 in *Istle ADRs* explains their choices.
+The `websockets` library adds these functions, for conversations with messages in both directions over a connection that stays open (RFC 6455). ADR-065 in *Istle ADRs* explains their choices.
 
 | Name | Meaning |
 | --- | --- |
@@ -2181,7 +2181,7 @@ hello
 
 - `websockets/send-message` gives those errors too, and `:websocket-closed` when the conversation ended well.
 - `websockets/close` waits for up to 5 seconds, and drops the messages that arrive meanwhile. The code is one that can be sent, such as 1000, 1001, 1008 or, for the meanings of a program, one from 3000 to 4999, and the reason has at most 123 bytes. `close` closes a websocket too, without waiting.
-- **Pings.** The plugin answers those of the other side while a fiber waits in `websockets/receive-message`. When nothing arrives for as long as the limit of time of the connection, it sends a ping, and when nothing arrives for as long again, it gives `:timed-out`. A program that only sends should have a fiber that receives as well.
+- **Pings.** The library answers those of the other side while a fiber waits in `websockets/receive-message`. When nothing arrives for as long as the limit of time of the connection, it sends a ping, and when nothing arrives for as long again, it gives `:timed-out`. A program that only sends should have a fiber that receives as well.
 - **Several fibers** can send at the same time, and each message goes whole. `websockets/send-message` waits while the other side does not read. When several receive, each message goes to one of them.
 - An address that expects a WebSocket answers 426 to a request that is not one, and 400 to one that is malformed.
 
@@ -2198,7 +2198,7 @@ hello
 
 ## TLS
 
-The `tls` plugin adds these functions, written in C over OpenSSL, which is loaded when one of them is first used, as with `cryptography`. ADR-029 in *Istle ADRs* explains their choices.
+The `tls` library adds these functions, written in C over OpenSSL, which is loaded when one of them is first used, as with `cryptography`. ADR-029 in *Istle ADRs* explains their choices.
 
 | Name | Meaning |
 | --- | --- |
@@ -2233,7 +2233,7 @@ This client and this server talk in the same program, with a certificate that th
 
 ## System
 
-The `system` plugin adds these functions, written in C. ADR-030 in *Istle ADRs* explains their choices.
+The `system` library adds these functions, written in C. ADR-030 in *Istle ADRs* explains their choices.
 
 | Name | Meaning |
 | --- | --- |
@@ -2271,7 +2271,7 @@ a
 
 ## Terminal
 
-The `terminal` plugin adds these functions, written in C but for the first one. ADR-068 in *Istle ADRs* explains their choices.
+The `terminal` library adds these functions, written in C but for the first one. ADR-068 in *Istle ADRs* explains their choices.
 
 | Name | Meaning |
 | --- | --- |
@@ -2348,7 +2348,7 @@ error: no such file
 
 ## Command line
 
-The `command-line` plugin adds these functions, written in Istle. ADR-061 in *Istle ADRs* explains their choices.
+The `command-line` library adds these functions, written in Istle. ADR-061 in *Istle ADRs* explains their choices.
 
 | Name | Meaning |
 | --- | --- |
@@ -2425,7 +2425,7 @@ A command has a `:name`, a string, and, optionally, a `:description` and sequenc
 
 ## Isolated code
 
-The `isolation` plugin adds this function, for code that a program does not trust, such as rules that others write. ADR-056 in *Istle ADRs* explains its choices.
+The `isolation` library adds this function, for code that a program does not trust, such as rules that others write. ADR-056 in *Istle ADRs* explains its choices.
 
 | Name | Meaning |
 | --- | --- |
@@ -2455,15 +2455,15 @@ The options are a table:
 | Option | Meaning | Without it |
 | --- | --- | --- |
 | `:values` | A table whose keys, keywords, become global names in the code | No names |
-| `:steps` | How many calls and turns of loops it can take, as in *Istle Embedding* | 10,000,000 |
-| `:memory` | How many bytes it can use, of which its plugins take up to half a megabyte once the code uses them | 67,108,864, which is 64 MiB |
-| `:plugins` | A vector with some of `:text`, `:prelude`, `:sequences`, `:json`, `:binary`, `:text-patterns` and `:dates` | All of them |
+| `:steps` | How many steps it can take, as *What the limits count* says below | 10,000,000 |
+| `:memory` | How many bytes it can use, of which its libraries take up to half a megabyte once the code uses them | 67,108,864, which is 64 MiB |
+| `:libraries` | A vector with some of `:text`, `:prelude`, `:sequences`, `:json`, `:binary`, `:text-patterns` and `:dates` | All of them |
 | `:name` | What the messages of faults call the source, a string | `"isolated"` |
 
-- The code reaches nothing outside: no files, networks, processes, clock, randomness, streams or modules, nor the names of the program. Nothing of one call stays for the next.
+- The code reaches nothing outside, whatever libraries it has: no files, networks, processes, clock, randomness, streams or modules, nor the names of the program. Nothing of one call stays for the next.
 - Only data goes in and out, as copies: `nil`, booleans, numbers, strings, buffers, keywords, and vectors and tables of them, up to 512 levels deep. Lists do not: `(sequences/concatenate [] items)` gives a vector with the elements of one.
 - The errors have the kinds `:isolated-fault`, when the code faults or cannot be read; `:limit-reached`, with the `:limit` in its context: `:steps`, `:memory` or `:nesting`; `:invalid-result`, when the value is not data; and `:isolated-error`, when the value is an error, whose `error-data` is the context.
-- A wrong call is a fault: an option that does not exist, a limit that is not from 1 to 1,000,000,000,000,000, a value that is not data, or a plugin without one that it needs, as `:dates` needs `:text` and `:prelude`.
+- A wrong call is a fault: an option that does not exist, a limit that is not from 1 to 1,000,000,000,000,000, a value that is not data, or a library without one that it needs, as `:dates` needs `:text` and `:prelude`.
 - The call returns once the fibers that the code started have ended, and the other fibers of the program wait until then. Give few steps where others cannot wait.
 - When the program itself has limits, all the steps given to the code count toward its own before the code starts, and the memory has to fit in what is left. Going past them is a fault.
 
@@ -2472,9 +2472,56 @@ The options are a table:
 `istle [--memory bytes] [--steps count] [--time milliseconds] file.ist [argument ...]` runs a program with limits, each one optional. Going past one is a fault, which ends the program with the exit status 1.
 
 - Each limit is an integer greater than 0. That of memory can end in `K`, `M` or `G`, as in `--memory 64M`, for units of 1,024. Any other value ends with the exit status 2, and runs nothing.
-- Steps and time count from when the program starts. Memory includes what the plugins take, less than a megabyte. Those written in Istle take theirs when the program first uses one of their names.
-- A function in C is not interrupted, and what plugins take for themselves is not counted, as *Istle Embedding* says.
+- Steps and time count from when the program starts. Memory includes what the libraries take, less than a megabyte.
 - The options come before the file; those after it go to the program. `istle test` has a `--time` of its own, for each test; the other commands and the REPL take no limits.
+
+### What the limits count
+
+| Limit | Counts | Once it is reached |
+| --- | --- | --- |
+| Memory: `--memory`, `:memory` | The bytes that the core allocated for the values, the code and the stacks, with those of the libraries | What the evaluation held is free again |
+| Steps: `--steps`, `:steps` | A step for each call of a function and each turn of a loop, and for each element that some functions walk through, such as comparing, writing as text and reading JSON | Nothing else runs |
+| Time: `--time` | Milliseconds of real time, even while every fiber waits | Nothing else runs |
+| Nesting | Calls in progress at once in a fiber, always up to 100,000 | The program ends, or the isolated code does |
+
+- Going past a limit is a fault that no program can intercept. In isolated code it ends only that code, and the program receives the error `:limit-reached`.
+- The same code takes the same steps each time, so a limit of steps stops it at the same place on every machine. One of time does not.
+- The names of `prelude`, `sequences`, `http`, `websockets`, `dates`, `command-line` and `terminal` take memory only once something uses one of them, so the limit can be reached there. Defining them spends no steps.
+- ADR-055 in *Istle ADRs* explains these choices.
+
+### What the limits do not promise
+
+- **Functions in C are not interrupted.** One that blocks or takes long stops only when it returns, and the fault comes then. Searching in a long text, for example, is a single step.
+- **Some memory is not counted:** what a library takes for itself, such as the buffers of a connection, and what reading, compiling and checking code take while they run. Use can go past the limit by one allocation before the fault.
+- **Running out of memory ends the process.** The limit has to be below what the machine has.
+- **A defect in the core or in a library is not contained.** Isolated code runs in the same process as the program, with the same memory.
+
+For code that someone may have written to attack the program, the limits are the first barrier and not the only one: run it in a process of its own, with the limits and the permissions of the operating system, and end that process if it does not answer.
+
+### What each library reaches
+
+A program has the whole standard library, so it reaches everything below, and there is no permission to give or to take. Isolated code can have only the libraries of the first row:
+
+| Library | Reaches |
+| --- | --- |
+| `text`, `sequences`, `prelude`, `json`, `binary`, `text-patterns`, `dates` | Nothing outside the code |
+| `command-line` | Nothing outside the program |
+| `compression` | Nothing but the streams that the program already has |
+| `isolation` | Nothing outside: it runs code that has only libraries of the first row |
+| `randomness` | Random bytes of the operating system |
+| `cryptography` | Random bytes of the operating system, and a thread for each password while it is hashed |
+| `event-loop` | Nothing by itself: it lets fibers wait, and has the clock of the limits |
+| `clock` | The date, the running time, and waiting for as long as the program asks |
+| `standard-streams` | The standard input, output and error of the process |
+| `files` | Every file and directory that the process can read, write or delete |
+| `networking` | Every address that the process can connect to or send datagrams to, listening on its ports, and every Unix socket that the process can open, which includes services of the machine such as that of Docker. It also creates the files of the Unix sockets where it listens, wherever the process can, and deletes those that it created |
+| `tls` | The certificates and the files of certificates and keys that the program names |
+| `http` | What `networking` and `tls` reach, and random bytes of the operating system |
+| `websockets` | What `http` reaches, and random bytes of the operating system |
+| `sqlite` | Every file that the process can read or write, as a database, since SQL can also open others, and threads |
+| `system` | Starting any program and stopping those that it started, and the variables of the environment |
+| `terminal` | The terminal of the process: its keys, its screen and its size, and the signals that end the process while it is taken |
+| `repl` | The terminal, and the file of its history |
 
 ## Tests
 
@@ -2666,7 +2713,7 @@ greet.ist:4:8: undefined name: later
 
 - It finds what reading, macro expansion and the special forms refuse, names that are not defined, special forms and macros used as values, a `use` that would fault, and calls of functions written in Istle with a count of arguments that they do not take.
 - Code at the top level must find a name already defined, as when it runs. Code inside a function finds any name that the file defines, even later.
-- A call at the top level is checked against the function that the name holds then. A call inside a function is checked only when the name has one definition: a single `define`, or a function of a plugin that the program never defines again. Functions in C check their own arguments when they run.
+- A call at the top level is checked against the function that the name holds then. A call inside a function is checked only when the name has one definition: a single `define`, or a function of a library that the program never defines again. Functions in C check their own arguments when they run.
 - Nothing runs but the `define` of a macro, of a `function` and of a fixed value, alone or in a `do`, so that macros can expand. The macros of the program run as they would. A macro that needs a value that only running gives, such as that of `(define factor (+ 1 2))`, leaves its form *not checked*, which shows and is not a problem.
 - The problems show in the order of their places, and those of a module once, with its own place. A file with an `export` is checked as a module.
 - A file whose name ends in `-test.ist`, or starts with `test-`, has `test`, `test-fault`, `property`, its generators, `after-test` and `limit-test-time`, as under `istle test`, and every file has `exit`, `check-source`, `lint-source`, `names-in-source`, `source-files`, `format-source` and `program-arguments`.
@@ -2699,7 +2746,7 @@ area.ist:7:37: table: repeated key: :unit
 It warns about names that nothing reads:
 
 - A name that a `let` or a `loop` binds. Parameters and the names inside patterns give no warning, as they are often there only for the shape.
-- A global that the file defines and does not export. A function that only calls itself counts as unused. A name that `use` brings in, and a plugin that the file declares and never calls, give a warning too.
+- A global that the file defines and does not export. A function that only calls itself counts as unused. A name that `use` brings in, and a library that the file declares and never calls, give a warning too.
 - A name that a `use` brings in.
 
 And about forms that do nothing:
@@ -2763,9 +2810,9 @@ The rest:
 list is never closed
 ```
 
-## Plugin functions and values
+## Other library functions and values
 
-| Name | Plugin | Meaning |
+| Name | Library | Meaning |
 | --- | --- | --- |
 | `standard-streams/input` `standard-streams/output` `standard-streams/error` | `standard-streams` | The standard streams of the process |
 | `standard-streams/print` | `standard-streams` | `(standard-streams/print value ...)`: does what `print-to` does, in the standard output |
@@ -2804,7 +2851,7 @@ The `istle` executable itself defines `program-arguments`, a vector of strings w
 `(names-in-source name source)` gives the definitions and the uses of names in a source, checked as `check-source` checks it, in a context of its own (ADR-049). It gives a table:
 
 - `:definitions`, a vector with a table for each definition: the built-ins first, in the order of their names, then the others in the order the check finds them. Each has its `:name`, its `:kind` (`:built-in`, `:function`, `:macro`, `:value`, `:parameter` or `:local`), the `:source`, `:line` and `:column` of the name, `nil` for a built-in; `:end-line` and `:end-column`, the last place where a parameter or a local name is seen, the start of the last element of the form that binds it, and `nil` for the others; `:parameters`, the parameters of a function or a macro written in Istle as text, or `nil`; `:exported`, whether the module of a global exports it; and `:documentation`, the text of a global or a special form, or `nil`.
-- `:uses`, a vector with a table for each name that the source writes and code reads or calls, the names of `use` and `export` included: its `:name`, `:source`, `:line` and `:column`, and `:definition`, the position in `:definitions` of what it refers to, or `nil` for a built-in or a name not defined. A short name that `use` brought in from a plugin has the position of the built-in.
+- `:uses`, a vector with a table for each name that the source writes and code reads or calls, the names of `use` and `export` included: its `:name`, `:source`, `:line` and `:column`, and `:definition`, the position in `:definitions` of what it refers to, or `nil` for a built-in or a name not defined. A short name that `use` brought in from a library has the position of the built-in.
 - `:readable`, whether the source could be read. One that cannot gives no definitions and no uses.
 
 Names that a macro writes are not uses, and what a macro defines has the place of its call. A name that the source writes in the call of a macro is a use where the macro puts it in code, more than once if the macro copies it, and so is the name of the macro. The names of the modules that the source uses come with their places in those modules.
@@ -2832,7 +2879,7 @@ pair 2 2 -> :function 1 9
 
 `(source-files directory)`, also from the executable, gives a vector with the paths of the files that end in `.ist` in a directory and in those inside it, in the order of their names. Names that start with `.` and links to directories are left out, and so are directories inside it that cannot be read. It gives an error of the kind `:read-failed` when the directory itself cannot be read.
 
-The errors of the standard streams have the kinds `:read-failed` and `:write-failed`. Closing one of these streams leaves the descriptor of the process open. The `event-loop` plugin adds no names: it lets fibers wait for streams and for time without keeping the processor busy.
+The errors of the standard streams have the kinds `:read-failed` and `:write-failed`. Closing one of these streams leaves the descriptor of the process open. The `event-loop` library adds no names: it lets fibers wait for streams and for time without keeping the processor busy.
 
 `repl/start` writes the value of the last expression of each input to `standard-streams/output`, as in source code. The message of a fault goes to `standard-streams/error` and does not end the session. An error is written like any other value. The session ends when the REPL cannot write. Other fibers run while it waits for input, and the messages of their faults go to `standard-streams/error` too.
 
@@ -2842,7 +2889,7 @@ In a terminal that can edit lines, the REPL also helps to write them (ADR-051):
 - The arrows up and down go through the lines typed before, the latest 1,000 of them. A line that repeats the one before it is kept once.
 - `(repl/start (table :history path))` keeps those lines in a file, also for later sessions. Each one is added as it is typed, only the owner of the file can read it, and a file with more than 1,000 is cut when it is opened. If the file cannot be used, the REPL says so once and goes on without it. A path with a null byte gives the error `:invalid-path`.
 
-The REPL of `istle` starts with `(use standard-streams print)` and `(use repl describe)`, and every other plugin has to be declared, as in a file: a `use` holds until the session ends. It keeps the lines in `~/.istle-history`. The environment variable `ISTLE_HISTORY` gives another path, and an empty one turns the file off. Everything typed in the REPL stays there as plain text, passwords included.
+The REPL of `istle` starts with `(use standard-streams print)` and `(use repl describe)`, and every other library has to be declared, as in a file: a `use` holds until the session ends. It keeps the lines in `~/.istle-history`. The environment variable `ISTLE_HISTORY` gives another path, and an empty one turns the file off. Everything typed in the REPL stays there as plain text, passwords included.
 
 `repl/describe` takes any name that `documentation` takes, in any program: a function, a macro, a value or a special form. It shows the parameters of what is written in Istle; the documentation of a function in C starts with how it is called. A private name of a module shows without its parameters. A name that is not defined is a fault, which `istle check` finds.
 

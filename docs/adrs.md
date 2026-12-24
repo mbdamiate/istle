@@ -1747,7 +1747,7 @@ Conforming to CommonMark would bring headings underlined, code by indentation, l
 - What is not in the Markdown that the reader knows, such as a video, needs a layout or a program of its own.
 - The shape of the data is an interface: a new kind of block or of inline breaks the programs that go through all of them.
 - Pages of documents that are gone stay until somebody deletes them, though each run names them.
-- The style is a string in a module, since a program cannot tell the directory of its source (*More from modules* in *Istle Ideas*).
+- The style is a string in a module, since a program cannot tell the directory of its source (P86 in *Istle Roadmap*).
 
 ## ADR-070 — JSON performance: a parser of our own, pools that keep more, and strings that keep their hash
 
@@ -1886,7 +1886,7 @@ Bringing in the names without a prefix by default would keep the calls short, bu
 - A definition of a name of the core or the prelude no longer reaches functions of the program that came before it.
 - Such a definition means itself where it writes its own name, as in a module, so one that wraps the original gives it another name first: `(define whole-map map)`.
 - Isolated code (ADR-056) declares its plugins too, besides receiving them in `:plugins`.
-- A name such as `text/slice` always has the same value, which leaves room for *Direct calls to plugins*, in *Istle Ideas*.
+- A name such as `text/slice` always has the same value, which leaves room for direct calls (P79 in *Istle Roadmap*).
 - An empty program executes 47.2 million instructions to start where it executed 46.8, and a program that calls plugins as many as before.
 
 ## ADR-075 — Patterns by type in `match`

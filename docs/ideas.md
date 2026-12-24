@@ -72,17 +72,9 @@ An average, results by key for the pairs of a table, and an aggregation that the
 
 ## Runtime and performance
 
-### Parallelism across CPU cores
-
-Running code on more than one core, beyond the cooperative fibers of a single thread (ADR-008). *Istle ADRs* lists it under *Open questions*.
-
 ### Fibers across processes
 
-Channels (ADR-025) that reach fibers in other processes or on other machines, in the spirit of Erlang, so that a program can spread its work. Related to parallelism across CPU cores.
-
-### Compiling to C
-
-Writing C from the bytecode or from the intermediate tree of ADR-034, for programs that need more speed than the machine gives. Only the modules marked for it could be compiled, while the rest of the program, the REPL, macros and `eval` stay with the machine, so that a compiler of C is needed only where speed matters.
+Channels (ADR-025) that reach fibers in other processes or on other machines, in the spirit of Erlang, so that a program can spread its work. It goes beyond the workers of P90, which stay in one process.
 
 ### Cycle detector
 
@@ -90,17 +82,11 @@ Finding and freeing the rare cycles that reference counting never frees, such as
 
 ### Inferring types
 
-The compiler finding that a value is always an integer or a float, and then giving arithmetic on it without checking its type each time, and without boxing the number. It would help the machine (ADR-033) and *Compiling to C* alike, and loops of arithmetic most.
+The compiler finding that a value is always an integer or a float, and then giving arithmetic on it without checking its type each time, and without boxing the number. It would help the machine (ADR-033) and the native code of P93 alike, and loops of arithmetic most.
 
 ### Caches at calls
 
-Remembering the function that each place of a call found, so that the next call checks less.
-
-### Direct calls to plugins
-
-Calling a function of a plugin without reading the value of its global name each time, and checking the count of its arguments in `istle check`. Nothing can define a name of a plugin again since ADR-073, so its value can be found when the code is compiled. `make bench` would show whether it is worth it. Related to *Caches at calls*.
-
-A first measure, after P75, in a loop of a million turns: `(text/position-of "abc" "b")` costs about 740 instructions, beyond those of the loop. Handles and their scopes (ADR-010) are among the largest parts, which finding the function sooner would not change. A call of `text/upper-case` costs the same through a global name of the program, `(define up text/upper-case)`.
+Remembering the function that each place of a call found, so that the next call checks less. P79 does it only for the standard library, whose names never change.
 
 ### Faster dispatch
 
@@ -138,10 +124,6 @@ Code that runs when a fiber ends or is cancelled, to close what it holds. It bui
 
 Suggesting the right name when a name is not defined, and similar help in other faults.
 
-### Statistics of memory
-
-A function that shows the objects alive by type, and what the pools hold (ADR-034), to find what a program keeps.
-
 ### Snapshots
 
 Saving the state of a context and resuming it later, so that a program with a large prelude starts at once. P58 left it out (ADR-062): the plugins in Istle are now evaluated only when a program uses them, so a snapshot, or compiled code inside the executable, would help only the programs that do. Using `http` still takes 14 million instructions, on top of the 20 million of a start on macOS.
@@ -170,15 +152,7 @@ Instructions in a flat list, after the intermediate tree of ADR-034, so that opt
 
 Returning to the system the memory of pools that stay unused after a peak (ADR-034), of which a context keeps up to 8 MB (ADR-070).
 
-### Measuring the plugin API
-
-How long each call through the API of plugins takes (ADR-010), to know which paths to make faster. After P66, handles and the calls that read a value are among the largest parts of JSON, and fewer of them would need functions that the API does not have, such as one that walks through a table without a handle for each pair (ADR-070).
-
-## Embedding
-
-### Bindings for other languages
-
-Using Istle from Python, Go or Rust, over the API of `include/istle.h` (ADR-010), as Lua is embedded.
+## Running programs
 
 ### WebAssembly
 
@@ -190,19 +164,11 @@ Putting a program, its modules and its plugins into one file that runs by itself
 
 ### More from isolated code
 
-A limit of time for the code of `isolation/evaluate`, spending only the steps that it took, which needs a function in `include/istle.h` that says how many are left, and keeping a context for several calls, which P52 left out (ADR-056).
-
-### Interrupting from outside
-
-A function that another thread or a handler of signals can call to stop the evaluation of a context, which P51 left out: a limit of time needs an event loop and is set before (ADR-055).
+A limit of time for the code of `isolation/evaluate`, spending only the steps that it took, which needs a function of the core that says how many are left, and keeping a context for several calls, which P52 left out (ADR-056).
 
 ### Finer permissions
 
-Plugins that open only part of what they reach, such as the files of one directory or the connections to one host, for what choosing whole plugins (ADR-055) does not separate.
-
-### Hooks for embedders
-
-Letting the program that embeds Istle know of each fault, allocation or switch between fibers, through the API of `include/istle.h` (ADR-010).
+Letting a program or isolated code reach only a part of what the standard library does, such as the files of one directory or the connections to one host, which choosing whole plugins (ADR-055) does not separate.
 
 ## Plugins
 
@@ -280,7 +246,7 @@ Reading and writing tar and zip files.
 
 ### Clients of databases
 
-Clients of PostgreSQL or Redis, over the networking plugin.
+Clients of PostgreSQL or Redis, as packages in Istle (P87) over `networking`.
 
 ### Windows and graphics
 
@@ -302,7 +268,7 @@ Updating a cell with a function, which P17 left out (ADR-025), and waiting to se
 
 ### More from modules
 
-A search path, names of modules with a prefix or another name, exporting again a name brought in, bringing in every name, and reloading a module in the REPL, which P19 left out (ADR-027). A way for a program or a module to know the directory of its own source would let it bring files along, such as the style of the static site generator, which has to be a string in a module (ADR-069).
+Names of modules with a prefix or another name, exporting again a name brought in, bringing in every name, and reloading a module in the REPL, which P19 left out (ADR-027).
 
 ### More from files
 
@@ -354,14 +320,6 @@ Formatting only a part of a document and changes sent in pieces, which P43, P44 
 
 An extension for Zed with the grammar in `editors/tree-sitter/`, which P50 left out. Zed downloads the grammar from a published commit, and starting the language server takes code in Rust.
 
-### Debugger
-
-Stopping a program at a line or when a fault happens, going on one step at a time, and looking at the names of each frame and at each fiber. The machine already keeps the instruction in progress of each call and its position (ADR-033).
-
-### Profiler
-
-Showing where a program spends its time and what it allocates, by function and by line, the way *Istle Benchmarks* looks at the runtime, for programs of users.
-
 ### Tracing
 
 Recording calls and switches between fibers, to see what a concurrent program did.
@@ -390,10 +348,6 @@ Warnings about parameters and names in patterns that are never used, names that 
 
 Pages made from the documentation in code (ADR-050).
 
-### Package manager
-
-Fetching modules and plugins by name and version, and keeping the versions that a project uses. It depends on the open question of versions of interfaces between plugins and modules (*Istle ADRs*), and on modules (ADR-027).
-
 ### More from the REPL
 
 Colors, editing an expression of many lines at once, completing local names and the paths of `use`, showing the parameters of a function while its call is typed, and searching the history with Ctrl-R, which P46 left out (ADR-051).
@@ -416,7 +370,7 @@ Showing how a form expands, one step at a time (ADR-009).
 
 ### Templates of projects
 
-`istle new`, which makes a project with modules and tests.
+`istle new`, which makes a project (P86) with modules and tests.
 
 ### Dependencies between modules
 
@@ -460,19 +414,11 @@ Following the advisories of security of OpenSSL and of any later dependency.
 
 A `SECURITY.md` that says how to report a vulnerability.
 
-### Tests of the ABI
-
-Checking that a plugin built against an earlier version of the ABI still works (ADR-010).
-
-### Load tests of HTTP
-
-Measuring requests per second and latency under many connections (ADR-028).
-
 ## Projects in Istle
 
 ### An editor extended in Istle
 
-A text editor in the spirit of Emacs, whose commands, keys and modes are written in Istle and can be changed while it runs. A small core in C would draw text and read keys, as a plugin, and everything else would be code in Istle, with fibers for work that waits. It would show how Istle embeds in a program, and could use the language server (ADR-048).
+A text editor in the spirit of Emacs, whose commands, keys and modes are written in Istle and can be changed while it runs. A small core in C would draw text and read keys, as a plugin, and everything else would be code in Istle, with fibers for work that waits. It could use the language server (ADR-048).
 
 ### More from the web framework
 
@@ -613,10 +559,6 @@ A server that gives tokens to programs, as the client credentials of OAuth 2 do:
 
 ## Documentation and community
 
-### More on embedding
-
-What *Istle Embedding* leaves out: writing a plugin, with functions, resources and streams, and an event loop of the program's own.
-
 ### A guide for each plugin
 
 A guide with examples for each plugin, such as files, time, networking, HTTP, TLS, JSON, dates and binary data. *Istle Tutorial* teaches only the core, with a few functions on sequences and text, and the guides would take over from there. The one on files would also teach buffers and streams.
@@ -640,10 +582,6 @@ A page where people try Istle without installing it. It depends on WebAssembly.
 ### A site for Istle
 
 A site with the documents, the playground and examples. `projects/static-site-generator/` already makes the pages of the documents (ADR-069).
-
-### Versioned releases
-
-Tags, notes of each release and built programs for each system.
 
 ### Lessons
 

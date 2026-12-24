@@ -2142,7 +2142,7 @@ Keeping both goals would leave each choice between speed and a stable API open a
 - **Counts.** `istle_functions_register` takes a table with the name, the function, the least and the most arguments, the message of a wrong count and the documentation. The evaluators compare the count before calling, and the function no longer does. `istle check` reports a wrong count with that same message.
 - **The core** keeps counting inside its functions, and `istle check` does not report wrong counts of them.
 
-Finding the function when the code is compiled, without checking the name at run time, was measured too: the check is a small part of what is left, and taking it out needs new instructions. Making handles cheaper for every library kept most of the cost, as the scope and the copies stay. Moving every library at once would spread counting by hand over code where it gains nothing.
+Finding the function when the code is compiled, without checking the name at run time, was measured too: it saves 1% of a call and needs new instructions. Making handles cheaper for every library saved only 5 to 10% of a call, and made `fibers.ist`, `grouping.ist` and `collections.ist` 0.3 to 0.4% slower. Hiding the layout behind functions, as `istle.h` does, would cost up to 23% of some calls. Moving every library at once would spread counting by hand over code where it gains nothing.
 
 **Consequences.**
 

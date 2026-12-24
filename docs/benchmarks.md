@@ -12,7 +12,7 @@ Each program in `tests/bench/` exercises one part of the runtime and prints a re
 | `loop.ist` | `loop` and `again` with integer and float arithmetic, a million times, with no collections |
 | `collections.ist` | Building a vector and a table of 200,000 elements one at a time, updating every element of the vector, and reading both back |
 | `text.ist` | Joining 50,000 lines into a buffer, one at a time, and splitting the text back into lines and fields |
-| `library-calls.ist` | 200,000 turns of ten short calls to functions of `text` and `json` and the few of the core between them |
+| `library-calls.ist` | 200,000 turns of eight short calls to functions of `text` and `json` |
 | `text-patterns.ist` | Finding the requests and their parts in a log of 20,000 lines, and replacing the addresses |
 | `json.ist` | Writing a document of 20,000 tables as JSON and reading it back, ten times |
 | `json-messages.ist` | Reading a request of 56 bytes, writing an answer of about 1.6 KB and reading it, 20,000 times |

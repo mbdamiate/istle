@@ -86,7 +86,7 @@ The compiler finding that a value is always an integer or a float, and then givi
 
 ### Caches at calls
 
-Remembering the function that each place of a call found, so that the next call checks less. P79 does it only for the standard library, whose names never change.
+Remembering the function that each place of a call found, so that the next call checks less. P79 measured it for the standard library alone and left it out, since checking the name is a small part of a call (ADR-083).
 
 ### Faster dispatch
 

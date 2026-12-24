@@ -2711,9 +2711,9 @@ greet.ist:4:8: undefined name: later
 1 file, 3 problems
 ```
 
-- It finds what reading, macro expansion and the special forms refuse, names that are not defined, special forms and macros used as values, a `use` that would fault, and calls of functions written in Istle with a count of arguments that they do not take.
+- It finds what reading, macro expansion and the special forms refuse, names that are not defined, special forms and macros used as values, a `use` that would fault, and calls with a count of arguments that the function does not take, for functions written in Istle and those of the libraries.
 - Code at the top level must find a name already defined, as when it runs. Code inside a function finds any name that the file defines, even later.
-- A call at the top level is checked against the function that the name holds then. A call inside a function is checked only when the name has one definition: a single `define`, or a function of a library that the program never defines again. Functions in C check their own arguments when they run.
+- A call at the top level is checked against the function that the name holds then. A call inside a function is checked only when the name has one definition: a single `define`, or a function of a library that the program never defines again. The functions of the core, such as `first`, check how many arguments they get only when they run.
 - Nothing runs but the `define` of a macro, of a `function` and of a fixed value, alone or in a `do`, so that macros can expand. The macros of the program run as they would. A macro that needs a value that only running gives, such as that of `(define factor (+ 1 2))`, leaves its form *not checked*, which shows and is not a problem.
 - The problems show in the order of their places, and those of a module once, with its own place. A file with an `export` is checked as a module.
 - A file whose name ends in `-test.ist`, or starts with `test-`, has `test`, `test-fault`, `property`, its generators, `after-test` and `limit-test-time`, as under `istle test`, and every file has `exit`, `check-source`, `lint-source`, `names-in-source`, `source-files`, `format-source` and `program-arguments`.

@@ -113,6 +113,10 @@ static void test_refused(void) {
     CHECK(PARSES(context, "{", "expected a string as the key"));
     CHECK(PARSES(context, "{\"a\":1,}", "expected a string as the key"));
     CHECK(PARSES(context, "{\"a\"}", "expected : after the key"));
+    /* With values read already, which nothing takes: at the end of the test, none is left. */
+    CHECK(PARSES(context, "[\"b\",{\"a\":[\"c\"],\"d\" 1}]", "expected : after the key"));
+    CHECK(PARSES(context, "{\"a\":\"b\",\"a\":\"c\",\"a\":}", "expected a value"));
+    CHECK(PARSES(context, "{\"a\":[\"b\"]} 1", "expected nothing after the value"));
     CHECK(PARSES(context, "{\"a\":}", "expected a value"));
     CHECK(PARSES(context, "{'a(quote :1})", "expected a string as the key"));
     CHECK(PARSES(context, "[1 2]", "expected , or ] in an array"));

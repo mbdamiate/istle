@@ -12,6 +12,7 @@ Each program in `tests/bench/` exercises one part of the runtime and prints a re
 | `loop.ist` | `loop` and `again` with integer and float arithmetic, a million times, with no collections |
 | `collections.ist` | Building a vector and a table of 200,000 elements one at a time, updating every element of the vector, and reading both back |
 | `text.ist` | Joining 50,000 lines into a buffer, one at a time, and splitting the text back into lines and fields |
+| `library-calls.ist` | 200,000 turns of ten short calls to functions of `text` and `json` and the few of the core between them |
 | `text-patterns.ist` | Finding the requests and their parts in a log of 20,000 lines, and replacing the addresses |
 | `json.ist` | Writing a document of 20,000 tables as JSON and reading it back, ten times |
 | `json-messages.ist` | Reading a request of 56 bytes, writing an answer of about 1.6 KB and reading it, 20,000 times |
@@ -248,6 +249,39 @@ The changes of P26, measured the same way against the runtime before it, made `c
 - **Functions of the core** that need no library API work on the values of the fiber, without handles and scopes.
 - **Local names** are found by their place in the frames around them (ADR-032), and global names without walking the local frames.
 
+## Direct calls to the standard library
+
+P79 let `text` and `json` work on values without handles, and moved the count of arguments out of the functions (ADR-083). On December 24, 2026, on the same machine, busy with other work, against the runtime of P78, with the versions taken in turns. The instructions of one call, with the loop around it subtracted, as the smallest of three counts:
+
+| Call | Before | P79 | Change |
+| --- | --- | --- | --- |
+| `length` of a string, of the core | 166 | 167 | the same |
+| `text/of` of a string | 386 | 158 | 59% fewer |
+| `text/position-of` | 687 | 332 | 52% fewer |
+| `text/slice` | 980 | 563 | 43% fewer |
+| `text/number` | 559 | 268 | 52% fewer |
+| `text/trim` | 727 | 414 | 43% fewer |
+| `json/parse` of a number | 680 | 417 | 39% fewer |
+| `json/of` of a number | 788 | 479 | 39% fewer |
+
+The programs of `make bench`, in millions, as the smallest of five counts:
+
+| Program | Before | P79 | Change |
+| --- | --- | --- | --- |
+| `library-calls.ist` | 1,483 | 974 | 34% fewer |
+| `json-messages.ist` | 3,394 | 2,567 | 24% fewer |
+| `json.ist` | 2,665 | 2,099 | 21% fewer |
+| `text.ist` | 447 | 390 | 13% fewer |
+| `text-patterns.ist` | 1,246 | 1,221 | 2% fewer |
+| `calls.ist` | 1,204 | 1,204 | the same |
+| `collections.ist` | 1,043 | 1,043 | the same |
+| `fibers.ist` | 2,404 | 2,410 | 0.3% more |
+| `grouping.ist` | 6,665 | 6,668 | the same |
+| `loop.ist` | 1,120 | 1,120 | the same |
+| `event-store.ist`, the median of 15 | 6,745 | 6,722 | the same |
+
+- **The loop of the machine is sensitive.** The first version made `calls.ist`, `loop.ist` and `fibers.ist` 5% slower, though they call no library: with the check of the count inside, the compiler stopped putting the call of a function of the core inline, which left the loop fewer registers. That call is now always inline.
+
 ## Compared with Lua and Janet
 
 `tests/bench/lua/` and `tests/bench/janet/` hold the same programs in Lua and Janet, and `make bench` runs them too when `lua` and `janet` are on the `PATH`. Each prints the same result as its Istle version. Both languages compile to bytecode for a virtual machine written in C, which is what ADR-016 weighs.
@@ -280,7 +314,7 @@ The versions in the other languages are written as people write them in those la
 - **Machine:** the loop of the machine and the calls that it makes, with their frames and stacks.
 - **Reference counts:** freeing objects whose last reference goes, and what they refer to.
 - **Allocation:** the pools, `malloc`, `free` and `realloc`, with what they call, and moving memory.
-- **Handles:** the handles and scopes of the library API (ADR-010), which only libraries and a few functions of the core still use.
+- **Handles:** the handles and scopes of the library API (ADR-010), which only libraries and a few functions of the core used then.
 
 | Program | Machine | Reference counts | Allocation | Handles | Other |
 | --- | --- | --- | --- | --- | --- |
@@ -298,5 +332,5 @@ The versions in the other languages are written as people write them in those la
 
 - **The machine** still takes most of the time of code that calls functions. Arithmetic no longer leaves it (ADR-066), and most calls allocate nothing (ADR-078), so what is left is choosing instructions and moving values on the stack.
 - **Fibers:** what pausing and resuming a fiber allocates.
-- **Libraries:** making fewer handles, for `json`, which needs a change of the API (ADR-070).
+- **Libraries:** `text` and `json` make no handles since P79 (ADR-083). The others still do, and move when a measure shows that their calls matter.
 - Left out of P28: folding constants, a linear intermediate representation, and pools for what libraries allocate.

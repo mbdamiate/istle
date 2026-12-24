@@ -1,19 +1,20 @@
 #!/bin/sh
-# ci/report.sh <target> <status> <run> ...: reports a run of CI on a machine of a developer to the
-# host of the repository, GitHub, through ci/github.sh (see docs/tech-stack.md). It sets a
-# status named after the target on the commit, and comments the summary of each run on the open pull
-# request of that commit.
+# ci/report.sh <target> <commit> <status> <run> ...: reports a run of CI on a machine of a
+# developer to the host of the repository, GitHub, through ci/github.sh (see docs/tech-stack.md).
+# <commit> is the full hash of the commit that the run tested, which HEAD may have left since. It
+# sets a status named after the target on that commit, and comments the summary of each run on the
+# open pull request of that commit.
 set -u
 target=$1
-status=$2
-shift 2
+commit=$2
+status=$3
+shift 3
 
 . ci/github.sh
 if ! reason=$(github_ready 2>&1); then
     echo "$target: not reported: $reason" >&2
     exit 0
 fi
-commit=$(git rev-parse HEAD)
 if [ -z "$(git branch -r --contains "$commit" 2>/dev/null)" ]; then
     echo "$target: not reported, since $commit is not pushed" >&2
     exit 0

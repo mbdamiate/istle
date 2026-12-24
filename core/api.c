@@ -347,6 +347,7 @@ enum { FEW_VALUES = 64 }; /* for which an array on the C stack is enough */
 
 /* The values of these handles, retained, in the few or in a new array, to give to free_values. */
 static struct value *retain_all(size_t count, const istle_value *handles, struct value *few) {
+    few[0] = core_nil(); /* so that GCC does not take it for uninitialized when there are none */
     struct value *values = count <= FEW_VALUES ? few : istle_allocate(count * sizeof *values);
     for (size_t i = 0; i < count; i++) {
         values[i] = core_retain(handles[i]->value);

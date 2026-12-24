@@ -4,8 +4,6 @@
 
 **Next step:** start P79 Direct calls to the standard library, in the package *Istle for services* (P78 to P93 in the Roadmap). It begins by measuring what a call through `include/istle.h` takes, and needs an ADR on the internal API. P74 Colors by meaning is postponed. P71 and P74, and ADR-074 and ADR-077, stay unused.
 
-**Known problem:** `make editors-test` fails on the indentation of Vim and Neovim at `tests/lang/command-line/rename.ist:55`, a line inside a string. P78 did not change that file nor `editors/vim/`.
-
 **Pending decisions:** the ADR of P79, which the user decides once there are measures: its target, and which libraries move to calls without handles. Each later phase of the package takes its own decisions to the user, in the ADR that the Roadmap names.
 
 **CI:** GitHub Actions runs `ci-linux-x86_64` on each pull request and each push to `main`; no job runs macOS there. The local runner of the Mac runs `ci-macos-arm64` (*Istle Tech Stack*). The runner of the Linux server is uninstalled, and `ci-linux-arm64` runs only by hand, with Podman.

@@ -24,15 +24,56 @@ let s:body = '^\%(define\|function\|macro\|let\|loop\|if\|match\|when\|unless\|u
 " A property up to its names, which come after its text.
 let s:property = '(property\s\+"\%(\\.\|[^"\\]\)*"\s*$'
 
+" The last row before this one that starts with a parenthesis outside a string, or 1. A string may
+" hold code of Istle, whose rows look like any other, so only reading from the first row tells them
+" apart. The rows found stay until the text changes.
+function! s:Start(row) abort
+  if get(b:, 'istle_starts_tick', -1) != b:changedtick
+    let b:istle_starts = []
+    let l:string = 0
+    let l:current = 0
+    for l:text in getline(1, '$')
+      let l:current += 1
+      if !l:string && l:text[0] ==# '('
+        call add(b:istle_starts, l:current)
+      endif
+      if stridx(l:text, '"') < 0
+        continue
+      endif
+      let l:at = 0
+      while 1
+        let [l:token, l:start, l:at] = matchstrpos(l:text, l:string ? '\\.\|"' : '[";]', l:at)
+        if l:start < 0 || l:token ==# ';'
+          break
+        elseif l:token ==# '"'
+          let l:string = !l:string
+        endif
+      endwhile
+    endfor
+    let b:istle_starts_tick = b:changedtick
+  endif
+  let l:low = 0
+  let l:high = len(b:istle_starts)
+  while l:low < l:high
+    let l:middle = (l:low + l:high) / 2
+    if b:istle_starts[l:middle] < a:row
+      let l:low = l:middle + 1
+    else
+      let l:high = l:middle
+    endif
+  endwhile
+  return l:low > 0 ? b:istle_starts[l:low - 1] : 1
+endfunction
+
 " The lists and vectors still open where the row starts, from the outermost to the innermost, or a
 " single -1 when it starts inside a string. Each one has the row and the column where it opens, both
 " from 1, and where the list that is its first element, if it is one, closes. It reads the text and
-" not its colors, which Vim is slow to give backwards, from the last line that starts with a
-" parenthesis: the code above the row is taken to have its layout already.
+" not its colors, which Vim is slow to give backwards, from the row that s:Start
+" gives: the code above the row is taken to have its layout already.
 function! s:Open(row) abort
   let l:open = []
   let l:string = 0
-  let l:current = max([search('^(', 'bnW'), 1])
+  let l:current = s:Start(a:row)
   while l:current < a:row
     let l:text = getline(l:current)
     let l:at = 0
@@ -58,7 +99,6 @@ function! s:Open(row) abort
 endfunction
 
 function! IstleIndent(row) abort
-  call cursor(a:row, 1)
   let l:open = s:Open(a:row)
   if empty(l:open)
     return 0

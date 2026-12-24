@@ -314,7 +314,7 @@ istle_status core_copy_text(istle_context *context, istle_type type, const char 
 
 istle_status istle_string(istle_context *context, const char *bytes, size_t length,
                           istle_value *result) {
-    struct value string;
+    struct value string = core_nil();
     if (core_copy_text(context, ISTLE_STRING, bytes, length, &string) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
@@ -527,7 +527,7 @@ istle_status istle_error(istle_context *context, const char *kind, const char *m
 istle_status core_error_with(istle_context *context, const char *kind, const char *message,
                              struct table *details, struct value *result) {
     struct value table = core_table(details);
-    struct value text;
+    struct value text = core_nil();
     istle_status status = core_copy_text(context, ISTLE_STRING, message, strlen(message), &text);
     if (status == ISTLE_OK) {
         *result = core_error(context, core_keyword_named(context, kind), text, &table);

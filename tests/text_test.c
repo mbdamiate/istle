@@ -241,6 +241,18 @@ static void test_large_texts(void) {
     istle_context_destroy(context);
 }
 
+/* A limit in the middle of a split, which gives back the parts that it made. */
+static void test_limits(void) {
+    istle_context *context = create_context();
+    CHECK(istle_limit_set(context, ISTLE_LIMIT_STEPS, 20) == ISTLE_OK);
+    CHECK(gives(context,
+                "(text/split \"a,b,c,d,e,f,g,h,i,j,k,l,m,n,o,p,q,r,s,t,u,v,w,x,y,z\" \",\")",
+                "t:1:1: the limit of steps was reached"));
+    CHECK(istle_limit_set(context, ISTLE_LIMIT_STEPS, 0) == ISTLE_OK);
+    CHECK(gives(context, "(text/split \"a,b\" \",\")", "[\"a\" \"b\"]"));
+    istle_context_destroy(context);
+}
+
 int main(void) {
     RUN(test_alone);
     RUN(test_numbers);
@@ -253,5 +265,6 @@ int main(void) {
     RUN(test_trim);
     RUN(test_replace);
     RUN(test_large_texts);
+    RUN(test_limits);
     return test_report("text");
 }

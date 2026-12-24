@@ -4,11 +4,11 @@ Dec 14, 2026 · Matheus Damiate
 
 ## Overview and principles
 
-Istle is a small, embeddable Lisp written in C, in the spirit of Janet: the core holds only the evaluator, the basic types and memory management, and everything else comes in as a plugin through a C API. That includes standard input, output and error, files, networking (TCP, UDP, HTTP) and the event loop itself.
+Istle is a Lisp written in C for network services and command-line tools (ADR-082). The core holds only the evaluator, the basic types and memory management. Everything else is in the standard library, whose parts are plugins: standard input, output and error, files, networking (TCP, UDP, HTTP) and the event loop itself. The ADRs before ADR-082 were written when Istle was to be embedded in other programs.
 
 Principles behind every decision below:
 
-1. **Minimal core, everything pluggable.** The core does not know what a file, a terminal or a socket is. Whoever embeds the language decides what to plug in.
+1. **A core without I/O, and a complete standard library.** The core does not know what a file, a terminal or a socket is. The standard library does, and every program has all of it.
 2. **Self-explanatory names.** No historical names that say nothing, such as car, cdr and cons, and no abbreviations in the names that the language defines.
 3. **Immutable by default.** Values never change; performance comes from the runtime, not from exposed mutation.
 4. **Homoiconic.** Code is data, represented as lists, so macros feel natural.
@@ -18,7 +18,7 @@ Each ADR has a status, context, decision and consequences. Every ADR in this ver
 
 ## ADR-001 — Minimal, pluggable core
 
-**Status:** Accepted
+**Status:** Superseded by ADR-082, which keeps a core that performs no I/O and never depends on a plugin
 
 **Context.** Embeddable languages usually ship a fixed standard library, with I/O and networking coupled to the runtime. That makes it hard to embed the language in restricted environments, to test with simulated I/O, or to swap implementations per platform.
 
@@ -189,7 +189,7 @@ A plugin may depend on another only through an interface, never directly. The co
 
 ## ADR-010 — Plugin API: opaque values and core-managed references
 
-**Status:** Accepted
+**Status:** Accepted. ADR-082 makes the API internal, with no promise to plugins of other people
 
 **Context.** With reference counting (ADR-005), someone must decide who owns each value that crosses the C API. In Python's model, the plugin increments and decrements by hand; a forgotten decrement leaks memory and one too many crashes the program. In Lua's model, the core controls value lifetimes by scope.
 
@@ -1311,7 +1311,7 @@ Showing the warnings in `istle check` would mix what faults with what is only su
 
 ## ADR-055 — Limits for code that is not trusted
 
-**Status:** Accepted
+**Status:** Accepted. ADR-082 keeps the limits, for `istle` and `isolation`, and no longer promises them to embedders
 
 **Context.** An embedder chooses what a context reaches by loading only some plugins (ADR-001), but any code could still run forever or take all the memory of the machine, which aborts the process (ADR-006). The only limit was that of 100,000 nested calls (ADR-033). Values are immutable and share their parts (ADR-004), so a small one can stand for more elements than anyone could ever write or compare.
 
@@ -2097,10 +2097,37 @@ Paths such as `"/users/:id"` would be shorter, but are a notation of their own. 
 - The modules are copied into each program, as modules have no search path (ADR-027), and the framework escapes HTML with a function of its own, as the static site generator does.
 - A program that compares or prints a whole response of `http/request` sees one key more.
 
+## ADR-082 — Istle for services: a standard library, and embedding no longer a goal
+
+**Status:** Accepted. It supersedes ADR-001 and revises ADR-010 and ADR-055
+
+**Context.** Istle began as a small language to embed in programs in C, as Lua and Janet are, so everything but the core was a plugin that an embedder could leave out (ADR-001). What it grew into is something else: HTTP, TLS, SQLite, cryptography, a web framework, tests and a language server, all in one executable that always has every plugin. Being embeddable still costs: an API with a promise to code of other people, handles in each call (ADR-010), and choices made for hosts that do not exist.
+
+**Decision.** Istle aims at network services and command-line tools, where it competes with Node.js and Java. Embedding it in other programs is no longer a goal.
+
+- **Out of the target.** Graphical interfaces, Android and numeric computing.
+- **Standard library.** The plugins are its parts. Every program has all of them, with the version of the language. A file still declares those it uses, and names keep their prefixes (ADR-073).
+- **The core** still performs no I/O and never depends on a plugin. That keeps it easy to test and to fuzz, not open to be embedded.
+- **The API is internal.** `include/istle.h` can change whenever the project needs it, with nothing promised to programs or plugins of other people.
+- **Contexts stay separate.** Tests, `isolation/evaluate` and workers need them, and so do the limits of ADR-055. Isolated code still gets only some plugins.
+- **Packages** hold only Istle code at first, and come from Git with no central registry and no scripts of installation.
+- **Parallelism** will be workers, each with a context and a thread of its own, that exchange copies. Sharing memory between threads, as Java does, would make every count of references atomic (ADR-005).
+
+Keeping both goals would leave each choice between speed and a stable API open again. Letting packages bring code in C now would freeze an ABI before the calls to the standard library get faster.
+
+**Consequences.**
+
+- Existing programs in Istle do not change.
+- Programs in C that embed Istle can break with any version.
+- The project can replace handles by direct calls where measures justify it (P79 in *Istle Roadmap*).
+- Without packages in C, what needs a library of the system has to enter the standard library, with an ADR.
+- Copying large messages between workers has a cost that shared memory would not have.
+- Competing with Node.js and Java takes more than this decision: the phases P78 to P93 hold the rest.
+
 ## Open questions
 
 - [ ] The language's name. Decided: Istle, after a plant fibre (a nod to cooperative fibers); source files use the .ist extension and C symbols the istle_ prefix.
 - [x] Whether mutable state needs an explicit cell, besides the resources of plugins (ADR-015). Decided in ADR-025.
 - [ ] Optional typing as a future plugin.
-- [ ] Parallelism across CPU cores.
-- [ ] Versions of the interfaces between plugins and between modules, and who defines each one. ADR-027 covers only whether a plugin or a module is there.
+- [ ] Parallelism across CPU cores. ADR-082 chooses workers without shared memory; the ADR of P90 decides the rest.
+- [ ] Versions of the interfaces between plugins and between modules, and who defines each one. ADR-027 covers only whether a plugin or a module is there. Plugins have the version of the language since ADR-082; P87 decides on packages.

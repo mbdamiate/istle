@@ -86,7 +86,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P75 Cheaper calls | P62, ADR-078 | **Done (2026-12-23)** |
 | P76 OpenSSL when it is used | P53, P58, P61, ADR-079 | **Done (2026-12-23)** |
 | P77 File trees and links | P30, P65, ADR-080 | **Done (2026-12-23)** |
-| P78 Standard library | P77, an ADR replacing ADR-001 and revising ADR-010 and ADR-055 | Planned |
+| P78 Standard library | P77, ADR-082 | Planned |
 | P79 Direct calls to the standard library | P78, an ADR on the internal API | Planned |
 | P80 Faults that end one fiber | P78, an ADR revising ADR-014 and ADR-017 | Planned |
 | P81 Servers that survive faults | P80 | Planned |
@@ -1696,7 +1696,7 @@ An empty program executes 19.8 million instructions to start where it executed 1
 
 **How to use it:** the package is not one delivery. Each phase has its own branch and pull request, can wait, and can be split again when it starts. Only the dependencies in the table fix the order; the numbers give the suggested one.
 
-**What it decides.** The package wins over earlier phases, ADRs and ideas that say otherwise. The phases that are done stay as they were written, and each ADR changes in the phase that the table names.
+**What it decides.** The package wins over earlier phases, ADRs and ideas that say otherwise. ADR-082 holds the decisions below. The phases that are done stay as they were written, and the other ADRs change in the phases that the table names.
 
 - **Embedding is no longer a goal.** `include/istle.h` becomes internal, with no promise to programs in C. Separate contexts stay inside the runtime, since tests, `isolation` and workers need them.
 - **The plugins become the standard library,** always present and with the version of the language. `(use text)` and `text/slice` stay as they are (ADR-073).
@@ -1716,13 +1716,12 @@ An empty program executes 19.8 million instructions to start where it executed 1
 
 ## P78 Standard library
 
-**Goal:** what were plugins is one standard library that every program has, and no document promises embedding.
+**Goal:** what were plugins is one standard library that every program has, in the code and in the documents (ADR-082).
 
 **Scope:**
 
-- The ADR that replaces ADR-001 and revises what ADR-010 and ADR-055 promise to embedders.
-- `CLAUDE.md`, the README, the Glossary and the documents say standard library where they say plugins, and give the new target.
-- *Istle Embedding* leaves. What it says about limits and about what each part reaches moves to *Istle Reference*.
+- *Istle Reference*, *Istle Tutorial* and the comments of `include/istle.h` say standard library where they speak of plugins to choose. ADR-082, `CLAUDE.md`, the README and the Glossary already do.
+- *Istle Embedding* leaves, with its example in `make test`. What it says about limits and about what each part reaches moves to *Istle Reference*.
 - `isolation/evaluate` still chooses what the code reaches.
 - Left out: moving directories, and changing how the library calls the core (P79).
 

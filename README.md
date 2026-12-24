@@ -1,6 +1,6 @@
 # Istle
 
-Istle is a small, embeddable Lisp written from scratch in C, in the spirit of Janet. Its core performs no I/O: standard input and output, files, the clock, randomness, networking, TLS, HTTP, WebSockets, cryptography, databases and the event loop all come in as plugins behind a C API, so whoever embeds the language decides what it can do.
+Istle is a Lisp written from scratch in C, for network services and command-line tools. Its standard library has files, the clock, randomness, networking, TLS, HTTP, WebSockets, cryptography, databases and an event loop, in parts called plugins, and every program has all of them.
 
 The name comes from istle, a plant fibre, a nod to the language's cooperative fibers. Source files use the `.ist` extension.
 
@@ -43,7 +43,7 @@ hello, world
 ./build/istle hello.ist
 ```
 
-Macros and functions such as `or`, `when` and `map` come from the prelude, and `sequences/sort`, `sequences/range` and others on sequences from the `sequences` plugin. The names of a plugin start with its name, and `use` declares the plugins of a file, as `(use standard-streams print)` above, which also brings in `print` without its prefix. Both are written in Istle, and an embedder can leave them out. Turning text into numbers, taking parts of it, searching in it, changing its case and replacing in it come from the `text` plugin, finding and replacing what a pattern describes from the `text-patterns` plugin, dates at UTC or at a fixed offset, as tables and as ISO 8601 text, from the `dates` plugin, also written in Istle, the options and arguments of a program and its help from the `command-line` plugin, written in Istle too, reading and writing JSON from the `json` plugin, binary data, checksums, hexadecimal and base64 from the `binary` plugin, digests, encryption and hashes of passwords from the `cryptography` plugin, HTTP servers and clients from the `http` plugin, also written in Istle, conversations over WebSocket from the `websockets` plugin, TLS, for `https://` too, from the `tls` plugin, databases of SQLite from the `sqlite` plugin, reading and writing gzip and zstd from the `compression` plugin, and keys, colors and the whole screen of a terminal from the `terminal` plugin.
+Macros and functions such as `or`, `when` and `map` come from the prelude, and `sequences/sort`, `sequences/range` and others on sequences from the `sequences` plugin. The names of a plugin start with its name, and `use` declares the plugins of a file, as `(use standard-streams print)` above, which also brings in `print` without its prefix. Both are written in Istle. Turning text into numbers, taking parts of it, searching in it, changing its case and replacing in it come from the `text` plugin, finding and replacing what a pattern describes from the `text-patterns` plugin, dates at UTC or at a fixed offset, as tables and as ISO 8601 text, from the `dates` plugin, also written in Istle, the options and arguments of a program and its help from the `command-line` plugin, written in Istle too, reading and writing JSON from the `json` plugin, binary data, checksums, hexadecimal and base64 from the `binary` plugin, digests, encryption and hashes of passwords from the `cryptography` plugin, HTTP servers and clients from the `http` plugin, also written in Istle, conversations over WebSocket from the `websockets` plugin, TLS, for `https://` too, from the `tls` plugin, databases of SQLite from the `sqlite` plugin, reading and writing gzip and zstd from the `compression` plugin, and keys, colors and the whole screen of a terminal from the `terminal` plugin.
 
 Fibers wait without holding back the others:
 
@@ -171,7 +171,7 @@ To learn Istle:
 - [Istle Language Server](docs/language-server.md): colors and diagnostics of `.ist` files in editors, the second from a server written in Istle
 - [Istle Static Site Generator](docs/static-site-generator.md): a site of HTML pages from Markdown, and a reader of Markdown as a module
 - [Istle Web Framework](docs/web-framework.md): routes, HTML that is safe by default, forms and cookies
-- [Istle Embedding](docs/embedding.md): running Istle inside a program in C, with limits for code that is not trusted
+- [Istle Embedding](docs/embedding.md): limits for code that is not trusted, what each plugin reaches, and the runtime from C, which is no longer a goal
 - [Glossary](GLOSSARY.md): language and runtime terms
 
 To develop Istle:

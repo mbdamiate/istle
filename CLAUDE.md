@@ -1,8 +1,8 @@
 # Istle
 
-Istle is a small, embeddable Lisp written from scratch in C, in the spirit of Janet, with a minimal core where almost everything is a plugin behind a C API: standard input, output and error, files, clock, networking and the event loop itself. The name comes from istle, a plant fibre, a nod to the language's cooperative fibers. Source files use the `.ist` extension.
+Istle is a Lisp written from scratch in C for network services and command-line tools, where it aims to compete with Node.js and Java (ADR-082). A core that performs no I/O holds the language, and a standard library that every program has, in `plugins/`, brings standard input, output and error, files, the clock, networking and the event loop itself. The name comes from istle, a plant fibre, a nod to the language's cooperative fibers. Source files use the `.ist` extension.
 
-Scope rule: keep it as small as possible and ship something runnable early. The first milestone is a reader, a tree-walking interpreter and a stdout plugin, enough to run "hello, world".
+Scope rule: what serves services and command-line tools comes first, in small phases that each leave something that runs. Embedding Istle in other programs, graphical interfaces, Android and numeric computing are not goals.
 
 ## Where things live (one source each)
 
@@ -10,7 +10,7 @@ Scope rule: keep it as small as possible and ship something runnable early. The 
 |----------|-------|
 | `STATUS.md` | Work in progress: current phase, next step, blockers. **Read it first in every session.** |
 | `docs/roadmap.md` (*Istle Roadmap*) | Phases, dependencies, done criteria, milestones, and phase status (**Done (date)**). |
-| `docs/adrs.md` (*Istle ADRs*) | Architecture decisions (ADR-001 to ADR-081) and open questions. |
+| `docs/adrs.md` (*Istle ADRs*) | Architecture decisions (ADR-001 to ADR-082) and open questions. |
 | `docs/tech-stack.md` (*Istle Tech Stack*) | Compilers, build tool, sanitizers, test and fuzz tools, with versions. |
 | `docs/reference.md` (*Istle Reference*) | The rules of names (ADR-002), then every special form and built-in function. Its examples run in `make test`. |
 | `docs/tutorial.md` (*Istle Tutorial*) | Teaches the core of the language and how to think in functions, chapter by chapter. Its examples run in `make test`. |
@@ -18,11 +18,11 @@ Scope rule: keep it as small as possible and ship something runnable early. The 
 | `docs/language-server.md` (*Istle Language Server*) | How to set up editors for Istle: the colors of `editors/` and the language server of `projects/language-server/`. |
 | `docs/static-site-generator.md` (*Istle Static Site Generator*) | How to turn a directory of Markdown into a site with `projects/static-site-generator/`, and how to use its reader of Markdown. Its examples run in `make test`. |
 | `docs/web-framework.md` (*Istle Web Framework*) | How to write services and pages with `projects/web-framework/`: routes, middleware, HTML, forms and cookies. Its examples run in `make test`. |
-| `docs/embedding.md` (*Istle Embedding*) | How to run Istle inside a program in C, limits for code that is not trusted, and what each plugin reaches. Its example in C runs in `make test`. |
+| `docs/embedding.md` (*Istle Embedding*) | How the runtime is used from C, limits for code that is not trusted, and what each plugin reaches. Embedding is no longer a goal (ADR-082), and P78 takes this document apart. Its example in C runs in `make test`. |
 | `docs/benchmarks.md` (*Istle Benchmarks*) | Results of `make bench`, where the time goes, and what they mean for ADR-016. |
 | `docs/ideas.md` (*Istle Ideas*) | Ideas for later that no phase holds yet: what each solves, and what it depends on. |
 | `GLOSSARY.md` | Language and runtime terms (fiber, stream, pin, opaque value). No implementation details. |
-| `include/istle.h` | The public plugin API. It is the only header plugins may include. |
+| `include/istle.h` | The internal API between the core and the plugins. It is the only header plugins may include. |
 
 Do not create parallel plan or status files, and keep ADRs in the single file `docs/adrs.md` (no `docs/adr/`).
 
@@ -31,7 +31,7 @@ File names: convention files at the root in capitals (`README.md`, `CLAUDE.md`, 
 ## Working protocol
 
 - At the start of a session, read `STATUS.md` and the Roadmap rows of the current phase.
-- Once the user has approved a phase's decisions ("pode aplicar"), carry the phase through to its pull request without asking between steps. Implementation choices that follow from approved decisions are made and reported, not asked. Stop and ask only for a choice that is hard to reverse (an ADR, the public API or ABI in `include/istle.h`, the value representation, the bytecode format once it exists), changes the phase's scope in the Roadmap, adds a dependency, or contradicts an approved decision; for a failure that cannot be fixed; and for the merge.
+- Once the user has approved a phase's decisions ("pode aplicar"), carry the phase through to its pull request without asking between steps. Implementation choices that follow from approved decisions are made and reported, not asked. Stop and ask only for a choice that is hard to reverse (an ADR, what programs in Istle rely on, the value representation, the bytecode format once it exists), changes the phase's scope in the Roadmap, adds a dependency, or contradicts an approved decision; for a failure that cannot be fixed; and for the merge.
 - Commit, push to the phase branch and open the pull request without asking: none of it touches `main`. Then ask whether to merge once CI is green. When no service runs CI, run `make ci-linux-arm64` here (or `make ci-linux-x86_64` on an x86_64 machine): it reports its result to the pull request.
 - Update `STATUS.md` (rewrite, do not append) whenever the current phase, the next step, a blocker or a pending decision changes.
 - The change that completes a phase marks it **Done (YYYY-MM-DD)** in the Roadmap and moves `STATUS.md` to the next phase.
@@ -69,9 +69,9 @@ The build tool and flags are recorded in *Istle Tech Stack*; change them there f
 
 ## Language design rules (from *Istle ADRs*)
 
-- **Minimal core (ADR-001).** The core holds the reader, the evaluator, value types, collections, memory management, fibers and the plugin interface. It performs no I/O: no `stdio.h` output, `fopen`, sockets, clocks or randomness in `core/`. Those come from plugins.
+- **A core without I/O (ADR-082).** The core holds the reader, the evaluator, value types, collections, memory management, fibers and the plugin interface. It performs no I/O: no `stdio.h` output, `fopen`, sockets, clocks or randomness in `core/`. Those come from the standard library, whose parts are the plugins.
 - **Descriptive names (ADR-002).** No names that say nothing at the language level: `first`, `rest`, `prepend`, `function`, never `car`, `cdr`, `cons`, `lambda`, `gensym`. Traditional names that say what they do, such as `quote` and `unquote`, are fine. No abbreviations in the names that the language and its plugins define, except established acronyms (`json`); parameters in Istle code are free. New built-ins are added to *Istle Reference*.
-- **Names of plugins (ADR-073).** They start with the name of the plugin, `text/slice`, and do not repeat it: `json/parse`. Each file declares its plugins with `(use text)`. Istle code brings in only `print`, with `(use standard-streams print)`, and writes the others whole. Only the core, the prelude and what the embedder defines have no prefix.
+- **Names of plugins (ADR-073).** They start with the name of the plugin, `text/slice`, and do not repeat it: `json/parse`. Each file declares its plugins with `(use text)`. Istle code brings in only `print`, with `(use standard-streams print)`, and writes the others whole. Only the core, the prelude and what the `istle` executable defines have no prefix.
 - **Words over punctuation.** Avoid symbolic notation in Istle code, including in macros and templates: `(quote x)`, never `'x`. Never introduce one on your own: when a phase needs new syntax, grill the user about it first.
 - **Data structures (ADR-003).** Linked lists represent code; vectors, tables, UTF-8 strings, buffers, symbols, keywords, 64-bit integers, floats, booleans and nil are the everyday types. Sequence functions accept lists and vectors alike.
 - **Immutable by default (ADR-004).** No built-in mutates a value. "Updates" return new values.
@@ -84,8 +84,8 @@ The build tool and flags are recorded in *Istle Tech Stack*; change them there f
 ## Code conventions
 
 - C11, no dependencies in `core/` beyond the C standard library. Compile with `-std=c11 -Wall -Wextra -Wpedantic -Werror`.
-- Layout: `core/` (runtime), `include/istle.h` (public API), `plugins/<name>/` (one folder per plugin, and `plugins/openssl/`, which three of them share), `cli/` (the `istle` executable), `projects/<name>/` (programs and modules written in Istle, outside the executable), `editors/<name>/` (colors and indentation for each editor), `tests/`.
-- Public symbols carry the `istle_` prefix; everything else in `core/` is `static` or declared in internal headers under `core/`.
+- Layout: `core/` (runtime), `include/istle.h` (internal API), `plugins/<name>/` (one folder per plugin, and `plugins/openssl/`, which three of them share), `cli/` (the `istle` executable), `projects/<name>/` (programs and modules written in Istle, outside the executable), `editors/<name>/` (colors and indentation for each editor), `tests/`.
+- Symbols of `include/istle.h` carry the `istle_` prefix; everything else in `core/` is `static` or declared in internal headers under `core/`.
 - Plugin API (ADR-010): values are opaque handles; plugins never see internal structs. Each plugin exports one init function that registers its functions and types, and declares the ABI version it was built for. Plugins never touch reference counts: values live until the plugin call returns, and a value kept beyond the call is pinned and later unpinned explicitly.
 - No abbreviations in C names: `length`, `context`, `result`, never `len`, `ctx`, `res`. The exceptions are loop counters (`i`, `j`), the two sides of an operation (`a`, `b`), `argc` and `argv`, and names that come from C, the operating system or a library.
 - Every allocation goes through the core allocator, never raw `malloc` in plugins.

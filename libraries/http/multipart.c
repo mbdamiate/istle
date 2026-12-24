@@ -216,14 +216,12 @@ static const istle_resource_type part_type = {
 
 istle_status http_open_parts(istle_context *context, size_t count, const istle_value *arguments,
                              istle_value *result) {
+    (void)count;
     const char *boundary;
     size_t boundary_length;
     const char *bytes = NULL;
     size_t length = 0;
     int64_t limit = INT64_MAX;
-    if (count != 3) {
-        return istle_fault(context, "open-parts: expected 3 arguments");
-    }
     bool streaming = istle_type_of(arguments[0]) == ISTLE_RESOURCE;
     if ((!streaming && istle_get_buffer(context, arguments[0], &bytes, &length) != ISTLE_OK) ||
         istle_get_string(context, arguments[1], &boundary, &boundary_length) != ISTLE_OK ||
@@ -353,9 +351,6 @@ static bool skip(struct parts *parts) {
 istle_status http_next_part(istle_context *context, size_t count, const istle_value *arguments,
                             istle_value *result) {
     void *data;
-    if (count != 1) {
-        return istle_fault(context, "next-part: expected 1 argument");
-    }
     if (istle_get_resource(context, arguments[0], &parts_type, &data) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
@@ -474,15 +469,13 @@ static bool take_value(struct text *text, const char **bytes, size_t *length) {
 
 istle_status http_parse_parameters(istle_context *context, size_t count,
                                    const istle_value *arguments, istle_value *result) {
+    (void)count;
     enum { PARAMETER_LIMIT = 16 };
     istle_value pairs[2 * PARAMETER_LIMIT];
     size_t pair_count = 0;
     const char *bytes;
     size_t length;
     istle_value first;
-    if (count != 1) {
-        return istle_fault(context, "parse-parameters: expected 1 argument");
-    }
     if (istle_get_string(context, arguments[0], &bytes, &length) != ISTLE_OK ||
         istle_limit_spend(context, length / 64 + 1, 0) != ISTLE_OK) {
         return ISTLE_FAULT;
@@ -530,13 +523,11 @@ istle_status http_parse_parameters(istle_context *context, size_t count,
 
 istle_status http_random_boundary(istle_context *context, size_t count,
                                   const istle_value *arguments, istle_value *result) {
+    (void)count;
     static const char digits[] = "0123456789abcdef";
     unsigned char bytes[BOUNDARY_RANDOM_SIZE];
     char text[2 * BOUNDARY_RANDOM_SIZE];
     (void)arguments;
-    if (count != 0) {
-        return istle_fault(context, "random-boundary: expected no arguments");
-    }
     if (getentropy(bytes, sizeof bytes) != 0) {
         return istle_fault(context, "the operating system gave no random bytes");
     }

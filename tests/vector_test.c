@@ -118,13 +118,12 @@ static void test_queue(void) {
 /* A vector made at once is the one made item by item, and goes on as it does. */
 static void test_from_elements(void) {
     enum { MOST = 100 };
-    istle_scope scope = istle_scope_open(context);
-    istle_value elements[MOST];
+    struct value elements[MOST];
     for (int64_t i = 0; i < MOST; i++) {
-        elements[i] = istle_integer(context, i);
+        elements[i] = core_integer(i);
     }
     for (size_t count = 0; count <= MOST; count++) {
-        struct vector *vector = core_vector_from(context, count, elements);
+        struct vector *vector = core_vector_of(context, count, elements);
         struct vector *expected = core_vector_new(context);
         for (size_t i = 0; i < count; i++) {
             expected = core_vector_append(context, expected, core_integer((int64_t)i));
@@ -139,7 +138,6 @@ static void test_from_elements(void) {
         core_release_object(context, vector);
         core_release_object(context, expected);
     }
-    istle_scope_close(context, scope);
 }
 
 static void test_deep_vectors(void) {

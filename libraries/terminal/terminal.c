@@ -89,11 +89,10 @@ static istle_status locate_fault(istle_context *context, const char *function) {
     return fault_in(context, function, problem);
 }
 
-static istle_status get_terminal(istle_context *context, const char *function, size_t count,
+static istle_status get_terminal(istle_context *context, const char *function,
                                  const istle_value *arguments, struct terminal **terminal) {
     void *data;
-    if (count == 0 ||
-        istle_get_resource(context, arguments[0], &terminal_type, &data) != ISTLE_OK) {
+    if (istle_get_resource(context, arguments[0], &terminal_type, &data) != ISTLE_OK) {
         return fault_in(context, function, "expected a terminal");
     }
     *terminal = data;
@@ -227,7 +226,7 @@ static istle_status step_terminal(istle_context *context, size_t count,
         give_back(data);
         return ISTLE_OK;
     }
-    if (count != 3 || istle_type_of(arguments[1]) != ISTLE_FUNCTION) {
+    if (istle_type_of(arguments[1]) != ISTLE_FUNCTION) {
         return fault_in(context, function, "expected a function that receives the terminal");
     }
     return take(context, arguments[2], result) == ISTLE_OK ? ISTLE_OK
@@ -302,9 +301,10 @@ static enum arrival receive_keys(struct terminal *terminal) {
 /* Receives the terminal and when to give up, or -1 for never. */
 static istle_status wait_key(istle_context *context, size_t count, const istle_value *arguments,
                              istle_value *result) {
+    (void)count;
     struct terminal *terminal;
     int64_t deadline;
-    if (get_terminal(context, "terminal/read-key", count, arguments, &terminal) != ISTLE_OK ||
+    if (get_terminal(context, "terminal/read-key", arguments, &terminal) != ISTLE_OK ||
         istle_get_integer(context, arguments[1], &deadline) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
@@ -354,10 +354,7 @@ static istle_status read_key(istle_context *context, size_t count, const istle_v
     static const char function[] = "terminal/read-key";
     struct terminal *terminal;
     int64_t limit = -1;
-    if (count > 2) {
-        return fault_in(context, function, "expected a terminal and, optionally, a limit");
-    }
-    if (get_terminal(context, function, count, arguments, &terminal) != ISTLE_OK) {
+    if (get_terminal(context, function, arguments, &terminal) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     if (count == 2) {
@@ -399,9 +396,10 @@ static const istle_resource_type drawing_type = {.name = "drawing", .release = r
 /* Receives the terminal and the drawing. */
 static istle_status write_drawing(istle_context *context, size_t count,
                                   const istle_value *arguments, istle_value *result) {
+    (void)count;
     struct terminal *terminal;
     void *data;
-    if (get_terminal(context, "terminal/draw-screen", count, arguments, &terminal) != ISTLE_OK ||
+    if (get_terminal(context, "terminal/draw-screen", arguments, &terminal) != ISTLE_OK ||
         istle_get_resource(context, arguments[1], &drawing_type, &data) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
@@ -515,12 +513,8 @@ static istle_status draw_screen(istle_context *context, size_t count, const istl
                                 istle_value *result) {
     static const char function[] = "terminal/draw-screen";
     struct terminal *terminal;
-    if (get_terminal(context, function, count, arguments, &terminal) != ISTLE_OK) {
+    if (get_terminal(context, function, arguments, &terminal) != ISTLE_OK) {
         return ISTLE_FAULT;
-    }
-    if (count < 2 || count > 3) {
-        return fault_in(context, function,
-                        "expected a terminal, the lines and, optionally, a table of options");
     }
     if (!terminal->has_screen) {
         return fault_in(context, function, "the terminal was taken without its screen");
@@ -538,12 +532,10 @@ static istle_status draw_screen(istle_context *context, size_t count, const istl
 
 static istle_status terminal_size(istle_context *context, size_t count,
                                   const istle_value *arguments, istle_value *result) {
+    (void)count;
     (void)arguments;
     size_t columns;
     size_t rows;
-    if (count != 0) {
-        return istle_fault(context, "terminal/size: expected no arguments");
-    }
     if (!device_size(&columns, &rows)) {
         return ISTLE_OK;
     }
@@ -561,9 +553,6 @@ static istle_status terminal_size(istle_context *context, size_t count,
 static istle_status styled_text(istle_context *context, size_t count, const istle_value *arguments,
                                 istle_value *result) {
     static const char function[] = "terminal/styled-text";
-    if (count < 1 || count > 2) {
-        return fault_in(context, function, "expected a line and, optionally, a table of options");
-    }
     bool has_styles = device_shows_styles();
     if (count == 2 && (check_options(context, arguments[1], "styles", "styles") != ISTLE_OK ||
                        get_switch(context, arguments[1], "styles", &has_styles) != ISTLE_OK)) {
@@ -586,9 +575,10 @@ static istle_status styled_text(istle_context *context, size_t count, const istl
 
 static istle_status text_width(istle_context *context, size_t count, const istle_value *arguments,
                                istle_value *result) {
+    (void)count;
     const char *text;
     size_t length;
-    if (count != 1 || istle_type_of(arguments[0]) != ISTLE_STRING) {
+    if (istle_type_of(arguments[0]) != ISTLE_STRING) {
         return istle_fault(context, "terminal/text-width: expected a string");
     }
     if (istle_get_string(context, arguments[0], &text, &length) != ISTLE_OK ||
@@ -614,63 +604,67 @@ static const unsigned char source[] = {
 
 istle_init istle_terminal_init;
 
-/* Defined when one of them is first used (ADR-062), in the order of the functions below. */
-static const char *const names[] = {"take", "read-key",    "draw-screen",
-                                    "size", "styled-text", "text-width"};
+/* The name that comes first gets its value from the source, with the documentation given here. */
+static const istle_definition functions[] = {
+    {"take",
+     step_terminal,
+     {2, 3, "terminal/take: expected a function that receives the terminal"},
+     "`(terminal/take action options)`: takes the terminal, calls the action with it and gives "
+     "its value, once the terminal is as it was. The options, a table, are optional: with "
+     "`:screen false` only the keys are taken, and with `:interrupt false` Ctrl-C and Ctrl-Z "
+     "are keys."},
+    {"read-key",
+     read_key,
+     {1, 2, "terminal/read-key: expected a terminal and, optionally, a limit"},
+     "`(terminal/read-key terminal limit)`: waits for a key and gives a table with its `:key`, "
+     "`:control`, `:alt` and `:shift`. The limit, in milliseconds, is optional."},
+    {"draw-screen",
+     draw_screen,
+     {2, 3,
+      "terminal/draw-screen: expected a terminal, the lines and, optionally, a table of options"},
+     "`(terminal/draw-screen terminal lines options)`: shows the lines on the whole screen, "
+     "and gives "
+     "`nil`. The options, a table, are optional: `:cursor` is a vector with a column and a "
+     "row, and `:redraw` writes even what did not change."},
+    {"size",
+     terminal_size,
+     {0, 0, "terminal/size: expected no arguments"},
+     "`(terminal/size)`: a table with the `:columns` and the `:rows` of the terminal, or `nil` "
+     "if the standard output is not one."},
+    {"styled-text",
+     styled_text,
+     {1, 2, "terminal/styled-text: expected a line and, optionally, a table of options"},
+     "`(terminal/styled-text line options)`: a line of `terminal/draw-screen` as a string, "
+     "with its styles if "
+     "the standard output is a terminal. With `:styles` in the optional table, that decides."},
+    {"text-width",
+     text_width,
+     {1, 1, "terminal/text-width: expected a string"},
+     "`(terminal/text-width text)`: how many columns the string takes in a terminal."},
+};
 
-enum { NAME_COUNT = sizeof names / sizeof names[0] };
+enum { NAME_COUNT = sizeof functions / sizeof functions[0] };
 
 /* The source gives terminal/take. It has no name, so that faults point to the program. */
 static istle_status define_names(istle_context *context) {
-    static const struct {
-        istle_function *function;
-        const char *documentation;
-    } functions[NAME_COUNT] = {
-        {step_terminal,
-         "`(terminal/take action options)`: takes the terminal, calls the action with it and gives "
-         "its value, once the terminal is as it was. The options, a table, are optional: with "
-         "`:screen false` only the keys are taken, and with `:interrupt false` Ctrl-C and Ctrl-Z "
-         "are keys."},
-        {read_key,
-         "`(terminal/read-key terminal limit)`: waits for a key and gives a table with its `:key`, "
-         "`:control`, `:alt` and `:shift`. The limit, in milliseconds, is optional."},
-        {draw_screen,
-         "`(terminal/draw-screen terminal lines options)`: shows the lines on the whole screen, "
-         "and gives "
-         "`nil`. The options, a table, are optional: `:cursor` is a vector with a column and a "
-         "row, and `:redraw` writes even what did not change."},
-        {terminal_size,
-         "`(terminal/size)`: a table with the `:columns` and the `:rows` of the terminal, or `nil` "
-         "if the standard output is not one."},
-        {styled_text,
-         "`(terminal/styled-text line options)`: a line of `terminal/draw-screen` as a string, "
-         "with its styles if "
-         "the standard output is a terminal. With `:styles` in the optional table, that decides."},
-        {text_width,
-         "`(terminal/text-width text)`: how many columns the string takes in a terminal."},
-    };
     istle_value take_terminal;
-    for (size_t i = 0; i < NAME_COUNT; i++) {
-        if (istle_function_register(context, names[i], functions[i].function) != ISTLE_OK) {
-            return ISTLE_FAULT;
-        }
-    }
-    if (istle_evaluate(context, NULL, (const char *)source, sizeof source, &take_terminal) !=
+    if (istle_functions_register(context, NAME_COUNT, functions) != ISTLE_OK ||
+        istle_evaluate(context, NULL, (const char *)source, sizeof source, &take_terminal) !=
             ISTLE_OK ||
-        istle_global_define(context, names[0], take_terminal) != ISTLE_OK) {
+        istle_global_define(context, functions[0].name, take_terminal) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    for (size_t i = 0; i < NAME_COUNT; i++) {
-        if (istle_documentation_set(context, names[i], functions[i].documentation) != ISTLE_OK) {
-            return ISTLE_FAULT;
-        }
-    }
-    return ISTLE_OK;
+    return istle_documentation_set(context, functions[0].name, functions[0].documentation);
 }
 
 istle_status istle_terminal_init(istle_context *context) {
     if (istle_library_declare(context, "terminal") != ISTLE_OK) {
         return ISTLE_FAULT;
+    }
+    /* Defined when one of them is first used (ADR-062). */
+    const char *names[NAME_COUNT];
+    for (size_t i = 0; i < NAME_COUNT; i++) {
+        names[i] = functions[i].name;
     }
     return istle_names_define_later(context, NAME_COUNT, names, define_names);
 }

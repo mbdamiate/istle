@@ -542,10 +542,6 @@ static istle_status tls_client(istle_context *context, size_t count, const istle
     const char *host;
     const char *trust = NULL;
     size_t length;
-    if (count < 2 || count > 3) {
-        return istle_fault(context,
-                           "tls/client: expected a stream, a host and, optionally, options");
-    }
     if (istle_get_string(context, arguments[1], &host, &length) != ISTLE_OK) {
         return fault_in(context, "tls/client");
     }
@@ -586,9 +582,6 @@ static istle_status tls_server(istle_context *context, size_t count, const istle
                                istle_value *result) {
     const char *certificate;
     const char *key;
-    if (count != 2) {
-        return istle_fault(context, "tls/server: expected a stream and options");
-    }
     if (check_options(context, "tls/server", count, 1, arguments) != ISTLE_OK ||
         get_path(context, "tls/server", arguments[1], "certificate", &certificate) != ISTLE_OK ||
         get_path(context, "tls/server", arguments[1], "key", &key) != ISTLE_OK) {
@@ -624,28 +617,20 @@ static istle_status tls_server(istle_context *context, size_t count, const istle
 istle_init istle_tls_init;
 
 istle_status istle_tls_init(istle_context *context) {
-    static const struct {
-        const char *name;
-        istle_function *function;
-        const char *documentation;
-    } functions[] = {
-        {"client", tls_client,
+    static const istle_definition functions[] = {
+        {"client",
+         tls_client,
+         {2, 3, "tls/client: expected a stream, a host and, optionally, options"},
          "`(tls/client stream host options)`: speaks TLS as a client over a stream, and gives a "
          "new stream once the certificate of the host is checked. The options are optional."},
-        {"server", tls_server,
+        {"server",
+         tls_server,
+         {2, 2, "tls/server: expected a stream and options"},
          "`(tls/server stream options)`: speaks TLS as a server over a stream, with the "
          "certificate and the key that the options name, and gives a new stream."},
     };
     if (istle_library_declare(context, "tls") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    for (size_t i = 0; i < sizeof functions / sizeof functions[0]; i++) {
-        if (istle_function_register(context, functions[i].name, functions[i].function) !=
-                ISTLE_OK ||
-            istle_documentation_set(context, functions[i].name, functions[i].documentation) !=
-                ISTLE_OK) {
-            return ISTLE_FAULT;
-        }
-    }
-    return ISTLE_OK;
+    return istle_functions_register(context, sizeof functions / sizeof functions[0], functions);
 }

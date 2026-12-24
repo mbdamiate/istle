@@ -147,6 +147,17 @@ static enum called call_core(istle_context *context, struct fiber *fiber, core_n
     return finish_core(context, fiber, base, end, status, result);
 }
 
+/* Calls a function in C, of the core or of a library. */
+static enum called call_c(istle_context *context, struct fiber *fiber,
+                          const struct function *function, size_t base) {
+    if (!core_accepts(function, fiber->value_count - base - 1)) {
+        core_fault_count(context, function);
+        return FAULTED;
+    }
+    return function->core != NULL ? call_core(context, fiber, function->core, base)
+                                  : call_native(context, fiber, function->native, base);
+}
+
 /* Moves the arguments, which are the last values from the base, into a frame. */
 __attribute__((noinline)) static struct frame *
 bind(struct fiber *fiber, const struct function *function, size_t base, const struct node *code) {
@@ -660,9 +671,7 @@ static void run(istle_context *context, struct fiber *fiber) {
             struct function *function = fiber->values[base].as.function;
             frame->place_in_code = place;
             if (function->code == NULL) {
-                enum called called = function->core != NULL
-                                         ? call_core(context, fiber, function->core, base)
-                                         : call_native(context, fiber, function->native, base);
+                enum called called = call_c(context, fiber, function, base);
                 if (called == FAULTED) {
                     fault(context, fiber);
                     return;
@@ -931,9 +940,7 @@ static void resume(istle_context *context, struct fiber *fiber) {
         run(context, fiber);
         return;
     }
-    enum called called = function->core != NULL
-                             ? call_core(context, fiber, function->core, base)
-                             : call_native(context, fiber, function->native, base);
+    enum called called = call_c(context, fiber, function, base);
     if (called == FAULTED) {
         fault(context, fiber);
         return;

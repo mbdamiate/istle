@@ -41,8 +41,9 @@ static bool starts_with_call(const char *documentation, const char *name) {
 
 istle_status name_description(istle_context *context, size_t count, const istle_value *arguments,
                               istle_value *result) {
-    istle_type type = count == 2 ? istle_type_of(arguments[1]) : ISTLE_ERROR;
-    if (count != 2 || istle_type_of(arguments[0]) != ISTLE_SYMBOL ||
+    (void)count;
+    istle_type type = istle_type_of(arguments[1]);
+    if (istle_type_of(arguments[0]) != ISTLE_SYMBOL ||
         (type != ISTLE_STRING && type != ISTLE_NIL)) {
         return istle_fault(context,
                            "repl/name-description: expected a symbol and its documentation or nil");

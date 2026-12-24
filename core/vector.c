@@ -159,11 +159,11 @@ struct vector *core_vector_append(istle_context *context, struct vector *vector,
     return vector;
 }
 
-struct vector *core_vector_from(istle_context *context, size_t count, const istle_value *elements) {
+struct vector *core_vector_of(istle_context *context, size_t count, const struct value *elements) {
     struct vector *vector = core_vector_new(context);
     if (count == 0 || count > MASK + 1) {
         for (size_t i = 0; i < count; i++) {
-            vector = core_vector_append(context, vector, core_retain(elements[i]->value));
+            vector = core_vector_append(context, vector, elements[i]);
         }
         return vector;
     }
@@ -172,7 +172,7 @@ struct vector *core_vector_from(istle_context *context, size_t count, const istl
     *leaf = (struct vector_node){
         .object = core_object(OBJECT_VECTOR_NODE), .leaf = true, .count = (uint32_t)count};
     for (size_t i = 0; i < count; i++) {
-        leaf->slots[i].item = core_retain(elements[i]->value);
+        leaf->slots[i].item = elements[i];
     }
     vector->root = leaf;
     vector->length = count;

@@ -206,13 +206,12 @@ struct table *core_table_put(istle_context *context, struct table *table, struct
     return table;
 }
 
-struct table *core_table_from(istle_context *context, size_t count, const istle_value *pairs) {
+struct table *core_table_of(istle_context *context, size_t count, const struct value *pairs) {
     enum { FEW = 32 };
     struct table *table = core_table_new(context);
     if (count == 0 || count > FEW) {
         for (size_t i = 0; i < count; i++) {
-            table = core_table_put(context, table, core_retain(pairs[2 * i]->value),
-                                   core_retain(pairs[2 * i + 1]->value));
+            table = core_table_put(context, table, pairs[2 * i], pairs[2 * i + 1]);
         }
         return table;
     }
@@ -220,7 +219,7 @@ struct table *core_table_from(istle_context *context, size_t count, const istle_
     uint32_t hashes[FEW];
     uint32_t groups = 0;
     for (size_t i = 0; i < count; i++) {
-        hashes[i] = core_hash(context, pairs[2 * i]->value);
+        hashes[i] = core_hash(context, pairs[2 * i]);
         groups |= group_bit(hashes[i], 0);
     }
     uint32_t entries = (uint32_t)__builtin_popcount(groups);
@@ -230,8 +229,8 @@ struct table *core_table_from(istle_context *context, size_t count, const istle_
     table->root = root;
     uint32_t filled = 0; /* the groups whose entry is there */
     for (size_t i = 0; i < count; i++) {
-        struct value key = core_retain(pairs[2 * i]->value);
-        struct value value = core_retain(pairs[2 * i + 1]->value);
+        struct value key = pairs[2 * i];
+        struct value value = pairs[2 * i + 1];
         uint32_t bit = group_bit(hashes[i], 0);
         bool added = true;
         if ((filled & bit) == 0) {
@@ -299,6 +298,8 @@ const struct value *core_table_get(istle_context *context, const struct table *t
 }
 
 /* --- Walking --- */
+
+size_t core_table_length(const struct table *table) { return table->length; }
 
 struct table_cursor core_table_cursor(const struct table *table) {
     return (struct table_cursor){.root = table->root};

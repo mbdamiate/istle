@@ -707,11 +707,9 @@ static struct websocket *get_websocket(istle_context *context, const char *funct
 
 istle_status websockets_create(istle_context *context, size_t count, const istle_value *arguments,
                                istle_value *result) {
+    (void)count;
     bool server;
     int64_t limit;
-    if (count != 4) {
-        return istle_fault(context, "create-websocket: expected 4 arguments");
-    }
     if (istle_get_boolean(context, arguments[1], &server) != ISTLE_OK ||
         istle_get_integer(context, arguments[2], &limit) != ISTLE_OK) {
         return ISTLE_FAULT;
@@ -730,9 +728,7 @@ istle_status websockets_create(istle_context *context, size_t count, const istle
 
 istle_status websockets_protocol(istle_context *context, size_t count, const istle_value *arguments,
                                  istle_value *result) {
-    if (count != 1) {
-        return istle_fault(context, "websockets/protocol: expected a websocket");
-    }
+    (void)count;
     struct websocket *websocket = get_websocket(context, "websockets/protocol", arguments[0]);
     if (websocket == NULL) {
         return ISTLE_FAULT;
@@ -801,12 +797,10 @@ static istle_status finish_sending(istle_context *context, size_t count,
 /* Waits for the frames before it to leave, and queues the message. */
 istle_status websockets_send(istle_context *context, size_t count, const istle_value *arguments,
                              istle_value *result) {
+    (void)count;
     istle_stream_answer answer = {.state = ISTLE_STREAM_READY};
     const char *bytes;
     size_t length;
-    if (count != 2) {
-        return istle_fault(context, "websockets/send-message: expected a websocket and a message");
-    }
     struct websocket *websocket = get_websocket(context, "websockets/send-message", arguments[0]);
     if (websocket == NULL) {
         return ISTLE_FAULT;
@@ -880,9 +874,6 @@ static istle_status check_presence(istle_context *context, struct websocket *web
 istle_status websockets_receive(istle_context *context, size_t count, const istle_value *arguments,
                                 istle_value *result) {
     istle_stream_answer answer;
-    if (count != 1) {
-        return istle_fault(context, "websockets/receive-message: expected a websocket");
-    }
     struct websocket *websocket =
         get_websocket(context, "websockets/receive-message", arguments[0]);
     if (websocket == NULL) {
@@ -961,11 +952,6 @@ istle_status websockets_close(istle_context *context, size_t count, const istle_
     int64_t code = CODE_NORMAL;
     const char *reason = "";
     size_t length = 0;
-    if (count < 1 || count > 3) {
-        return istle_fault(context,
-                           "websockets/close: expected a websocket and, optionally, a code "
-                           "and a reason");
-    }
     struct websocket *websocket = get_websocket(context, "websockets/close", arguments[0]);
     if (websocket == NULL) {
         return ISTLE_FAULT;

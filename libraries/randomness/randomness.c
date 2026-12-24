@@ -61,8 +61,9 @@ static uint64_t next_number(struct generator *generator) {
 
 static istle_status random_generator(istle_context *context, size_t count,
                                      const istle_value *arguments, istle_value *result) {
+    (void)count;
     int64_t seed;
-    if (count != 1 || istle_type_of(arguments[0]) != ISTLE_INTEGER) {
+    if (istle_type_of(arguments[0]) != ISTLE_INTEGER) {
         return istle_fault(context, "randomness/generator: expected an integer, the seed");
     }
     if (istle_get_integer(context, arguments[0], &seed) != ISTLE_OK) {
@@ -143,7 +144,7 @@ static istle_status random_integer(istle_context *context, size_t count,
     static const char usage[] =
         "randomness/integer: expected two integers, the start and the end, and maybe a generator";
     struct generator *generator = NULL;
-    if (count < 2 || istle_type_of(arguments[0]) != ISTLE_INTEGER ||
+    if (istle_type_of(arguments[0]) != ISTLE_INTEGER ||
         istle_type_of(arguments[1]) != ISTLE_INTEGER) {
         return istle_fault(context, usage);
     }
@@ -186,7 +187,7 @@ static istle_status random_buffer(istle_context *context, size_t count,
         "randomness/buffer: expected the number of bytes, zero or more, and maybe a generator";
     struct generator *generator = NULL;
     int64_t length = -1;
-    if (count < 1 || istle_type_of(arguments[0]) != ISTLE_INTEGER) {
+    if (istle_type_of(arguments[0]) != ISTLE_INTEGER) {
         return istle_fault(context, usage);
     }
     if (find_generator(context, count, 1, arguments, usage, &generator) != ISTLE_OK) {
@@ -216,13 +217,13 @@ static istle_status random_buffer(istle_context *context, size_t count,
  */
 static istle_status shuffle_elements(istle_context *context, size_t count,
                                      const istle_value *arguments, istle_value *result) {
+    (void)count;
     static const char usage[] =
         "randomness/shuffle: expected a list or a vector, and maybe a generator";
     size_t option_count = 0;
     istle_value *options = NULL;
     struct generator *generator = NULL;
-    if (count != 2 ||
-        istle_get_elements(context, arguments[1], &option_count, &options) != ISTLE_OK) {
+    if (istle_get_elements(context, arguments[1], &option_count, &options) != ISTLE_OK) {
         return istle_fault(context, usage);
     }
     istle_status status = find_generator(context, option_count, 0, options, usage, &generator);
@@ -263,32 +264,43 @@ istle_init istle_randomness_init;
  * use, which takes its place. It has no name, so that faults point to the program.
  */
 istle_status istle_randomness_init(istle_context *context) {
+    static const istle_definition functions[] = {
+        {"integer",
+         random_integer,
+         {2, 3,
+          "randomness/integer: expected two integers, the start and the end, and maybe a "
+          "generator"},
+         "`(randomness/integer start end generator)`: a random integer from the start up to the "
+         "end, without the end. The generator is optional."},
+        {"float",
+         random_float,
+         {0, 1, "randomness/float: expected no arguments, or a generator"},
+         "`(randomness/float generator)`: a random float from 0 up to 1, "
+         "without 1. The generator is optional."},
+        {"buffer",
+         random_buffer,
+         {1, 2,
+          "randomness/buffer: expected the number of bytes, zero or more, and maybe a generator"},
+         "`(randomness/buffer count generator)`: a buffer with as many random "
+         "bytes as the count. The generator is optional."},
+        {"generator",
+         random_generator,
+         {1, 1, "randomness/generator: expected an integer, the seed"},
+         "`(randomness/generator seed)`: a generator whose values repeat for "
+         "the same seed, an integer."},
+        {"shuffle",
+         shuffle_elements,
+         {2, 2, "randomness/shuffle: expected a list or a vector, and maybe a generator"},
+         NULL},
+    };
     istle_value shuffle;
     if (istle_library_declare(context, "randomness") != ISTLE_OK ||
-        istle_function_register(context, "integer", random_integer) != ISTLE_OK ||
-        istle_function_register(context, "float", random_float) != ISTLE_OK ||
-        istle_function_register(context, "buffer", random_buffer) != ISTLE_OK ||
-        istle_function_register(context, "generator", random_generator) != ISTLE_OK ||
-        istle_function_register(context, "shuffle", shuffle_elements) != ISTLE_OK ||
+        istle_functions_register(context, sizeof functions / sizeof functions[0], functions) !=
+            ISTLE_OK ||
         istle_evaluate(context, NULL, (const char *)source, sizeof source, &shuffle) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    if (istle_global_define(context, "shuffle", shuffle) != ISTLE_OK ||
-        istle_documentation_set(
-            context, "integer",
-            "`(randomness/integer start end generator)`: a random integer from the start up to the "
-            "end, without the end. The generator is optional.") != ISTLE_OK ||
-        istle_documentation_set(context, "float",
-                                "`(randomness/float generator)`: a random float from 0 up to 1, "
-                                "without 1. The generator is optional.") != ISTLE_OK ||
-        istle_documentation_set(
-            context, "buffer",
-            "`(randomness/buffer count generator)`: a buffer with as many random "
-            "bytes as the count. The generator is optional.") != ISTLE_OK ||
-        istle_documentation_set(
-            context, "generator",
-            "`(randomness/generator seed)`: a generator whose values repeat for "
-            "the same seed, an integer.") != ISTLE_OK) {
+    if (istle_global_define(context, "shuffle", shuffle) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     return istle_documentation_set(context, "shuffle",

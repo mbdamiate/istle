@@ -306,9 +306,6 @@ static istle_status read_option(istle_context *context, istle_value key, istle_v
 
 static istle_status read_request(istle_context *context, size_t count, const istle_value *arguments,
                                  struct request *request) {
-    if (count < 1 || count > 2) {
-        return fault(context, "expected a source and, optionally, options");
-    }
     istle_type type = istle_type_of(arguments[0]);
     if ((type != ISTLE_STRING ||
          istle_get_string(context, arguments[0], &request->source, &request->length) != ISTLE_OK) &&
@@ -485,14 +482,15 @@ static istle_status evaluate_isolated(istle_context *context, size_t count,
 }
 
 istle_status istle_isolation_init(istle_context *context) {
-    if (istle_library_declare(context, "isolation") != ISTLE_OK ||
-        istle_function_register(context, "evaluate", evaluate_isolated) != ISTLE_OK) {
-        return ISTLE_FAULT;
-    }
-    return istle_documentation_set(
-        context, "evaluate",
+    static const istle_definition function = {
+        "evaluate",
+        evaluate_isolated,
+        {1, 2, "isolation/evaluate: expected a source and, optionally, options"},
         "`(isolation/evaluate source options)`: evaluates a source, a string or a buffer, in a "
         "context of its own, which reaches nothing outside and has limits, and gives a copy of its "
         "value or an error. The options, a table, are optional: `:name`, `:values`, `:libraries`, "
-        "`:steps` and `:memory`.");
+        "`:steps` and `:memory`."};
+    return istle_library_declare(context, "isolation") == ISTLE_OK
+               ? istle_functions_register(context, 1, &function)
+               : ISTLE_FAULT;
 }

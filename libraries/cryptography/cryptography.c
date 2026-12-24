@@ -105,12 +105,13 @@ static istle_status get_algorithm(const struct caller *caller, istle_value value
 
 static istle_status digest(istle_context *context, size_t count, const istle_value *arguments,
                            istle_value *result) {
+    (void)count;
     const struct caller caller = {context, "cryptography/digest"};
     const char *algorithm = "";
     struct bytes data = {"", 0};
     unsigned char output[EVP_MAX_MD_SIZE];
     size_t length;
-    if (count != 2 || !get_data(context, arguments[1], &data)) {
+    if (!get_data(context, arguments[1], &data)) {
         return fault(&caller, "expected an algorithm and a string or a buffer");
     }
     if (get_algorithm(&caller, arguments[0], &algorithm) != ISTLE_OK ||
@@ -129,14 +130,14 @@ static istle_status digest(istle_context *context, size_t count, const istle_val
 
 static istle_status authentication_code(istle_context *context, size_t count,
                                         const istle_value *arguments, istle_value *result) {
+    (void)count;
     const struct caller caller = {context, "cryptography/authentication-code"};
     const char *algorithm = "";
     struct bytes key = {"", 0};
     struct bytes data = {"", 0};
     unsigned char output[EVP_MAX_MD_SIZE];
     size_t length;
-    if (count != 3 || !get_data(context, arguments[1], &key) ||
-        !get_data(context, arguments[2], &data)) {
+    if (!get_data(context, arguments[1], &key) || !get_data(context, arguments[2], &data)) {
         return fault(&caller, "expected an algorithm, a key and the data, strings or buffers");
     }
     if (get_algorithm(&caller, arguments[0], &algorithm) != ISTLE_OK ||
@@ -159,11 +160,11 @@ static istle_status authentication_code(istle_context *context, size_t count,
 
 static istle_status same_bytes(istle_context *context, size_t count, const istle_value *arguments,
                                istle_value *result) {
+    (void)count;
     const struct caller caller = {context, "cryptography/same-bytes?"};
     struct bytes a = {"", 0};
     struct bytes b = {"", 0};
-    if (count != 2 || !get_data(context, arguments[0], &a) ||
-        !get_data(context, arguments[1], &b)) {
+    if (!get_data(context, arguments[0], &a) || !get_data(context, arguments[1], &b)) {
         return fault(&caller, "expected two strings or buffers");
     }
     if (spend(context, a.length, 0) != ISTLE_OK) {
@@ -211,8 +212,7 @@ static istle_status derive_key(istle_context *context, size_t count, const istle
     struct bytes purpose = {"", 0};
     struct bytes salt = {"", 0};
     int64_t length;
-    if (count < 3 || count > 4 || !get_buffer(context, arguments[0], &key) ||
-        istle_type_of(arguments[1]) != ISTLE_INTEGER ||
+    if (!get_buffer(context, arguments[0], &key) || istle_type_of(arguments[1]) != ISTLE_INTEGER ||
         !get_data(context, arguments[2], &purpose) ||
         (count == 4 && !get_data(context, arguments[3], &salt))) {
         return fault(&caller, "expected a key, which is a buffer, the number of bytes, the purpose "
@@ -294,7 +294,7 @@ static istle_status encrypt_data(istle_context *context, size_t count, const ist
     struct bytes key = {"", 0};
     struct bytes data = {"", 0};
     struct bytes associated = {"", 0};
-    if (count < 2 || count > 3 || !get_data(context, arguments[1], &data)) {
+    if (!get_data(context, arguments[1], &data)) {
         return fault(&caller, "expected a key, a string or a buffer, and maybe what is associated "
                               "with it");
     }
@@ -337,7 +337,7 @@ static istle_status decrypt_data(istle_context *context, size_t count, const ist
     struct bytes key = {"", 0};
     struct bytes message = {"", 0};
     struct bytes associated = {"", 0};
-    if (count < 2 || count > 3 || !get_buffer(context, arguments[1], &message)) {
+    if (!get_buffer(context, arguments[1], &message)) {
         return fault(&caller, "expected a key, a buffer that encrypt gave, and maybe what is "
                               "associated with it");
     }
@@ -445,10 +445,11 @@ static istle_status start_password(istle_context *context, struct bytes password
 
 static istle_status hash_password(istle_context *context, size_t count,
                                   const istle_value *arguments, istle_value *result) {
+    (void)count;
     const struct caller caller = {context, "cryptography/hash-password"};
     struct bytes password = {"", 0};
     struct password_hash hash;
-    if (count != 1 || !get_data(context, arguments[0], &password)) {
+    if (!get_data(context, arguments[0], &password)) {
         return fault(&caller, "expected a password, a string or a buffer");
     }
     if (openssl_require(context, caller.name, OPENSSL_CRYPTO) != ISTLE_OK) {
@@ -463,11 +464,12 @@ static istle_status hash_password(istle_context *context, size_t count,
 
 static istle_status password_matches(istle_context *context, size_t count,
                                      const istle_value *arguments, istle_value *result) {
+    (void)count;
     const struct caller caller = {context, "cryptography/password-matches?"};
     struct bytes password = {"", 0};
     struct bytes text = {"", 0};
     struct password_hash hash;
-    if (count != 2 || !get_data(context, arguments[0], &password) ||
+    if (!get_data(context, arguments[0], &password) ||
         istle_type_of(arguments[1]) != ISTLE_STRING || !get_data(context, arguments[1], &text)) {
         return fault(&caller,
                      "expected a password and a string that cryptography/hash-password gave");
@@ -486,39 +488,61 @@ static istle_status password_matches(istle_context *context, size_t count,
 istle_init istle_cryptography_init;
 
 istle_status istle_cryptography_init(istle_context *context) {
-    static const struct {
-        const char *name;
-        istle_function *function;
-        const char *documentation;
-    } functions[] = {
-        {"digest", digest,
+    static const istle_definition functions[] = {
+        {"digest",
+         digest,
+         {2, 2, "cryptography/digest: expected an algorithm and a string or a buffer"},
          "`(cryptography/digest algorithm data)`: a buffer with the SHA-2 digest of a string or a "
          "buffer. The "
          "algorithm is `:sha-256` or `:sha-512`. For passwords, use `cryptography/hash-password`."},
-        {"authentication-code", authentication_code,
+        {"authentication-code",
+         authentication_code,
+         {3, 3,
+          "cryptography/authentication-code: expected an algorithm, a key and the data, strings or "
+          "buffers"},
          "`(cryptography/authentication-code algorithm key data)`: a buffer with the HMAC of the "
          "data, which "
          "only who has the key can make. The algorithm is `:sha-256` or `:sha-512`."},
-        {"derive-key", derive_key,
+        {"derive-key",
+         derive_key,
+         {3, 4,
+          "cryptography/derive-key: expected a key, which is a buffer, the number of bytes, the "
+          "purpose and maybe a salt"},
          "`(cryptography/derive-key key count purpose salt)`: a new key of as many bytes as the "
          "count, made "
          "from another one for a purpose, with HKDF. The salt is optional."},
-        {"encrypt", encrypt_data,
+        {"encrypt",
+         encrypt_data,
+         {2, 3,
+          "cryptography/encrypt: expected a key, a string or a buffer, and maybe what is "
+          "associated with it"},
          "`(cryptography/encrypt key data associated)`: a buffer with the data encrypted, which "
          "`cryptography/decrypt` "
          "reads with the same key, a buffer of 32 bytes. What is associated with the data, "
          "optional, is protected from changes, but not included."},
-        {"decrypt", decrypt_data,
+        {"decrypt",
+         decrypt_data,
+         {2, 3,
+          "cryptography/decrypt: expected a key, a buffer that encrypt gave, and maybe what is "
+          "associated with it"},
          "`(cryptography/decrypt key bytes associated)`: a buffer with the data that "
          "`cryptography/encrypt` received, or "
          "an error if anything is not the same."},
-        {"hash-password", hash_password,
+        {"hash-password",
+         hash_password,
+         {1, 1, "cryptography/hash-password: expected a password, a string or a buffer"},
          "`(cryptography/hash-password password)`: a string to keep in place of a password, which "
          "`cryptography/password-matches?` reads. It is slow on purpose, and pauses the fiber."},
-        {"password-matches?", password_matches,
+        {"password-matches?",
+         password_matches,
+         {2, 2,
+          "cryptography/password-matches?: expected a password and a string that "
+          "cryptography/hash-password gave"},
          "`(cryptography/password-matches? password hash)`: whether the password is the one that "
          "`cryptography/hash-password` received. It pauses the fiber."},
-        {"same-bytes?", same_bytes,
+        {"same-bytes?",
+         same_bytes,
+         {2, 2, "cryptography/same-bytes?: expected two strings or buffers"},
          "`(cryptography/same-bytes? a b)`: whether two strings or buffers have the same bytes, in "
          "a time that "
          "does not tell where they differ."},
@@ -526,13 +550,5 @@ istle_status istle_cryptography_init(istle_context *context) {
     if (istle_library_declare(context, "cryptography") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    for (size_t i = 0; i < sizeof functions / sizeof functions[0]; i++) {
-        if (istle_function_register(context, functions[i].name, functions[i].function) !=
-                ISTLE_OK ||
-            istle_documentation_set(context, functions[i].name, functions[i].documentation) !=
-                ISTLE_OK) {
-            return ISTLE_FAULT;
-        }
-    }
-    return ISTLE_OK;
+    return istle_functions_register(context, sizeof functions / sizeof functions[0], functions);
 }

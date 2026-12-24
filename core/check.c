@@ -104,10 +104,26 @@ istle_status core_fault_unknown_value(istle_context *context, const struct symbo
 
 /* --- Names --- */
 
-/* Whether a function in Istle, whose count of arguments the core knows. */
 static bool is_written_in_istle(struct value value) {
     return value.type == ISTLE_FUNCTION && value.as.function->native == NULL &&
            value.as.function->core == NULL;
+}
+
+/*
+ * Checks how many arguments a call gives to a function, if the core knows how many it takes, which
+ * it does not of its own functions in C.
+ */
+static istle_status check_count(istle_context *context, const struct reference *reference) {
+    const struct symbol *symbol = reference->name.as.symbol;
+    if (symbol->global.type != ISTLE_FUNCTION) {
+        return ISTLE_OK;
+    }
+    if (is_written_in_istle(symbol->global)) {
+        return core_check_call(context, symbol->global, symbol, reference->count);
+    }
+    const struct function *function = symbol->global.as.function;
+    return core_accepts(function, reference->count) ? ISTLE_OK
+                                                    : core_fault_count(context, function);
 }
 
 /*
@@ -136,8 +152,7 @@ static bool check_name(istle_context *context, const struct reference *reference
         report_at(context, reference->name_place);
         return true;
     }
-    if (count_arguments && reference->call && is_written_in_istle(symbol->global) &&
-        core_check_call(context, symbol->global, symbol, reference->count) != ISTLE_OK) {
+    if (count_arguments && reference->call && check_count(context, reference) != ISTLE_OK) {
         report_at(context, reference->place);
         return true;
     }

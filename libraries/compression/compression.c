@@ -106,11 +106,6 @@ static istle_status read_arguments(istle_context *context, const struct operatio
                                    size_t count, const istle_value *arguments,
                                    struct options *options) {
     *options = (struct options){.format = FORMAT_GZIP};
-    if (count < 2 || count > 3) {
-        return fault(context, operation,
-                     operation->stream ? "expected a stream, a format and maybe options"
-                                       : "expected a buffer, a format and maybe options");
-    }
     if (read_format(context, operation, arguments[1], &options->format) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
@@ -613,25 +608,29 @@ static istle_status decompress_buffer(istle_context *context, size_t count,
 istle_init istle_compression_init;
 
 istle_status istle_compression_init(istle_context *context) {
-    static const struct {
-        const char *name;
-        istle_function *function;
-        const char *documentation;
-    } functions[] = {
-        {"writer", compressed_writer,
+    static const istle_definition functions[] = {
+        {"writer",
+         compressed_writer,
+         {2, 3, "compression/writer: expected a stream, a format and maybe options"},
          "`(compression/writer stream format options)`: a new stream that compresses what is "
          "written "
          "to it into the one below. The format is `:gzip` or `:zstd`. `close` writes the end of "
          "the data and closes both. The options, a table, are optional: `:level`."},
-        {"reader", compressed_reader,
+        {"reader",
+         compressed_reader,
+         {2, 3, "compression/reader: expected a stream, a format and maybe options"},
          "`(compression/reader stream format options)`: a new stream that gives what it reads from "
          "the one below, decompressed. The format is `:gzip` or `:zstd`, and `close` closes both. "
          "The options, a table, are optional: `:size-limit`."},
-        {"compress", compress_buffer,
+        {"compress",
+         compress_buffer,
+         {2, 3, "compression/compress: expected a buffer, a format and maybe options"},
          "`(compression/compress buffer format options)`: a buffer with the bytes compressed as "
          "`:gzip` or "
          "`:zstd`. The options, a table, are optional: `:level`."},
-        {"decompress", decompress_buffer,
+        {"decompress",
+         decompress_buffer,
+         {2, 3, "compression/decompress: expected a buffer, a format and maybe options"},
          "`(compression/decompress buffer format options)`: a buffer with the bytes that "
          "`compression/compress` received, "
          "or an error. The format is `:gzip` or `:zstd`. The options, a table, are optional: "
@@ -640,13 +639,5 @@ istle_status istle_compression_init(istle_context *context) {
     if (istle_library_declare(context, "compression") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    for (size_t i = 0; i < sizeof functions / sizeof functions[0]; i++) {
-        if (istle_function_register(context, functions[i].name, functions[i].function) !=
-                ISTLE_OK ||
-            istle_documentation_set(context, functions[i].name, functions[i].documentation) !=
-                ISTLE_OK) {
-            return ISTLE_FAULT;
-        }
-    }
-    return ISTLE_OK;
+    return istle_functions_register(context, sizeof functions / sizeof functions[0], functions);
 }

@@ -180,10 +180,8 @@ static istle_value create_connection(istle_context *context, int descriptor, str
 
 static istle_status remote_address(istle_context *context, size_t count,
                                    const istle_value *arguments, istle_value *result) {
+    (void)count;
     void *data;
-    if (count != 1) {
-        return istle_fault(context, "networking/remote-address: expected a connection");
-    }
     if (istle_get_resource(context, arguments[0], &connection_type, &data) != ISTLE_OK) {
         return networking_fault_in(context, "networking/remote-address");
     }
@@ -208,10 +206,8 @@ static istle_status remote_address(istle_context *context, size_t count,
  */
 static istle_status close_writing(istle_context *context, size_t count,
                                   const istle_value *arguments, istle_value *result) {
+    (void)count;
     void *data;
-    if (count != 1) {
-        return istle_fault(context, "networking/close-writing: expected a connection");
-    }
     if (istle_get_resource(context, arguments[0], &connection_type, &data) != ISTLE_OK) {
         return networking_fault_in(context, "networking/close-writing");
     }
@@ -306,9 +302,6 @@ static bool lost_connection(int failure) {
 static istle_status accept_connection(istle_context *context, size_t count,
                                       const istle_value *arguments, istle_value *result) {
     void *data;
-    if (count != 1) {
-        return istle_fault(context, "networking/accept: expected a listener");
-    }
     if (istle_get_resource(context, arguments[0], &listener_type, &data) != ISTLE_OK) {
         return networking_fault_in(context, "networking/accept");
     }
@@ -344,10 +337,8 @@ static istle_status accept_connection(istle_context *context, size_t count,
 
 static istle_status listening_port(istle_context *context, size_t count,
                                    const istle_value *arguments, istle_value *result) {
+    (void)count;
     void *data;
-    if (count != 1) {
-        return istle_fault(context, "networking/listening-port: expected a listener");
-    }
     int port = datagram_port(context, arguments[0]);
     if (port < 0) {
         if (istle_get_resource(context, arguments[0], &listener_type, &data) != ISTLE_OK) {
@@ -621,12 +612,6 @@ static istle_status begin(istle_context *context, const struct purpose *purpose,
     size_t length;
     int64_t port;
     int64_t timeout = 0;
-    if (count < 2 || count > (purpose->limited ? 3 : 2)) {
-        return fault_with(context, function,
-                          purpose->limited
-                              ? "expected a host, a port and, optionally, a limit of time"
-                              : "expected a host and a port");
-    }
     if (istle_get_string(context, arguments[0], &host, &length) != ISTLE_OK ||
         istle_get_integer(context, arguments[1], &port) != ISTLE_OK ||
         (count == 3 && istle_get_integer(context, arguments[2], &timeout) != ISTLE_OK)) {
@@ -690,14 +675,12 @@ static istle_status connect_datagram_socket(istle_context *context, size_t count
 
 static istle_status host_addresses(istle_context *context, size_t count,
                                    const istle_value *arguments, istle_value *result) {
+    (void)count;
     static const struct purpose purpose = {.function = "networking/host-addresses",
                                            .action = "find the addresses of",
                                            .failure = "lookup-failed"};
     const char *host;
     size_t length;
-    if (count != 1) {
-        return istle_fault(context, "networking/host-addresses: expected a host");
-    }
     if (istle_get_string(context, arguments[0], &host, &length) != ISTLE_OK) {
         return networking_fault_in(context, purpose.function);
     }
@@ -779,9 +762,6 @@ static istle_status connect_unix(istle_context *context, size_t count, const ist
     const char *path;
     size_t length;
     int64_t timeout = 0;
-    if (count < 1 || count > 2) {
-        return fault_with(context, function, "expected a path and, optionally, a limit of time");
-    }
     if (istle_get_string(context, arguments[0], &path, &length) != ISTLE_OK ||
         (count == 2 && istle_get_integer(context, arguments[1], &timeout) != ISTLE_OK)) {
         return networking_fault_in(context, function);
@@ -840,9 +820,6 @@ static istle_status listen_unix(istle_context *context, size_t count, const istl
     int64_t timeout = 0;
     mode_t permissions = 0600;
     istle_status status = ISTLE_OK;
-    if (count < 1 || count > 2) {
-        return fault_with(context, function, "expected a path and, optionally, options");
-    }
     if (istle_get_string(context, arguments[0], &bytes, &length) != ISTLE_OK) {
         return networking_fault_in(context, function);
     }
@@ -883,75 +860,93 @@ static istle_status listen_unix(istle_context *context, size_t count, const istl
 istle_init istle_networking_init;
 
 istle_status istle_networking_init(istle_context *context) {
-    static const struct {
-        const char *name;
-        istle_function *function;
-        const char *documentation;
-    } functions[] = {
-        {"connect", connect_to,
+    static const istle_definition functions[] = {
+        {"connect",
+         connect_to,
+         {2, 3, "networking/connect: expected a host, a port and, optionally, a limit of time"},
          "`(networking/connect host port limit)`: connects to a server, and gives the connection, "
          "a stream. "
          "The limit, in milliseconds, is optional."},
-        {"listen", listen_on,
+        {"listen",
+         listen_on,
+         {2, 3, "networking/listen: expected a host, a port and, optionally, a limit of time"},
          "`(networking/listen host port limit)`: starts to receive connections at an address of "
          "this machine, "
          "and gives a listener. The limit is optional."},
-        {"accept", accept_connection,
+        {"accept",
+         accept_connection,
+         {1, 1, "networking/accept: expected a listener"},
          "`(networking/accept listener)`: pauses until the next connection, and gives it, or `nil` "
          "once the "
          "listener is closed."},
-        {"listening-port", listening_port,
+        {"listening-port",
+         listening_port,
+         {1, 1, "networking/listening-port: expected a listener"},
          "`(networking/listening-port listener)`: the port where a listener receives connections, "
          "or a "
          "datagram socket its datagrams."},
-        {"remote-address", remote_address,
+        {"remote-address",
+         remote_address,
+         {1, 1, "networking/remote-address: expected a connection"},
          "`(networking/remote-address connection)`: a table with the `:address` and the `:port` of "
          "the other "
          "side, or with its `:path`, if it has one, over a Unix socket."},
-        {"close-writing", close_writing,
+        {"close-writing",
+         close_writing,
+         {1, 1, "networking/close-writing: expected a connection"},
          "`(networking/close-writing connection)`: ends the writing side of a connection, and "
          "gives `nil`. "
          "Reading goes on."},
-        {"connect-unix", connect_unix,
+        {"connect-unix",
+         connect_unix,
+         {1, 2, "networking/connect-unix: expected a path and, optionally, a limit of time"},
          "`(networking/connect-unix path limit)`: connects to a server of this machine over a Unix "
          "socket, "
          "and gives the connection, a stream. The limit, in milliseconds, is optional."},
-        {"listen-unix", listen_unix,
+        {"listen-unix",
+         listen_unix,
+         {1, 2, "networking/listen-unix: expected a path and, optionally, options"},
          "`(networking/listen-unix path options)`: starts to receive connections at a path, and "
          "gives a "
          "listener, which deletes the file when it closes. The options are optional: `:limit`, and "
          "`:access`, which is `:owner`, `:group` or `:everyone`."},
-        {"open-datagram-socket", open_datagram_socket,
+        {"open-datagram-socket",
+         open_datagram_socket,
+         {2, 2, "networking/open-datagram-socket: expected a host and a port"},
          "`(networking/open-datagram-socket host port)`: a socket that receives datagrams at an "
          "address of "
          "this machine, over UDP, and sends them to any other. The port 0 takes one that is free."},
-        {"connect-datagram-socket", connect_datagram_socket,
+        {"connect-datagram-socket",
+         connect_datagram_socket,
+         {2, 2, "networking/connect-datagram-socket: expected a host and a port"},
          "`(networking/connect-datagram-socket host port)`: a socket that sends datagrams to one "
          "address, "
          "over UDP, and receives only those that come from it."},
-        {"send-datagram", datagram_send,
+        {"send-datagram",
+         datagram_send,
+         {2, 4,
+          "networking/send-datagram: expected a datagram socket, a buffer and, unless it is "
+          "connected, a host and a port"},
          "`(networking/send-datagram socket bytes host port)`: sends a buffer as one datagram, and "
          "gives "
          "`nil`. The host is an address as numbers. A connected socket takes no host and no "
          "port."},
-        {"receive-datagram", datagram_receive,
+        {"receive-datagram",
+         datagram_receive,
+         {1, 2,
+          "networking/receive-datagram: expected a datagram socket and, optionally, a limit of "
+          "time"},
          "`(networking/receive-datagram socket limit)`: pauses until the next datagram, and gives "
          "a table "
          "with its `:bytes` and the `:address` and `:port` of the sender, or `nil` once the socket "
          "is closed. The limit, in milliseconds, is optional."},
-        {"host-addresses", host_addresses,
+        {"host-addresses",
+         host_addresses,
+         {1, 1, "networking/host-addresses: expected a host"},
          "`(networking/host-addresses host)`: a vector with the addresses of a host, as numbers."},
     };
     if (istle_library_declare(context, "networking") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    for (size_t i = 0; i < sizeof functions / sizeof functions[0]; i++) {
-        if (istle_function_register(context, functions[i].name, functions[i].function) !=
-                ISTLE_OK ||
-            istle_documentation_set(context, functions[i].name, functions[i].documentation) !=
-                ISTLE_OK) {
-            return ISTLE_FAULT;
-        }
-    }
-    return ISTLE_OK;
+    return istle_functions_register(context, sizeof functions / sizeof functions[0], functions);
 }

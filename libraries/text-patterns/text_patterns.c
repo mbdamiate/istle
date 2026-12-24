@@ -158,10 +158,8 @@ static istle_status find_one(struct request *request, size_t from, bool whole,
 
 static istle_status match_text(istle_context *context, size_t count, const istle_value *arguments,
                                istle_value *result) {
+    (void)count;
     struct request request;
-    if (count != 2) {
-        return fault(context, "text-patterns/match", "expected a text and a pattern");
-    }
     istle_status status = open_request(&request, context, "text-patterns/match", arguments, false);
     if (status == ISTLE_OK) {
         status = find_one(&request, 0, true, result);
@@ -199,10 +197,6 @@ static istle_status find_text(istle_context *context, size_t count, const istle_
                               istle_value *result) {
     struct request request;
     size_t from = 0;
-    if (count != 2 && count != 3) {
-        return fault(context, "text-patterns/find",
-                     "expected a text, a pattern and optionally a position");
-    }
     istle_status status = open_request(&request, context, "text-patterns/find", arguments, false);
     if (status == ISTLE_OK && count == 3) {
         status = get_position(&request, arguments[2], &from);
@@ -246,10 +240,8 @@ static istle_status find_all(struct request *request, istle_value *result) {
 
 static istle_status find_all_text(istle_context *context, size_t count,
                                   const istle_value *arguments, istle_value *result) {
+    (void)count;
     struct request request;
-    if (count != 2) {
-        return fault(context, "text-patterns/find-all", "expected a text and a pattern");
-    }
     istle_status status =
         open_request(&request, context, "text-patterns/find-all", arguments, true);
     if (status == ISTLE_OK) {
@@ -317,13 +309,10 @@ static istle_status replacement_fault(istle_context *context, istle_type type, b
 /* The search of text-patterns.ist: the text replaced or, for a function, the matches. */
 static istle_status replace_search(istle_context *context, size_t count,
                                    const istle_value *arguments, istle_value *result) {
+    (void)count;
     struct request request;
     const char *bytes;
     size_t length;
-    if (count != 3) {
-        return fault(context, "text-patterns/replace",
-                     "expected a text, a pattern and a replacement");
-    }
     istle_status status = open_request(&request, context, "text-patterns/replace", arguments, true);
     if (status == ISTLE_OK) {
         if (istle_type_of(arguments[2]) == ISTLE_FUNCTION) {
@@ -414,9 +403,9 @@ static const unsigned char source[] = {
 };
 
 /* The value of a function without leaving it a name of its own. */
-static istle_status function_value(istle_context *context, istle_function *function,
+static istle_status function_value(istle_context *context, const istle_definition *definition,
                                    istle_value *result) {
-    if (istle_function_register(context, "replace", function) != ISTLE_OK) {
+    if (istle_functions_register(context, 1, definition) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     return istle_global_get(context, "text-patterns/replace", result);
@@ -424,10 +413,20 @@ static istle_status function_value(istle_context *context, istle_function *funct
 
 /* The source gives text-patterns/replace. It has no name, so that faults point to the program. */
 static istle_status define_replace_text(istle_context *context) {
+    static const istle_definition parts[] = {
+        {"replace",
+         replace_search,
+         {3, 3, "text-patterns/replace: expected a text, a pattern and a replacement"},
+         NULL},
+        {"replace",
+         replace_build,
+         {3, 3, "text-patterns/replace: expected a text, its matches and their pieces"},
+         NULL},
+    };
     istle_value functions[2];
     istle_value replace_text;
-    if (function_value(context, replace_search, &functions[0]) != ISTLE_OK ||
-        function_value(context, replace_build, &functions[1]) != ISTLE_OK ||
+    if (function_value(context, &parts[0], &functions[0]) != ISTLE_OK ||
+        function_value(context, &parts[1], &functions[1]) != ISTLE_OK ||
         istle_global_define(context, "replace", istle_vector(context, 2, functions)) != ISTLE_OK ||
         istle_evaluate(context, NULL, (const char *)source, sizeof source, &replace_text) !=
             ISTLE_OK) {
@@ -439,40 +438,35 @@ static istle_status define_replace_text(istle_context *context) {
 istle_init istle_text_patterns_init;
 
 istle_status istle_text_patterns_init(istle_context *context) {
-    static const struct {
-        const char *name;
-        istle_function *function; /* NULL for the one in Istle */
-        const char *documentation;
-    } functions[] = {
-        {"match", match_text,
+    static const istle_definition functions[] = {
+        {"match",
+         match_text,
+         {2, 2, "text-patterns/match: expected a text and a pattern"},
          "`(text-patterns/match text pattern)`: the match of a pattern with a whole string or "
          "buffer, a "
          "table with its `:start`, `:end`, `:text` and `:parts`; `nil` if it does not fit."},
-        {"find", find_text,
+        {"find",
+         find_text,
+         {2, 3, "text-patterns/find: expected a text, a pattern and optionally a position"},
          "`(text-patterns/find text pattern start)`: the first match of a pattern in a string or a "
          "buffer, "
          "from the start on; `nil` if there is none. The start is optional and defaults to 0."},
-        {"find-all", find_all_text,
+        {"find-all",
+         find_all_text,
+         {2, 2, "text-patterns/find-all: expected a text and a pattern"},
          "`(text-patterns/find-all text pattern)`: a vector with every match of a pattern in a "
          "string or a "
          "buffer, in order and without overlaps."},
-        {"replace", NULL,
-         "`(text-patterns/replace text pattern replacement)`: a string or a buffer with every "
-         "match of a "
-         "pattern replaced by a text, or by what a function gives for the match."},
     };
     if (istle_library_declare(context, "text-patterns") != ISTLE_OK ||
-        define_replace_text(context) != ISTLE_OK) {
+        define_replace_text(context) != ISTLE_OK ||
+        istle_functions_register(context, sizeof functions / sizeof functions[0], functions) !=
+            ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    for (size_t i = 0; i < sizeof functions / sizeof functions[0]; i++) {
-        if ((functions[i].function != NULL &&
-             istle_function_register(context, functions[i].name, functions[i].function) !=
-                 ISTLE_OK) ||
-            istle_documentation_set(context, functions[i].name, functions[i].documentation) !=
-                ISTLE_OK) {
-            return ISTLE_FAULT;
-        }
-    }
-    return ISTLE_OK;
+    return istle_documentation_set(
+        context, "replace",
+        "`(text-patterns/replace text pattern replacement)`: a string or a buffer with every "
+        "match of a "
+        "pattern replaced by a text, or by what a function gives for the match.");
 }

@@ -340,15 +340,13 @@ static const istle_resource_type upgraded_type = {
  */
 static istle_status open_body(istle_context *context, size_t count, const istle_value *arguments,
                               istle_value *result) {
+    (void)count;
     const char *received;
     const char *framing = "size";
     size_t length;
     int64_t size = 0;
     int64_t limit = INT64_MAX;
     bool owned;
-    if (count != 7) {
-        return istle_fault(context, "open-body: expected 7 arguments");
-    }
     if (istle_get_buffer(context, arguments[1], &received, &length) != ISTLE_OK ||
         (istle_type_of(arguments[2]) == ISTLE_KEYWORD
              ? istle_get_keyword(context, arguments[2], &framing)
@@ -398,13 +396,11 @@ static istle_status open_body(istle_context *context, size_t count, const istle_
  */
 static istle_status body_outcome(istle_context *context, size_t count, const istle_value *arguments,
                                  istle_value *result) {
+    (void)count;
     static const char *const failures[] = {[FAILURE_INVALID] = "invalid",
                                            [FAILURE_TOO_LARGE] = "too-large",
                                            [FAILURE_INCOMPLETE] = "incomplete"};
     void *data;
-    if (count != 1) {
-        return istle_fault(context, "body-outcome: expected 1 argument");
-    }
     if (istle_get_resource(context, arguments[0], &body_type, &data) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
@@ -433,12 +429,10 @@ static istle_status get_bytes(istle_context *context, istle_value value, const c
  */
 static istle_status percent_decode(istle_context *context, size_t count,
                                    const istle_value *arguments, istle_value *result) {
+    (void)count;
     const char *bytes;
     size_t length;
     bool plus_is_space;
-    if (count != 2) {
-        return istle_fault(context, "percent-decode: expected 2 arguments");
-    }
     if (get_bytes(context, arguments[0], &bytes, &length) != ISTLE_OK ||
         istle_get_boolean(context, arguments[1], &plus_is_space) != ISTLE_OK ||
         istle_limit_spend(context, 0, length) != ISTLE_OK) {
@@ -479,12 +473,10 @@ static bool is_unreserved(char byte) {
 /* (percent-encode text): a string with every byte that could mean something in a URL encoded. */
 static istle_status percent_encode(istle_context *context, size_t count,
                                    const istle_value *arguments, istle_value *result) {
+    (void)count;
     static const char digits[] = "0123456789ABCDEF";
     const char *bytes;
     size_t length;
-    if (count != 1) {
-        return istle_fault(context, "percent-encode: expected 1 argument");
-    }
     if (get_bytes(context, arguments[0], &bytes, &length) != ISTLE_OK ||
         istle_limit_spend(context, 0, 3 * length) != ISTLE_OK) {
         return ISTLE_FAULT;
@@ -515,41 +507,59 @@ static const unsigned char source[] = {
 istle_init istle_http_init;
 
 /*
- * The names of the library, what they are for, and a function in C that the source finds under
- * them.
+ * The names of the library, a function in C that the source finds under each of them, and what they
+ * are for once the source gave them their own values.
  */
-static const struct {
-    const char *name;
-    istle_function *part;
-    const char *text;
-} functions[] = {
-    {"serve", open_body,
+static const istle_definition functions[] = {
+    {"serve",
+     open_body,
+     {7, 7, "open-body: expected 7 arguments"},
      "Answers the requests of each connection that the listener accepts, with the table that the "
      "handler gives for each one, until the listener is closed."},
-    {"request", body_outcome,
+    {"request",
+     body_outcome,
+     {1, 1, "body-outcome: expected 1 argument"},
      "Sends a request, described by a table with its `:url`, and gives the response as a table."},
-    {"connections", http_create_connections,
+    {"connections",
+     http_create_connections,
+     {2, 2, "create-connections: expected 2 arguments"},
      "Connections that requests with them as `:connections` leave open for the next ones, until "
      "`close`."},
-    {"parse-multipart", http_open_parts,
+    {"parse-multipart",
+     http_open_parts,
+     {3, 3, "open-parts: expected 3 arguments"},
      "A vector with the parts of a request that is a form with files, each one a table with its "
      "`:name` and its `:body`."},
-    {"receive-parts", http_next_part,
+    {"receive-parts",
+     http_next_part,
+     {1, 1, "next-part: expected 1 argument"},
      "Calls the action with each part of a request that is a form with files, whose `:body` is a "
      "stream, and gives a vector with the results."},
-    {"multipart-of", http_random_boundary,
+    {"multipart-of",
+     http_random_boundary,
+     {0, 0, "random-boundary: expected no arguments"},
      "The `:headers` and the `:body` of a request that sends these parts as a form with files."},
-    {"parse-url-path", percent_decode,
+    {"parse-url-path",
+     percent_decode,
+     {2, 2, "percent-decode: expected 2 arguments"},
      "A vector with the parts of the path of a URL, decoded: `[\"a b\" \"c\"]` for "
      "`\"/a%20b/c\"`."},
-    {"url-path-of", percent_encode,
+    {"url-path-of",
+     percent_encode,
+     {1, 1, "percent-encode: expected 1 argument"},
      "The path of a URL with these parts, encoded: `\"/a%20b/c\"` for `[\"a b\" \"c\"]`."},
-    {"parse-query", http_take_connection,
+    {"parse-query",
+     http_take_connection,
+     {2, 2, "take-connection: expected 2 arguments"},
      "A table with the names and the values of a query or a form, decoded. When a name repeats, "
      "the last value stays."},
-    {"query-pairs", http_read_first,
+    {"query-pairs",
+     http_read_first,
+     {2, 2, "read-first: expected 2 arguments"},
      "A vector with each name and value of a query or a form, decoded, in order."},
-    {"query-of", http_parse_parameters,
+    {"query-of",
+     http_parse_parameters,
+     {1, 1, "parse-parameters: expected 1 argument"},
      "The text of a query, encoded, from a table or from pairs of names and values."},
 };
 
@@ -563,12 +573,8 @@ static istle_status define_names(istle_context *context) {
     istle_value result;
     size_t count;
     istle_value *values = NULL;
-    for (size_t i = 0; i < NAME_COUNT; i++) {
-        if (istle_function_register(context, functions[i].name, functions[i].part) != ISTLE_OK) {
-            return ISTLE_FAULT;
-        }
-    }
-    if (istle_evaluate(context, NULL, (const char *)source, sizeof source, &result) != ISTLE_OK ||
+    if (istle_functions_register(context, NAME_COUNT, functions) != ISTLE_OK ||
+        istle_evaluate(context, NULL, (const char *)source, sizeof source, &result) != ISTLE_OK ||
         istle_get_elements(context, result, &count, &values) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
@@ -576,7 +582,8 @@ static istle_status define_names(istle_context *context) {
     for (size_t i = 0; i < count && i < NAME_COUNT && status == ISTLE_OK; i++) {
         status = istle_global_define(context, functions[i].name, values[i]);
         if (status == ISTLE_OK) {
-            status = istle_documentation_set(context, functions[i].name, functions[i].text);
+            status =
+                istle_documentation_set(context, functions[i].name, functions[i].documentation);
         }
     }
     istle_free(values);

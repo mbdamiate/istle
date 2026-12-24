@@ -172,11 +172,11 @@ istle_status istle_standard_streams_init(istle_context *context) {
             return ISTLE_FAULT;
         }
     }
-    if (istle_function_register(context, "print", print) != ISTLE_OK) {
-        return ISTLE_FAULT;
-    }
-    return istle_documentation_set(
-        context, "print",
+    static const istle_definition function = {
+        "print",
+        print,
+        {0, ISTLE_ANY_COUNT, NULL},
         "`(standard-streams/print value ...)`: writes its arguments to the standard output, with "
-        "spaces between them and a line break, and gives `nil`.");
+        "spaces between them and a line break, and gives `nil`."};
+    return istle_functions_register(context, 1, &function);
 }

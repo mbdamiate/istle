@@ -332,9 +332,6 @@ static istle_status read_options(istle_context *context, istle_value options, ch
 
 static istle_status repl(istle_context *context, size_t count, const istle_value *arguments,
                          istle_value *result) {
-    if (count > 1) {
-        return istle_fault(context, "repl/start: expected at most a table of options");
-    }
     struct session session = {0};
     istle_status status = ISTLE_OK;
     if (count == 1) {
@@ -377,21 +374,27 @@ static const unsigned char source[] = {
 istle_init istle_repl_init;
 
 istle_status istle_repl_init(istle_context *context) {
-    if (istle_library_declare(context, "repl") != ISTLE_OK ||
-        istle_function_register(context, "start", repl) != ISTLE_OK ||
-        istle_function_register(context, "name-description", name_description) != ISTLE_OK ||
-        istle_evaluate(context, NULL, (const char *)source, sizeof source, NULL) != ISTLE_OK ||
-        istle_documentation_set(
-            context, "start",
-            "`(repl/start options)`: reads expressions from `standard-streams/input` and "
-            "prints their values, until the input ends. The options, a table, "
-            "are optional: `:history` is the path of a file that keeps the "
-            "lines typed in a terminal.") != ISTLE_OK) {
+    static const istle_definition functions[] = {
+        {"start",
+         repl,
+         {0, 1, "repl/start: expected at most a table of options"},
+         "`(repl/start options)`: reads expressions from `standard-streams/input` and "
+         "prints their values, until the input ends. The options, a table, "
+         "are optional: `:history` is the path of a file that keeps the "
+         "lines typed in a terminal."},
+        {"name-description",
+         name_description,
+         {2, 2, "repl/name-description: expected a symbol and its documentation or nil"},
+         "`(repl/name-description symbol documentation)`: how the name is "
+         "called and its documentation, or `nil`, as `repl/describe` writes "
+         "them."},
+    };
+    if (istle_library_declare(context, "repl") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    return istle_documentation_set(
-        context, "name-description",
-        "`(repl/name-description symbol documentation)`: how the name is "
-        "called and its documentation, or `nil`, as `repl/describe` writes "
-        "them.");
+    if (istle_functions_register(context, sizeof functions / sizeof functions[0], functions) !=
+        ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    return istle_evaluate(context, NULL, (const char *)source, sizeof source, NULL);
 }

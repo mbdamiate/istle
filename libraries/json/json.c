@@ -1,4 +1,4 @@
-#include "istle.h"
+#include "istle_values.h"
 
 #include <locale.h>
 #include <math.h>
@@ -9,7 +9,7 @@
 /*
  * The json library: values read from JSON and written as JSON, as ADR-026 describes. Invalid JSON
  * is an error, because it comes from outside the program; a value that JSON cannot represent is a
- * fault, because the program built it.
+ * fault, because the program built it. It works on values directly (ADR-083).
  */
 
 /* How deep arrays and objects can nest, when reading and when writing. */
@@ -72,13 +72,13 @@ static inline void add_byte(struct bytes *bytes, char byte) {
 
 /* Values that grow at the end. */
 struct values {
-    istle_value *items;
+    struct value *items;
     size_t count;
     size_t capacity;
     bool allocated;
 };
 
-static void add_value(struct values *values, istle_value value) {
+static void add_value(struct values *values, struct value value) {
     if (values->count == values->capacity) {
         values->items = grow(values->items, &values->allocated, values->count, 1, &values->capacity,
                              sizeof *values->items);
@@ -127,12 +127,13 @@ typedef enum { PARSED, INVALID, FAILED } outcome;
 
 /*
  * A key read before, whose string is used again when the same bytes come as a key. Arrays of
- * objects repeat theirs. Each key has one place where it can be, and the last one there stays.
+ * objects repeat theirs. Each key has one place where it can be, and the last one there stays. It
+ * has a reference of its own, as a table lets go of a key that repeats.
  */
 struct known_key {
     const char *bytes; /* in the document */
     size_t length;     /* 0 when there is none */
-    istle_value string;
+    struct value string;
 };
 
 enum { KNOWN_KEYS = 32 };
@@ -146,6 +147,7 @@ struct parser {
     struct bytes scratch; /* the bytes of the string being read, when it has escapes */
     struct values values; /* of the arrays and objects being read, the outermost first */
     struct known_key keys[KNOWN_KEYS];
+    bool knows_keys;     /* whether any is there */
     const char *problem; /* what makes the JSON invalid */
     size_t position;     /* and where */
 };
@@ -221,10 +223,10 @@ static bool next_is(struct parser *parser, char byte) {
     return false;
 }
 
-static outcome parse_value(struct parser *parser, istle_value *result);
+static outcome parse_value(struct parser *parser, struct value *result);
 
-static outcome parse_word(struct parser *parser, const char *word, istle_value value,
-                          istle_value *result) {
+static outcome parse_word(struct parser *parser, const char *word, struct value value,
+                          struct value *result) {
     size_t length = strlen(word);
     if (parser->length - parser->offset < length ||
         memcmp(parser->bytes + parser->offset, word, length) != 0) {
@@ -302,7 +304,7 @@ static bool to_short_float(uint64_t digits, size_t count, size_t decimals, doubl
     return true;
 }
 
-static outcome parse_number(struct parser *parser, istle_value *result) {
+static outcome parse_number(struct parser *parser, struct value *result) {
     size_t start = parser->offset;
     size_t offset = start;
     bool negative = parser->bytes[offset] == '-';
@@ -353,7 +355,8 @@ static outcome parse_number(struct parser *parser, istle_value *result) {
         } else if (!to_float(parser->bytes + start, offset - start, &number)) {
             return invalid(parser, start, "the number does not fit in a float");
         }
-        return istle_float(parser->context, number, result) == ISTLE_OK ? PARSED : FAILED;
+        *result = core_float(number); /* finite, as both made sure */
+        return PARSED;
     }
     int64_t number;
     if (count <= MOST_DIGITS) {
@@ -361,7 +364,7 @@ static outcome parse_number(struct parser *parser, istle_value *result) {
     } else if (!to_integer(parser->bytes + start, offset - start, &number)) {
         return invalid(parser, start, "the number does not fit in 64 bits");
     }
-    *result = istle_integer(parser->context, number);
+    *result = core_integer(number);
     return PARSED;
 }
 
@@ -485,12 +488,14 @@ static bool find_plain_text(const struct parser *parser, size_t offset, size_t *
 }
 
 static outcome make_string(const struct parser *parser, const char *bytes, size_t length,
-                           istle_value *result) {
-    return istle_string(parser->context, bytes, length, result) == ISTLE_OK ? PARSED : FAILED;
+                           struct value *result) {
+    return core_copy_text(parser->context, ISTLE_STRING, bytes, length, result) == ISTLE_OK
+               ? PARSED
+               : FAILED;
 }
 
 /* Reads a string whose quote is at the offset. */
-static outcome parse_string(struct parser *parser, istle_value *result) {
+static outcome parse_string(struct parser *parser, struct value *result) {
     size_t start = parser->offset + 1;
     size_t length;
     if (find_plain_text(parser, start, &length)) { /* straight from the document */
@@ -517,7 +522,7 @@ static bool same_bytes(const char *a, const char *b, size_t length) {
     return i == length;
 }
 
-static outcome parse_key(struct parser *parser, istle_value *result) {
+static outcome parse_key(struct parser *parser, struct value *result) {
     size_t start = parser->offset + 1;
     size_t length;
     if (!find_plain_text(parser, start, &length) || length == 0) {
@@ -529,12 +534,15 @@ static outcome parse_key(struct parser *parser, istle_value *result) {
     struct known_key *known = &parser->keys[place % KNOWN_KEYS];
     parser->offset = start + length + 1;
     if (known->length == length && same_bytes(known->bytes, bytes, length)) {
-        *result = known->string;
+        *result = core_retain(known->string);
         return PARSED;
     }
     outcome state = make_string(parser, bytes, length, result);
     if (state == PARSED) {
-        *known = (struct known_key){.bytes = bytes, .length = length, .string = *result};
+        core_release(parser->context, known->string);
+        *known =
+            (struct known_key){.bytes = bytes, .length = length, .string = core_retain(*result)};
+        parser->knows_keys = true;
     }
     return state;
 }
@@ -549,13 +557,13 @@ static outcome enter(struct parser *parser) {
     return PARSED;
 }
 
-static outcome parse_array(struct parser *parser, istle_value *result) {
+static outcome parse_array(struct parser *parser, struct value *result) {
     outcome state = enter(parser);
     struct values *values = &parser->values;
     size_t first = values->count;
     if (state == PARSED && !next_is(parser, ']')) {
         do {
-            istle_value element;
+            struct value element;
             state = parse_value(parser, &element);
             if (state == PARSED) {
                 add_value(values, element);
@@ -566,7 +574,8 @@ static outcome parse_array(struct parser *parser, istle_value *result) {
         }
     }
     if (state == PARSED) {
-        *result = istle_vector(parser->context, values->count - first, values->items + first);
+        *result = core_vector(
+            core_vector_of(parser->context, values->count - first, values->items + first));
         values->count = first;
         parser->depth--;
     }
@@ -579,13 +588,14 @@ static outcome parse_pair(struct parser *parser) {
     if (parser->offset == parser->length || parser->bytes[parser->offset] != '"') {
         return invalid(parser, parser->offset, "expected a string as the key");
     }
-    istle_value key;
-    istle_value value;
+    struct value key;
+    struct value value;
     outcome state = parse_key(parser, &key);
     if (state != PARSED) {
         return state;
     }
     if (!next_is(parser, ':')) {
+        core_release(parser->context, key);
         return invalid(parser, parser->offset, "expected : after the key");
     }
     add_value(&parser->values, key); /* before those that the value has inside */
@@ -596,7 +606,7 @@ static outcome parse_pair(struct parser *parser) {
     return state;
 }
 
-static outcome parse_object(struct parser *parser, istle_value *result) {
+static outcome parse_object(struct parser *parser, struct value *result) {
     outcome state = enter(parser);
     struct values *values = &parser->values;
     size_t first = values->count;
@@ -609,14 +619,15 @@ static outcome parse_object(struct parser *parser, istle_value *result) {
         }
     }
     if (state == PARSED) {
-        *result = istle_table(parser->context, (values->count - first) / 2, values->items + first);
+        *result = core_table(
+            core_table_of(parser->context, (values->count - first) / 2, values->items + first));
         values->count = first;
         parser->depth--;
     }
     return state;
 }
 
-static outcome parse_value(struct parser *parser, istle_value *result) {
+static outcome parse_value(struct parser *parser, struct value *result) {
     skip_spaces(parser);
     if (parser->offset == parser->length) {
         return invalid(parser, parser->offset, "expected a value");
@@ -633,11 +644,11 @@ static outcome parse_value(struct parser *parser, istle_value *result) {
     case '"':
         return parse_string(parser, result);
     case 't':
-        return parse_word(parser, "true", istle_boolean(context, true), result);
+        return parse_word(parser, "true", core_boolean(true), result);
     case 'f':
-        return parse_word(parser, "false", istle_boolean(context, false), result);
+        return parse_word(parser, "false", core_boolean(false), result);
     case 'n':
-        return parse_word(parser, "null", istle_nil(context), result);
+        return parse_word(parser, "null", core_nil(), result);
     default:
         if (parser->bytes[parser->offset] == '-' || is_digit(parser->bytes[parser->offset])) {
             return parse_number(parser, result);
@@ -647,58 +658,63 @@ static outcome parse_value(struct parser *parser, istle_value *result) {
 }
 
 static istle_status invalid_json(istle_context *context, const char *problem, size_t position,
-                                 istle_value *result) {
-    istle_value pair[2];
-    if (istle_keyword(context, "position", &pair[0]) != ISTLE_OK) {
-        return ISTLE_FAULT;
-    }
-    pair[1] = istle_integer(context, (int64_t)position);
-    return istle_error(context, "invalid-json", problem, istle_table(context, 1, pair), result);
+                                 struct value *result) {
+    struct value pair[2] = {core_keyword_named(context, "position"),
+                            core_integer((int64_t)position)};
+    return core_error_with(context, "invalid-json", problem, core_table_of(context, 1, pair),
+                           result);
 }
 
-static istle_status parse_json(istle_context *context, size_t count, const istle_value *arguments,
-                               istle_value *result) {
-    istle_type type = count == 1 ? istle_type_of(arguments[0]) : ISTLE_NIL;
+/* Gives back what the parser still holds, which is only the keys when it read a whole value. */
+static void release_parser(struct parser *parser) {
+    for (size_t i = 0; i < parser->values.count; i++) {
+        core_release(parser->context, parser->values.items[i]);
+    }
+    for (size_t i = 0; parser->knows_keys && i < KNOWN_KEYS; i++) {
+        core_release(parser->context, parser->keys[i].string);
+    }
+    if (parser->scratch.allocated) {
+        istle_free(parser->scratch.bytes);
+    }
+    if (parser->values.allocated) {
+        istle_free(parser->values.items);
+    }
+}
+
+static istle_status parse_json(istle_context *context, size_t count, struct value *arguments,
+                               struct value *result) {
+    (void)count; /* always one */
+    istle_type type = arguments[0].type;
+    if (type != ISTLE_STRING && type != ISTLE_BUFFER) {
+        return istle_fault(context, "json/parse: expected a string or a buffer");
+    }
     char first_bytes[FIRST_BYTES];
-    istle_value first_values[FIRST_VALUES];
+    struct value first_values[FIRST_VALUES];
     struct parser parser = {.context = context,
+                            .bytes = arguments[0].as.string->bytes,
+                            .length = arguments[0].as.string->length,
                             .scratch = {.bytes = first_bytes, .capacity = FIRST_BYTES},
                             .values = {.items = first_values, .capacity = FIRST_VALUES}};
-    if (type == ISTLE_STRING) {
-        if (istle_get_string(context, arguments[0], &parser.bytes, &parser.length) != ISTLE_OK) {
-            return ISTLE_FAULT;
-        }
-    } else if (type == ISTLE_BUFFER) {
-        if (istle_get_buffer(context, arguments[0], &parser.bytes, &parser.length) != ISTLE_OK) {
-            return ISTLE_FAULT;
-        }
+    if (type == ISTLE_BUFFER) {
         size_t position = invalid_utf8(parser.bytes, parser.length);
         if (position < parser.length) {
             return invalid_json(context, "the text is not valid UTF-8", position, result);
         }
-    } else {
-        return fault(context, "json/parse", "expected a string or a buffer");
     }
-    istle_value value = NULL;
+    struct value value = core_nil();
     outcome state = parse_value(&parser, &value);
     skip_spaces(&parser);
     if (state == PARSED && parser.offset < parser.length) {
         state = invalid(&parser, parser.offset, "expected nothing after the value");
     }
-    if (parser.scratch.allocated) {
-        istle_free(parser.scratch.bytes);
+    release_parser(&parser);
+    if (state == PARSED) {
+        *result = value;
+        return ISTLE_OK;
     }
-    if (parser.values.allocated) {
-        istle_free(parser.values.items);
-    }
-    if (state == FAILED) {
-        return ISTLE_FAULT;
-    }
-    if (state == INVALID) {
-        return invalid_json(context, parser.problem, parser.position, result);
-    }
-    *result = value;
-    return ISTLE_OK;
+    core_release(context, value); /* which can be whole, but followed by something else */
+    return state == FAILED ? ISTLE_FAULT
+                           : invalid_json(context, parser.problem, parser.position, result);
 }
 
 /* --- Writing --- */
@@ -763,14 +779,14 @@ static istle_status cannot_write(istle_context *context, const char *what, istle
 }
 
 /* The bytes of a string or a keyword, or false if the value is neither. */
-static bool get_name(istle_context *context, istle_value value, const char **bytes,
-                     size_t *length) {
-    istle_type type = istle_type_of(value);
-    if (type == ISTLE_STRING) {
-        return istle_get_string(context, value, bytes, length) == ISTLE_OK;
+static bool get_name(struct value value, const char **bytes, size_t *length) {
+    if (value.type == ISTLE_STRING) {
+        *bytes = value.as.string->bytes;
+        *length = value.as.string->length;
+        return true;
     }
-    if (type == ISTLE_KEYWORD && istle_get_keyword(context, value, bytes) == ISTLE_OK) {
-        *length = strlen(*bytes);
+    if (value.type == ISTLE_KEYWORD) {
+        *bytes = core_keyword_name(value, length);
         return true;
     }
     return false;
@@ -781,7 +797,7 @@ struct entry {
     const char *bytes; /* of the key */
     size_t length;
     uint64_t prefix;
-    istle_value value;
+    struct value value;
 };
 
 struct writer {
@@ -833,40 +849,38 @@ static void sort_entries(struct entry *entries, size_t count) {
     }
 }
 
-static istle_status write_value(struct writer *writer, istle_value value, size_t depth);
+static istle_status write_value(struct writer *writer, struct value value, size_t depth);
 
-static istle_status write_elements(struct writer *writer, istle_value sequence, size_t depth) {
-    size_t count;
-    istle_value *elements;
-    if (istle_get_elements(writer->context, sequence, &count, &elements) != ISTLE_OK) {
-        return ISTLE_FAULT;
-    }
+static istle_status write_elements(struct writer *writer, struct value sequence, size_t depth) {
     istle_status status = ISTLE_OK;
+    struct cursor cursor = core_cursor(sequence);
+    struct value element;
     add_byte(&writer->output, '[');
-    for (size_t i = 0; i < count && status == ISTLE_OK; i++) {
-        if (i > 0) {
+    for (bool first = true; status == ISTLE_OK && core_cursor_next(&cursor, &element);
+         first = false) {
+        if (!first) {
             add_byte(&writer->output, ',');
         }
-        status = write_value(writer, elements[i], depth + 1);
+        status = write_value(writer, element, depth + 1);
     }
     add_byte(&writer->output, ']');
-    istle_free(elements);
     return status;
 }
 
 /* Adds the pairs of a table to the entries of the writer, sorted by their keys. */
-static istle_status add_entries(struct writer *writer, size_t count, const istle_value *pairs) {
+static istle_status add_entries(struct writer *writer, const struct table *table, size_t count) {
     if (writer->entry_capacity - writer->entry_count < count) {
         writer->entries = grow(writer->entries, &writer->entries_allocated, writer->entry_count,
                                count, &writer->entry_capacity, sizeof *writer->entries);
     }
     struct entry *entries = writer->entries + writer->entry_count;
-    for (size_t i = 0; i < count; i++) {
-        struct entry *entry = &entries[i];
-        entry->value = pairs[2 * i + 1];
-        if (!get_name(writer->context, pairs[2 * i], &entry->bytes, &entry->length)) {
+    struct table_cursor cursor = core_table_cursor(table);
+    struct pair pair;
+    for (struct entry *entry = entries; core_table_next(&cursor, &pair); entry++) {
+        entry->value = *pair.value;
+        if (!get_name(*pair.key, &entry->bytes, &entry->length)) {
             return cannot_write(writer->context, "as a key; keys must be strings or keywords",
-                                istle_type_of(pairs[2 * i]));
+                                pair.key->type);
         }
         entry->prefix = prefix_of(entry->bytes, entry->length);
     }
@@ -875,14 +889,10 @@ static istle_status add_entries(struct writer *writer, size_t count, const istle
     return ISTLE_OK;
 }
 
-static istle_status write_pairs(struct writer *writer, istle_value table, size_t depth) {
-    size_t count;
-    istle_value *pairs;
-    if (istle_get_pairs(writer->context, table, &count, &pairs) != ISTLE_OK) {
-        return ISTLE_FAULT;
-    }
+static istle_status write_pairs(struct writer *writer, const struct table *table, size_t depth) {
+    size_t count = core_table_length(table);
     size_t first = writer->entry_count;
-    istle_status status = add_entries(writer, count, pairs);
+    istle_status status = add_entries(writer, table, count);
     add_byte(&writer->output, '{');
     for (size_t i = 0; i < count && status == ISTLE_OK; i++) {
         /* A copy, since writing the value can move the entries. */
@@ -903,7 +913,6 @@ static istle_status write_pairs(struct writer *writer, istle_value table, size_t
     }
     add_byte(&writer->output, '}');
     writer->entry_count = first;
-    istle_free(pairs);
     return status;
 }
 
@@ -922,10 +931,10 @@ static void write_integer(struct bytes *output, int64_t integer) {
     add_bytes(output, text + first, sizeof text - first);
 }
 
-static istle_status write_value(struct writer *writer, istle_value value, size_t depth) {
+static istle_status write_value(struct writer *writer, struct value value, size_t depth) {
     istle_context *context = writer->context;
     struct bytes *output = &writer->output;
-    istle_type type = istle_type_of(value);
+    istle_type type = value.type;
     const char *bytes;
     size_t length;
     /* A small value can be long as JSON, when it has the same parts many times. */
@@ -936,32 +945,22 @@ static istle_status write_value(struct writer *writer, istle_value value, size_t
     case ISTLE_NIL:
         add_bytes(output, "null", 4);
         return ISTLE_OK;
-    case ISTLE_BOOLEAN: {
-        bool truth;
-        if (istle_get_boolean(context, value, &truth) != ISTLE_OK) {
-            return ISTLE_FAULT;
-        }
-        add_bytes(output, truth ? "true" : "false", truth ? 4 : 5);
+    case ISTLE_BOOLEAN:
+        add_bytes(output, value.as.boolean ? "true" : "false", value.as.boolean ? 4 : 5);
         return ISTLE_OK;
-    }
-    case ISTLE_INTEGER: {
-        int64_t integer;
-        if (istle_get_integer(context, value, &integer) != ISTLE_OK) {
-            return ISTLE_FAULT;
-        }
-        write_integer(output, integer);
+    case ISTLE_INTEGER:
+        write_integer(output, value.as.integer);
         return ISTLE_OK;
-    }
-    case ISTLE_FLOAT:
+    case ISTLE_FLOAT: {
         /* In its shortest form, always with . or e, as in source code. */
-        if (istle_get_string(context, istle_to_text(context, value), &bytes, &length) != ISTLE_OK) {
-            return ISTLE_FAULT;
-        }
-        add_bytes(output, bytes, length);
+        struct value text = core_to_text(context, value);
+        add_bytes(output, text.as.string->bytes, text.as.string->length);
+        core_release(context, text);
         return ISTLE_OK;
+    }
     case ISTLE_STRING:
     case ISTLE_KEYWORD:
-        if (!get_name(context, value, &bytes, &length)) {
+        if (!get_name(value, &bytes, &length)) {
             return ISTLE_FAULT;
         }
         write_text(output, bytes, length);
@@ -972,18 +971,16 @@ static istle_status write_value(struct writer *writer, istle_value value, size_t
         if (depth == MAXIMUM_DEPTH) {
             return fault(context, "json/of", "arrays and objects nest deeper than 512 levels");
         }
-        return type == ISTLE_TABLE ? write_pairs(writer, value, depth)
+        return type == ISTLE_TABLE ? write_pairs(writer, value.as.table, depth)
                                    : write_elements(writer, value, depth);
     default:
         return cannot_write(context, "as JSON", type);
     }
 }
 
-static istle_status json_of(istle_context *context, size_t count, const istle_value *arguments,
-                            istle_value *result) {
-    if (count != 1) {
-        return fault(context, "json/of", "expected one value");
-    }
+static istle_status json_of(istle_context *context, size_t count, struct value *arguments,
+                            struct value *result) {
+    (void)count; /* always one */
     char first_bytes[FIRST_BYTES];
     struct entry first_entries[FIRST_ENTRIES];
     struct writer writer = {.context = context,
@@ -992,7 +989,8 @@ static istle_status json_of(istle_context *context, size_t count, const istle_va
                             .entry_capacity = FIRST_ENTRIES};
     istle_status status = write_value(&writer, arguments[0], 0);
     if (status == ISTLE_OK) {
-        status = istle_string(context, writer.output.bytes, writer.output.length, result);
+        status = core_copy_text(context, ISTLE_STRING, writer.output.bytes, writer.output.length,
+                                result);
     }
     if (writer.output.allocated) {
         istle_free(writer.output.bytes);
@@ -1006,25 +1004,18 @@ static istle_status json_of(istle_context *context, size_t count, const istle_va
 istle_init istle_json_init;
 
 istle_status istle_json_init(istle_context *context) {
-    static const struct {
-        const char *name;
-        istle_function *function;
-        const char *documentation;
-    } functions[] = {
-        {"parse", parse_json,
+    static const struct core_definition functions[] = {
+        {"parse",
+         parse_json,
+         {1, 1, "json/parse: expected a string or a buffer"},
          "`(json/parse text)`: the value that a string or a buffer of JSON writes, or an error."},
-        {"of", json_of, "`(json/of value)`: a string with the value written as JSON."},
+        {"of",
+         json_of,
+         {1, 1, "json/of: expected one value"},
+         "`(json/of value)`: a string with the value written as JSON."},
     };
     if (istle_library_declare(context, "json") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    for (size_t i = 0; i < sizeof functions / sizeof functions[0]; i++) {
-        if (istle_function_register(context, functions[i].name, functions[i].function) !=
-                ISTLE_OK ||
-            istle_documentation_set(context, functions[i].name, functions[i].documentation) !=
-                ISTLE_OK) {
-            return ISTLE_FAULT;
-        }
-    }
-    return ISTLE_OK;
+    return core_functions_register(context, sizeof functions / sizeof functions[0], functions);
 }

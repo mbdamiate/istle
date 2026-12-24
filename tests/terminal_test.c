@@ -2,7 +2,7 @@
 #define _XOPEN_SOURCE 700 /* and these are for posix_openpt */
 #define _DARWIN_C_SOURCE  /* macOS would otherwise hide TIOCSWINSZ */
 
-#include "../plugins/terminal/keys.h"
+#include "../libraries/terminal/keys.h"
 #include "terminal_emulator.h"
 #include "test.h"
 
@@ -21,7 +21,7 @@
 #include <unistd.h>
 
 /*
- * The terminal plugin in the istle executable, each time in a pseudo-terminal of its own. This
+ * The terminal library in the istle executable, each time in a pseudo-terminal of its own. This
  * process keeps the inner side open, to see the mode in which a program left it.
  */
 
@@ -63,7 +63,8 @@ static bool open_terminal(void) {
     return tcgetattr(session.inner, &session.before) == 0;
 }
 
-/* The program can write the names of the plugins that the tests need, on the line it starts with.
+/*
+ * The program can write the names of the libraries that the tests need, on the line it starts with.
  */
 static bool write_program(const char *source) {
     FILE *file = fopen(path, "w");

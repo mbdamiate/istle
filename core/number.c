@@ -10,7 +10,7 @@
 /* --- Text --- */
 
 bool core_parse_float(const char *bytes, size_t length, double *result) {
-    /* strtod expects the decimal point of the embedder's locale. */
+    /* strtod expects the decimal point of the locale of the process. */
     const char *point = localeconv()->decimal_point;
     size_t point_length = strlen(point);
     char *text = istle_allocate(length + point_length + 1);

@@ -9,18 +9,18 @@
 istle_init istle_prelude_init;
 
 /* Pairs of a path and its source, ending with NULL, and how often each one was read. */
-struct library {
+struct modules {
     const char *const *files;
     int reads[16];
 };
 
 static istle_status read_module(istle_context *context, const char *path, void *data,
                                 istle_value *source) {
-    struct library *library = data;
-    for (size_t i = 0; library->files != NULL && library->files[2 * i] != NULL; i++) {
-        if (strcmp(library->files[2 * i], path) == 0) {
-            library->reads[i]++;
-            const char *text = library->files[2 * i + 1];
+    struct modules *modules = data;
+    for (size_t i = 0; modules->files != NULL && modules->files[2 * i] != NULL; i++) {
+        if (strcmp(modules->files[2 * i], path) == 0) {
+            modules->reads[i]++;
+            const char *text = modules->files[2 * i + 1];
             *source = istle_buffer(context, text, strlen(text));
             return ISTLE_OK;
         }
@@ -43,12 +43,12 @@ static void collect(istle_context *context, istle_finding finding, const char *m
 }
 
 /* Checks the source with the modules, and compares what it found. */
-static bool finds(struct library *library, const char *name, const char *source,
+static bool finds(struct modules *modules, const char *name, const char *source,
                   const char *expected) {
     istle_context *context = istle_context_create(NULL);
-    CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
-    CHECK(istle_embedder_load(context, register_print) == ISTLE_OK);
-    istle_set_module_reader(context, read_module, library);
+    CHECK(istle_library_load(context, istle_prelude_init) == ISTLE_OK);
+    CHECK(istle_owner_load(context, register_print) == ISTLE_OK);
+    istle_set_module_reader(context, read_module, modules);
     found[0] = '\0';
     CHECK(istle_check(context, name, source, strlen(source), collect, NULL) == ISTLE_OK);
     bool same = strcmp(found, expected) == 0;
@@ -64,8 +64,8 @@ static bool finds(struct library *library, const char *name, const char *source,
 }
 
 static bool checks(const char *source, const char *expected) {
-    struct library library = {0};
-    return finds(&library, "main.ist", source, expected);
+    struct modules modules = {0};
+    return finds(&modules, "main.ist", source, expected);
 }
 
 static void test_clean(void) {
@@ -160,7 +160,7 @@ static void test_arguments(void) {
     CHECK(checks("(define f (function (a) a)) (define g (function () (f 1 2))) "
                  "(define f (function (a b) a))",
                  ""));
-    /* Functions of plugins written in Istle too, unless the program defines them again. */
+    /* Functions of libraries written in Istle too, unless the program defines them again. */
     CHECK(checks("(define g (function () (not 1 2)))",
                  "P main.ist:1:24: not: expected 1 argument, got 2"));
     CHECK(checks("(define g (function () (not 1 2))) (define not (function (a b) a))",
@@ -216,43 +216,43 @@ static const char *const geometry[] = {
 };
 
 static void test_modules(void) {
-    struct library library = {.files = geometry};
-    CHECK(finds(&library, "program.ist", "(use \"geometry\" area scale) (area 1 2) (print scale)",
+    struct modules modules = {.files = geometry};
+    CHECK(finds(&modules, "program.ist", "(use \"geometry\" area scale) (area 1 2) (print scale)",
                 "P geometry.ist:6:30: undefined name: missing\n"
                 "P program.ist:1:29: area: expected 1 argument, got 2"));
     /* Each module once, whoever uses it. */
-    CHECK(library.reads[0] == 1);
-    struct library twice = {.files = geometry};
+    CHECK(modules.reads[0] == 1);
+    struct modules twice = {.files = geometry};
     CHECK(finds(&twice, "program.ist", "(use \"user\" total) (use \"geometry\" perimeter)",
                 "P geometry.ist:6:30: undefined name: missing"));
     CHECK(twice.reads[0] == 1);
-    CHECK(finds(&library, "program.ist", "(use \"geometry\" square)",
+    CHECK(finds(&modules, "program.ist", "(use \"geometry\" square)",
                 "P geometry.ist:6:30: undefined name: missing\n"
                 "P program.ist:1:1: use: module geometry.ist does not export square"));
-    CHECK(finds(&library, "program.ist", "(use \"nowhere\" x) (print x)",
+    CHECK(finds(&modules, "program.ist", "(use \"nowhere\" x) (print x)",
                 "P program.ist:1:1: cannot read nowhere.ist"));
     /* A module that cannot be read shows once, and its names do not show as undefined. */
-    CHECK(finds(&library, "program.ist", "(use \"broken\" x) (use \"broken\" w) (print x w)",
+    CHECK(finds(&modules, "program.ist", "(use \"broken\" x) (use \"broken\" w) (print x w)",
                 "P broken.ist:1:12: list is never closed"));
-    CHECK(finds(&library, "program.ist", "(use \"taker\" take) (take)",
+    CHECK(finds(&modules, "program.ist", "(use \"taker\" take) (take)",
                 "P taker.ist:1:15: cannot read nowhere.ist"));
-    CHECK(finds(&library, "program.ist", "(use \"cycle\" y)",
+    CHECK(finds(&modules, "program.ist", "(use \"cycle\" y)",
                 "P main.ist:1:12: use: modules use each other in a cycle: cycle.ist -> main.ist "
                 "-> cycle.ist"));
-    CHECK(finds(&library, "program.ist", "(use \"bad-export\")",
+    CHECK(finds(&modules, "program.ist", "(use \"bad-export\")",
                 "P program.ist:1:1: module bad-export.ist exports nothing, which it does not "
                 "define"));
-    CHECK(finds(&library, "program.ist", "(define area 1) (use \"geometry\" area)",
+    CHECK(finds(&modules, "program.ist", "(define area 1) (use \"geometry\" area)",
                 "P geometry.ist:6:30: undefined name: missing\n"
                 "P program.ist:1:17: use: area is already defined"));
 }
 
 static void test_module_by_itself(void) {
-    struct library library = {.files = geometry};
+    struct modules modules = {.files = geometry};
     /* A file with an export is checked as a module. */
-    CHECK(finds(&library, "geometry.ist", geometry[1],
+    CHECK(finds(&modules, "geometry.ist", geometry[1],
                 "P geometry.ist:6:30: undefined name: missing"));
-    CHECK(finds(&library, "bad-export.ist", "(export nothing)",
+    CHECK(finds(&modules, "bad-export.ist", "(export nothing)",
                 "P module bad-export.ist exports nothing, which it does not define"));
     CHECK(checks("(export x) (define x 1)", ""));
 }
@@ -337,12 +337,12 @@ static void collect_name(istle_context *context, const istle_name *name, void *d
 }
 
 /* Gives the names of the source with the modules, and compares them, with what the check found. */
-static bool names_found(struct library *library, const char *name, const char *source,
+static bool names_found(struct modules *modules, const char *name, const char *source,
                         const char *expected_names, const char *expected_findings) {
     istle_context *context = istle_context_create(NULL);
-    CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
-    CHECK(istle_embedder_load(context, register_print) == ISTLE_OK);
-    istle_set_module_reader(context, read_module, library);
+    CHECK(istle_library_load(context, istle_prelude_init) == ISTLE_OK);
+    CHECK(istle_owner_load(context, register_print) == ISTLE_OK);
+    istle_set_module_reader(context, read_module, modules);
     named[0] = '\0';
     found[0] = '\0';
     kept_count = 0;
@@ -365,8 +365,8 @@ static bool names_found(struct library *library, const char *name, const char *s
 }
 
 static bool names(const char *source, const char *expected) {
-    struct library library = {0};
-    return names_found(&library, "main.ist", source, expected, "");
+    struct modules modules = {0};
+    return names_found(&modules, "main.ist", source, expected, "");
 }
 
 static void test_names_of_globals(void) {
@@ -391,7 +391,7 @@ static void test_names_of_globals(void) {
                 "use later main.ist:1:25 -> later:2:9\n"
                 "use print main.ist:2:29 -> none"));
     /* A name defined twice is used by its first definition; one not defined has none. */
-    CHECK(names_found(&(struct library){0}, "main.ist", "(define x 1) (define x 2) (print x y)",
+    CHECK(names_found(&(struct modules){0}, "main.ist", "(define x 1) (define x 2) (print x y)",
                       "value x main.ist:1:9\n"
                       "value x main.ist:1:22\n"
                       "use print main.ist:1:28 -> none\n"
@@ -546,8 +546,8 @@ static void test_names_through_macros(void) {
 }
 
 static void test_names_of_modules(void) {
-    struct library library = {.files = geometry};
-    CHECK(names_found(&library, "program.ist", "(use \"geometry\" area)\n(area 2)",
+    struct modules modules = {.files = geometry};
+    CHECK(names_found(&modules, "program.ist", "(use \"geometry\" area)\n(area 2)",
                       "function square geometry.ist:2:9 (x)\n"
                       "parameter x geometry.ist:2:27 to 2:35\n"
                       "function area geometry.ist:3:9 (side) exported\n"
@@ -583,8 +583,8 @@ static void count_without_source(istle_context *context, const istle_name *name,
 }
 
 static void test_names_of_unreadable_source(void) {
-    struct library library = {0};
-    CHECK(names_found(&library, "main.ist", "(define x (function (a) a)", "",
+    struct modules modules = {0};
+    CHECK(names_found(&modules, "main.ist", "(define x (function (a) a)", "",
                       "P main.ist:1:1: list is never closed"));
     CHECK(number_count == 0);
     /* An empty source still has the built-ins. */
@@ -657,9 +657,9 @@ static void test_global_names(void) {
         "(define area \"The area.\" (function (a) (* a side)))",
         NULL,
     };
-    struct library library = {.files = files};
+    struct modules modules = {.files = files};
     istle_context *context = istle_context_create(NULL);
-    istle_set_module_reader(context, read_module, &library);
+    istle_set_module_reader(context, read_module, &modules);
     struct globals before = {.ordered = true};
     CHECK(istle_global_names(context, collect_global, &before) == ISTLE_OK);
     CHECK(before.written[0] == '\0');
@@ -673,7 +673,7 @@ static void test_global_names(void) {
     istle_context_destroy(context);
     /* A name that use brings in, without the private ones of its module or a missing one. */
     context = istle_context_create(NULL);
-    istle_set_module_reader(context, read_module, &library);
+    istle_set_module_reader(context, read_module, &modules);
     CHECK(globals_are(context, "(use \"geometry\" area) (function () missing)", count,
                       "function area (a) \"The area.\"\n"));
     /* A built-in name that is defined again is still one. */

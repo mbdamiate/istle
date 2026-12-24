@@ -1,0 +1,10 @@
+; The shuffle of the randomness library (ADR-036). The C part does the work, and gives a vector,
+; under this name until the value of this source takes its place. Only the core is used here, as the
+; library needs no other.
+
+(use randomness)
+
+(let (shuffle-elements randomness/shuffle)
+  (function (sequence (rest generator))
+    (let (result (shuffle-elements sequence generator))
+      (if (= (type-of sequence) :list) (template ((unquote-splicing result))) result))))

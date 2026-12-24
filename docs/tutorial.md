@@ -2,7 +2,7 @@
 
 This tutorial teaches the core of Istle, from the first program to a complete one. Part 1 presents the language. Part 2 teaches how to think in functions, and is written for people who come from object-oriented and procedural languages. Part 3 goes on to macros, modules, tests and fibers. Each chapter builds on the ones before it.
 
-Almost everything here belongs to the core. The rest comes from plugins, and is the little that makes it useful: `print`, and a few functions on sequences and text. *Istle Reference* describes every name in full.
+Almost everything here belongs to the core. The rest comes from the standard library, which every program has, and is the little that makes it useful: `print`, and a few functions on sequences and text. *Istle Reference* describes every name in full.
 
 A block of code followed at once by its output is an example that runs in `make test`, alone, as a program of its own. Save one in a file such as `example.ist` and run it with `./build/istle example.ist` to see the same output. Then change it and run it again: that is the quickest way to learn.
 
@@ -53,7 +53,7 @@ A program is a file with the extension `.ist`. Build Istle with `make`, write th
 hello, world
 ```
 
-The first line says that the program uses the plugin `standard-streams`, the input and the output of a program, and brings in its function `print`. The core of Istle does no input and no output, so all of it comes from plugins. Without the name after it, `(use standard-streams)` only declares the plugin, and the function is called by its whole name, `standard-streams/print`. This tutorial calls `print` by its short name, since every example uses it, and the functions of other plugins by the whole one, such as `text/trim`, which tells where each comes from.
+The first line says that the program uses `standard-streams`, the library for the input and the output of a program, and brings in its function `print`. The core of Istle does no input and no output, so all of it comes from the standard library, a set of libraries that is always there. Without the name after it, `(use standard-streams)` only declares the library, and the function is called by its whole name, `standard-streams/print`. This tutorial calls `print` by its short name, since every example uses it, and the functions of other libraries by the whole one, such as `text/trim`, which tells where each comes from.
 
 `./build/istle` with no file starts the REPL, which reads an expression, evaluates it and writes its value, until the input ends:
 
@@ -67,7 +67,7 @@ nil
 
 The REPL writes `nil` after `hi` because `print` writes its arguments and then gives `nil`, the value that stands for nothing. Use the REPL to try what the following chapters show. Tab completes the name being typed, and the arrow up brings back earlier lines, those of earlier sessions too, which `istle` keeps in `~/.istle-history`.
 
-The REPL brings in `print` by itself. Other plugins need a `use` there too, once in each session.
+The REPL brings in `print` by itself. Other libraries need a `use` there too, once in each session.
 
 A semicolon starts a comment, which runs to the end of the line.
 
@@ -212,7 +212,7 @@ The number divided by two.
 The sum of the numbers, 0 when there are none.
 ```
 
-In the REPL, `describe` is shorter, and also shows how the name is called. In a file it comes from the `repl` plugin:
+In the REPL, `describe` is shorter, and also shows how the name is called. In a file it comes from the `repl` library:
 
 ```lisp
 (use repl describe)
@@ -1540,7 +1540,7 @@ A file in the same directory brings in what it needs with `use`, with the path o
 (print (get (deposit (new-account "Ada") 50) :balance))
 ```
 
-That program prints `50`. A path in quotes is a module, and a name without them, as `standard-streams`, is a plugin. A module runs once, the first time it is used, and a path is relative to the file that uses it, so `(use "bank/accounts" deposit)` looks in a directory next to it.
+That program prints `50`. A path in quotes is a module, and a name without them, as `standard-streams`, is a library of the standard library. A module runs once, the first time it is used, and a path is relative to the file that uses it, so `(use "bank/accounts" deposit)` looks in a directory next to it.
 
 A good module holds one kind of data and the functions that work on it, and exports as few names as it can.
 
@@ -1851,4 +1851,4 @@ The habit changes faster than it seems. When you get stuck, ask these questions:
 - *Where does this result go?* If nobody receives it, the call did nothing, unless it touches the world.
 - *Can I test this function by only calling it?* If not, take out the part that touches the world.
 
-This tutorial stayed with the core of the language. *Istle Reference* describes every name, including those it left out: buffers and streams, and the plugins for files, time, networking, HTTP, TLS, JSON, binary data, text patterns, cryptography, dates, the command line, randomness and child processes.
+This tutorial stayed with the core of the language. *Istle Reference* describes every name, including those it left out: buffers and streams, and the parts of the standard library for files, time, networking, HTTP, TLS, JSON, binary data, text patterns, cryptography, dates, the command line, randomness and child processes.

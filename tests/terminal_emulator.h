@@ -1,7 +1,7 @@
 #ifndef ISTLE_TERMINAL_EMULATOR_H
 #define ISTLE_TERMINAL_EMULATOR_H
 
-#include "../plugins/terminal/width.h"
+#include "../libraries/terminal/width.h"
 
 #include <stdbool.h>
 #include <stdio.h>
@@ -9,7 +9,7 @@
 #include <string.h>
 
 /*
- * A terminal in memory, which understands only the sequences that the terminal plugin writes and
+ * A terminal in memory, which understands only the sequences that the terminal library writes and
  * notes when it receives any other. Each cell has its text and the style that it was written with.
  */
 

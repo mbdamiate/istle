@@ -1,4 +1,4 @@
-; The http plugin: a server and its clients in the same program. The raw clients write bytes over
+; The http library: a server and its clients in the same program. The raw clients write bytes over
 ; connect, as any other program could, and show the answer with its line breaks as " | ".
 
 (use clock)
@@ -93,7 +93,7 @@
 (print "-- the handler gives an error")
 (exchange ["GET /fail HTTP/1.1\r\n\r\n"])
 
-(print "-- a JSON service, with the client of the plugin")
+(print "-- a JSON service, with the client of the library")
 (let (response (try (http/request (table :url (string base "/greet") :method "POST"
                                          :headers (table "Content-Type" "application/json")
                                          :body (json/of (table "name" "Ada"))))))

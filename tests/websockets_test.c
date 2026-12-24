@@ -4,7 +4,7 @@
 
 #include <string.h>
 
-/* Covers plugins/websockets/: what it needs, what it defines, its faults and the limits of a
+/* Covers libraries/websockets/: what it needs, what it defines, its faults and the limits of a
  * context. The conversations are in tests/lang/websockets.ist. */
 
 istle_init istle_event_loop_init;
@@ -35,10 +35,10 @@ static bool gives(istle_context *context, const char *source, const char *expect
 
 static istle_context *create_context(void) {
     istle_context *context = istle_context_create(NULL);
-    CHECK(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK);
+    CHECK(istle_library_load(context, istle_event_loop_init) == ISTLE_OK);
     CHECK(load_and_use(context, istle_networking_init, "networking") == ISTLE_OK);
     CHECK(load_and_use(context, istle_text_init, "text") == ISTLE_OK);
-    CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
+    CHECK(istle_library_load(context, istle_prelude_init) == ISTLE_OK);
     CHECK(load_and_use(context, istle_http_init, "http") == ISTLE_OK);
     CHECK(load_and_use(context, istle_websockets_init, "websockets") == ISTLE_OK);
     return context;
@@ -47,14 +47,14 @@ static istle_context *create_context(void) {
 static void test_needs_http(void) {
     istle_context *context = istle_context_create(NULL);
     CHECK(load_and_use(context, istle_text_init, "text") == ISTLE_OK);
-    CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
-    CHECK(istle_plugin_load(context, istle_websockets_init) == ISTLE_FAULT);
+    CHECK(istle_library_load(context, istle_prelude_init) == ISTLE_OK);
+    CHECK(istle_library_load(context, istle_websockets_init) == ISTLE_FAULT);
     CHECK(strcmp(istle_fault_message(context),
-                 "plugin websockets needs http, which is not loaded") == 0);
+                 "library websockets needs http, which is not loaded") == 0);
     istle_context_destroy(context);
 }
 
-/* Only the functions of the plugin become global names, and none of them gives SHA-1. */
+/* Only the functions of the library become global names, and none of them gives SHA-1. */
 static void test_names(void) {
     istle_context *context = create_context();
     CHECK(gives(

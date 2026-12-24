@@ -1,4 +1,4 @@
-#include "../plugins/binary/checksum.h"
+#include "../libraries/binary/checksum.h"
 #include "istle.h"
 #include "test.h"
 #include "use.h"
@@ -7,7 +7,7 @@
 #include <string.h>
 
 /*
- * Covers plugins/binary/: the bytes of every type, what is written reading back as itself, the
+ * Covers libraries/binary/: the bytes of every type, what is written reading back as itself, the
  * errors of bytes from outside, the faults of formats and tables, checksums, and bytes as text.
  */
 
@@ -32,7 +32,7 @@ static bool gives(istle_context *context, const char *source, const char *expect
     return same;
 }
 
-/* The plugin needs no other. */
+/* The library needs no other. */
 static istle_context *create_context(void) {
     istle_context *context = istle_context_create(NULL);
     CHECK(load_and_use(context, istle_binary_init, "binary") == ISTLE_OK);

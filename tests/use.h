@@ -6,15 +6,15 @@
 #include <stdio.h>
 #include <string.h>
 
-/* Loads a plugin and declares its use, so that the sources of the test can call its names. */
+/* Loads a library and declares its use, so that the sources of the test can call its names. */
 static inline istle_status load_and_use(istle_context *context, istle_init *init,
-                                        const char *plugin) {
+                                        const char *library) {
     char source[128];
     istle_value result;
-    if (istle_plugin_load(context, init) != ISTLE_OK) {
+    if (istle_library_load(context, init) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    int length = snprintf(source, sizeof source, "(use %s)", plugin);
+    int length = snprintf(source, sizeof source, "(use %s)", library);
     return istle_evaluate(context, "use", source, (size_t)length, &result);
 }
 
@@ -26,9 +26,9 @@ static inline istle_status print_nothing(istle_context *context, size_t count,
     return ISTLE_OK;
 }
 
-/* An init of an embedder that gives a print without a prefix, which writes nothing. */
+/* An init of an owner that gives a print without a prefix, which writes nothing. */
 static inline istle_status register_print(istle_context *context) {
-    if (istle_plugin_declare(context, "test", ISTLE_ABI_VERSION) != ISTLE_OK) {
+    if (istle_library_declare(context, "test") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     return istle_function_register(context, "print", print_nothing);

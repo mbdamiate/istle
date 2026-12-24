@@ -1,17 +1,17 @@
 #include "internal.h"
 
 /*
- * Names that a plugin defines when code first uses one of them (ADR-062). Until then each one has
- * no value, but refers to the function of the plugin that gives all of them theirs.
+ * Names that a library defines when code first uses one of them (ADR-062). Until then each one has
+ * no value, but refers to the function of the library that gives all of them theirs.
  *
  * Programs cannot tell: every place that needs the value of a name gives it one first, and so does
- * everything that would change what the plugin finds when it runs.
+ * everything that would change what the library finds when it runs.
  */
 
 struct later {
-    struct later *next; /* in the order in which plugins gave them */
+    struct later *next; /* in the order in which libraries gave them */
     istle_init *define;
-    struct plugin *plugin; /* the one that gave the names */
+    struct library *library; /* the one that gave the names */
     bool running;
     size_t count;
     struct symbol *names[];
@@ -45,7 +45,7 @@ static void undo(istle_context *context, const struct later *later) {
 static istle_status check_defined(istle_context *context, const struct later *later) {
     for (size_t i = 0; i < later->count; i++) {
         if (!later->names[i]->defined) {
-            return core_fault(context, "plugin %s did not define %s", later->plugin->name,
+            return core_fault(context, "library %s did not define %s", later->library->name,
                               later->names[i]->name);
         }
     }
@@ -53,17 +53,17 @@ static istle_status check_defined(istle_context *context, const struct later *la
 }
 
 /*
- * Runs the function of the plugin as when the plugin was loaded, whatever is in progress now: with
- * no limit but that of memory, outside any check, and without the errors that fibers lost, which
- * belong to the program.
+ * Runs the function of the library as when the library was loaded, whatever is in progress now:
+ * with no limit but that of memory, outside any check, and without the errors that fibers lost,
+ * which belong to the program.
  */
 static istle_status run(istle_context *context, struct later *later) {
     struct core_limits_state limits = core_limits_suspend(context);
-    struct plugin *declared = context->declared;
+    struct library *declared = context->declared;
     struct checker *checker = context->checker;
     struct node *lost_errors = context->lost_errors;
     size_t depth = context->depth;
-    context->declared = later->plugin;
+    context->declared = later->library;
     context->checker = NULL;
     context->lost_errors = NULL;
     context->depth = 0;
@@ -71,7 +71,7 @@ static istle_status run(istle_context *context, struct later *later) {
     istle_scope scope = istle_scope_open(context);
     istle_status status = later->define(context);
     if (status != ISTLE_OK && context->fault == NULL) {
-        core_fault(context, "plugin faulted without a message");
+        core_fault(context, "library faulted without a message");
     }
     istle_scope_close(context, scope);
     core_release_object(context, context->lost_errors);
@@ -99,11 +99,11 @@ istle_status core_define_pending(istle_context *context, const struct symbol *sy
     return status;
 }
 
-/* Gives their values to the pending names of the plugins with a greater number than this. */
+/* Gives their values to the pending names of the libraries with a greater number than this. */
 static istle_status define_those_after(istle_context *context, uint16_t number) {
     const struct later *later = context->later;
     while (later != NULL) {
-        if (later->running || later->plugin->number <= number) {
+        if (later->running || later->library->number <= number) {
             later = later->next;
             continue;
         }
@@ -127,23 +127,23 @@ istle_status core_prepare_definition(istle_context *context, const struct symbol
     if (core_define_pending(context, symbol) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    return define_those_after(context, symbol->plugin); /* no other could have seen the name */
+    return define_those_after(context, symbol->library); /* no other could have seen the name */
 }
 
-void core_later_forget(istle_context *context, const struct plugin *plugin) {
+void core_later_forget(istle_context *context, const struct library *library) {
     struct later *later = context->later;
     while (later != NULL) {
         struct later *next = later->next;
-        if (plugin == NULL || later->plugin == plugin) {
+        if (library == NULL || later->library == library) {
             take_out(context, later);
         }
         later = next;
     }
 }
 
-bool core_has_later(const istle_context *context, const struct plugin *plugin) {
+bool core_has_later(const istle_context *context, const struct library *library) {
     const struct later *later = context->later;
-    while (later != NULL && later->plugin != plugin) {
+    while (later != NULL && later->library != library) {
         later = later->next;
     }
     return later != NULL;
@@ -152,7 +152,7 @@ bool core_has_later(const istle_context *context, const struct plugin *plugin) {
 istle_status istle_names_define_later(istle_context *context, size_t count,
                                       const char *const *names, istle_init *define) {
     if (context->declared == NULL) {
-        return core_fault(context, "cannot define names later before istle_plugin_declare");
+        return core_fault(context, "cannot define names later before istle_library_declare");
     }
     if (count == 0) {
         return core_fault(context, "istle_names_define_later: expected at least one name");
@@ -169,7 +169,7 @@ istle_status istle_names_define_later(istle_context *context, size_t count,
         defined = defined || symbol->defined;
     }
     struct later *later = istle_allocate(sizeof *later + count * sizeof later->names[0]);
-    *later = (struct later){.define = define, .plugin = context->declared, .count = count};
+    *later = (struct later){.define = define, .library = context->declared, .count = count};
     for (size_t i = 0; i < count; i++) {
         later->names[i] = core_own_name(context, names[i]);
         later->names[i]->later = later;

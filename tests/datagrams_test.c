@@ -11,7 +11,7 @@
 #include <unistd.h>
 
 /*
- * Covers plugins/networking/datagrams.c, and networking/host-addresses, only inside this machine.
+ * Covers libraries/networking/datagrams.c, and networking/host-addresses, only inside this machine.
  * The system may lose a datagram even there, but not the few that each test leaves waiting.
  */
 
@@ -55,11 +55,11 @@ static const char definitions[] =
 static istle_context *create_context(bool with_event_loop) {
     istle_context *context = istle_context_create(NULL);
     if (with_event_loop) {
-        CHECK(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK);
+        CHECK(istle_library_load(context, istle_event_loop_init) == ISTLE_OK);
     }
     CHECK(load_and_use(context, istle_clock_init, "clock") == ISTLE_OK);
     CHECK(load_and_use(context, istle_networking_init, "networking") == ISTLE_OK);
-    CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
+    CHECK(istle_library_load(context, istle_prelude_init) == ISTLE_OK);
     CHECK(load_and_use(context, istle_text_init, "text") == ISTLE_OK);
     CHECK(istle_evaluate(context, "t", definitions, strlen(definitions), NULL) == ISTLE_OK);
     return context;

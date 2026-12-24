@@ -219,7 +219,7 @@ static void check_locals(istle_context *context, const struct lint *lint) {
     istle_free(locals);
 }
 
-/* Names that a plugin or the core has too are left out, as modules may read them (ADR-027). */
+/* Names that a library or the core has too are left out, as modules may read them (ADR-027). */
 static void check_globals(istle_context *context, const struct lint *lint) {
     const struct name_records *definitions = &context->checker->names->definitions;
     for (size_t i = 0; i < definitions->count; i++) {
@@ -233,10 +233,10 @@ static void check_globals(istle_context *context, const struct lint *lint) {
     }
 }
 
-void core_lint_unused_plugin(istle_context *context, const char *name, struct position place) {
+void core_lint_unused_library(istle_context *context, const char *name, struct position place) {
     const struct lint *lint = lint_of(context);
     if (lint != NULL && is_written(lint, place)) {
-        core_fault(context, "unused plugin: %s", name);
+        core_fault(context, "unused library: %s", name);
         warn(context, place);
     }
 }

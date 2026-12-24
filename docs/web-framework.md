@@ -1,6 +1,6 @@
 # Istle Web Framework
 
-Three modules written in Istle for services and pages over the `http` plugin: routes, HTML that is safe by default, and cookies. To use them, copy the directory `projects/web-framework/` into the program. ADR-081 in *Istle ADRs* explains their choices, and *Istle Reference* describes the requests and the responses, which are those of `http`.
+Three modules written in Istle for services and pages over the `http` library: routes, HTML that is safe by default, and cookies. To use them, copy the directory `projects/web-framework/` into the program. ADR-081 in *Istle ADRs* explains their choices, and *Istle Reference* describes the requests and the responses, which are those of `http`.
 
 | Module | Names |
 | --- | --- |

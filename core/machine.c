@@ -8,8 +8,8 @@
  * of the fiber, and a frame for each call in progress, the activations of the fiber. Pausing a
  * fiber is not taking its next step, as with the tree walker (ADR-016).
  *
- * The instruction in progress is kept in the activation whenever something may need its position:
- * a call, a fault, or a function of a plugin that asks where the fiber is.
+ * The instruction in progress is kept in the activation whenever something may need its position: a
+ * call, a fault, or a function of a library that asks where the fiber is.
  */
 
 /* What a call of a function in C did. */
@@ -59,7 +59,7 @@ static struct activation *innermost(const struct fiber *fiber) {
 }
 
 /*
- * Calls a function of a plugin, in a scope of its own (ADR-010), with the arguments after the
+ * Calls a function of a library, in a scope of its own (ADR-010), with the arguments after the
  * function. If it pauses the fiber, it leaves other values for the next call.
  */
 static enum called call_native(istle_context *context, struct fiber *fiber, istle_function *native,
@@ -294,10 +294,10 @@ __attribute__((noinline)) static istle_status run_rare(istle_context *context,
     struct value text;
     switch ((enum instruction_operation)instruction->operation) {
     case OPERATION_DEFINE_START:
-        if (core_check_owner(context, symbol) != ISTLE_OK) {
+        if (core_check_definition(context, symbol) != ISTLE_OK) {
             return ISTLE_FAULT;
         }
-        if (context->declared != NULL) { /* in the init function of a plugin */
+        if (context->declared != NULL) { /* in the init function of a library */
             core_share(context, symbol);
         }
         return ISTLE_OK;
@@ -346,7 +346,7 @@ static inline struct value *find_locals(const struct fiber *fiber, const struct 
 
 /*
  * The value of a simple argument, which stays where it is. A global name that would fault or that a
- * plugin has yet to define (ADR-062) has no number, so what it gives here is never calculated.
+ * library has yet to define (ADR-062) has no number, so what it gives here is never calculated.
  */
 static inline const struct value *see(struct frame *scope, const struct value *locals,
                                       const struct value *constants,
@@ -479,7 +479,7 @@ static void run(istle_context *context, struct fiber *fiber) {
             struct value value = symbol->global;
             if (!symbol->defined || symbol->macro || symbol->special != NOT_SPECIAL) {
                 if (core_look_up(context, constants[instruction->a], NULL, &value) == ISTLE_OK) {
-                    keep(fiber, value); /* a plugin just defined it (ADR-062) */
+                    keep(fiber, value); /* a library just defined it (ADR-062) */
                     place++;
                     break;
                 }
@@ -578,7 +578,7 @@ static void run(istle_context *context, struct fiber *fiber) {
             struct value value = symbol->global;
             if (!symbol->defined || symbol->special != NOT_SPECIAL) {
                 if (core_is_pending(symbol) && core_define_pending(context, symbol) == ISTLE_OK) {
-                    break; /* again, with the value that a plugin just gave it (ADR-062) */
+                    break; /* again, with the value that a library just gave it (ADR-062) */
                 }
                 core_look_up(context, constants[instruction->a], NULL, &value);
                 frame->place_in_code = place + 1; /* where the name is */

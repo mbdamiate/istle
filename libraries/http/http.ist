@@ -1,0 +1,1059 @@
+; The http library: HTTP/1.1 servers and clients, described in the Istle Reference, in ADR-028 and
+; in ADR-058. ADR-065 adds leaving HTTP for another protocol, ADR-076 connections that are used
+; again, forms with files and compressed responses, and ADR-081 several cookies in a response. It
+; uses the prelude, networking and text, tls for https, as ADR-029 adds, and compression only when a
+; program asks for it.
+;
+; Everything is in one let, whose value is a vector with the functions of the library. The C part
+; defines their names, so the others stay private. It has eleven functions of its own, which this
+; source finds under names of the library until the values of this source take their place. A local
+; function cannot call itself, so those that repeat use loop.
+;
+; Functions that read take the bytes received but not used yet, and give what they found together
+; with the bytes left, in a vector, since a client may send the next request before the answer.
+
+(use compression)
+(use http)
+(use networking)
+(use text)
+(use tls)
+
+(let (open-body http/serve
+      body-outcome http/request
+      percent-decode http/parse-url-path
+      percent-encode http/url-path-of
+      create-connections http/connections
+      take-connection http/parse-query
+      read-first http/query-pairs
+      open-parts http/parse-multipart
+      next-part http/receive-parts
+      random-boundary http/multipart-of
+      parse-parameters http/query-of
+
+      head-limit 65536
+      default-body-limit 1048576
+      default-response-limit 67108864
+      default-idle-limit 30000
+      default-connection-count 32
+      default-part-count 100
+      compression-threshold 1024
+      line-end (buffer "\r\n")
+      head-end (buffer "\r\n\r\n")
+      space (buffer " ")
+      colon-byte (buffer ":")
+      return-byte (buffer 13)
+      feed-byte (buffer 10)
+      version-start (buffer "HTTP/1.")
+      version-one-one (buffer "HTTP/1.1")
+      version-one-zero (buffer "HTTP/1.0")
+      delimiters (buffer "\"(),/:;<=>?@[\\]{}")
+      ; Whether each byte can be in a token. There is nothing for those from 128 on.
+      token-bytes (loop (byte 0 result [])
+                    (if (= byte 128)
+                      result
+                      (again (+ byte 1)
+                             (append result
+                                     (and (> byte 32) (< byte 127)
+                                          (not (text/position-of delimiters (buffer byte))))))))
+
+      ; --- Bytes ---
+
+      ; Reads until the piece arrives, and gives its position and all the bytes received. Gives an
+      ; error of the kind when more than the limit arrive before it.
+      read-until
+      (function (connection received piece limit kind)
+        (loop (received received start 0)
+          (let (found (text/position-of received piece start))
+            (if (and found (<= found limit))
+              [found received]
+              (if (> (length received) limit)
+                (error kind "too many bytes without an end")
+                (let (bytes (try (read connection))
+                      next (- (length received) (- (length piece) 1)))
+                  (if bytes
+                    (again (buffer received bytes) (if (< next 0) 0 next))
+                    (error :incomplete "the connection ended in the middle of a message"))))))))
+
+      ; Header names and keywords such as "chunked" are ASCII, and compared in lower case, as
+      ; strings. The value of the name is the text/lower-case of the text library.
+      lower-case (function (text) (string (text/lower-case text)))
+
+      blank? (function (byte) (or (= byte 32) (= byte 9)))
+
+      ; The bytes without the spaces and tabs around them.
+      trim
+      (function (bytes)
+        (loop (start 0 end (length bytes))
+          (if (and (< start end) (blank? (get bytes start)))
+            (again (+ start 1) end)
+            (if (and (< start end) (blank? (get bytes (- end 1))))
+              (again start (- end 1))
+              (text/slice bytes start end)))))
+
+      ; Whether the bytes are a token, as names of methods and headers are.
+      token?
+      (function (text)
+        (let (bytes (buffer text))
+          (and (not (empty? bytes))
+               (loop (i 0)
+                 (if (= i (length bytes))
+                   true
+                   (if (get token-bytes (get bytes i)) (again (+ i 1)) false))))))
+
+      ; Whether a value can go in a header: a string with no line break.
+      field-value?
+      (function (value)
+        (and (= (type-of value) :string)
+             (not (text/position-of value "\r"))
+             (not (text/position-of value "\n"))))
+
+      digit-value
+      (function (byte)
+        (if (and (>= byte 48) (<= byte 57))
+          (- byte 48)
+          (if (and (>= byte 97) (<= byte 102))
+            (- byte 87)
+            (if (and (>= byte 65) (<= byte 70)) (- byte 55) nil))))
+
+      ; An integer of at most 15 digits in the base, which fits in 64 bits even in base 16.
+      parse-natural
+      (function (text base)
+        (let (bytes (buffer text))
+          (if (or (empty? bytes) (> (length bytes) 15))
+            (error :invalid-http (string "expected a number, got " (text/of text)))
+            (loop (i 0 total 0)
+              (if (= i (length bytes))
+                total
+                (let (digit (digit-value (get bytes i)))
+                  (if (and digit (< digit base))
+                    (again (+ i 1) (+ (* total base) digit))
+                    (error :invalid-http (string "expected a number, got " (text/of text))))))))))
+
+      ; --- Messages ---
+
+      ; A table of the headers, with names in lower case and repeated ones joined.
+      parse-headers
+      (function (lines)
+        (loop (lines lines headers (table))
+          (if (empty? lines)
+            headers
+            (let (line (first lines)
+                  colon (text/position-of line colon-byte))
+              (if (or (not colon)
+                      (text/position-of line return-byte)
+                      (text/position-of line feed-byte)
+                      (not (token? (text/slice line 0 colon))))
+                (error :invalid-http "a header is not a name and a value")
+                (let (name (lower-case (text/slice line 0 colon))
+                      value (try (string (trim (text/slice line (+ colon 1)))))
+                      previous (get headers name))
+                  (again (rest lines)
+                         (put headers name (if previous (string previous ", " value) value)))))))))
+
+      ; The value of each set-cookie among the lines of a head, in a vector. A date in a cookie has a
+      ; comma, so nobody can split the values once they are joined. The lines were already checked.
+      cookies-of-lines
+      (function (lines)
+        (reduce (function (result line)
+                  (let (colon (text/position-of line colon-byte))
+                    (if (= (lower-case (text/slice line 0 colon)) "set-cookie")
+                      (append result (string (trim (text/slice line (+ colon 1)))))
+                      result)))
+                []
+                lines))
+
+      ; Whether a header that lists words, such as connection, has the word.
+      has-word?
+      (function (headers name word)
+        (let (value (get headers name))
+          (and value
+               (< 0 (length (filter (function (part) (= (lower-case (trim (buffer part))) word))
+                                    (text/split value ",")))))))
+
+      ; The size that content-length declares, or nil.
+      declared-length
+      (function (headers)
+        (let (declared (get headers "content-length"))
+          (if declared (parse-natural declared 10) nil)))
+
+      ; How the body of a message is sent, as open-body takes it: its size, :chunked or, without
+      ; either of them in the headers, what otherwise says.
+      framing-of
+      (function (headers otherwise)
+        (let (encoding (get headers "transfer-encoding")
+              size (try (declared-length headers)))
+          (if encoding
+            (if (and (not size) (= (lower-case encoding) "chunked"))
+              :chunked
+              (error :invalid-http (string "cannot read a body sent as " encoding)))
+            (or size otherwise))))
+
+      stream? (function (value) (= (type-of value) :resource))
+
+      body? (function (value)
+              (or (= value nil) (= (type-of value) :string) (= (type-of value) :buffer)
+                  (stream? value)))
+
+      hexadecimal
+      (function (number)
+        (loop (number number digits "")
+          (let (left (truncate (/ number 16))
+                digit (- number (* left 16))
+                digits (string (text/slice "0123456789abcdef" digit (+ digit 1)) digits))
+            (if (= left 0) digits (again left digits)))))
+
+      ; Writes all that the stream gives, each read as soon as it comes, in chunks or as it is.
+      ; Gives nil, or the error of the stream or of the connection.
+      send-stream
+      (function (connection stream chunked)
+        (loop ()
+          (let (bytes (try (read stream)))
+            (if bytes
+              (do
+                (try (write-all connection
+                                (if chunked
+                                  (buffer (hexadecimal (length bytes)) "\r\n" bytes "\r\n")
+                                  bytes)))
+                (again))
+              (if chunked (write-all connection (buffer "0\r\n\r\n")) nil)))))
+
+      ; Reads the head of a message, and gives the start line, the headers, the bytes left and the lines
+      ; of the headers.
+      read-head
+      (function (connection received)
+        (let ([end bytes]
+              (try (read-until connection received head-end head-limit :head-too-large))
+              [start-line (rest lines)] (text/split (text/slice bytes 0 end) line-end))
+          [start-line (try (parse-headers lines)) (text/slice bytes (+ end 4)) lines]))
+
+      ; The headers of a table as lines of a head, in a buffer.
+      encode-headers
+      (function (headers)
+        (reduce (function (result name) (buffer result name ": " (get headers name) "\r\n"))
+                (buffer)
+                (keys headers)))
+
+      ; The lines of a head that set each cookie, in a buffer.
+      encode-cookies
+      (function (cookies)
+        (reduce (function (result cookie) (buffer result "set-cookie: " cookie "\r\n")) (buffer) cookies))
+
+      ; Whether all the headers are valid, and none is one that the library writes itself.
+      headers-valid?
+      (function (headers reserved)
+        (= 0 (length (filter (function (name)
+                               (not (and (= (type-of name) :string)
+                                         (token? name)
+                                         (field-value? (get headers name))
+                                         (not (has? reserved (lower-case name))))))
+                             (keys headers)))))
+
+      ; --- Server ---
+
+      reasons
+      (table 100 "Continue" 101 "Switching Protocols" 200 "OK" 201 "Created" 202 "Accepted"
+             204 "No Content" 301 "Moved Permanently" 302 "Found" 303 "See Other" 304 "Not Modified"
+             307 "Temporary Redirect" 308 "Permanent Redirect" 400 "Bad Request"
+             401 "Unauthorized" 403 "Forbidden" 404 "Not Found" 405 "Method Not Allowed"
+             408 "Request Timeout" 409 "Conflict" 413 "Content Too Large"
+             415 "Unsupported Media Type" 422 "Unprocessable Content" 429 "Too Many Requests"
+             426 "Upgrade Required" 431 "Request Header Fields Too Large" 500 "Internal Server Error"
+             501 "Not Implemented" 502 "Bad Gateway" 503 "Service Unavailable"
+             504 "Gateway Timeout")
+
+      server-reserved (table "content-length" true "transfer-encoding" true "connection" true)
+
+      ; The name as the headers have it, whatever its case, or nil.
+      header-name
+      (function (headers name)
+        (first (filter (function (written) (= (lower-case written) name)) (keys headers))))
+
+      ; Whether the cookies of a response can be written: strings, in place of the header.
+      cookies-valid?
+      (function (cookies headers)
+        (and (or (= (type-of cookies) :vector) (= (type-of cookies) :list))
+             (empty? (filter (function (cookie) (not (field-value? cookie))) cookies))
+             (not (and headers (header-name headers "set-cookie")))))
+
+      ; Faults unless the handler gave a response that the library can write.
+      check-response
+      (function (response)
+        (let (invalid (function (message)
+                        (fault (string "http/serve: " message))))
+          (if (not (= (type-of response) :table))
+            (invalid (string "the handler gave " (text/of (type-of response)) ", not a table"))
+            (let ((table :status status :headers headers :body body :upgrade upgrade
+                         :compress compress :set-cookies cookies)
+                  response)
+              (if (not (if (= status 101)
+                         (and (= (type-of upgrade) :function) (= body nil))
+                         (and (= (type-of status) :integer) (>= status 200) (<= status 599)
+                              (= upgrade nil))))
+                (invalid (string "the :status of a response must be an integer from 200 to 599, "
+                                 "or 101 with a function as :upgrade and no :body"))
+                (if (not (or (= headers nil)
+                             (and (= (type-of headers) :table)
+                                  (headers-valid? headers server-reserved))))
+                  (invalid (string "the :headers of a response must be a table of names and "
+                                   "strings without line breaks, other than content-length, "
+                                   "transfer-encoding and connection"))
+                  (if (not (body? body))
+                    (invalid "the :body of a response must be a string, a buffer or a stream")
+                    (if (not (or (= compress nil) (= (type-of compress) :boolean)))
+                      (invalid "the :compress of a response must be true or false")
+                      (if (or (= cookies nil) (cookies-valid? cookies headers))
+                        nil
+                        (invalid (string "the :set-cookies of a response must be a vector of "
+                                         "strings without line breaks, and its :headers cannot "
+                                         "have set-cookie too")))))))))))
+
+      ; What the parameter q of accept-encoding says, from 0 to 1. One that is not valid refuses.
+      quality-of
+      (function (parameters)
+        (if (empty? parameters)
+          1
+          (let ([name value] (map text/trim (text/split (first parameters) "=")))
+            (if (= (lower-case (or name "")) "q")
+              (let (quality (if value (text/number value) 0))
+                (if (or (error? quality) (< quality 0) (> quality 1)) 0 quality))
+              1))))
+
+      ; The format that the client prefers among those of the compression library, or nil. Between
+      ; two that it likes the same, zstd takes less time and gives less.
+      accepted-format
+      (function (headers)
+        (let (qualities (reduce (function (result part)
+                                  (let ([name (rest parameters)] (text/split part ";"))
+                                    (put result (lower-case (text/trim name)) (quality-of parameters))))
+                                (table)
+                                (text/split (or (get headers "accept-encoding") "") ","))
+              others (or (get qualities "*") 0)
+              zstd (or (get qualities "zstd") others)
+              gzip (or (get qualities "gzip") others))
+          (if (and (> zstd 0) (>= zstd gzip)) :zstd (if (> gzip 0) :gzip nil))))
+
+      ; The headers with one that says that the response depends on what the client accepts.
+      varying
+      (function (headers)
+        (let (name (or (header-name headers "vary") "vary")
+              value (get headers name))
+          (if (and value (or (= (text/trim value) "*")
+                             (has-word? (table "vary" value) "vary" "accept-encoding")))
+            headers
+            (put headers name (if value (string value ", accept-encoding") "accept-encoding")))))
+
+      ; The response as it goes to a client that sent these headers, when the handler asked to
+      ; compress it. A tag that promises the same bytes has to promise less.
+      compress-response
+      (function (response accepted)
+        (let ((table :status status :headers headers :body body) response
+              headers (varying (or headers (table)))
+              format (accepted-format accepted)
+              whole (if (or (= body nil) (stream? body)) (buffer) (buffer body)))
+          (if (or (not format)
+                  (= status 206)
+                  (< (length whole) compression-threshold)
+                  (header-name headers "content-encoding"))
+            (put response :headers headers)
+            (let (packed (compression/compress whole format
+                                               (table :level (if (= format :zstd) 3 1)))
+                  tag (header-name headers "etag")
+                  value (if tag (get headers tag) nil)
+                  tagged (if (and value (not (= (text/position-of value "W/") 0)))
+                           (put headers tag (string "W/" value))
+                           headers))
+              (if (>= (length packed) (length whole))
+                (put response :headers headers)
+                (put (put response :body packed)
+                     :headers (put tagged "content-encoding" (if (= format :zstd) "zstd" "gzip"))))))))
+
+      ; Writes a response, and closes its body if it is a stream. HEAD gives no body, 101, 204 and
+      ; 304 neither, nor its length. The size of a stream is not known, so it goes in chunks, or until
+      ; the connection ends to a client on HTTP/1.0. Whatever fails in the middle gives an error of a
+      ; kind of its own, as the client already has a part of the response.
+      send-response
+      (function (connection (table :status status :headers headers :body body
+                                   :set-cookies cookies)
+                 version keep-open without-body)
+        (let (bodiless (or (= status 101) (= status 204) (= status 304))
+              streamed (stream? body)
+              chunked (and streamed (= version "HTTP/1.1"))
+              bytes (if streamed (buffer) (buffer (or body "")))
+              head (buffer "HTTP/1.1 " (text/of status) " " (or (get reasons status) "") "\r\n"
+                           (encode-headers (or headers (table)))
+                           (if cookies (encode-cookies cookies) "")
+                           (if bodiless
+                             ""
+                             (if streamed
+                               (if chunked "Transfer-Encoding: chunked\r\n" "")
+                               (string "Content-Length: " (text/of (length bytes)) "\r\n")))
+                           (if (or (= status 101) (= status 426)) "Connection: Upgrade\r\n" "")
+                           (if (or keep-open (= status 101)) "" "Connection: close\r\n")
+                           "\r\n")
+              empty (or bodiless without-body)
+              sent (write-all connection (if empty head (buffer head bytes)))
+              outcome (if (and streamed (not empty) (not (error? sent)))
+                        (send-stream connection body chunked)
+                        sent)
+              unused-closed (if streamed (close body) nil))
+          (if (error? outcome) (error :response-failed "the response was not sent") nil)))
+
+      ; An answer that the library gives without the handler, after which the connection closes.
+      plain-response
+      (function (status)
+        (buffer "HTTP/1.1 " (text/of status) " " (get reasons status) "\r\n"
+                "Content-Length: 0\r\nConnection: close\r\n\r\n"))
+
+      ; Checks the request line, and gives the method, the target and the version.
+      parse-request-line
+      (function (line)
+        (match (text/split line space)
+          (where [method target version]
+                 (and (token? method)
+                      (= (get target 0) 47)
+                      (or (= version version-one-one) (= version version-one-zero))))
+          [(string method) (try (string target)) (string version)]
+          others
+          (error :invalid-http "the request line is not a method, a path and a version")))
+
+      ; The error that a body that arrived gives to its connection, or otherwise when the body is not
+      ; what failed.
+      body-failure
+      (function (body otherwise)
+        (match (body-outcome body)
+          :invalid (error :invalid-http "the body is not valid")
+          :too-large (error :too-large "the body is too large")
+          other otherwise))
+
+      ; The error that one of the handler gives to its connection. A form that is not valid is a
+      ; failure of the client, even though the handler is who finds it.
+      form-failure
+      (function (failure)
+        (match failure
+          (error :invalid-multipart) (error :invalid-http "the form is not valid")
+          (error (or :too-many-parts :part-too-large)) (error :too-large "the form is too large")
+          other (error :handler-failed "the handler gave an error")))
+
+      ; Leaves HTTP: sends the response with the status 101, and gives the connection to the function
+      ; that it has, as a stream, until that one ends. An error that it gives has nobody to receive
+      ; it. A client that cannot leave HTTP, or that sent a body that nobody read, asked for what is
+      ; not valid.
+      upgrade-connection
+      (function (connection response version after-body)
+        (if (or (not (= version "HTTP/1.1")) (not (= (type-of after-body) :buffer)))
+          (error :invalid-http "the request cannot change the protocol")
+          (let (unused-sent (try (send-response connection response version true false))
+                stream (open-body connection after-body :upgraded nil true nil nil)
+                unused-outcome ((get response :upgrade) stream)
+                unused-closed (close stream))
+            nil)))
+
+      ; Answers one request. Gives the bytes left for the next one, nil when the connection is to
+      ; close, or an error. A handler that receives a stream may leave a part of it, and then the
+      ; next request cannot be found.
+      serve-one
+      (function (connection handler limit streaming received address)
+        (let ([request-line headers after-head] (try (read-head connection received))
+              [method target version] (try (parse-request-line request-line))
+              framing (try (framing-of headers 0))
+              unused-checked (if (and (not streaming) (not (= framing :chunked)) (> framing limit))
+                               (try (error :too-large "the body is too large"))
+                               nil)
+              unused-continued (if (and (= version "HTTP/1.1")
+                                        (has-word? headers "expect" "100-continue")
+                                        (not (= framing 0)))
+                                 (try (write-all connection (buffer "HTTP/1.1 100 Continue\r\n\r\n")))
+                                 nil)
+              body (open-body connection after-head framing limit false nil nil)
+              given (if streaming body (read-all body))
+              unused-read (if (error? given) (try (body-failure body given)) nil)
+              question (text/position-of target "?")
+              response (handler (table :method method
+                                       :path (if question (text/slice target 0 question) target)
+                                       :query (if question (text/slice target (+ question 1)) nil)
+                                       :headers headers
+                                       :body given
+                                       :address (get address :address)
+                                       :port (get address :port)))
+              ; A response that is a stream may still read the body of the request.
+              keep-open (and (= version "HTTP/1.1")
+                             (not (has-word? headers "connection" "close"))
+                             (or (= (type-of (body-outcome body)) :buffer)
+                                 (and (= (type-of response) :table)
+                                      (stream? (get response :body))))))
+          (if (error? response)
+            (let (unused-closed (close body))
+              (body-failure body (form-failure response)))
+            (do
+              (check-response response)
+              (if (= (get response :status) 101)
+                (upgrade-connection connection response version (body-outcome body))
+                (let (ready (if (= (get response :compress) true)
+                              (compress-response response headers)
+                              response)
+                      sent (send-response connection ready version keep-open (= method "HEAD"))
+                      unused-closed (close body)
+                      after-body (body-outcome body))
+                  (try sent)
+                  (if (and keep-open (= (type-of after-body) :buffer)) after-body nil)))))))
+
+      ; Answers the requests of a connection until it closes, and gives nil.
+      serve-stream
+      (function (connection handler limit streaming address)
+        (let (outcome (loop (received (buffer))
+                        (let (next (serve-one connection handler limit streaming received address))
+                          (if (and next (not (error? next))) (again next) next)))
+              status (match outcome
+                       (error :head-too-large) 431
+                       (error :too-large) 413
+                       (error (or :invalid-http :invalid-text)) 400
+                       (error :handler-failed) 500
+                       other nil)
+              unused-answered (if status (write-all connection (plain-response status)) nil)
+              unused-closed (close connection))
+          nil))
+
+      ; Speaks TLS first, with the options of :tls, if there are any. A certificate or a key that
+      ; cannot be read is a defect of the server, so it is a fault; after any other
+      ; failure of TLS, which closes the connection, there is nobody to answer.
+      serve-connection
+      (function (connection handler limit streaming tls)
+        (let (address (networking/remote-address connection))
+          (match (if tls (tls/server connection tls) connection)
+            (error kind message (table :file file)) (fault (string "http/serve: " message))
+            (error kind) nil
+            stream (serve-stream stream handler limit streaming address))))
+
+      serve-http
+      (function (listener handler (rest options))
+        (let (settings (if (empty? options) (table) (first options))
+              streaming (= (get settings :stream) true)
+              limit (or (get settings :body-limit) (if streaming nil default-body-limit))
+              tls (get settings :tls))
+          (loop ()
+            (let (connection (try (networking/accept listener)))
+              (if connection
+                (do
+                  (start serve-connection connection handler limit streaming tls)
+                  (again))
+                nil)))))
+
+      ; --- Client ---
+
+      ; Gives the host, the port, the authority, the target of a URL and whether it is of https,
+      ; in a vector.
+      parse-url
+      (function (url)
+        (let (invalid (error :invalid-url (string "expected a URL such as http://host:port/path, got "
+                                                  url)
+                             (table :url url))
+              secure (= (text/position-of url "https://") 0)
+              prefix (if secure "https://" "http://"))
+          (if (not (= (text/position-of url prefix) 0))
+            invalid
+            (let (after (text/slice url (length prefix))
+                  fragment (text/position-of after "#")
+                  whole (if fragment (text/slice after 0 fragment) after)
+                  slash (text/position-of whole "/")
+                  question (text/position-of whole "?")
+                  end (if (and slash (or (not question) (< slash question)))
+                        slash
+                        (or question (length whole)))
+                  authority (text/slice whole 0 end)
+                  path (text/slice whole end)
+                  target (if (= (text/position-of path "/") 0) path (string "/" path))
+                  bracket (if (= (text/position-of authority "[") 0) (text/position-of authority "]") nil)
+                  colon (if bracket
+                          (if (= (length authority) (+ bracket 1)) nil (+ bracket 1))
+                          (text/position-of authority ":"))
+                  host (if bracket
+                         (text/slice authority 1 bracket)
+                         (text/slice authority 0 (or colon (length authority))))
+                  port (if colon (parse-natural (text/slice authority (+ colon 1)) 10) (if secure 443 80)))
+              (if (or (empty? host)
+                      (text/position-of authority "@")
+                      (and bracket (not (or (not colon) (= (get (buffer authority) colon) 58))))
+                      (error? port)
+                      (< port 1)
+                      (> port 65535)
+                      (text/position-of target " ")
+                      (not (field-value? target)))
+                invalid
+                [host port authority target secure])))))
+
+      client-reserved
+      (table "host" true "content-length" true "transfer-encoding" true "connection" true)
+
+      ; Gives the request, ready to send, or an error. The connection is to close after it unless it
+      ; may be kept.
+      encode-request
+      (function (method authority target headers body streamed upgrade decompress kept)
+        (if (not (and (= (type-of method) :string) (token? method)))
+          (error :invalid-request (string "http/request: the method must be a word, got "
+                                          (text/of method)))
+          (if (not (and (= (type-of headers) :table) (headers-valid? headers client-reserved)))
+            (error :invalid-request
+                   (string "http/request: the :headers must be a table of names and strings "
+                           "without line breaks, other than host, content-length, "
+                           "transfer-encoding and connection"))
+            (if (not (or streamed (body? body)))
+              (error :invalid-request
+                     "http/request: the :body must be a string, a buffer or a stream")
+              (if (not (or (= upgrade nil) (and (= (type-of upgrade) :string) (token? upgrade))))
+                (error :invalid-request "http/request: the :upgrade must be the name of a protocol")
+                (if (and decompress (header-name headers "accept-encoding"))
+                  (error :invalid-request
+                         "http/request: with :decompress, the :headers cannot have accept-encoding")
+                  (buffer method " " target " HTTP/1.1\r\nHost: " authority "\r\n"
+                          (encode-headers headers)
+                          (if decompress "Accept-Encoding: zstd, gzip\r\n" "")
+                          (if (= body nil)
+                            ""
+                            (if streamed
+                              "Transfer-Encoding: chunked\r\n"
+                              (string "Content-Length: " (text/of (length body)) "\r\n")))
+                          (if upgrade
+                            (string "Connection: Upgrade\r\nUpgrade: " upgrade "\r\n\r\n")
+                            (if kept "\r\n" "Connection: close\r\n\r\n"))
+                          (if (or streamed (= body nil)) "" body))))))))
+
+      ; Checks the status line, and gives the status.
+      parse-status-line
+      (function (line)
+        (let ([version status] (text/split line space))
+          (if (and status
+                   (= (text/position-of version version-start) 0)
+                   (= (length status) 3))
+            (parse-natural status 10)
+            (error :invalid-http "the status line is not a version and a status"))))
+
+      without-headers
+      (function (headers unwanted)
+        (reduce (function (result name)
+                  (if (has? unwanted (lower-case name))
+                    result
+                    (put result name (get headers name))))
+                (table)
+                (keys headers)))
+
+      formats (table "zstd" :zstd "gzip" :gzip "x-gzip" :gzip)
+
+      ; The response with its body decompressed as it is read, when it came in a format that the
+      ; request asked for. Its headers then describe what the program receives.
+      decompress-response
+      (function (response limit)
+        (let ((table :headers headers :body body) response
+              encoding (get headers "content-encoding")
+              format (if encoding (get formats (lower-case (text/trim encoding))) nil))
+          (if (not format)
+            response
+            (put (put response
+                      :headers (without-headers headers
+                                                (table "content-encoding" true "content-length" true)))
+                 :body (compression/reader body format
+                                           (if limit (table :size-limit limit) (table)))))))
+
+      ; Reads the head of the response to a request already sent, after the bytes received, skipping
+      ; those of 1xx, and gives the response with its body as a stream. Closing the body closes the
+      ; connection, or keeps it in the connections under the key when it can serve again. When the
+      ; request asked to leave HTTP and the server did, that stream can also be written to.
+      read-response
+      (function (connection received without-body limit upgrade decompress kept key)
+        (loop (received received)
+          (let ([status-line headers after-head lines] (try (read-head connection received))
+                status (try (parse-status-line status-line)))
+            (if (and (< status 200) (not (and upgrade (= status 101))))
+              (again after-head)
+              (let (framing (if (= status 101)
+                              :upgraded
+                              (if (or without-body (= status 204) (= status 304))
+                                0
+                                (try (framing-of headers :end))))
+                    reusable (and kept
+                                  (not (= framing :end))
+                                  (= (text/position-of status-line version-one-one) 0)
+                                  (not (has-word? headers "connection" "close")))
+                    cookies (if (has? headers "set-cookie") (cookies-of-lines lines) [])
+                    response (table :status status :headers headers :set-cookies cookies
+                                    :body (open-body connection after-head framing
+                                                     (if (= status 101) nil limit) true
+                                                     (if reusable kept nil) key)))
+                (if (and decompress (not (= framing 0)) (not (= status 101)))
+                  (decompress-response response limit)
+                  response))))))
+
+      ; Errors that mean that the head of the response was not valid HTTP.
+      malformed (table :head-too-large true :invalid-text true :incomplete true :invalid-http true)
+
+      ; Methods that a server can receive twice as if it were once (RFC 9110).
+      repeatable (table "GET" true "HEAD" true "OPTIONS" true "PUT" true "DELETE" true)
+
+      open-connection
+      (function (host port secure limit trust)
+        (let (plain (try (if limit (networking/connect host port limit) (networking/connect host port))))
+          (if secure (tls/client plain host (table :trust trust)) plain)))
+
+      close-quietly (function (stream) (let (unused-closed (close stream)) nil))
+
+      ; Whether a connection that was used before ended without a byte of the answer, so that the
+      ; server may have closed it before the request arrived. A server that is only slow did not.
+      lost?
+      (function (first-bytes)
+        (match first-bytes
+          (error :timed-out) false
+          (error kind) true
+          other (= other nil)))
+
+      ; Sends one request, over a connection that was kept if there is one, and gives the response as
+      ; read-response does. An error closes the connection. The error of a stream that was sent is
+      ; given as it is.
+      exchange
+      (function (parts method headers body request body-limit)
+        (let ([host port authority target secure] parts
+              (table :connections connections :limit limit :trust trust :upgrade upgrade
+                     :decompress decompress)
+              request
+              decompress (= decompress true)
+              streamed (stream? body)
+              kept (if upgrade nil connections)
+              bytes (try (encode-request method authority target headers body streamed upgrade decompress kept))
+              ; What a connection was opened with, since it stays the same for the next request.
+              key (if kept (text/of [(lower-case host) port secure trust limit]) nil))
+          (loop (idle (if kept (take-connection kept key) nil))
+            (let (connection (or idle (try (open-connection host port secure limit trust)))
+                  head-sent (write-all connection bytes)
+                  sent (if (and streamed (not (error? head-sent)))
+                         (send-stream connection body true)
+                         head-sent)
+                  first-bytes (if (error? sent) sent (if idle (read-first connection limit) (buffer))))
+              (if (and idle (lost? first-bytes) (has? repeatable method) (not streamed))
+                (do (close-quietly connection) (again nil))
+                ; The kind of an error of the body that was sent says nothing about the response.
+                (let (response (if (error? first-bytes)
+                                 first-bytes
+                                 (read-response connection (or first-bytes (buffer))
+                                                (= method "HEAD") body-limit upgrade decompress kept key)))
+                  (if (error? response)
+                    (let (unused-closed (close connection))
+                      (if (and (not (error? sent))
+                               (has? malformed (get (error-data response) :kind)))
+                        (error :invalid-http (string "the response is not valid HTTP: "
+                                                     (get (error-data response) :message)))
+                        response))
+                    response)))))))
+
+      ; --- Redirects ---
+
+      ; A path without its parts . and .., which mean the directory and the one above.
+      without-dots
+      (function (path)
+        (loop (parts (rest (text/split path "/")) kept ())
+          (if (empty? parts)
+            (if (empty? kept) "/" (reduce (function (after part) (string "/" part after)) "" kept))
+            (let (part (first parts)
+                  others (rest parts)
+                  above (if (or (not (= part "..")) (empty? kept)) kept (rest kept)))
+              (if (or (= part ".") (= part ".."))
+                (again others (if (empty? others) (prepend "" above) above))
+                (again others (prepend part kept)))))))
+
+      ; A path up to its last slash.
+      directory-of
+      (function (path)
+        (loop (end 1)
+          (let (slash (text/position-of path "/" end))
+            (if slash (again (+ slash 1)) (text/slice path 0 end)))))
+
+      ; The URL that a location means in a response from the URL with these parts. It may turn out
+      ; not to be one that parse-url takes.
+      resolve-location
+      (function ([host port authority target secure] location)
+        (let (scheme (if secure "https:" "http:")
+              fragment (text/position-of location "#")
+              location (if fragment (text/slice location 0 fragment) location)
+              question (text/position-of location "?")
+              path (if question (text/slice location 0 question) location)
+              query (if question (text/slice location question) "")
+              colon (text/position-of path ":")
+              slash (text/position-of path "/")
+              base-question (text/position-of target "?")
+              base-path (if base-question (text/slice target 0 base-question) target)
+              root (string scheme "//" authority))
+          (if (and colon (or (not slash) (< colon slash)))
+            location
+            (if (= (text/position-of path "//") 0)
+              (string scheme location)
+              (if (= slash 0)
+                (string root (without-dots path) query)
+                (if (empty? path)
+                  (string root (if question (string base-path query) target))
+                  (string root
+                          (without-dots (string (directory-of base-path) path))
+                          query)))))))
+
+      redirect-statuses (table 301 true 302 true 303 true 307 true 308 true)
+
+      ; Headers that are only for the server they were written for, and those about a body.
+      private-headers (table "authorization" true "cookie" true "proxy-authorization" true)
+      body-headers (table "content-type" true "content-encoding" true "content-language" true
+                          "content-location" true)
+
+      ; The next request after a response, as a vector of its URL, its method, its headers and its
+      ; body, or nil when the response is not a redirect that can be followed.
+      redirect-of
+      (function (response parts method headers body)
+        (let (status (get response :status)
+              location (get (get response :headers) "location"))
+          (if (not (and (has? redirect-statuses status) location))
+            nil
+            (let (next (resolve-location parts location)
+                  next-parts (parse-url next)
+                  bodiless (or (= status 303)
+                               (and (= method "POST") (or (= status 301) (= status 302)))))
+              (if (or (error? next-parts)
+                      (and (stream? body) (not bodiless)))
+                nil
+                (let ([host port unused-authority unused-target secure] parts
+                      [next-host next-port unused-next-authority unused-next-target next-secure]
+                      next-parts
+                      same (and (= (lower-case host) (lower-case next-host))
+                                (= port next-port)
+                                (= secure next-secure))
+                      kept (if same headers (without-headers headers private-headers)))
+                  (if (and secure (not next-secure))
+                    nil
+                    (if bodiless
+                      [next (if (= method "HEAD") method "GET") (without-headers kept body-headers)
+                       nil]
+                      [next method kept body]))))))))
+
+      ; Whether an option is an integer from zero on, or left out.
+      count-option?
+      (function (value)
+        (or (= value nil) (and (= (type-of value) :integer) (>= value 0))))
+
+      ; Sends a request, follows the redirects that it allows, and gives the last response.
+      follow
+      (function (request body-limit)
+        (let ((table :redirects redirects :method method :headers headers :body body) request
+              allowed (or redirects 0))
+          (loop (url (get request :url) method (or method "GET") headers (or headers (table))
+                 body body followed 0)
+            (let (parts (try (parse-url url))
+                  response (try (exchange parts method headers body request body-limit))
+                  next (if (= allowed 0) nil (redirect-of response parts method headers body)))
+              (if (not next)
+                (put response :url url)
+                (let (unused-closed (close (get response :body))
+                      [next-url next-method next-headers next-body] next)
+                  (if (= followed allowed)
+                    (error :too-many-redirects
+                           (string "http/request: still a redirect after following " (text/of allowed))
+                           (table :url next-url))
+                    (again next-url next-method next-headers next-body (+ followed 1)))))))))
+
+      ; The body that the program sends is closed whatever happens.
+      request-http
+      (function (request)
+        (let ((table :body body :body-limit body-limit :redirects redirects) request
+              streaming (= (get request :stream) true)
+              limit (or body-limit (if streaming nil default-response-limit))
+              ; Without the library, the fault comes before the request.
+              unused-needed (if (= (get request :decompress) true) compression/reader nil)
+              response (if (and (count-option? body-limit) (count-option? redirects))
+                         (follow request limit)
+                         (error :invalid-request
+                                (string "http/request: :body-limit and :redirects must be "
+                                        "integers from zero on")))
+              unused-closed (if (stream? body) (close body) nil))
+          (if (or streaming (error? response) (= (get response :status) 101))
+            response
+            (let (received (get response :body)
+                  bytes (read-all received)
+                  unused-ended (close received))
+              (if (error? bytes) bytes (put response :body bytes))))))
+
+      open-connections
+      (function ((rest options))
+        (let ((table :idle-limit idle-limit :count-limit count-limit)
+              (if (empty? options) (table) (first options)))
+          (if (and (count-option? idle-limit) (count-option? count-limit))
+            (create-connections (or idle-limit default-idle-limit)
+                                (or count-limit default-connection-count))
+            (fault (string "http/connections: :idle-limit and :count-limit must be integers from "
+                           "zero on")))))
+
+      ; --- Forms with files ---
+
+      invalid-multipart
+      (function (reason)
+        (error :invalid-multipart (string "the multipart body is not accepted: " reason)))
+
+      ; The boundary that the headers of a request name.
+      boundary-of
+      (function (headers)
+        (match (parse-parameters (or (get headers "content-type") ""))
+          (where ["multipart/form-data" parameters] (get parameters "boundary"))
+          (get parameters "boundary")
+          other (invalid-multipart "the content-type is not multipart/form-data with a boundary")))
+
+      ; What the headers of a part say about it, as a table.
+      describe-part
+      (function (head)
+        (let (headers (match (parse-headers (if (empty? head) [] (text/split head line-end)))
+                        (error kind) (invalid-multipart "a header of a part is not valid")
+                        headers headers)
+              headers (try headers))
+          (match (parse-parameters (or (get headers "content-disposition") ""))
+            (where ["form-data" parameters] (get parameters "name"))
+            (let (part (table :name (get parameters "name")
+                              :headers (remove headers "content-disposition"))
+                  file-name (get parameters "filename"))
+              (if file-name (put part :file-name file-name) part))
+            other (invalid-multipart "a part has no name"))))
+
+      ; Calls the action with each part, whose body is a stream until it returns, and gives a vector
+      ; with the results, or the first error.
+      each-part
+      (function (name request action options)
+        (let ((table :headers headers :body body) request
+              (table :count-limit count-limit :part-limit part-limit)
+              (if (empty? options) (table) (first options))
+              unused-checked (if (and (count-option? count-limit) (count-option? part-limit))
+                               nil
+                               (fault (string name ": :count-limit and :part-limit must be integers "
+                                              "from zero on")))
+              boundary (try (boundary-of (or headers (table))))
+              allowed (or count-limit default-part-count)
+              parts (try (open-parts (if (stream? body) body (buffer (or body ""))) boundary
+                                     part-limit)))
+          (loop (results [])
+            (let (found (try (next-part parts)))
+              (if (not found)
+                results
+                (if (= (length results) allowed)
+                  (error :too-many-parts
+                         (string "the multipart body has more than " (text/of allowed) " parts"))
+                  (let ([head stream] found
+                        part (try (describe-part head))
+                        result (action (put part :body stream))
+                        unused-closed (close stream))
+                    (again (append results (try result))))))))))
+
+      parse-multipart
+      (function (request (rest options))
+        (each-part "http/parse-multipart" request
+                   (function (part) (put part :body (try (read-all (get part :body)))))
+                   options))
+
+      receive-parts
+      (function (request action (rest options))
+        (each-part "http/receive-parts" request action options))
+
+      ; A name between quotes, as browsers write it.
+      quoted
+      (function (name)
+        (string "\""
+                (text/replace (text/replace (text/replace name "\"" "%22") "\r" "%0D") "\n" "%0A")
+                "\""))
+
+      part-reserved (table "content-disposition" true)
+
+      encode-part-of-form
+      (function (part)
+        (let (invalid (function (message) (fault (string "http/multipart-of: " message))))
+          (if (not (= (type-of part) :table))
+            (invalid (string "a part must be a table, got " (text/of (type-of part))))
+            (let ((table :name name :file-name file-name :headers headers :body body) part
+                  headers (or headers (table)))
+              (if (not (and (= (type-of name) :string)
+                            (or (= file-name nil) (= (type-of file-name) :string))))
+                (invalid "the :name and the :file-name of a part must be strings")
+                (if (not (and (= (type-of headers) :table) (headers-valid? headers part-reserved)))
+                  (invalid (string "the :headers of a part must be a table of names and strings "
+                                   "without line breaks, other than content-disposition"))
+                  (if (not (or (= (type-of body) :string) (= (type-of body) :buffer)))
+                    (invalid "the :body of a part must be a string or a buffer")
+                    (buffer "Content-Disposition: form-data; name=" (quoted name)
+                            (if file-name (string "; filename=" (quoted file-name)) "") "\r\n"
+                            (encode-headers headers) "\r\n" body))))))))
+
+      multipart-of
+      (function (parts)
+        (let (boundary (random-boundary)
+              delimiter (buffer "\r\n--" boundary "\r\n")
+              encoded (map encode-part-of-form parts))
+          (table :headers (table "content-type"
+                                 (string "multipart/form-data; boundary=" boundary))
+                 :body (if (empty? encoded)
+                         (buffer "--" boundary "--\r\n")
+                         (buffer "--" boundary "\r\n" (text/join encoded delimiter)
+                                 "\r\n--" boundary "--\r\n")))))
+
+      ; --- URLs ---
+
+      ; The bytes of a string or a buffer. Anything else is a fault of the function with the name.
+      bytes-of
+      (function (name value)
+        (if (or (= (type-of value) :string) (= (type-of value) :buffer))
+          (buffer value)
+          (fault (string name ": expected a string or a buffer, got " (text/of (type-of value))))))
+
+      encode-part
+      (function (name value)
+        (if (= (type-of value) :string)
+          (percent-encode value)
+          (fault (string name ": expected strings, got " (text/of (type-of value))))))
+
+      parse-url-path
+      (function (path)
+        (let (bytes (bytes-of "http/parse-url-path" path)
+              relative (if (= (text/position-of bytes (buffer "/")) 0) (text/slice bytes 1) bytes))
+          (if (empty? relative)
+            []
+            (loop (parts (text/split relative (buffer "/")) decoded [])
+              (if (empty? parts)
+                decoded
+                (again (rest parts)
+                       (append decoded (try (percent-decode (first parts) false)))))))))
+
+      url-path-of
+      (function (parts)
+        (if (empty? parts)
+          "/"
+          (text/join (map (function (part) (string "/" (encode-part "http/url-path-of" part))) parts) "")))
+
+      query-pairs
+      (function (query)
+        (loop (parts (text/split (bytes-of "http/query-pairs" (if (= query nil) "" query)) (buffer "&"))
+               pairs [])
+          (if (empty? parts)
+            pairs
+            (let (part (first parts)
+                  equals (text/position-of part (buffer "=")))
+              (if (empty? part)
+                (again (rest parts) pairs)
+                (again (rest parts)
+                       (append pairs
+                               [(try (percent-decode (if equals (text/slice part 0 equals) part) true))
+                                (if equals
+                                  (try (percent-decode (text/slice part (+ equals 1)) true))
+                                  "")])))))))
+
+      parse-query
+      (function (query)
+        (reduce (function (result [name value]) (put result name value))
+                (table)
+                (try (query-pairs query))))
+
+      query-of
+      (function (values)
+        (let (pairs (if (= (type-of values) :table)
+                      (map (function (name) [name (get values name)]) (keys values))
+                      values))
+          (text/join (map (function ([name value])
+                            (string (encode-part "http/query-of" name) "=" (encode-part "http/query-of" value)))
+                          pairs)
+                     "&"))))
+  [serve-http request-http open-connections parse-multipart receive-parts multipart-of parse-url-path
+   url-path-of parse-query query-pairs query-of])

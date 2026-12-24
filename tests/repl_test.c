@@ -44,7 +44,7 @@ static int run_repl(const char *history) {
     }
     istle_context *context = istle_context_create(NULL);
     bool passed =
-        istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK &&
+        istle_library_load(context, istle_event_loop_init) == ISTLE_OK &&
         load_and_use(context, istle_standard_streams_init, "standard-streams") == ISTLE_OK &&
         load_and_use(context, istle_repl_init, "repl") == ISTLE_OK &&
         istle_evaluate(context, "t", source, strlen(source), NULL) == ISTLE_OK;

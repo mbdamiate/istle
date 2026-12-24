@@ -9,7 +9,7 @@ Checks: >
   -bugprone-multi-level-implicit-pointer-conversion,
   -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling
 WarningsAsErrors: '*'
-HeaderFilterRegex: '(core|include|plugins|cli)/'
+HeaderFilterRegex: '(core|include|libraries|cli)/'
 ExcludeHeaderFilterRegex: 'linenoise'
 CheckOptions:
   bugprone-reserved-identifier.AllowedIdentifiers: '_DEFAULT_SOURCE;_GNU_SOURCE;_DARWIN_C_SOURCE'

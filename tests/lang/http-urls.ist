@@ -1,4 +1,4 @@
-; The functions of the http plugin for paths and queries of URLs.
+; The functions of the http library for paths and queries of URLs.
 
 (use http)
 (use sequences)

@@ -4,8 +4,8 @@
 
 /*
  * The documentation of names (ADR-050): a text that define gives to a global name, that
- * istle_documentation_set gives to those of plugins, and that this file gives to the special forms
- * and to the functions of the core.
+ * istle_documentation_set gives to those of libraries, and that this file gives to the special
+ * forms and to the functions of the core.
  */
 
 /* --- Texts --- */

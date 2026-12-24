@@ -4,7 +4,7 @@ Dec 14, 2026 · Matheus Damiate
 
 ## Overview and principles
 
-Istle is a Lisp written in C for network services and command-line tools (ADR-082). The core holds only the evaluator, the basic types and memory management. Everything else is in the standard library, whose parts are plugins: standard input, output and error, files, networking (TCP, UDP, HTTP) and the event loop itself. The ADRs before ADR-082 were written when Istle was to be embedded in other programs.
+Istle is a Lisp written in C for network services and command-line tools (ADR-082). The core holds only the evaluator, the basic types and memory management. Everything else is in the standard library, a set of libraries: standard input, output and error, files, networking (TCP, UDP, HTTP) and the event loop itself. The ADRs before ADR-082 were written when Istle was to be embedded in other programs, and keep the words of their time: a *plugin* is now a **library**, an *embedder* the **owner** of a context, `plugins/` is `libraries/`, `istle_plugin_load` and the others like it are `istle_library_load`, `istle_embedder_load` is `istle_owner_load`, and the ABI has no version.
 
 Principles behind every decision below:
 
@@ -1324,7 +1324,7 @@ Showing the warnings in `istle check` would mix what faults with what is only su
 - **Nesting.** The number of nested calls, 100,000 unless set. The limits that protect the C stack stay fixed.
 - **Afterwards.** Steps and time that are over stay over: every evaluation faults until the embedder sets the limit again, which restarts its count. With memory, the context works again as soon as less is in use. The value 0 takes a limit away, or gives nesting its usual one.
 - **Plugins.** `istle_limit_spend(context, steps, bytes)` lets a function in C spend steps, and ask before it allocates much. The plugins of the project call it where a program decides how much work there is.
-- **Sandbox.** It stays the choice of plugins (ADR-001), without permissions. *Istle Embedding* says what each plugin reaches.
+- **Sandbox.** It stays the choice of plugins (ADR-001), without permissions. *Istle Reference* says what each plugin reaches.
 - **API.** The three functions and `istle_limit` are additions to ABI 3, which stays.
 
 Counting instructions would make the limit depend on the compiler. A callback before each step would leave the policy to the embedder, but would cost a call each time. An error in place of the fault would let the code that is being stopped catch it and go on.
@@ -1333,7 +1333,7 @@ Counting instructions would make the limit depend on the compiler. A callback be
 
 - A function in C is not interrupted: one that blocks holds the limit of time until it returns.
 - The use of memory can go beyond the limit by what a single function allocates before the next check.
-- The limits do not contain a defect in the core or in a plugin. Hostile code also needs a process of its own, as *Istle Embedding* says.
+- The limits do not contain a defect in the core or in a plugin. Hostile code also needs a process of its own, as *Istle Reference* says.
 - A new function that walks through nested values, or that allocates by a size that a program gives, has to spend steps or ask for the memory. Two evaluators that spend different steps make the fuzzer fail.
 - Every memory of a context has to be given back with the size it was counted with. The builds of the tests abort when the count of a context that is destroyed is not zero.
 
@@ -1715,7 +1715,7 @@ A resource that a program opens and closes would be left open by a fault in the 
 - An arrow can arrive in pieces over a connection with gaps of more than 50 ms.
 - Emoji made of several characters can take fewer columns than the plugin counts, which moves what comes after them in their row.
 - In the REPL, Ctrl-C ends the session while a program has the terminal, as it does for any program that runs there.
-- A program that embeds Istle has handlers that it did not install while code has the terminal (*Istle Embedding*).
+- A program that embeds Istle has handlers that it did not install while code has the terminal.
 - Isolated code (ADR-056) does not have the plugin.
 - Left out: the mouse, a pasted text as one key, `/dev/tty`, Windows, and a terminal for child processes.
 
@@ -1824,7 +1824,7 @@ A plugin of its own for Unix sockets would let an embedder give one without the 
 **Consequences.**
 
 - A program that needs a datagram to arrive has to ask for an answer and send it again.
-- An embedder that already gives `networking` to code now also gives the services of the machine that listen at paths, and files of sockets, without the `files` plugin. *Istle Embedding* says so.
+- An embedder that already gives `networking` to code now also gives the services of the machine that listen at paths, and files of sockets, without the `files` plugin. *Istle Reference* says so.
 - A server that was killed, even with Control and C, leaves its file, and the program has to delete it before listening again.
 - A handler of `serve-http` receives `nil` as the `:address` and the `:port` of a client over a Unix socket.
 - A socket that receives datagrams faster than its fiber takes them loses the rest without a sign.
@@ -2106,10 +2106,10 @@ Paths such as `"/users/:id"` would be shorter, but are a notation of their own. 
 **Decision.** Istle aims at network services and command-line tools, where it competes with Node.js and Java. Embedding it in other programs is no longer a goal.
 
 - **Out of the target.** Graphical interfaces, Android and numeric computing.
-- **Standard library.** The plugins are its parts. Every program has all of them, with the version of the language. A file still declares those it uses, and names keep their prefixes (ADR-073).
-- **The core** still performs no I/O and never depends on a plugin. That keeps it easy to test and to fuzz, not open to be embedded.
-- **The API is internal.** `include/istle.h` can change whenever the project needs it, with nothing promised to programs or plugins of other people.
-- **Contexts stay separate.** Tests, `isolation/evaluate` and workers need them, and so do the limits of ADR-055. Isolated code still gets only some plugins.
+- **Standard library.** What were plugins are the **libraries** that it is made of, in `libraries/`. Every program has all of them, with the version of the language. A file still declares those it uses, and names keep their prefixes (ADR-073).
+- **The core** still performs no I/O and never depends on a library. That keeps it easy to test and to fuzz, not open to be embedded.
+- **The API is internal.** `include/istle.h` can change whenever the project needs it, with nothing promised to code of other people. It has no version of the ABI, since the core and the libraries are always built together. The code that creates a context is its **owner**: `istle`, `isolation` or a test.
+- **Contexts stay separate.** Tests, `isolation/evaluate` and workers need them, and so do the limits of ADR-055. Isolated code still gets only some libraries, which the option `:libraries` chooses.
 - **Packages** hold only Istle code at first, and come from Git with no central registry and no scripts of installation.
 - **Parallelism** will be workers, each with a context and a thread of its own, that exchange copies. Sharing memory between threads, as Java does, would make every count of references atomic (ADR-005).
 
@@ -2117,7 +2117,9 @@ Keeping both goals would leave each choice between speed and a stable API open a
 
 **Consequences.**
 
-- Existing programs in Istle do not change.
+- Existing programs in Istle change only if they give `:plugins` to `isolation/evaluate`, which is now `:libraries`, or read the messages that said plugin. There is no period with both names.
+- *Istle Embedding* is gone. *Istle Reference* has what it said about limits and about what each library reaches.
+- The word library also names those of the system, such as that of OpenSSL, which the documents call shared or system libraries.
 - Programs in C that embed Istle can break with any version.
 - The project can replace handles by direct calls where measures justify it (P79 in *Istle Roadmap*).
 - Without packages in C, what needs a library of the system has to enter the standard library, with an ADR.
@@ -2127,7 +2129,7 @@ Keeping both goals would leave each choice between speed and a stable API open a
 ## Open questions
 
 - [ ] The language's name. Decided: Istle, after a plant fibre (a nod to cooperative fibers); source files use the .ist extension and C symbols the istle_ prefix.
-- [x] Whether mutable state needs an explicit cell, besides the resources of plugins (ADR-015). Decided in ADR-025.
-- [ ] Optional typing as a future plugin.
+- [x] Whether mutable state needs an explicit cell, besides the resources of libraries (ADR-015). Decided in ADR-025.
+- [ ] Optional typing as a future library.
 - [ ] Parallelism across CPU cores. ADR-082 chooses workers without shared memory; the ADR of P90 decides the rest.
-- [ ] Versions of the interfaces between plugins and between modules, and who defines each one. ADR-027 covers only whether a plugin or a module is there. Plugins have the version of the language since ADR-082; P87 decides on packages.
+- [ ] Versions of the interfaces between libraries and between modules, and who defines each one. ADR-027 covers only whether a library or a module is there. Libraries have the version of the language since ADR-082; P87 decides on packages.

@@ -4,7 +4,7 @@
 
 #include <string.h>
 
-/* Covers plugins/prelude/ and code without a name, which the prelude is. */
+/* Covers libraries/prelude/ and code without a name, which the prelude is. */
 
 istle_init istle_prelude_init;
 istle_init istle_text_init;
@@ -29,7 +29,7 @@ static bool gives(istle_context *context, const char *name, const char *source,
 
 static void test_faults(void) {
     istle_context *context = istle_context_create(NULL);
-    CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
+    CHECK(istle_library_load(context, istle_prelude_init) == ISTLE_OK);
     /* They point to the program, and not into the prelude. */
     CHECK(gives(context, "t", "(list\n (map - 5))",
                 "t:2:2: rest: expected a list or a vector, got an integer"));
@@ -48,7 +48,7 @@ static void test_faults(void) {
 /* Each use of a macro gets names of its own. The prelude itself uses the first one. */
 static void test_expansion(void) {
     istle_context *context = istle_context_create(NULL);
-    CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
+    CHECK(istle_library_load(context, istle_prelude_init) == ISTLE_OK);
     CHECK(gives(context, "t", "(expand (quote (or a (or b value))))",
                 "(let (value.7 a) (if value.7 value.7 "
                 "(let (value.8 b) (if value.8 value.8 value))))"));
@@ -64,7 +64,7 @@ static void test_left_out(void) {
 
 static void test_assert(void) {
     istle_context *context = istle_context_create(NULL);
-    CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
+    CHECK(istle_library_load(context, istle_prelude_init) == ISTLE_OK);
     CHECK(load_and_use(context, istle_text_init, "text") == ISTLE_OK);
     CHECK(gives(context, "t", "[(assert true) (assert 0) (assert (= 1 1) (first 1))]",
                 "[nil nil nil]"));
@@ -119,7 +119,7 @@ static void test_assert(void) {
 
 static void test_redefinition(void) {
     istle_context *context = istle_context_create(NULL);
-    CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
+    CHECK(istle_library_load(context, istle_prelude_init) == ISTLE_OK);
     CHECK(gives(context, "t", "(define or (function (a b) [a b])) (or 1 2)", "[1 2]"));
     CHECK(gives(context, "t", "(let (filter 1 when 2) [filter when])", "[1 2]"));
     istle_context_destroy(context);

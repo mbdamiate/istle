@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Covers plugins/json/: what RFC 8259 accepts and refuses, faults, limits and large documents. */
+/* Covers libraries/json/: what RFC 8259 accepts and refuses, faults, limits and large documents. */
 
 istle_init istle_prelude_init;
 istle_init istle_json_init;
@@ -33,7 +33,7 @@ static bool gives(istle_context *context, const char *source, const char *expect
 
 static istle_context *create_context(void) {
     istle_context *context = istle_context_create(NULL);
-    CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
+    CHECK(istle_library_load(context, istle_prelude_init) == ISTLE_OK);
     CHECK(load_and_use(context, istle_json_init, "json") == ISTLE_OK);
     CHECK(load_and_use(context, istle_text_init, "text") == ISTLE_OK);
     return context;
@@ -69,7 +69,7 @@ static bool parses(istle_context *context, const char *json, size_t length, cons
 
 #define PARSES(context, json, expected) parses(context, json, sizeof json - 1, expected)
 
-/* Without the prelude too, as the plugin needs nothing else. */
+/* Without the prelude too, as the library needs nothing else. */
 static void test_alone(void) {
     istle_context *context = istle_context_create(NULL);
     CHECK(load_and_use(context, istle_json_init, "json") == ISTLE_OK);

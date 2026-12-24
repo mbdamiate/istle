@@ -143,7 +143,7 @@ static void test_write(void) {
     CHECK(gives(context, "(write s (buffer \"lo\"))", "(buffer)"));
     CHECK(strcmp(stream.output, "hello") == 0);
     stream.failing = true;
-    CHECK(gives(context, "(write s (buffer))", "(buffer)")); /* does not reach the plugin */
+    CHECK(gives(context, "(write s (buffer))", "(buffer)")); /* does not reach the library */
     CHECK(gives(context, "(write s (buffer 1))", "(error :broken \"no luck\")"));
     CHECK(gives(context, "(write s \"a\")", "t:1:1: write: expected a buffer, got a string"));
     CHECK(gives(context, "(write \"a\" s)", "t:1:1: write: expected a stream, got a string"));
@@ -205,7 +205,7 @@ static void test_unsupported_operations(void) {
     istle_context_destroy(context);
 }
 
-static void test_defective_plugins(void) {
+static void test_defective_libraries(void) {
     struct simulated stream = {.faulting = true};
     istle_context *context = start(&stream);
     CHECK(gives(context, "(read s)", "t:1:1: the stream simulated faulted without a message"));
@@ -250,7 +250,7 @@ int main(void) {
     RUN(test_close);
     RUN(test_print_to);
     RUN(test_unsupported_operations);
-    RUN(test_defective_plugins);
+    RUN(test_defective_libraries);
     RUN(test_from_c);
     return test_report("stream");
 }

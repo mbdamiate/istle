@@ -1,8 +1,8 @@
 #include "internal.h"
 
 /*
- * Streams (ADR-007): checks around the operations that plugins implement. A plugin can rely on what
- * istle.h says about when they are called, and callers on the answers making sense.
+ * Streams (ADR-007): checks around the operations that libraries implement. A library can rely on
+ * what istle.h says about when they are called, and callers on the answers making sense.
  */
 
 /* Finds the stream in the value and prepares the answer. Faults, giving NULL, if there is none. */

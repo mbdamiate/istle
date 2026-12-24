@@ -6,6 +6,8 @@ Phases before P32 use the names of their time: `fn`, `fill` and `fill-all` are n
 
 Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a column with the phase that brought each name. The phases below that cite the names "marked" with a phase refer to that column, which git history keeps.
 
+Phases before P78 say *plugin* and *embedder* for what are now a library and the owner of a context, and cite *Istle Embedding*, which P78 took apart.
+
 ## Phases
 
 | Phase | Depends on | Status |
@@ -86,7 +88,7 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P75 Cheaper calls | P62, ADR-078 | **Done (2026-12-23)** |
 | P76 OpenSSL when it is used | P53, P58, P61, ADR-079 | **Done (2026-12-23)** |
 | P77 File trees and links | P30, P65, ADR-080 | **Done (2026-12-23)** |
-| P78 Standard library | P77, ADR-082 | Planned |
+| P78 Standard library | P77, ADR-082 | **Done (2026-12-24)** |
 | P79 Direct calls to the standard library | P78, an ADR on the internal API | Planned |
 | P80 Faults that end one fiber | P78, an ADR revising ADR-014 and ADR-017 | Planned |
 | P81 Servers that survive faults | P80 | Planned |
@@ -1699,7 +1701,7 @@ An empty program executes 19.8 million instructions to start where it executed 1
 **What it decides.** The package wins over earlier phases, ADRs and ideas that say otherwise. ADR-082 holds the decisions below. The phases that are done stay as they were written, and the other ADRs change in the phases that the table names.
 
 - **Embedding is no longer a goal.** `include/istle.h` becomes internal, with no promise to programs in C. Separate contexts stay inside the runtime, since tests, `isolation` and workers need them.
-- **The plugins become the standard library,** always present and with the version of the language. `(use text)` and `text/slice` stay as they are (ADR-073).
+- **The plugins become the libraries of the standard library,** always present and with the version of the language. `(use text)` and `text/slice` stay as they are (ADR-073).
 - **Packages hold only Istle code** at first. Code in C from other people, through an interface to foreign functions, waits until after 0.1.
 - **Packages come from Git,** with no central registry and no scripts that run when they are installed.
 - **Parallelism is workers,** each with a context and a thread of its own, that exchange copies of messages. Memory is not shared, so counting references stays without atomic operations.
@@ -1716,19 +1718,22 @@ An empty program executes 19.8 million instructions to start where it executed 1
 
 ## P78 Standard library
 
-**Goal:** what were plugins is one standard library that every program has, in the code and in the documents (ADR-082).
+**Goal:** what were plugins are the libraries of one standard library that every program has, in the code and in the documents (ADR-082).
 
 **Scope:**
 
-- *Istle Reference*, *Istle Tutorial* and the comments of `include/istle.h` say standard library where they speak of plugins to choose. ADR-082, `CLAUDE.md`, the README and the Glossary already do.
+- A plugin is called a library, and an embedder the owner of a context, in the code, the messages, the documents and the names of `include/istle.h`. The option `:plugins` of `isolation/evaluate` is `:libraries`.
+- `plugins/` is `libraries/`.
+- The version of the ABI leaves, since the core and the libraries are always built together.
+- *Istle Reference*, *Istle Tutorial* and the comments of `include/istle.h` present the standard library as always there.
 - *Istle Embedding* leaves, with its example in `make test`. What it says about limits and about what each part reaches moves to *Istle Reference*.
 - `isolation/evaluate` still chooses what the code reaches.
-- Left out: moving directories, and changing how the library calls the core (P79).
+- Left out: changing how the libraries call the core (P79).
 
 **Done when:**
 
-- Every program and test in Istle passes unchanged.
-- No document tells a reader to embed Istle or to write a plugin.
+- Every program and test in Istle passes, unchanged but for `:libraries` and the messages that said plugin.
+- No document tells a reader to embed Istle or to bring code in C of their own.
 
 ## P79 Direct calls to the standard library
 

@@ -1,7 +1,7 @@
 #define _DEFAULT_SOURCE /* mkdtemp */
 #define _DARWIN_C_SOURCE
 
-#include "../plugins/files/deletion.h"
+#include "../libraries/files/deletion.h"
 #include "test.h"
 
 #include <dirent.h>
@@ -15,7 +15,7 @@
 #include <unistd.h>
 
 /*
- * Covers plugins/files/deletion.c one step at a time, with other programs that change the tree
+ * Covers libraries/files/deletion.c one step at a time, with other programs that change the tree
  * between any two of them. The functions of Istle over it are in tests/files_test.c.
  */
 

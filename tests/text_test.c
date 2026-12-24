@@ -5,7 +5,7 @@
 #include <locale.h>
 #include <string.h>
 
-/* Covers plugins/text/: its faults, its limits and what it gives for large texts. */
+/* Covers libraries/text/: its faults, its limits and what it gives for large texts. */
 
 istle_init istle_prelude_init;
 istle_init istle_text_init;
@@ -31,12 +31,12 @@ static bool gives(istle_context *context, const char *source, const char *expect
 
 static istle_context *create_context(void) {
     istle_context *context = istle_context_create(NULL);
-    CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
+    CHECK(istle_library_load(context, istle_prelude_init) == ISTLE_OK);
     CHECK(load_and_use(context, istle_text_init, "text") == ISTLE_OK);
     return context;
 }
 
-/* Without the prelude too, as the plugin needs nothing else. */
+/* Without the prelude too, as the library needs nothing else. */
 static void test_alone(void) {
     istle_context *context = istle_context_create(NULL);
     CHECK(load_and_use(context, istle_text_init, "text") == ISTLE_OK);

@@ -3,7 +3,7 @@
 #
 # Each projects/<name>/ has its tests in files that end in -test.ist, which istle test finds. They
 # run in an empty directory, where they can leave files. istle check and istle lint look at all the
-# files of each project, and tests/plugins.ist at those of the plugins written in Istle. The static site generator also
+# files of each project, and tests/libraries.ist at those of the plugins written in Istle. The static site generator also
 # makes the site of docs/, whose links are checked.
 
 set -u
@@ -48,5 +48,5 @@ for left in static-site-generator-*; do
     fi
 done
 printf 'plugins: '
-"$istle" "$root/tests/plugins.ist" "$root"/plugins/*/*.ist || failures=$((failures + 1))
+"$istle" "$root/tests/libraries.ist" "$root"/libraries/*/*.ist || failures=$((failures + 1))
 [ "$failures" -eq 0 ]

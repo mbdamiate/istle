@@ -4,7 +4,7 @@
 
 #include <string.h>
 
-/* Covers plugins/dates/: the calendar at its edges, offsets, text and the faults of each function.
+/* Covers libraries/dates/: the calendar at its edges, offsets, text and the faults of each function.
  */
 
 istle_init istle_prelude_init;

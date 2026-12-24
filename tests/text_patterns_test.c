@@ -6,7 +6,7 @@
 #include <string.h>
 
 /*
- * Covers plugins/text-patterns/: what each piece accepts, which match wins, the names of parts,
+ * Covers libraries/text-patterns/: what each piece accepts, which match wins, the names of parts,
  * strings and buffers, replacing, the faults of malformed patterns, and how the work grows. The
  * fuzzer compares it with a second engine, written in another way.
  */

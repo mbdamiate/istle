@@ -15,7 +15,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-/* Covers plugins/files/, and reading and writing whole files with the prelude. */
+/* Covers libraries/files/, and reading and writing whole files with the prelude. */
 
 istle_init istle_event_loop_init;
 istle_init istle_files_init;

@@ -1,4 +1,4 @@
-#include "../plugins/binary/checksum.h"
+#include "../libraries/binary/checksum.h"
 #include "istle.h"
 #include "test.h"
 #include "use.h"
@@ -7,7 +7,7 @@
 #include <string.h>
 
 /*
- * Covers plugins/binary/: the bytes of every type, what is written reading back as itself, the
+ * Covers libraries/binary/: the bytes of every type, what is written reading back as itself, the
  * errors of bytes from outside, the faults of formats and tables, checksums, and bytes as text.
  */
 

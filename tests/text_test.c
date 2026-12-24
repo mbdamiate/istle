@@ -5,7 +5,7 @@
 #include <locale.h>
 #include <string.h>
 
-/* Covers plugins/text/: its faults, its limits and what it gives for large texts. */
+/* Covers libraries/text/: its faults, its limits and what it gives for large texts. */
 
 istle_init istle_prelude_init;
 istle_init istle_text_init;

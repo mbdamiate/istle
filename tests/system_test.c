@@ -15,7 +15,7 @@
 #include <unistd.h>
 
 /*
- * Covers plugins/system/. SIGPIPE keeps its default action here, so that a write to a child that
+ * Covers libraries/system/. SIGPIPE keeps its default action here, so that a write to a child that
  * closed its input would end the test if the plugin let it through.
  */
 

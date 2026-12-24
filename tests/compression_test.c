@@ -5,7 +5,7 @@
 #include <string.h>
 
 /*
- * Covers plugins/compression/: whole buffers, and streams over others in memory that take a few
+ * Covers libraries/compression/: whole buffers, and streams over others in memory that take a few
  * bytes at a time, are often not ready and can fail. tests/lang/compression.ist exchanges data with
  * the commands gzip and zstd.
  */

@@ -4,7 +4,7 @@
 
 #include <string.h>
 
-/* Covers plugins/prelude/ and code without a name, which the prelude is. */
+/* Covers libraries/prelude/ and code without a name, which the prelude is. */
 
 istle_init istle_prelude_init;
 istle_init istle_text_init;

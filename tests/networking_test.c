@@ -15,7 +15,7 @@
 #include <unistd.h>
 
 /*
- * Covers plugins/networking/, only with connections inside this machine. Nothing here ignores
+ * Covers libraries/networking/, only with connections inside this machine. Nothing here ignores
  * SIGPIPE, so a write that raised it would end the test.
  */
 

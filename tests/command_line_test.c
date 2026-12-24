@@ -5,7 +5,7 @@
 #include <string.h>
 
 /*
- * Covers plugins/command-line/ (ADR-061): the forms of options and arguments, their types, what
+ * Covers libraries/command-line/ (ADR-061): the forms of options and arguments, their types, what
  * stands for those that are missing, the help, and the faults of each mistake in a description.
  */
 

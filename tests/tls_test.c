@@ -5,7 +5,7 @@
 #include <string.h>
 
 /*
- * Covers plugins/tls/: its faults, and TLS over streams in memory that take a few bytes at a time
+ * Covers libraries/tls/: its faults, and TLS over streams in memory that take a few bytes at a time
  * and are often not ready, which connections inside one machine rarely are. tests/lang/tls.ist
  * covers it over connections.
  */

@@ -1,7 +1,7 @@
 #define _DEFAULT_SOURCE /* mkdtemp */
 #define _DARWIN_C_SOURCE
 
-#include "../plugins/sqlite/connection.h"
+#include "../libraries/sqlite/connection.h"
 
 #include "istle.h"
 #include "test.h"
@@ -16,7 +16,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-/* Covers plugins/sqlite/. The tests run inside an empty directory of their own. */
+/* Covers libraries/sqlite/. The tests run inside an empty directory of their own. */
 
 istle_init istle_event_loop_init;
 istle_init istle_clock_init;

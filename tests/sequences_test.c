@@ -4,7 +4,7 @@
 
 #include <string.h>
 
-/* Covers plugins/sequences/: its faults and its need of the prelude. */
+/* Covers libraries/sequences/: its faults and its need of the prelude. */
 
 istle_init istle_prelude_init;
 istle_init istle_sequences_init;

@@ -1,7 +1,7 @@
 #ifndef ISTLE_TERMINAL_EMULATOR_H
 #define ISTLE_TERMINAL_EMULATOR_H
 
-#include "../plugins/terminal/width.h"
+#include "../libraries/terminal/width.h"
 
 #include <stdbool.h>
 #include <stdio.h>

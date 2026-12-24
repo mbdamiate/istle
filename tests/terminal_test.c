@@ -2,7 +2,7 @@
 #define _XOPEN_SOURCE 700 /* and these are for posix_openpt */
 #define _DARWIN_C_SOURCE  /* macOS would otherwise hide TIOCSWINSZ */
 
-#include "../plugins/terminal/keys.h"
+#include "../libraries/terminal/keys.h"
 #include "terminal_emulator.h"
 #include "test.h"
 

@@ -15,7 +15,7 @@
 #include <unistd.h>
 
 /*
- * Covers plugins/networking/paths.c and the functions over it, in a directory of its own. Nothing
+ * Covers libraries/networking/paths.c and the functions over it, in a directory of its own. Nothing
  * here ignores SIGPIPE, so a write that raised it would end the test.
  */
 

@@ -4,7 +4,7 @@
 
 #include <string.h>
 
-/* Covers plugins/isolation/ (ADR-056): what goes in and out, the limits, the errors and faults. */
+/* Covers libraries/isolation/ (ADR-056): what goes in and out, the limits, the errors and faults. */
 
 istle_init istle_text_init;
 istle_init istle_prelude_init;

@@ -1,6 +1,6 @@
 #define ISTLE_OPENSSL_IMPLEMENTATION /* reads the table and calls nothing by its name */
 
-#include "../plugins/openssl/openssl.h"
+#include "../libraries/openssl/openssl.h"
 #include "istle.h"
 #include "test.h"
 #include "use.h"
@@ -15,7 +15,7 @@
 #include <unistd.h>
 
 /*
- * Covers plugins/openssl/: nothing loads before it is needed, the first use can come from anywhere,
+ * Covers libraries/openssl/: nothing loads before it is needed, the first use can come from anywhere,
  * and what a program sees when a library is missing or is not the right one. A process loads
  * OpenSSL only once, so each test runs in one of its own.
  */

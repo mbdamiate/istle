@@ -4,7 +4,7 @@
 
 #include <string.h>
 
-/* Covers plugins/websockets/: what it needs, what it defines, its faults and the limits of a
+/* Covers libraries/websockets/: what it needs, what it defines, its faults and the limits of a
  * context. The conversations are in tests/lang/websockets.ist. */
 
 istle_init istle_event_loop_init;

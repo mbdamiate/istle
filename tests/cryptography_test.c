@@ -7,7 +7,7 @@
 #include <unistd.h>
 
 /*
- * Covers plugins/cryptography/ with the examples that the standards publish, messages with every
+ * Covers libraries/cryptography/ with the examples that the standards publish, messages with every
  * byte changed, hashes of passwords in fibers that go on, are cancelled or are left behind, and
  * the faults.
  */

@@ -4,7 +4,7 @@
 
 #include <string.h>
 
-/* Covers plugins/http/: what it needs, what it defines and its faults. */
+/* Covers libraries/http/: what it needs, what it defines and its faults. */
 
 istle_init istle_event_loop_init;
 istle_init istle_networking_init;

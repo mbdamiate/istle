@@ -11,7 +11,7 @@
 #include <unistd.h>
 
 /*
- * Covers plugins/networking/datagrams.c, and networking/host-addresses, only inside this machine.
+ * Covers libraries/networking/datagrams.c, and networking/host-addresses, only inside this machine.
  * The system may lose a datagram even there, but not the few that each test leaves waiting.
  */
 

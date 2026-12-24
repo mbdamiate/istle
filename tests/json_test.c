@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Covers plugins/json/: what RFC 8259 accepts and refuses, faults, limits and large documents. */
+/* Covers libraries/json/: what RFC 8259 accepts and refuses, faults, limits and large documents. */
 
 istle_init istle_prelude_init;
 istle_init istle_json_init;

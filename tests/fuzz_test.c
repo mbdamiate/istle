@@ -3,8 +3,8 @@
 #define _DARWIN_C_SOURCE  /* and so does macOS */
 
 #include "../cli/layout.h"
-#include "../plugins/terminal/keys.h"
-#include "../plugins/terminal/screen.h"
+#include "../libraries/terminal/keys.h"
+#include "../libraries/terminal/screen.h"
 #include "internal.h"
 #include "terminal_emulator.h"
 #include "use.h"
@@ -1634,7 +1634,7 @@ static void run_command_line(void) {
 /* --- Text patterns --- */
 
 /*
- * The oracle of plugins/text-patterns/: an engine that tries each choice and goes back when what
+ * The oracle of libraries/text-patterns/: an engine that tries each choice and goes back when what
  * follows fails, as ADR-059 describes the matches. It takes exponential time, so it gives up after
  * some work, and only sees small patterns and texts. A character is a byte of a buffer.
  */

@@ -354,8 +354,8 @@ static struct value *retain_all(size_t count, const istle_value *handles, struct
     return values;
 }
 
-static void free_values(struct value *values, const struct value *few) {
-    if (values != few) {
+static void free_values(struct value *values, size_t count) {
+    if (count > FEW_VALUES) {
         istle_free(values);
     }
 }
@@ -364,7 +364,7 @@ istle_value istle_vector(istle_context *context, size_t count, const istle_value
     struct value few[FEW_VALUES];
     struct value *values = retain_all(count, elements, few);
     struct vector *vector = core_vector_of(context, count, values);
-    free_values(values, few);
+    free_values(values, count);
     return core_handle(context, core_vector(vector));
 }
 
@@ -372,7 +372,7 @@ istle_value istle_table(istle_context *context, size_t pair_count, const istle_v
     struct value few[FEW_VALUES];
     struct value *values = retain_all(2 * pair_count, pairs, few);
     struct table *table = core_table_of(context, pair_count, values);
-    free_values(values, few);
+    free_values(values, 2 * pair_count);
     return core_handle(context, core_table(table));
 }
 

@@ -3,10 +3,11 @@
 # ci-macos-arm64, ci-macos-x86_64, ci-linux-arm64 and ci-linux-x86_64 of the Makefile.
 #
 # It tests the commit at HEAD, copied out of the working tree, so that what passes is exactly what
-# was committed. Linux runs in the container of ci/Dockerfile, with Podman. Each compiler
-# leaves a log and a summary in build/ci/, named after the date, the commit, the system, the
-# architecture and the compiler; ci/logs.sh reads them. A run on a machine of a developer then
-# reports to the pull request with ci/report.sh, unless CI_REPORT=no.
+# was committed. It reads HEAD once, at the start: a commit made in the checkout during the run
+# changes neither what is tested nor where the result goes. Linux runs in the container of
+# ci/Dockerfile, with Podman. Each compiler leaves a log and a summary in build/ci/, named after the
+# date, the commit, the system, the architecture and the compiler; ci/logs.sh reads them. A run on a
+# machine of a developer then reports to the pull request with ci/report.sh, unless CI_REPORT=no.
 set -u
 system=$1
 architecture=$2
@@ -38,9 +39,10 @@ fi
 
 top=$(git rev-parse --show-toplevel) || fail "not in a git repository"
 cd "$top" || exit 2
-commit=$(git rev-parse --short=7 HEAD)
+commit=$(git rev-parse --verify "HEAD^{commit}") || fail "no commit at HEAD"
+short_commit=$(git rev-parse --short=7 "$commit")
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
-    echo "$target: the working tree has changes that are not committed; testing $commit without them" >&2
+    echo "$target: the working tree has changes that are not committed; testing $short_commit without them" >&2
 fi
 stamp=$(date -u +%Y-%m-%dT%H%M)
 mkdir -p build/ci
@@ -55,7 +57,7 @@ if [ "${CI_FULL:-no}" = yes ]; then
     mode=full
     changes=""
 else
-    changes=$(sh ci/changes.sh)
+    changes=$(sh ci/changes.sh "$commit")
     mode=$(echo "$changes" | head -n 1)
     changes=$(echo "$changes" | sed 1d)
 fi
@@ -72,7 +74,7 @@ fi
 run_compiler() {
     compiler=$1
     name=$2
-    echo "$target: $compiler on $commit, logging to build/ci/$name.log"
+    echo "$target: $compiler on $short_commit, logging to build/ci/$name.log"
     if [ "$mode" != full ]; then
         echo "$changes" >"build/ci/$name.changes"
     fi
@@ -88,14 +90,14 @@ run_compiler() {
         if [ "$architecture" = arm64 ]; then
             options="detect_stack_use_after_return=0"
         fi
-        git archive HEAD | podman run --rm -i --userns=keep-id -u "$(id -u):$(id -g)" \
+        git archive "$commit" | podman run --rm -i --userns=keep-id -u "$(id -u):$(id -g)" \
             -e HOME=/tmp \
             -e ASAN_OPTIONS="$options" -e CI_MODE="$mode" -e CI_JOBS="${CI_JOBS:-}" \
             -v "$top/build/ci:/logs" istle-ci sh -c "mkdir /tmp/work && cd /tmp/work && tar -x &&
                 sh ci/steps.sh linux $compiler /logs/$name.log /logs/$name.summary $target"
     else
         work="build/ci/work-$name"
-        rm -rf "$work" && mkdir -p "$work" && git archive HEAD | tar -x -C "$work"
+        rm -rf "$work" && mkdir -p "$work" && git archive "$commit" | tar -x -C "$work"
         (cd "$work" && CI_MODE=$mode sh ci/steps.sh macos "$compiler" "$top/build/ci/$name.log" \
             "$top/build/ci/$name.summary" "$target")
         result=$?
@@ -107,7 +109,7 @@ run_compiler() {
 status=0
 names=""
 for compiler in $compilers; do
-    name="$stamp-$commit-$system-$architecture-$compiler"
+    name="$stamp-$short_commit-$system-$architecture-$compiler"
     names="$names $name"
     run_compiler "$compiler" "$name" || status=1
 done
@@ -118,6 +120,6 @@ for name in $names; do
 done
 
 if [ "${CI_REPORT:-yes}" != no ] && [ -z "${CI:-}" ]; then
-    sh ci/report.sh "$target" "$status" $names
+    sh ci/report.sh "$target" "$commit" "$status" $names
 fi
 exit $status

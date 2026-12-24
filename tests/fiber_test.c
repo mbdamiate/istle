@@ -244,7 +244,7 @@ static istle_status pause_in_order(istle_context *context, size_t count,
 }
 
 static istle_status pauses_init(istle_context *context) {
-    if (istle_plugin_declare(context, "pauses", ISTLE_ABI_VERSION) != ISTLE_OK ||
+    if (istle_library_declare(context, "pauses") != ISTLE_OK ||
         istle_function_register(context, "pause-in-order", pause_in_order) != ISTLE_OK ||
         istle_function_register(context, "pause-twice", pause_twice) != ISTLE_OK) {
         return ISTLE_FAULT;
@@ -255,7 +255,7 @@ static istle_status pauses_init(istle_context *context) {
 static istle_context *start_simulated(struct simulated *simulated) {
     istle_context *context = istle_context_create(NULL);
     CHECK(istle_event_loop_set(context, &simulated_loop, simulated) == ISTLE_OK);
-    CHECK(istle_embedder_load(context, pauses_init) == ISTLE_OK);
+    CHECK(istle_owner_load(context, pauses_init) == ISTLE_OK);
     return context;
 }
 
@@ -263,7 +263,7 @@ static istle_context *start_simulated(struct simulated *simulated) {
 
 static istle_context *start(void) {
     istle_context *context = istle_context_create(NULL);
-    CHECK(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK);
+    CHECK(istle_library_load(context, istle_event_loop_init) == ISTLE_OK);
     return context;
 }
 
@@ -457,7 +457,7 @@ static istle_status evaluate_inside(istle_context *context, size_t count,
 }
 
 static istle_status inside_init(istle_context *context) {
-    if (istle_plugin_declare(context, "inside", ISTLE_ABI_VERSION) != ISTLE_OK) {
+    if (istle_library_declare(context, "inside") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     return istle_function_register(context, "evaluate", evaluate_inside);
@@ -467,7 +467,7 @@ static istle_status inside_init(istle_context *context) {
 static void test_nested(void) {
     istle_context *context = start();
     define_pipe(context, "in", "out");
-    CHECK(istle_embedder_load(context, inside_init) == ISTLE_OK);
+    CHECK(istle_owner_load(context, inside_init) == ISTLE_OK);
     CHECK(
         gives(context, "(start write out (buffer 65)) (evaluate \"(read in)\")", "(buffer \"A\")"));
     CHECK(gives(context,
@@ -806,7 +806,7 @@ static void test_cancel(void) {
 /* A fiber inside a function in C that runs the others is cancelled once it pauses. */
 static void test_cancel_inside(void) {
     istle_context *context = start();
-    CHECK(istle_embedder_load(context, inside_init) == ISTLE_OK);
+    CHECK(istle_owner_load(context, inside_init) == ISTLE_OK);
     CHECK(gives(context,
                 "(define reached (cell :no))"
                 "(define outer (start (function () (do (evaluate \"(cancel outer)\") (pause)"
@@ -829,7 +829,7 @@ static void test_without_loop(void) {
     CHECK(gives(context, "(define other (start (function () (pause)))) (read slow) (wait other)",
                 "nil"));
     CHECK(slow.not_ready == 0);
-    CHECK(istle_embedder_load(context, pauses_init) == ISTLE_OK);
+    CHECK(istle_owner_load(context, pauses_init) == ISTLE_OK);
     CHECK(gives(context, "(pause-for 7 1000000 :again)", ":again"));
     istle_context_destroy(context);
 }
@@ -858,7 +858,7 @@ static void test_invalid_descriptor(void) {
 
 static void test_second_loop(void) {
     istle_context *context = start();
-    CHECK(faults(context, istle_plugin_load(context, istle_event_loop_init),
+    CHECK(faults(context, istle_library_load(context, istle_event_loop_init),
                  "there is an event loop already"));
     istle_context_destroy(context);
 }

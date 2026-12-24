@@ -2,7 +2,7 @@
 (use json)
 (use sequences)
 
-; What the plugins write, they read back (ADR-071).
+; What the libraries write, they read back (ADR-071).
 (property "hexadecimal" (bytes (any-buffer))
   (assert (= (binary/parse-hexadecimal (binary/hexadecimal-of bytes)) bytes)))
 (property "base64" (bytes (any-buffer))

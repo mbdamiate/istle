@@ -8,21 +8,21 @@ ISTLE_CFLAGS := -std=c11 -Wall -Wextra -Wpedantic -Werror -Iinclude -Icore -pthr
 SANITIZE := -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -g -O1
 
 CORE_SRCS := $(wildcard core/*.c)
-# plugins/openssl/libraries.c only helps the build.
-PLUGIN_SRCS := $(filter-out plugins/openssl/libraries.c, $(wildcard plugins/*/*.c))
+# libraries/openssl/libraries.c only helps the build.
+LIBRARY_SRCS := $(filter-out libraries/openssl/libraries.c, $(wildcard libraries/*/*.c))
 CLI_SRCS := $(wildcard cli/*.c)
 TEST_SRCS := $(wildcard tests/*_test.c)
-FORMAT_SRCS := $(wildcard core/*.[ch] include/*.h plugins/*/*.[ch] cli/*.[ch] tests/*.[ch] tests/bench/*.c)
+FORMAT_SRCS := $(wildcard core/*.[ch] include/*.h libraries/*/*.[ch] cli/*.[ch] tests/*.[ch] tests/bench/*.c)
 # All the code in Istle, but for the two files that test what cannot be read.
 FORMAT_ISTLE_SRCS := $(filter-out tests/lang/fault-syntax.ist tests/lang/fault-read-depth.ist, \
-	$(shell find plugins projects tests editors/test -name '*.ist'))
+	$(shell find libraries projects tests editors/test -name '*.ist'))
 
 CORE_OBJS := $(CORE_SRCS:%.c=$(BUILD)/obj/%.o)
-PLUGIN_OBJS := $(PLUGIN_SRCS:%.c=$(BUILD)/obj/%.o)
+LIBRARY_OBJS := $(LIBRARY_SRCS:%.c=$(BUILD)/obj/%.o)
 CLI_OBJS := $(CLI_SRCS:%.c=$(BUILD)/obj/%.o)
 
-# Tests link against a separate, sanitized build of the core and the plugins.
-TEST_LIB_OBJS := $(CORE_SRCS:%.c=$(BUILD)/test/obj/%.o) $(PLUGIN_SRCS:%.c=$(BUILD)/test/obj/%.o)
+# Tests link against a separate, sanitized build of the core and the libraries.
+TEST_LIB_OBJS := $(CORE_SRCS:%.c=$(BUILD)/test/obj/%.o) $(LIBRARY_SRCS:%.c=$(BUILD)/test/obj/%.o)
 TEST_CLI_OBJS := $(CLI_SRCS:%.c=$(BUILD)/test/obj/%.o)
 TEST_OBJS := $(TEST_SRCS:%.c=$(BUILD)/test/obj/%.o)
 TEST_BINS := $(TEST_SRCS:tests/%.c=$(BUILD)/test/%)
@@ -37,9 +37,9 @@ CLANG_TIDY ?= $(shell command -v clang-tidy 2>/dev/null || \
 	ls /opt/homebrew/opt/llvm@$(CLANG_TIDY_MAJOR)/bin/clang-tidy \
 	/usr/local/opt/llvm@$(CLANG_TIDY_MAJOR)/bin/clang-tidy 2>/dev/null | head -n 1)
 
-# OpenSSL, for the tls, cryptography and websockets plugins: from pkg-config, or else from Homebrew, unless the
-# command line gives both. The targets of CI do not need it here: they build in a container or with a make of their own.
-# See docs/tech-stack.md.
+# OpenSSL, for the tls, cryptography and websockets libraries: from pkg-config, or else from
+# Homebrew, unless the command line gives both. The targets of CI do not need it here: they build in
+# a container or with a make of their own. See docs/tech-stack.md.
 ifneq ($(if $(MAKECMDGOALS),$(filter-out ci-%,$(MAKECMDGOALS)),all),)
 ifeq ($(origin OPENSSL_LIBS),undefined)
 ifneq ($(shell pkg-config --atleast-version=3.0 openssl 2>/dev/null && echo yes),)
@@ -58,8 +58,9 @@ OPENSSL_CFLAGS and OPENSSL_LIBS to make)
 endif
 endif
 endif
-# zstd, for the compression plugin: its static library, found in the same way. A static one adds
-# almost nothing to every start, and is the only one meant for the functions that take an allocator (ADR-064).
+# zstd, for the compression library: as a static library, found in the same way. A static one adds
+# almost nothing to every start, and is the only one meant for the functions that take an allocator
+# (ADR-064).
 ifeq ($(origin ZSTD_LIBS),undefined)
 # The directory that pkg-config gives is wrong on Ubuntu 24.04, where the compiler knows the right one.
 ZSTD_LIBS := $(if $(shell pkg-config --atleast-version=1.4.0 libzstd 2>/dev/null && echo yes),\
@@ -78,10 +79,10 @@ endif
 endif
 endif
 endif
-# SQLite, for the sqlite plugin: the one of the system, unless the command line gives another.
+# SQLite, for the sqlite library: the one of the system, unless the command line gives another.
 SQLITE_CFLAGS ?=
 SQLITE_LIBS ?= -lsqlite3
-# zlib, for the compression plugin: the same.
+# zlib, for the compression library: the same.
 ZLIB_CFLAGS ?=
 ZLIB_LIBS ?= -lz
 
@@ -116,7 +117,7 @@ $(BUILD)/libistle.a: $(CORE_OBJS)
 	rm -f $@
 	$(AR) rcs $@ $^
 
-$(BUILD)/istle: $(CLI_OBJS) $(PLUGIN_OBJS) $(BUILD)/libistle.a
+$(BUILD)/istle: $(CLI_OBJS) $(LIBRARY_OBJS) $(BUILD)/libistle.a
 	$(CC) $(CFLAGS) $(LDFLAGS) -pthread $^ $(LIBS) -o $@
 
 $(BUILD)/obj/%.o: %.c
@@ -132,51 +133,51 @@ $(BUILD)/test/obj/%.o: %.c
 $(BUILD)/obj/core/machine.o: ISTLE_CFLAGS += -falign-functions=64
 
 # Warnings in third-party code are not ours to fix.
-$(BUILD)/obj/plugins/repl/line_editor.o $(BUILD)/test/obj/plugins/repl/line_editor.o: \
+$(BUILD)/obj/libraries/repl/line_editor.o $(BUILD)/test/obj/libraries/repl/line_editor.o: \
 	ISTLE_CFLAGS += -w
 
 # OpenSSL is loaded when a program first uses it (ADR-079), so nothing links with it but this small
 # program, which never runs and tells the names of its libraries.
-$(BUILD)/generated/openssl_libraries: plugins/openssl/libraries.c
+$(BUILD)/generated/openssl_libraries: libraries/openssl/libraries.c
 	@mkdir -p $(@D)
 	$(CC) $(OPENSSL_CFLAGS) -MD -MP -MF $@.d $< $(LDFLAGS) $(OPENSSL_LIBS) -o $@
 
-$(BUILD)/generated/openssl_libraries.inc: plugins/openssl/libraries.sh $(BUILD)/generated/openssl_libraries
+$(BUILD)/generated/openssl_libraries.inc: libraries/openssl/libraries.sh $(BUILD)/generated/openssl_libraries
 	sh $^ > $@.new
 	mv $@.new $@
 
-$(BUILD)/obj/plugins/openssl/openssl.o $(BUILD)/test/obj/plugins/openssl/openssl.o: \
+$(BUILD)/obj/libraries/openssl/openssl.o $(BUILD)/test/obj/libraries/openssl/openssl.o: \
 	$(BUILD)/generated/openssl_libraries.inc
-$(BUILD)/obj/plugins/openssl/%.o $(BUILD)/test/obj/plugins/openssl/%.o: \
+$(BUILD)/obj/libraries/openssl/%.o $(BUILD)/test/obj/libraries/openssl/%.o: \
 	ISTLE_CFLAGS += $(OPENSSL_CFLAGS) -I$(BUILD)/generated
-$(BUILD)/obj/plugins/tls/%.o $(BUILD)/test/obj/plugins/tls/%.o: ISTLE_CFLAGS += $(OPENSSL_CFLAGS)
-$(BUILD)/obj/plugins/cryptography/%.o $(BUILD)/test/obj/plugins/cryptography/%.o: \
+$(BUILD)/obj/libraries/tls/%.o $(BUILD)/test/obj/libraries/tls/%.o: ISTLE_CFLAGS += $(OPENSSL_CFLAGS)
+$(BUILD)/obj/libraries/cryptography/%.o $(BUILD)/test/obj/libraries/cryptography/%.o: \
 	ISTLE_CFLAGS += $(OPENSSL_CFLAGS)
 
-$(BUILD)/obj/plugins/websockets/%.o $(BUILD)/test/obj/plugins/websockets/%.o: \
+$(BUILD)/obj/libraries/websockets/%.o $(BUILD)/test/obj/libraries/websockets/%.o: \
 	ISTLE_CFLAGS += $(OPENSSL_CFLAGS)
 
-$(BUILD)/obj/plugins/sqlite/%.o $(BUILD)/test/obj/plugins/sqlite/%.o: ISTLE_CFLAGS += $(SQLITE_CFLAGS)
-$(BUILD)/obj/plugins/compression/%.o $(BUILD)/test/obj/plugins/compression/%.o: \
+$(BUILD)/obj/libraries/sqlite/%.o $(BUILD)/test/obj/libraries/sqlite/%.o: ISTLE_CFLAGS += $(SQLITE_CFLAGS)
+$(BUILD)/obj/libraries/compression/%.o $(BUILD)/test/obj/libraries/compression/%.o: \
 	ISTLE_CFLAGS += $(ZSTD_CFLAGS) $(ZLIB_CFLAGS)
 
-# These plugins are written in Istle, some with a part in C, and go into the binary as lists of bytes.
-# A file in C has underscores where the name of its plugin has hyphens.
-ISTLE_PLUGINS := prelude sequences http dates randomness clock repl text-patterns sqlite command-line websockets \
-	terminal
+# These libraries are written in Istle, some with a part in C, and go into the binary as lists of
+# bytes. A file in C has underscores where the name of its library has hyphens.
+ISTLE_LIBRARIES := prelude sequences http dates randomness clock repl text-patterns sqlite \
+	command-line websockets terminal
 
-define ISTLE_PLUGIN
-$(BUILD)/generated/$(subst -,_,$(1))_source.inc: plugins/$(1)/$(1).ist
+define ISTLE_LIBRARY
+$(BUILD)/generated/$(subst -,_,$(1))_source.inc: libraries/$(1)/$(1).ist
 	@mkdir -p $$(@D)
 	od -An -v -tu1 $$< | sed 's/[0-9][0-9]*/&,/g' > $$@
 
-$(BUILD)/obj/plugins/$(1)/$(subst -,_,$(1)).o $(BUILD)/test/obj/plugins/$(1)/$(subst -,_,$(1)).o: \
+$(BUILD)/obj/libraries/$(1)/$(subst -,_,$(1)).o $(BUILD)/test/obj/libraries/$(1)/$(subst -,_,$(1)).o: \
 	$(BUILD)/generated/$(subst -,_,$(1))_source.inc
-$(BUILD)/obj/plugins/$(1)/$(subst -,_,$(1)).o $(BUILD)/test/obj/plugins/$(1)/$(subst -,_,$(1)).o: \
+$(BUILD)/obj/libraries/$(1)/$(subst -,_,$(1)).o $(BUILD)/test/obj/libraries/$(1)/$(subst -,_,$(1)).o: \
 	ISTLE_CFLAGS += -I$(BUILD)/generated
 endef
 
-$(foreach plugin,$(ISTLE_PLUGINS),$(eval $(call ISTLE_PLUGIN,$(plugin))))
+$(foreach library,$(ISTLE_LIBRARIES),$(eval $(call ISTLE_LIBRARY,$(library))))
 
 $(BUILD)/test/%_test: $(BUILD)/test/obj/tests/%_test.o $(TEST_LIB_OBJS)
 	$(CC) $(SANITIZE) $(LDFLAGS) -pthread $^ $(LIBS) -o $@
@@ -201,19 +202,11 @@ $(BUILD)/test/layout_test $(BUILD)/test/fuzz_test: $(BUILD)/test/obj/cli/layout.
 $(BUILD)/test/istle: $(TEST_CLI_OBJS) $(TEST_LIB_OBJS)
 	$(CC) $(SANITIZE) $(LDFLAGS) -pthread $^ $(LIBS) -o $@
 
-# The example of Istle Embedding, which tests/embedding.sh runs.
-$(BUILD)/generated/embedding.c: docs/embedding.md
-	@mkdir -p $(@D)
-	awk '/^```$$/ { code = 0 } code; /^```c$$/ { code = 1 }' $< > $@
-
-$(BUILD)/test/embedding: $(BUILD)/generated/embedding.c $(TEST_LIB_OBJS)
-	$(CC) $(ISTLE_CFLAGS) $(SANITIZE) $(LDFLAGS) $^ $(LIBS) -MF $@.d -o $@
-
 # Every test runs on the machine, then on the tree walker that is its oracle (ADR-033); see
 # tests/run.sh. TEST_JOBS runs that many at the same time, which CI sets to the number of processors.
 TEST_JOBS ?= 1
 
-test: $(TEST_BINS) $(BUILD)/test/istle $(BUILD)/test/embedding
+test: $(TEST_BINS) $(BUILD)/test/istle
 	@sh tests/run.sh $(TEST_JOBS) $(BUILD)/test/runs $(BUILD)/test/istle $(TEST_BINS)
 
 # The colors and the indentation of the files in editors/, with the editors themselves. Not in CI.
@@ -249,9 +242,9 @@ ifneq ($(JANET),)
 	./$(BUILD)/bench-runner $(JANET) $(BENCH_RUNS) tests/bench/janet/*.janet
 endif
 
-# Static analysis of the core, the plugins without linenoise, and cli/. One stamp for each file, so
-# make -j runs them at once. Headers of libraries and of the system are not ours to fix.
-TIDY_SRCS := $(CORE_SRCS) $(PLUGIN_SRCS) $(CLI_SRCS)
+# Static analysis of the core, the libraries without linenoise, and cli/. One stamp for each file,
+# so make -j runs them at once. Headers of libraries and of the system are not ours to fix.
+TIDY_SRCS := $(CORE_SRCS) $(LIBRARY_SRCS) $(CLI_SRCS)
 TIDY_STAMPS := $(TIDY_SRCS:%.c=$(BUILD)/tidy/%.stamp)
 TIDY_SYSROOT := $(shell xcrun --show-sdk-path 2>/dev/null)
 TIDY_FLAGS := -std=c11 -DCORE_ORACLE -Iinclude -Icore -I$(BUILD)/generated \
@@ -260,15 +253,15 @@ TIDY_FLAGS := -std=c11 -DCORE_ORACLE -Iinclude -Icore -I$(BUILD)/generated \
 
 tidy: $(TIDY_STAMPS)
 
-$(BUILD)/tidy/%.stamp: %.c .clang-tidy $(wildcard core/*.h include/*.h plugins/*/*.h) | check-clang-tidy
+$(BUILD)/tidy/%.stamp: %.c .clang-tidy $(wildcard core/*.h include/*.h libraries/*/*.h) | check-clang-tidy
 	@mkdir -p $(@D)
 	$(CLANG_TIDY) --quiet $< -- $(TIDY_FLAGS)
 	@touch $@
 
-$(foreach plugin,$(ISTLE_PLUGINS),\
-	$(eval $(BUILD)/tidy/plugins/$(plugin)/$(subst -,_,$(plugin)).stamp: $(BUILD)/generated/$(subst -,_,$(plugin))_source.inc))
+$(foreach library,$(ISTLE_LIBRARIES),\
+	$(eval $(BUILD)/tidy/libraries/$(library)/$(subst -,_,$(library)).stamp: $(BUILD)/generated/$(subst -,_,$(library))_source.inc))
 
-$(BUILD)/tidy/plugins/openssl/openssl.stamp: $(BUILD)/generated/openssl_libraries.inc
+$(BUILD)/tidy/libraries/openssl/openssl.stamp: $(BUILD)/generated/openssl_libraries.inc
 
 check-clang-tidy:
 	@test -n "$(CLANG_TIDY)" || { echo "clang-tidy $(CLANG_TIDY_MAJOR) not found" >&2; exit 1; }
@@ -319,6 +312,6 @@ ci-logs:
 ci-runner:
 	@sh ci/runner.sh $(ARGS)
 
--include $(CORE_OBJS:.o=.d) $(PLUGIN_OBJS:.o=.d) $(CLI_OBJS:.o=.d) $(TEST_LIB_OBJS:.o=.d) \
+-include $(CORE_OBJS:.o=.d) $(LIBRARY_OBJS:.o=.d) $(CLI_OBJS:.o=.d) $(TEST_LIB_OBJS:.o=.d) \
 	$(TEST_CLI_OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(BUILD)/test/obj/tests/stress.d \
 	$(BUILD)/generated/openssl_libraries.d

@@ -8,18 +8,18 @@
 #define MAX_FILES 16
 
 /* Pairs of a path and its source, ending with NULL, and how often each one was read. */
-struct library {
+struct modules {
     const char *const *files;
     int reads[MAX_FILES];
 };
 
 static istle_status read_module(istle_context *context, const char *path, void *data,
                                 istle_value *source) {
-    struct library *library = data;
-    for (size_t i = 0; library->files[2 * i] != NULL; i++) {
-        if (strcmp(library->files[2 * i], path) == 0) {
-            library->reads[i]++;
-            const char *text = library->files[2 * i + 1];
+    struct modules *modules = data;
+    for (size_t i = 0; modules->files[2 * i] != NULL; i++) {
+        if (strcmp(modules->files[2 * i], path) == 0) {
+            modules->reads[i]++;
+            const char *text = modules->files[2 * i + 1];
             if (strcmp(text, "integer") == 0) {
                 *source = istle_integer(context, 1);
                 return ISTLE_OK;
@@ -39,9 +39,9 @@ static istle_status read_module(istle_context *context, const char *path, void *
 /* Evaluates the program with the modules and compares the last value as text, or the fault. */
 static bool runs(const char *const *files, const char *name, const char *source,
                  const char *expected) {
-    struct library library = {.files = files};
+    struct modules modules = {.files = files};
     istle_context *context = istle_context_create(NULL);
-    istle_set_module_reader(context, read_module, &library);
+    istle_set_module_reader(context, read_module, &modules);
     istle_value result;
     const char *actual;
     size_t length;
@@ -129,15 +129,15 @@ static void test_once(void) {
         "c.ist", "(export n) (define n (cell 0))",
         NULL,
     };
-    struct library library = {.files = files};
+    struct modules modules = {.files = files};
     istle_context *context = istle_context_create(NULL);
-    istle_set_module_reader(context, read_module, &library);
+    istle_set_module_reader(context, read_module, &modules);
     const char *source = "(use \"a\" x) (use \"b\" y) (set-cell x 5) (cell-value y)";
     istle_value result;
     CHECK(istle_evaluate(context, "main.ist", source, strlen(source), &result) == ISTLE_OK);
     int64_t value = 0;
     CHECK(istle_get_integer(context, result, &value) == ISTLE_OK && value == 5);
-    CHECK(library.reads[0] == 1 && library.reads[1] == 1 && library.reads[2] == 1);
+    CHECK(modules.reads[0] == 1 && modules.reads[1] == 1 && modules.reads[2] == 1);
     istle_context_destroy(context);
 }
 
@@ -217,9 +217,9 @@ static void test_faults(void) {
                "main.ist:1:1: the module reader faulted without a message"));
     CHECK(runs(files, "main.ist", "(use \"fault\")",
                "fault.ist:1:14: first: expected a list or a vector, got an integer"));
-    CHECK(runs(files, "main.ist", "(use x)", "main.ist:1:1: use: there is no plugin x"));
+    CHECK(runs(files, "main.ist", "(use x)", "main.ist:1:1: use: there is no library x"));
     CHECK(runs(files, "main.ist", "(use)",
-               "main.ist:1:1: use: expected the name of a plugin, or the path of a module as a "
+               "main.ist:1:1: use: expected the name of a library, or the path of a module as a "
                "string"));
     CHECK(runs(files, "main.ist", "(use \"\")",
                "main.ist:1:1: use: the path of a module cannot be empty or have a null byte"));
@@ -291,13 +291,13 @@ static void test_retry(void) {
         "(export x) (define x (first 1))",
         NULL,
     };
-    struct library library = {.files = files};
+    struct modules modules = {.files = files};
     istle_context *context = istle_context_create(NULL);
-    istle_set_module_reader(context, read_module, &library);
+    istle_set_module_reader(context, read_module, &modules);
     const char *source = "(use \"flaky\" x)";
     CHECK(istle_evaluate(context, "repl", source, strlen(source), NULL) == ISTLE_FAULT);
     CHECK(istle_evaluate(context, "repl", source, strlen(source), NULL) == ISTLE_FAULT);
-    CHECK(library.reads[0] == 2);
+    CHECK(modules.reads[0] == 2);
     istle_context_destroy(context);
 }
 

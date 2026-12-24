@@ -1,6 +1,6 @@
 # Istle
 
-Istle is a Lisp written from scratch in C, for network services and command-line tools. Its standard library has files, the clock, randomness, networking, TLS, HTTP, WebSockets, cryptography, databases and an event loop, in parts called plugins, and every program has all of them.
+Istle is a Lisp written from scratch in C, for network services and command-line tools. Its standard library has files, the clock, randomness, networking, TLS, HTTP, WebSockets, cryptography, databases and an event loop, each in a library of its own, and every program has all of them.
 
 The name comes from istle, a plant fibre, a nod to the language's cooperative fibers. Source files use the `.ist` extension.
 
@@ -12,7 +12,7 @@ You need a C11 compiler, GNU Make, OpenSSL 3.0 or later (`apt install libssl-dev
 
 | Command | What it does |
 | --- | --- |
-| `make` | Builds the core library, the bundled plugins and the `istle` executable. |
+| `make` | Builds the core library, the standard library and the `istle` executable. |
 | `make test` | Builds with AddressSanitizer and UndefinedBehaviorSanitizer and runs all tests. |
 | `make stress` | Runs large loads, with the same sanitizers. |
 | `make fuzz` | Runs random code for a minute, with the same sanitizers. |
@@ -43,7 +43,7 @@ hello, world
 ./build/istle hello.ist
 ```
 
-Macros and functions such as `or`, `when` and `map` come from the prelude, and `sequences/sort`, `sequences/range` and others on sequences from the `sequences` plugin. The names of a plugin start with its name, and `use` declares the plugins of a file, as `(use standard-streams print)` above, which also brings in `print` without its prefix. Both are written in Istle. Turning text into numbers, taking parts of it, searching in it, changing its case and replacing in it come from the `text` plugin, finding and replacing what a pattern describes from the `text-patterns` plugin, dates at UTC or at a fixed offset, as tables and as ISO 8601 text, from the `dates` plugin, also written in Istle, the options and arguments of a program and its help from the `command-line` plugin, written in Istle too, reading and writing JSON from the `json` plugin, binary data, checksums, hexadecimal and base64 from the `binary` plugin, digests, encryption and hashes of passwords from the `cryptography` plugin, HTTP servers and clients from the `http` plugin, also written in Istle, conversations over WebSocket from the `websockets` plugin, TLS, for `https://` too, from the `tls` plugin, databases of SQLite from the `sqlite` plugin, reading and writing gzip and zstd from the `compression` plugin, and keys, colors and the whole screen of a terminal from the `terminal` plugin.
+Macros and functions such as `or`, `when` and `map` come from the prelude, and `sequences/sort`, `sequences/range` and others on sequences from the `sequences` library. The names of a library start with its name, and `use` declares the libraries of a file, as `(use standard-streams print)` above, which also brings in `print` without its prefix. Both are written in Istle. Turning text into numbers, taking parts of it, searching in it, changing its case and replacing in it come from the `text` library, finding and replacing what a pattern describes from the `text-patterns` library, dates at UTC or at a fixed offset, as tables and as ISO 8601 text, from the `dates` library, also written in Istle, the options and arguments of a program and its help from the `command-line` library, written in Istle too, reading and writing JSON from the `json` library, binary data, checksums, hexadecimal and base64 from the `binary` library, digests, encryption and hashes of passwords from the `cryptography` library, HTTP servers and clients from the `http` library, also written in Istle, conversations over WebSocket from the `websockets` library, TLS, for `https://` too, from the `tls` library, databases of SQLite from the `sqlite` library, reading and writing gzip and zstd from the `compression` library, and keys, colors and the whole screen of a terminal from the `terminal` library.
 
 Fibers wait without holding back the others:
 
@@ -159,7 +159,7 @@ Istle is under the MIT License, in `LICENSE`.
 
 ## Third-party code
 
-The REPL includes [linenoise](https://github.com/antirez/linenoise), under the license in `plugins/repl/linenoise/LICENSE`. The `tls`, `cryptography` and `websockets` plugins load [OpenSSL](https://openssl-library.org), under the Apache License 2.0, the `sqlite` plugin links [SQLite](https://sqlite.org), which is in the public domain, and the `compression` plugin links [zlib](https://zlib.net), under the zlib License, and [zstd](https://facebook.github.io/zstd/), under the BSD 3-Clause License. None of them is part of this repository.
+The REPL includes [linenoise](https://github.com/antirez/linenoise), under the license in `libraries/repl/linenoise/LICENSE`. The `tls`, `cryptography` and `websockets` libraries load [OpenSSL](https://openssl-library.org), under the Apache License 2.0, the `sqlite` library links [SQLite](https://sqlite.org), which is in the public domain, and the `compression` library links [zlib](https://zlib.net), under the zlib License, and [zstd](https://facebook.github.io/zstd/), under the BSD 3-Clause License. None of them is part of this repository.
 
 ## Documents
 
@@ -171,7 +171,6 @@ To learn Istle:
 - [Istle Language Server](docs/language-server.md): colors and diagnostics of `.ist` files in editors, the second from a server written in Istle
 - [Istle Static Site Generator](docs/static-site-generator.md): a site of HTML pages from Markdown, and a reader of Markdown as a module
 - [Istle Web Framework](docs/web-framework.md): routes, HTML that is safe by default, forms and cookies
-- [Istle Embedding](docs/embedding.md): limits for code that is not trusted, what each plugin reaches, and the runtime from C, which is no longer a goal
 - [Glossary](GLOSSARY.md): language and runtime terms
 
 To develop Istle:

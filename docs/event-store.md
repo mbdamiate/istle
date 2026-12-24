@@ -177,7 +177,7 @@ The state of an entity comes from its events, with `reduce`. A program reads the
 
 ## Totals in batches
 
-To add up a store that is too large for memory, read some events at a time and give the results so far to `sequences/reduce-by`, of the `sequences` plugin. It keeps a result for each key, here the number of deposits and their total:
+To add up a store that is too large for memory, read some events at a time and give the results so far to `sequences/reduce-by`, of the `sequences` library. It keeps a result for each key, here the number of deposits and their total:
 
 ```lisp
 (use sequences)

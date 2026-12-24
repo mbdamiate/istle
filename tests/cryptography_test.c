@@ -7,7 +7,7 @@
 #include <unistd.h>
 
 /*
- * Covers plugins/cryptography/ with the examples that the standards publish, messages with every
+ * Covers libraries/cryptography/ with the examples that the standards publish, messages with every
  * byte changed, hashes of passwords in fibers that go on, are cancelled or are left behind, and
  * the faults.
  */
@@ -33,9 +33,9 @@ static const char definitions[] =
 
 static istle_context *start(void) {
     istle_context *context = istle_context_create(NULL);
-    CHECK(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK &&
+    CHECK(istle_library_load(context, istle_event_loop_init) == ISTLE_OK &&
           load_and_use(context, istle_clock_init, "clock") == ISTLE_OK &&
-          istle_plugin_load(context, istle_prelude_init) == ISTLE_OK &&
+          istle_library_load(context, istle_prelude_init) == ISTLE_OK &&
           load_and_use(context, istle_sequences_init, "sequences") == ISTLE_OK &&
           load_and_use(context, istle_text_init, "text") == ISTLE_OK &&
           load_and_use(context, istle_binary_init, "binary") == ISTLE_OK &&

@@ -1072,7 +1072,7 @@ void core_register_builtins(istle_context *context) {
     for (size_t i = 0; i < sizeof on_values / sizeof on_values[0]; i++) {
         core_define_core(context, on_values[i].name, on_values[i].function);
     }
-    /* Those that use the plugin API, as they pause fibers, run code or write. */
+    /* Those that use the library API, as they pause fibers, run code or write. */
     static const struct {
         const char *name;
         istle_function *function;

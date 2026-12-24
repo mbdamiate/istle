@@ -327,7 +327,7 @@ static size_t locate_at_caller(istle_context *context, const struct fiber *fiber
         (innermost->code != NULL ? innermost->code->positions[innermost->place_in_code]
                                  : innermost->at->position)
             .source;
-    /* Code of a plugin has no source, and its faults already point to who called it. */
+    /* Code of a library has no source, and its faults already point to who called it. */
     if (source == NULL || !core_is_module(context, source)) {
         return count;
     }

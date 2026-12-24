@@ -17,7 +17,7 @@ istle_init istle_standard_streams_init;
 /* Evaluates the source with another descriptor in place of a standard one. */
 static bool gives(int standard, int replacement, const char *source, const char *expected) {
     istle_context *context = istle_context_create(NULL);
-    CHECK(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK);
+    CHECK(istle_library_load(context, istle_event_loop_init) == ISTLE_OK);
     CHECK(load_and_use(context, istle_standard_streams_init, "standard-streams") == ISTLE_OK);
     fflush(stdout);
     int original = dup(standard);

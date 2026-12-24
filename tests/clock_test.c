@@ -8,7 +8,7 @@
 #include <time.h>
 #include <unistd.h>
 
-/* The clock plugin, with the real event loop and without any. */
+/* The clock library, with the real event loop and without any. */
 
 istle_init istle_event_loop_init;
 istle_init istle_clock_init;
@@ -16,7 +16,7 @@ istle_init istle_clock_init;
 static istle_context *start(bool with_event_loop) {
     istle_context *context = istle_context_create(NULL);
     if (with_event_loop) {
-        CHECK(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK);
+        CHECK(istle_library_load(context, istle_event_loop_init) == ISTLE_OK);
     }
     CHECK(load_and_use(context, istle_clock_init, "clock") == ISTLE_OK);
     return context;

@@ -12,7 +12,7 @@ Names and patterns inside `or`, symbols as fixed values, a warning about shapes 
 
 ### Patterns by type in the code that exists
 
-Reviewing the prelude, the plugins written in Istle, `projects/` and the examples in the documents, to use the patterns by type of `match` where they make the code clearer than `type-of` with `if` or `where`. It depends on P72 (ADR-075).
+Reviewing the prelude, the libraries written in Istle, `projects/` and the examples in the documents, to use the patterns by type of `match` where they make the code clearer than `type-of` with `if` or `where`. It depends on P72 (ADR-075).
 
 ### Contracts
 
@@ -78,7 +78,7 @@ Channels (ADR-025) that reach fibers in other processes or on other machines, in
 
 ### Cycle detector
 
-Finding and freeing the rare cycles that reference counting never frees, such as those that plugins make. ADR-005 leaves it as an option, to decide with real measurements.
+Finding and freeing the rare cycles that reference counting never frees, such as those that libraries make. ADR-005 leaves it as an option, to decide with real measurements.
 
 ### Inferring types
 
@@ -100,7 +100,7 @@ Keeping small strings inside the value itself, without allocating.
 
 Keeping the hash of a string as a key, so that tables do not compute it again (ADR-021).
 
-### Tail calls from plugins
+### Tail calls from libraries
 
 Letting a function in C go on in a function in Istle without growing the stack (ADR-012).
 
@@ -126,11 +126,11 @@ Suggesting the right name when a name is not defined, and similar help in other 
 
 ### Snapshots
 
-Saving the state of a context and resuming it later, so that a program with a large prelude starts at once. P58 left it out (ADR-062): the plugins in Istle are now evaluated only when a program uses them, so a snapshot, or compiled code inside the executable, would help only the programs that do. Using `http` still takes 14 million instructions, on top of the 20 million of a start on macOS.
+Saving the state of a context and resuming it later, so that a program with a large prelude starts at once. P58 left it out (ADR-062): the libraries in Istle are now evaluated only when a program uses them, so a snapshot, or compiled code inside the executable, would help only the programs that do. Using `http` still takes 14 million instructions, on top of the 20 million of a start on macOS.
 
-### Starting plugins only when they are used
+### Starting libraries only when they are used
 
-Running the init function of a plugin only when a file declares that it uses it, which needs the `use` of plugins that ADR-027 left out. ADR-062 already puts off evaluating the sources in Istle, so what is left to save is registering the functions in C, probably little and not measured yet.
+Running the init function of a library only when a file declares that it uses it, which needs the `use` of libraries that ADR-027 left out. ADR-062 already puts off evaluating the sources in Istle, so what is left to save is registering the functions in C, probably little and not measured yet.
 
 ### Reloading while running
 
@@ -156,11 +156,11 @@ Returning to the system the memory of pools that stay unused after a peak (ADR-0
 
 ### WebAssembly
 
-Compiling the core to WebAssembly, so that Istle runs in a browser, with plugins for what the browser offers.
+Compiling the core to WebAssembly, so that Istle runs in a browser, with libraries for what the browser offers.
 
 ### A single executable
 
-Putting a program, its modules and its plugins into one file that runs by itself.
+Putting a program, its modules and its libraries into one file that runs by itself.
 
 ### More from isolated code
 
@@ -168,13 +168,13 @@ A limit of time for the code of `isolation/evaluate`, spending only the steps th
 
 ### Finer permissions
 
-Letting a program or isolated code reach only a part of what the standard library does, such as the files of one directory or the connections to one host, which choosing whole plugins (ADR-055) does not separate.
+Letting a program or isolated code reach only a part of what the standard library does, such as the files of one directory or the connections to one host, which choosing whole libraries (ADR-055) does not separate.
 
-## Plugins
+## Standard library
 
-### Libraries for plugins
+### System libraries
 
-The core depends on nothing but the C standard library (ADR-001), but a plugin may use a library that does a job better than code of its own, as TLS uses OpenSSL (ADR-029). A library fits when it takes the core allocator, never blocks the event loop or runs on a thread of its own that wakes a fiber through a pipe (ADR-007), reports failures without `longjmp` (ADR-006), is small, and comes from the package managers of Linux and macOS. Each one would need an ADR and a line in *Istle Tech Stack*. The ideas below name the libraries that fit. Others that would not fit: libuv, whose loop and streams repeat those of Istle (ADR-008); interpreters of other languages, too large to embed; and libcurl, whose loop is hard to join to that of Istle, unless a client of HTTP needs more than *More from HTTP* gives.
+The core depends on nothing but the C standard library (ADR-001), but the standard library may use one of the system that does a job better than code of its own, as `tls` uses OpenSSL (ADR-029). One fits when it takes the core allocator, never blocks the event loop or runs on a thread of its own that wakes a fiber through a pipe (ADR-007), reports failures without `longjmp` (ADR-006), is small, and comes from the package managers of Linux and macOS. Each one would need an ADR and a line in *Istle Tech Stack*. The ideas below name those that fit. Others that would not fit: libuv, whose loop and streams repeat those of Istle (ADR-008); interpreters of other languages, too large to embed; and libcurl, whose loop is hard to join to that of Istle, unless a client of HTTP needs more than *More from HTTP* gives.
 
 ### More from SQLite
 
@@ -218,7 +218,7 @@ What P68 left out (ADR-072): broadcast and multicast, datagrams over Unix socket
 
 ### Identifiers and fast hashes
 
-UUIDs, and hashes that are fast but not for cryptography, such as xxHash, as a plugin. The checksum of ADR-038 finds damage in a record, but is no good as a hash.
+UUIDs, and hashes that are fast but not for cryptography, such as xxHash, as a library. The checksum of ADR-038 finds damage in a record, but is no good as a hash.
 
 ### More from the command line
 
@@ -230,11 +230,11 @@ Logging with levels, fields and destinations, written as text or as JSON (ADR-02
 
 ### A scheduler
 
-Running tasks at times written as cron writes them, over the clock plugin.
+Running tasks at times written as cron writes them, over the clock library.
 
 ### Sending email
 
-Sending email with SMTP, over the networking and TLS plugins (ADR-029).
+Sending email with SMTP, over the networking and TLS libraries (ADR-029).
 
 ### Watching files
 
@@ -306,9 +306,9 @@ A pattern prepared once for many calls, ignoring case, the ends of words and of 
 
 The format of dates of HTTP and email and durations, which P23 left out (ADR-031).
 
-### Checking plugins
+### Checking the standard library
 
-Finding a plugin that keeps a value beyond its call without pinning it (ADR-010).
+Finding a library that keeps a value beyond its call without pinning it (ADR-010).
 
 ## Tools
 
@@ -334,7 +334,7 @@ What P67 left out (ADR-071): a generator of any nested data, a property that exp
 
 ### Coverage of programs
 
-Showing which lines of a `.ist` program its tests reach, as `make coverage` does for the core. The 6,064 lines of Istle in `plugins/` and `projects/`, tests left out, have no measure of what their tests reach. It would probably need the compiler or the machine to tell which places ran, and a function in `include/istle.h` for the command to ask.
+Showing which lines of a `.ist` program its tests reach, as `make coverage` does for the core. The 6,064 lines of Istle in `libraries/` and `projects/`, tests left out, have no measure of what their tests reach. It would probably need the compiler or the machine to tell which places ran, and a function in `include/istle.h` for the command to ask.
 
 ### More from the formatter
 
@@ -342,7 +342,7 @@ Breaking long lines, laying out the macros of a program that take a body as such
 
 ### More from the linter
 
-Warnings about parameters and names in patterns that are never used, names that hide one of the core or of a plugin, and functions that only call each other, which P49 left out (ADR-054).
+Warnings about parameters and names in patterns that are never used, names that hide one of the core or of a library, and functions that only call each other, which P49 left out (ADR-054).
 
 ### A documentation generator
 
@@ -356,7 +356,7 @@ Colors, editing an expression of many lines at once, completing local names and 
 
 Connecting to a program that runs and evaluating code in it, as nREPL does.
 
-### A library in Istle
+### Utilities in Istle
 
 Utilities written in Istle itself and loaded as modules (ADR-027).
 
@@ -388,7 +388,7 @@ Versions in Istle of the programs of the Computer Language Benchmarks Game, writ
 
 ### A corpus for the fuzzer
 
-Keeping the inputs that found bugs, for the reader and the plugins, and running them in CI every time.
+Keeping the inputs that found bugs, for the reader and the libraries, and running them in CI every time.
 
 ### Long runs for leaks
 
@@ -396,7 +396,7 @@ A server that runs for hours while its memory is measured, to find what grows.
 
 ### Sanitizers on both systems
 
-Running the sanitizers in CI on Linux and macOS, and ThreadSanitizer for the threads of plugins.
+Running the sanitizers in CI on Linux and macOS, and ThreadSanitizer for the threads of libraries.
 
 ### Both evaluators in a program
 
@@ -418,7 +418,7 @@ A `SECURITY.md` that says how to report a vulnerability.
 
 ### An editor extended in Istle
 
-A text editor in the spirit of Emacs, whose commands, keys and modes are written in Istle and can be changed while it runs. A small core in C would draw text and read keys, as a plugin, and everything else would be code in Istle, with fibers for work that waits. It could use the language server (ADR-048).
+A text editor in the spirit of Emacs, whose commands, keys and modes are written in Istle and can be changed while it runs. A small core in C would draw text and read keys, as a library, and everything else would be code in Istle, with fibers for work that waits. It could use the language server (ADR-048).
 
 ### More from the web framework
 
@@ -439,7 +439,7 @@ What P65 left out (ADR-069): publishing the site, a server that reloads pages as
 
 ### A shell
 
-An interactive shell in Istle, with pipes and jobs, over the plugin of processes (ADR-030).
+An interactive shell in Istle, with pipes and jobs, over the library of processes (ADR-030).
 
 ### A build tool
 
@@ -455,7 +455,7 @@ A server in the spirit of Redis, with fibers and channels, to measure Istle on a
 
 ### More from the event store
 
-What P34, P37 and P40 left out of the event store (ADR-040, ADR-043, ADR-046): moving old segments to an archive that can still be read, deleting a single history, deleting by date or by itself by age or size, projections and snapshots that the store manages, reading a store that another program has open, following only some histories, events with UUIDs, compression, and a tool that looks at a damaged log and mends it. A server over the *Istle Event Store* would let other programs use it. Later, followers would copy the log of a leader, and Raft would choose the leader and confirm each write on most nodes. It could use *Files mapped in memory*, the `compression` plugin (ADR-064), *Identifiers and fast hashes* and *Fibers across processes*.
+What P34, P37 and P40 left out of the event store (ADR-040, ADR-043, ADR-046): moving old segments to an archive that can still be read, deleting a single history, deleting by date or by itself by age or size, projections and snapshots that the store manages, reading a store that another program has open, following only some histories, events with UUIDs, compression, and a tool that looks at a damaged log and mends it. A server over the *Istle Event Store* would let other programs use it. Later, followers would copy the log of a leader, and Raft would choose the leader and confirm each write on most nodes. It could use *Files mapped in memory*, the `compression` library (ADR-064), *Identifiers and fast hashes* and *Fibers across processes*.
 
 ### A queue of jobs
 
@@ -471,7 +471,7 @@ The reader or the expansion of macros written in Istle, to test how much the lan
 
 ### Games in the terminal
 
-Games such as Snake and falling blocks, over the plugin of the terminal.
+Games such as Snake and falling blocks, over the library of the terminal.
 
 ### A log processor
 
@@ -483,7 +483,7 @@ A REPL in a web page, with cells whose results are kept.
 
 ### A server of MCP
 
-A server of the Model Context Protocol whose tools are written in Istle, over the HTTP plugin.
+A server of the Model Context Protocol whose tools are written in Istle, over the HTTP library.
 
 ### A reverse proxy
 
@@ -551,17 +551,17 @@ Applying changes to a database in order, over SQLite.
 
 ### A vault
 
-A server of secrets in the spirit of HashiCorp Vault, over the HTTP plugin (ADR-028), with a fiber for each connection. Secrets would be encrypted at rest under a master key, which an operator gives to unseal the vault after it starts, and which sealing forgets again. Each secret would keep its versions, could have a time to live after which it is gone, and every read and write would go to an audit log that only grows. It builds on the cryptography of ADR-057 and the durable files of ADR-037, and could keep its log in *Istle Event Store*.
+A server of secrets in the spirit of HashiCorp Vault, over the HTTP library (ADR-028), with a fiber for each connection. Secrets would be encrypted at rest under a master key, which an operator gives to unseal the vault after it starts, and which sealing forgets again. Each secret would keep its versions, could have a time to live after which it is gone, and every read and write would go to an audit log that only grows. It builds on the cryptography of ADR-057 and the durable files of ADR-037, and could keep its log in *Istle Event Store*.
 
 ### A manager of scopes and credentials
 
-A server that gives tokens to programs, as the client credentials of OAuth 2 do: each client has an identifier and a secret, kept as a hash of a password, and asks for a token with the scopes it needs, which the server grants only within those the client was allowed. Tokens would be signed, would expire, and could be renewed, checked and revoked; other servers would ask it whether a token holds a scope. It would serve programs only, without users who log in or pages to show. It builds on the cryptography of ADR-057 and on the HTTP plugin (ADR-028), and could keep the secrets of clients in *A vault*.
+A server that gives tokens to programs, as the client credentials of OAuth 2 do: each client has an identifier and a secret, kept as a hash of a password, and asks for a token with the scopes it needs, which the server grants only within those the client was allowed. Tokens would be signed, would expire, and could be renewed, checked and revoked; other servers would ask it whether a token holds a scope. It would serve programs only, without users who log in or pages to show. It builds on the cryptography of ADR-057 and on the HTTP library (ADR-028), and could keep the secrets of clients in *A vault*.
 
 ## Documentation and community
 
-### A guide for each plugin
+### A guide for each library
 
-A guide with examples for each plugin, such as files, time, networking, HTTP, TLS, JSON, dates and binary data. *Istle Tutorial* teaches only the core, with a few functions on sequences and text, and the guides would take over from there. The one on files would also teach buffers and streams.
+A guide with examples for each library, such as files, time, networking, HTTP, TLS, JSON, dates and binary data. *Istle Tutorial* teaches only the core, with a few functions on sequences and text, and the guides would take over from there. The one on files would also teach buffers and streams.
 
 ### Cookbook
 

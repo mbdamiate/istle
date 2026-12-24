@@ -4,7 +4,7 @@
 (print (write-all standard-streams/output (buffer "written\n")))
 (print-to standard-streams/error "to standard error" [1 "two"])
 
-; A print of the program's own does not change that of the plugin.
+; A print of the program's own does not change that of the library.
 (define print (function (value) (print-to standard-streams/error "redirected" value)))
 (print 1)
 (standard-streams/print "not redirected")

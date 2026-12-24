@@ -4,7 +4,7 @@
 
 #include <string.h>
 
-/* The randomness plugin. No check can fail by chance more than once in 2^60 runs or so. */
+/* The randomness library. No check can fail by chance more than once in 2^60 runs or so. */
 
 istle_init istle_randomness_init;
 

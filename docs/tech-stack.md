@@ -7,29 +7,29 @@
 | Compilers | clang on macOS (Apple clang 21 locally), clang and gcc on Linux |
 | Build | One `Makefile`, compatible with GNU Make 3.81, the version macOS ships |
 | Tests | In-repo harness, `tests/test.h` |
-| Line editing | linenoise, only in the `repl` plugin |
+| Line editing | linenoise, only in the `repl` library |
 | Formatting | clang-format 22 (CI pins 22.1.8) for C, `istle format` for Istle |
 | Static analysis | clang-tidy 22 (CI pins 22.1.8) |
 | Editors | Tree-sitter 0.27, `vscode-languageclient` 12, `@vscode/vsce` 4; only for `editors/` |
 | License | MIT, in `LICENSE` |
-| Event loop | kqueue on macOS, epoll on Linux, only in the `event-loop` plugin |
-| Names of hosts | `getaddrinfo` in POSIX threads, only in the `networking` plugin |
-| Random bytes | `getentropy`, only in the `randomness`, `cryptography`, `websockets` and `isolation` plugins and in `cli/` |
-| TLS and cryptography | OpenSSL 3.0 or later, opened at the first use, only in the `tls`, `cryptography` and `websockets` plugins |
-| Databases | SQLite 3.37 or later, only in the `sqlite` plugin |
-| Compression | zlib 1.2.11 or later and zstd 1.4.0 or later, only in the `compression` plugin |
-| Terminal | `termios` and the sequences of ANSI, only in the `terminal` and `repl` plugins |
+| Event loop | kqueue on macOS, epoll on Linux, only in the `event-loop` library |
+| Names of hosts | `getaddrinfo` in POSIX threads, only in the `networking` library |
+| Random bytes | `getentropy`, only in the `randomness`, `cryptography`, `websockets` and `isolation` libraries and in `cli/` |
+| TLS and cryptography | OpenSSL 3.0 or later, opened at the first use, only in the `tls`, `cryptography` and `websockets` libraries |
+| Databases | SQLite 3.37 or later, only in the `sqlite` library |
+| Compression | zlib 1.2.11 or later and zstd 1.4.0 or later, only in the `compression` library |
+| Terminal | `termios` and the sequences of ANSI, only in the `terminal` and `repl` libraries |
 | CI | `make ci-<system>-<architecture>`, Linux in a container of Podman; GitHub Actions runs it on GitHub |
 
 ## Compiler flags
 
 - Always: `-std=c11 -Wall -Wextra -Wpedantic -Werror`
-- Always, when linking too: `-pthread`, for the `networking`, `files`, `cryptography` and `sqlite` plugins
+- Always, when linking too: `-pthread`, for the `networking`, `files`, `cryptography` and `sqlite` libraries
 - Always when linking: `-lm`, for the rounding functions of the core, which Linux keeps in a library of its own
-- For the `tls`, `cryptography` and `websockets` plugins and `plugins/openssl/`: the flags of the headers of OpenSSL, from `pkg-config openssl`, or else `-I` of Homebrew's `openssl`. Only the small program that tells the names of its libraries links with `-lssl -lcrypto`
+- For the `tls`, `cryptography` and `websockets` libraries and `libraries/openssl/`: the flags of the headers of OpenSSL, from `pkg-config openssl`, or else `-I` of Homebrew's `openssl`. Only the small program that tells the names of its libraries links with `-lssl -lcrypto`
 - Always when linking: `-ldl`, for `dlopen`, which glibc before 2.34 keeps in a library of its own
-- For the `sqlite` plugin and when linking: `-lsqlite3`, or `SQLITE_CFLAGS` and `SQLITE_LIBS` on the command line of `make`
-- For the `compression` plugin and when linking: the path of `libzstd.a` and `-lz`, or `ZSTD_CFLAGS`, `ZSTD_LIBS`, `ZLIB_CFLAGS` and `ZLIB_LIBS` on the command line of `make`
+- For the `sqlite` library and when linking: `-lsqlite3`, or `SQLITE_CFLAGS` and `SQLITE_LIBS` on the command line of `make`
+- For the `compression` library and when linking: the path of `libzstd.a` and `-lz`, or `ZSTD_CFLAGS`, `ZSTD_LIBS`, `ZLIB_CFLAGS` and `ZLIB_LIBS` on the command line of `make`
 - `make`: `-O2 -g`, and `-falign-functions=64` for `core/machine.c`: without it, any change elsewhere moves the machine in the executable, and *Istle Benchmarks* saw that make a program up to 9% slower. The library is also made from nothing each time, so that the order of its files, which moves the machine too, does not depend on earlier builds
 - `make test`: `-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -g -O1 -DCORE_ORACLE`, which also builds the tree walker that checks the machine (ADR-033). `make tidy` defines `CORE_ORACLE` too, so that it reads the tree walker as well.
 
@@ -37,46 +37,46 @@
 
 ## linenoise
 
-The `repl` plugin uses [linenoise](https://github.com/antirez/linenoise) for line editing, history and completing names. It is the only dependency beyond the C standard library and the operating system.
+The `repl` library uses [linenoise](https://github.com/antirez/linenoise) for line editing, history and completing names. It is the only dependency beyond the C standard library and the operating system.
 
 - **Version:** commit `a473823d74b93eab2ba83480df16ed37617493f2`. Its latest release, 2.0, limits a line to 4 KiB and breaks up pasted lines.
-- **License:** BSD 2-Clause, in `plugins/repl/linenoise/LICENSE`.
-- **Copy:** the files in `plugins/repl/linenoise/` are unchanged. To update it, replace them and the commit above.
-- **Memory:** `plugins/repl/line_editor.c` compiles it with the allocator of the core in place of `malloc`, and makes room in the line for a completion, which linenoise copies without doing so.
+- **License:** BSD 2-Clause, in `libraries/repl/linenoise/LICENSE`.
+- **Copy:** the files in `libraries/repl/linenoise/` are unchanged. To update it, replace them and the commit above.
+- **Memory:** `libraries/repl/line_editor.c` compiles it with the allocator of the core in place of `malloc`, and makes room in the line for a completion, which linenoise copies without doing so.
 
 It was preferred over isocline, which is over four times larger and documents no way to read without blocking, and over GNU readline, whose license is the GPL.
 
 ## OpenSSL
 
-The `tls` plugin uses [OpenSSL](https://openssl-library.org) for TLS (ADR-029), the `cryptography` plugin for everything it does (ADR-057), and the `websockets` plugin for the SHA-1 of its handshake (ADR-065). With SQLite, zlib and zstd, it is one of the dependencies of the runtime that are not copied into the repository.
+The `tls` library uses [OpenSSL](https://openssl-library.org) for TLS (ADR-029), the `cryptography` library for everything it does (ADR-057), and the `websockets` library for the SHA-1 of its handshake (ADR-065). With SQLite, zlib and zstd, it is one of the dependencies of the runtime that are not copied into the repository.
 
-- **Version:** 3.0 or later. The plugins use only the API that 3.0 does not deprecate, with `OPENSSL_API_COMPAT` at 30000 and `OPENSSL_NO_DEPRECATED`, so OpenSSL 4 builds it too. Development uses Homebrew's `openssl`, 4.1 in December 2026; CI uses the one of each runner.
+- **Version:** 3.0 or later. The libraries use only the API that 3.0 does not deprecate, with `OPENSSL_API_COMPAT` at 30000 and `OPENSSL_NO_DEPRECATED`, so OpenSSL 4 builds it too. Development uses Homebrew's `openssl`, 4.1 in December 2026; CI uses the one of each runner.
 - **License:** Apache 2.0.
 - **Installing:** `apt install libssl-dev` on Debian and Ubuntu, and `brew install openssl` on macOS, whose own LibreSSL has no headers. Without OpenSSL, `make` stops with a message that says so.
 - **Finding it:** `make` asks `pkg-config openssl`, and without `pkg-config` uses Homebrew's `openssl`, or else its `openssl@3`. The macOS job of CI uses the `openssl@3` of its image, since Homebrew has no ready builds of newer ones for Intel and would compile them for ten minutes. `OPENSSL_CFLAGS` and `OPENSSL_LIBS` on the command line of `make` replace both, and have to name shared libraries.
-- **Loading:** `plugins/openssl/` opens the libraries with `dlopen` when a program first needs them (ADR-079). `plugins/openssl/libraries.sh` reads their names, with `otool` or `readelf`, from a program that `make` links with them and never runs. On Linux, a library outside the directories of the system needs `LDFLAGS=-Wl,-rpath,<directory>`, as linking with it would.
+- **Loading:** `libraries/openssl/` opens the shared libraries of OpenSSL with `dlopen` when a program first needs them (ADR-079), once for the process, and never closes them. It asks for those that `make` found, by the path that they declare on macOS, and by their name with its version on Linux, such as `libssl.so.3`. `libraries/openssl/libraries.sh` reads their names, with `otool` or `readelf`, from a program that `make` links with them and never runs. On Linux, one outside the directories of the system needs `LDFLAGS=-Wl,-rpath,<directory>`, as linking with it would.
 - **Another major version:** needs a new build, since the headers have to match. A newer minor version, or a fix, does not.
-- **Memory:** `plugins/openssl/` gives OpenSSL the allocator of the core, unless OpenSSL has already allocated.
+- **Memory:** `libraries/openssl/` gives OpenSSL the allocator of the core, unless OpenSSL has already allocated.
 - **Certificates of the tests:** `tests/tls/` holds an authority, a certificate that it signed for `localhost`, `127.0.0.1` and `::1`, its key, a certificate that signs itself with its own key, and a file that is not PEM. The certificates are valid for a hundred years, and `tests/tls/make-certificates.sh` makes them again. The key of the authority is not kept.
 
 It was preferred over mbedTLS, which cannot read the certificates that the system trusts, and whose sources would be copied into the repository and compiled with the sanitizers in every build.
 
 ## SQLite
 
-The `sqlite` plugin uses [SQLite](https://sqlite.org) for databases (ADR-060). It is the one of the system, and is not copied into the repository.
+The `sqlite` library uses [SQLite](https://sqlite.org) for databases (ADR-060). It is the one of the system, and is not copied into the repository.
 
 - **Version:** 3.37 or later, which has the counts of changes in 64 bits. In December 2026, macOS has 3.54 and Ubuntu 24.04, where CI runs, 3.45.
 - **License:** public domain.
 - **Installing:** `apt install libsqlite3-dev` on Debian and Ubuntu. macOS has it, with its headers in the Command Line Tools. Without it, compiling stops with a message that says so.
 - **Threads:** each connection is used by a thread of its own, so SQLite runs without locks of its own around it (`SQLITE_OPEN_NOMUTEX`). A library compiled for a single thread, with `SQLITE_THREADSAFE=0`, does not serve.
-- **Memory:** the plugin gives SQLite the allocator of the core, unless SQLite was already started.
-- **macOS:** its SQLite uses `F_BARRIERFSYNC` where others use `F_FULLFSYNC`, so the plugin calls the latter after each commit. It also keeps the files of the write-ahead log after closing, unless told not to, which the plugin does.
+- **Memory:** the library gives SQLite the allocator of the core, unless SQLite was already started.
+- **macOS:** its SQLite uses `F_BARRIERFSYNC` where others use `F_FULLFSYNC`, so the library calls the latter after each commit. It also keeps the files of the write-ahead log after closing, unless told not to, which the library does.
 
 It was preferred over a copy in the repository, a file of over 250,000 lines, which every build with the sanitizers would compile.
 
 ## zlib and zstd
 
-The `compression` plugin uses [zlib](https://zlib.net) for gzip and [zstd](https://facebook.github.io/zstd/) for its own format (ADR-064). Neither is copied into the repository.
+The `compression` library uses [zlib](https://zlib.net) for gzip and [zstd](https://facebook.github.io/zstd/) for its own format (ADR-064). Neither is copied into the repository.
 
 - **Versions:** zlib 1.2.11 or later, and zstd 1.4.0 or later. In December 2026, macOS has zlib 1.2.12 and Homebrew has zstd 1.6; CI uses those of Ubuntu 24.04.
 - **License:** that of zlib, and BSD 3-Clause for zstd, which also offers the GPL 2.
@@ -84,19 +84,18 @@ The `compression` plugin uses [zlib](https://zlib.net) for gzip and [zstd](https
 - **Static zstd:** `make` links `libzstd.a`, which it finds with `pkg-config libzstd` and the compiler, since the first gives the wrong directory on Ubuntu 24.04, or else in Homebrew, and stops with a message when there is none. The functions that take an allocator are declared under `ZSTD_STATIC_LINKING_ONLY`, since their dynamic versions may change, and a dynamic library makes every start slower. `ZSTD_LIBS=-lzstd` links the dynamic one anyway.
 - **Memory:** both use the allocator of the core, which first asks the limit of memory of the context (ADR-055).
 
-## Plugins written in Istle
+## Libraries written in Istle
 
-The Makefile turns the source of `prelude`, `sequences` and `http`, such as `plugins/prelude/prelude.ist`, into a list of bytes with `od` and `sed`, in `build/generated/`, and the plugin includes it. C11 has no `#embed`, and compilers may refuse string literals as long as those files.
+The Makefile turns the source of `prelude`, `sequences` and `http`, such as `libraries/prelude/prelude.ist`, into a list of bytes with `od` and `sed`, in `build/generated/`, and the library includes it. C11 has no `#embed`, and compilers may refuse string literals as long as those files.
 
 ## Tests
 
 `make test` runs every test below on the machine, then again with `ISTLE_EVALUATOR=tree` on the tree walker, its oracle (ADR-033), with the same expected output. Only the fuzzer runs once, as it compares the two itself. `tests/run.sh` runs them, `TEST_JOBS` at a time (one by default), each with its output kept in `build/test/runs/`, and shows the outputs in the same order once all have ended; `make -j8 test TEST_JOBS=8` uses eight processors. It runs them itself rather than as targets of `make -j`, since GNU Make 3.81, the version of macOS, can wait more than a minute for a job slot after its jobs end. Tests that count descriptors or child processes wait up to 30 seconds for those that a busy machine releases late: a lookup of a name that outlives its context, and on macOS a child of a failed start.
 
-- **C unit tests:** each `tests/*_test.c` is its own executable, built with the sanitizers and linked against the core and the plugins.
+- **C unit tests:** each `tests/*_test.c` is its own executable, built with the sanitizers and linked against the core and the libraries.
 - **Language tests:** `tests/lang.sh` runs each `tests/lang/*.ist` with a sanitized `istle` and compares the output with the `.expected` file next to it: stdout, then stderr, then the exit status when it is not zero. Each `tests/lang/*.input` goes to the standard input of the REPL in the same way. The files in `tests/lang/command-line/` run with the arguments that `tests/lang.sh` gives them. `istle check` (ADR-047) must find no problem in each test that runs without a fault. Those of the programs in `projects/` that need a second program are there too, and so is a whole session of the language server (ADR-048), framed as the protocol frames it.
-- **Tests of the projects:** `tests/projects.sh` runs `istle test` (ADR-042) on each `projects/<name>/`, whose files that end in `-test.ist` it finds (ADR-063), in an empty directory, and `istle check` and `istle lint` (ADR-054) on all the files of each project and of the plugins written in Istle, which must have no problem and no warning. It also makes the site of `docs/` with the static site generator (ADR-069), and `tests/site-links.ist` checks its links by the HTML alone.
-- **Examples in documents:** `tests/docs.sh` takes from `README.md`, *Istle Reference*, *Istle Tutorial* and *Istle Event Store* each block marked `lisp` that a block marked `output` follows, runs it alone in an empty directory and compares the output in the same way. A block marked `lisp test` runs with `istle test`. `istle check` must find no problem in an example that runs without a fault. `tests/reference_test.c` checks that *Istle Reference* names every global of the core and of the bundled plugins.
-- **Example in C:** the Makefile takes the block marked `c` of *Istle Embedding* and builds it with the sanitizers, and `tests/embedding.sh` compares what it prints with the block marked `output` after it.
+- **Tests of the projects:** `tests/projects.sh` runs `istle test` (ADR-042) on each `projects/<name>/`, whose files that end in `-test.ist` it finds (ADR-063), in an empty directory, and `istle check` and `istle lint` (ADR-054) on all the files of each project and of the libraries written in Istle, which must have no problem and no warning. It also makes the site of `docs/` with the static site generator (ADR-069), and `tests/site-links.ist` checks its links by the HTML alone.
+- **Examples in documents:** `tests/docs.sh` takes from `README.md`, *Istle Reference*, *Istle Tutorial* and *Istle Event Store* each block marked `lisp` that a block marked `output` follows, runs it alone in an empty directory and compares the output in the same way. A block marked `lisp test` runs with `istle test`. `istle check` must find no problem in an example that runs without a fault. `tests/reference_test.c` checks that *Istle Reference* names every global of the core and of the standard library.
 - **Failures of I/O:** the tests provoke them with the operating system itself, such as a broken or full pipe, a limit on the size of files and a limit on descriptors. Nothing simulates system calls, so a failure that cannot be provoked has no test, like that of `getentropy`.
 - **Event loop:** `tests/fiber_test.c` runs fibers over pipes and sockets, with the real event loop, and also over simulated ones, which have a simulated clock.
 - **Clock:** `tests/clock_test.c` sleeps for real, and so does its `clock/every`. Its upper limits are generous, because CI machines can be slow.
@@ -108,12 +107,12 @@ The Makefile turns the source of `prelude`, `sequences` and `http`, such as `plu
 - **Files:** `tests/files_test.c` works in a temporary directory of its own, which it removes. No test cuts the power: they check that the system is asked to reach the disk, and what happens when it refuses, as it does for a device. `tests/deletion_test.c` changes a tree between any two steps of its deletion, and `make stress` does it from another process. The fuzzer deletes trees only by paths that it knows, never by one that a function gave.
 - **Loading OpenSSL:** `tests/openssl_test.c` runs each of its tests in a process of its own, since a process loads OpenSSL only once: the first use from several fibers and threads, and libraries that are missing, too old, too new or incomplete, which `make test` builds from `tests/openssl_library.c`.
 - **TLS:** `tests/tls_test.c` and the language tests talk TLS only inside the machine, with the certificates of `tests/tls/`.
-- **WebSockets:** `tests/lang/websockets.ist` writes frames by hand, and has the key and the answer that RFC 6455 gives as an example. The [Autobahn Testsuite](https://github.com/crossbario/autobahn-testsuite) checks the plugin from outside, by hand and not in CI: its container, `crossbario/autobahn-testsuite`, runs in Podman as a client of an echo server in Istle, and as a server that a client in Istle asks for each case. Run it again after a change to `plugins/websockets/connection.c`, without the cases 12 and 13, which are about compression.
+- **WebSockets:** `tests/lang/websockets.ist` writes frames by hand, and has the key and the answer that RFC 6455 gives as an example. The [Autobahn Testsuite](https://github.com/crossbario/autobahn-testsuite) checks the library from outside, by hand and not in CI: its container, `crossbario/autobahn-testsuite`, runs in Podman as a client of an echo server in Istle, and as a server that a client in Istle asks for each case. Run it again after a change to `libraries/websockets/connection.c`, without the cases 12 and 13, which are about compression.
 - **Networking:** `tests/networking_test.c` only connects inside the machine, partly to sockets that the test itself handles. It looks up `localhost` and a name under `.invalid`, which never exists, though some systems need a network to say so. Connecting past the limit of time is only tested on Linux, because macOS refuses the connections that a full queue leaves waiting on Linux. No test provokes `:unreachable` over TCP, which depends on the machine.
 - **Datagrams and Unix sockets:** `tests/datagrams_test.c` and `tests/paths_test.c` also stay inside the machine, with ports that the system chooses and a temporary directory. Waiting for a listener without room is only tested on Linux, for the same reason as above, as are clients with a name that is no text or has no file.
-- **REPL in a terminal:** `tests/repl_test.c` types into a pseudo-terminal, with the `repl` plugin alone and, for the path of the history, with the `istle` executable next to it. Its histories are in a temporary directory, which it removes.
-- **Terminal:** `tests/terminal_test.c` runs `istle` in a pseudo-terminal, under a small shell of its own, since macOS takes the terminal away when the process that leads its session ends and nothing could look at its mode then. `tests/terminal_emulator.h` is a terminal in memory that understands only what the plugin writes, and the fuzzer uses it too. The sequences of keys come from the terminfo of macOS and of Linux, for xterm, the console of Linux, rxvt, screen and tmux. No test runs in the terminal of a person.
-- **Widths of characters:** the tables of `plugins/terminal/width.c` come from Unicode 17.0, as Python 3.15 has it in `unicodedata`. No columns are for the categories Mn, Me and Cf, but for U+00AD, and for U+1160 to U+11FF and U+D7B0 to U+D7FF; two are for the East Asian widths W and F. Ranges start at U+00A0 and join over characters that are not assigned.
+- **REPL in a terminal:** `tests/repl_test.c` types into a pseudo-terminal, with the `repl` library alone and, for the path of the history, with the `istle` executable next to it. Its histories are in a temporary directory, which it removes.
+- **Terminal:** `tests/terminal_test.c` runs `istle` in a pseudo-terminal, under a small shell of its own, since macOS takes the terminal away when the process that leads its session ends and nothing could look at its mode then. `tests/terminal_emulator.h` is a terminal in memory that understands only what the library writes, and the fuzzer uses it too. The sequences of keys come from the terminfo of macOS and of Linux, for xterm, the console of Linux, rxvt, screen and tmux. No test runs in the terminal of a person.
+- **Widths of characters:** the tables of `libraries/terminal/width.c` come from Unicode 17.0, as Python 3.15 has it in `unicodedata`. No columns are for the categories Mn, Me and Cf, but for U+00AD, and for U+1160 to U+11FF and U+D7B0 to U+D7FF; two are for the East Asian widths W and F. Ranges start at U+00A0 and join over characters that are not assigned.
 
 ## Editors
 
@@ -132,7 +131,7 @@ A client of the protocol written by hand was left out, as it would repeat what `
 `tests/fuzz_test.c` runs code that nobody wrote, with the sanitizers: the programs of `tests/lang/` with random changes, random calls that share their values, random values that are written and read back, random documents read as JSON, random bytes read with random binary formats, random patterns looked for in random texts, random bytes encrypted and written as text, random bytes received by a TLS server, random statements to a database from fibers that are cancelled, and random bytes as the keys of a terminal and random screens on one. Besides crashes and leaks, it checks that:
 
 - a changed program does the same on the machine and on the tree walker: it writes the same, and gives the same value or the same fault, from the same random numbers. Their clock is simulated, since with the real one the order of their fibers could depend on how busy the machine is. Programs that reach the limit of nesting are left out, as the two count it differently (ADR-033)
-- it does the same too whether the plugins define their names from the start, as on the tree walker, or at their first use, as on the machine (ADR-062)
+- it does the same too whether the libraries define their names from the start, as on the tree walker, or at their first use, as on the machine (ADR-062)
 - the layout of a changed program reads as the program does, or fails to as it does, and does not change when laid out again (ADR-053)
 - checking, linting and naming a changed program never fault, and leave the context working (ADR-047, ADR-049, ADR-054)
 - a changed program takes the same steps on both, and with a small limit of steps it stops at the same place. With one of memory, which each evaluator takes in its own way, it only has to stop and leave the context working (ADR-055)
@@ -157,13 +156,13 @@ It was preferred over libFuzzer, which Apple clang does not ship.
 
 ## Coverage
 
-`make coverage` runs the tests without the sanitizers, in `build/coverage/`, and shows how much of the core, the plugins and `cli/` they reach, with a report line by line. It needs clang and its `llvm-profdata` and `llvm-cov`. No minimum is required: part of the code that is never reached handles failures that no test can provoke.
+`make coverage` runs the tests without the sanitizers, in `build/coverage/`, and shows how much of the core, the libraries and `cli/` they reach, with a report line by line. It needs clang and its `llvm-profdata` and `llvm-cov`. No minimum is required: part of the code that is never reached handles failures that no test can provoke.
 
 ## Stack limits
 
-The machine keeps its stack on the heap (ADR-016, ADR-033), where up to 100,000 calls nest in each fiber unless the embedder sets another limit (ADR-055); the tree walker counts expressions toward the same limit. The C stack limits the rest: code nests up to 1,000 levels in the reader, and macro expansions, templates and evaluations started from C up to 5,000 together. All three limits are in `core/internal.h`.
+The machine keeps its stack on the heap (ADR-016, ADR-033), where up to 100,000 calls nest in each fiber unless the owner of the context sets another limit (ADR-055); the tree walker counts expressions toward the same limit. The C stack limits the rest: code nests up to 1,000 levels in the reader, and macro expansions, templates and evaluations started from C up to 5,000 together. All three limits are in `core/internal.h`.
 
-On macOS, macros that expand each other up to the limit take up to 1.8 MiB of C stack in the `make` build and 4.2 MiB in the sanitized one, out of the 8 MiB a main thread usually has. An embedder that evaluates on a smaller thread stack can overflow it. A macro that calls `isolation/evaluate` can add the expansions of another context to its own (ADR-056): both up to the limit fit in the `make` build, but not in the sanitized one.
+On macOS, macros that expand each other up to the limit take up to 1.8 MiB of C stack in the `make` build and 4.2 MiB in the sanitized one, out of the 8 MiB a main thread usually has. An owner that evaluates on a smaller thread stack can overflow it. A macro that calls `isolation/evaluate` can add the expansions of another context to its own (ADR-056): both up to the limit fit in the `make` build, but not in the sanitized one.
 
 ## Formatting
 
@@ -175,7 +174,7 @@ Claude Code runs `.claude/hooks/after-edit.sh` after each edit that it makes wit
 
 ## Static analysis
 
-`make tidy` runs clang-tidy over `core/`, `plugins/` and `cli/`, one file at a time, so `make -j` runs them at once. It requires major version 22, from the `PATH` or else Homebrew's `llvm@22`, which ships it. `.clang-tidy` turns on `clang-analyzer-*`, `bugprone-*`, `performance-*` and `portability-*`, and every warning is an error. Linenoise and the headers of OpenSSL and of the system are left out.
+`make tidy` runs clang-tidy over `core/`, `libraries/` and `cli/`, one file at a time, so `make -j` runs them at once. It requires major version 22, from the `PATH` or else Homebrew's `llvm@22`, which ships it. `.clang-tidy` turns on `clang-analyzer-*`, `bugprone-*`, `performance-*` and `portability-*`, and every warning is an error. Linenoise and the headers of OpenSSL and of the system are left out.
 
 These checks are off, because they only flag what is usual in C:
 
@@ -184,7 +183,7 @@ These checks are off, because they only flag what is usual in C:
 - `clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling`: `memcpy`, `memset` and `snprintf`, which C11 has no other way to call.
 - `bugprone-reserved-identifier` accepts the macros that ask the system for its functions, such as `_DEFAULT_SOURCE`.
 
-The analyzer cannot see what a function of another file gives, so it may believe that `core_fault` or `istle_fault` succeeded. Variables that a function fills only when it succeeds start with a value, helpers of plugins give `ISTLE_FAULT` themselves, and the few places left have a `NOLINTNEXTLINE` that says why.
+The analyzer cannot see what a function of another file gives, so it may believe that `core_fault` or `istle_fault` succeeded. Variables that a function fills only when it succeeds start with a value, helpers of libraries give `ISTLE_FAULT` themselves, and the few places left have a `NOLINTNEXTLINE` that says why.
 
 ## Benchmarks
 

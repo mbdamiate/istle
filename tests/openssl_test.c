@@ -1,6 +1,6 @@
 #define ISTLE_OPENSSL_IMPLEMENTATION /* reads the table and calls nothing by its name */
 
-#include "../plugins/openssl/openssl.h"
+#include "../libraries/openssl/openssl.h"
 #include "istle.h"
 #include "test.h"
 #include "use.h"
@@ -15,9 +15,9 @@
 #include <unistd.h>
 
 /*
- * Covers plugins/openssl/: nothing loads before it is needed, the first use can come from anywhere,
- * and what a program sees when a library is missing or is not the right one. A process loads
- * OpenSSL only once, so each test runs in one of its own.
+ * Covers libraries/openssl/: nothing loads before it is needed, the first use can come from
+ * anywhere, and what a program sees when a library is missing or is not the right one. A process
+ * loads OpenSSL only once, so each test runs in one of its own.
  */
 
 istle_init istle_event_loop_init;
@@ -33,10 +33,10 @@ istle_init istle_websockets_init;
 
 static istle_context *start(void) {
     istle_context *context = istle_context_create(NULL);
-    CHECK(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK &&
+    CHECK(istle_library_load(context, istle_event_loop_init) == ISTLE_OK &&
           load_and_use(context, istle_networking_init, "networking") == ISTLE_OK &&
           load_and_use(context, istle_text_init, "text") == ISTLE_OK &&
-          istle_plugin_load(context, istle_prelude_init) == ISTLE_OK &&
+          istle_library_load(context, istle_prelude_init) == ISTLE_OK &&
           load_and_use(context, istle_http_init, "http") == ISTLE_OK &&
           load_and_use(context, istle_tls_init, "tls") == ISTLE_OK &&
           load_and_use(context, istle_cryptography_init, "cryptography") == ISTLE_OK &&
@@ -100,14 +100,14 @@ static void test_first_use_in_fibers(void) {
     istle_context_destroy(context);
 }
 
-/* Contexts in threads of their own, as a program that embeds Istle can have. */
+/* Contexts in threads of their own. */
 static void *use_in_thread(void *data) {
     istle_context *context = istle_context_create(NULL);
     istle_value result;
     int64_t length = 0;
     static const char source[] = "(use cryptography) (length (cryptography/digest :sha-256 \"a\"))";
     istle_scope scope = istle_scope_open(context);
-    *(bool *)data = istle_plugin_load(context, istle_cryptography_init) == ISTLE_OK &&
+    *(bool *)data = istle_library_load(context, istle_cryptography_init) == ISTLE_OK &&
                     istle_evaluate(context, "t", source, sizeof source - 1, &result) == ISTLE_OK &&
                     istle_get_integer(context, result, &length) == ISTLE_OK && length == 32;
     istle_scope_close(context, scope);
@@ -135,7 +135,7 @@ static void test_ends_during_a_hash(void) {
     istle_context_destroy(context);
 }
 
-/* Whoever embeds Istle may have used the same library before, with its own allocator. */
+/* Something else in the process may have used OpenSSL before, with an allocator of its own. */
 static void test_library_in_use(void) {
     void *library = dlopen(OPENSSL_LIBCRYPTO, RTLD_NOW | RTLD_LOCAL);
     void *address = library == NULL ? NULL : dlsym(library, "BIO_s_mem");

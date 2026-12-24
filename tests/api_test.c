@@ -4,7 +4,7 @@
 #include <math.h>
 #include <string.h>
 
-/* Uses only the public header, as an embedder or a plugin would. */
+/* Uses only istle.h, as an owner or a library would. */
 
 static istle_status evaluate(istle_context *context, const char *source, istle_value *result) {
     return istle_evaluate(context, "t", source, strlen(source), result);
@@ -19,7 +19,7 @@ static bool faulted_with(istle_context *context, istle_status status, const char
     return same;
 }
 
-/* --- A plugin --- */
+/* --- A library --- */
 
 static istle_status repeat(istle_context *context, size_t count, const istle_value *arguments,
                            istle_value *result) {
@@ -89,7 +89,7 @@ static istle_status find(istle_context *context, size_t count, const istle_value
 }
 
 static istle_status init(istle_context *context) {
-    if (istle_plugin_declare(context, "test", ISTLE_ABI_VERSION) != ISTLE_OK ||
+    if (istle_library_declare(context, "test") != ISTLE_OK ||
         istle_function_register(context, "repeat", repeat) != ISTLE_OK ||
         istle_function_register(context, "nothing", nothing) != ISTLE_OK ||
         istle_function_register(context, "silent-fault", silent_fault) != ISTLE_OK ||
@@ -100,9 +100,9 @@ static istle_status init(istle_context *context) {
     return istle_function_register(context, "run", run);
 }
 
-static void test_plugin(void) {
+static void test_library(void) {
     istle_context *context = istle_context_create(NULL);
-    CHECK(istle_embedder_load(context, init) == ISTLE_OK);
+    CHECK(istle_owner_load(context, init) == ISTLE_OK);
     istle_value result;
     const char *bytes;
     size_t length;
@@ -126,7 +126,7 @@ static void test_plugin(void) {
 
 static void test_nested_evaluation(void) {
     istle_context *context = istle_context_create(NULL);
-    CHECK(istle_embedder_load(context, init) == ISTLE_OK);
+    CHECK(istle_owner_load(context, init) == ISTLE_OK);
     istle_value result;
     int64_t number = 0;
     CHECK(evaluate(context, "(+ 1 (run \"(+ 1 1)\"))", &result) == ISTLE_OK);
@@ -149,10 +149,6 @@ static istle_status init_silent(istle_context *context) {
     return ISTLE_FAULT;
 }
 
-static istle_status init_wrong_abi(istle_context *context) {
-    return istle_plugin_declare(context, "future", ISTLE_ABI_VERSION + 1);
-}
-
 static istle_status init_undeclared(istle_context *context) {
     (void)context;
     return ISTLE_OK;
@@ -163,7 +159,7 @@ static istle_status init_early_register(istle_context *context) {
 }
 
 static istle_status init_bad_name(istle_context *context) {
-    if (istle_plugin_declare(context, "bad", ISTLE_ABI_VERSION) != ISTLE_OK) {
+    if (istle_library_declare(context, "bad") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     static const char *const names[] = {"", "two words", "1st", "nil", "a:b", "\xFF", "a/b"};
@@ -174,7 +170,7 @@ static istle_status init_bad_name(istle_context *context) {
 }
 
 static istle_status init_library(istle_context *context) {
-    return istle_plugin_declare(context, "library", ISTLE_ABI_VERSION);
+    return istle_library_declare(context, "base");
 }
 
 static istle_status init_faulty_library(istle_context *context) {
@@ -183,48 +179,48 @@ static istle_status init_faulty_library(istle_context *context) {
 }
 
 static istle_status init_dependent(istle_context *context) {
-    if (istle_plugin_declare(context, "dependent", ISTLE_ABI_VERSION) != ISTLE_OK) {
+    if (istle_library_declare(context, "dependent") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    return istle_plugin_require(context, "library");
+    return istle_library_require(context, "base");
 }
 
 static istle_status init_own_dependency(istle_context *context) {
-    if (istle_plugin_declare(context, "own", ISTLE_ABI_VERSION) != ISTLE_OK) {
+    if (istle_library_declare(context, "own") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    return istle_plugin_require(context, "own");
+    return istle_library_require(context, "own");
 }
 
 static istle_status init_early_require(istle_context *context) {
-    return istle_plugin_require(context, "library");
+    return istle_library_require(context, "base");
 }
 
 /* Loads what it depends on by itself. */
 static istle_status init_outer(istle_context *context) {
-    if (istle_plugin_declare(context, "outer", ISTLE_ABI_VERSION) != ISTLE_OK ||
-        istle_plugin_load(context, init_library) != ISTLE_OK) {
+    if (istle_library_declare(context, "outer") != ISTLE_OK ||
+        istle_library_load(context, init_library) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    return istle_plugin_require(context, "library");
+    return istle_library_require(context, "base");
 }
 
-static void test_required_plugins(void) {
+static void test_required_libraries(void) {
     istle_context *context = istle_context_create(NULL);
-    CHECK(faulted_with(context, istle_plugin_load(context, init_dependent),
-                       "plugin dependent needs library, which is not loaded"));
-    CHECK(faulted_with(context, istle_plugin_load(context, init_faulty_library), "not today"));
-    CHECK(istle_plugin_load(context, init_dependent) == ISTLE_FAULT);
-    CHECK(istle_plugin_load(context, init_library) == ISTLE_OK);
-    CHECK(istle_plugin_load(context, init_dependent) == ISTLE_OK);
-    CHECK(faulted_with(context, istle_plugin_load(context, init_own_dependency),
-                       "plugin own needs own, which is not loaded"));
-    CHECK(faulted_with(context, istle_plugin_load(context, init_early_require),
-                       "cannot require library before istle_plugin_declare"));
+    CHECK(faulted_with(context, istle_library_load(context, init_dependent),
+                       "library dependent needs base, which is not loaded"));
+    CHECK(faulted_with(context, istle_library_load(context, init_faulty_library), "not today"));
+    CHECK(istle_library_load(context, init_dependent) == ISTLE_FAULT);
+    CHECK(istle_library_load(context, init_library) == ISTLE_OK);
+    CHECK(istle_library_load(context, init_dependent) == ISTLE_OK);
+    CHECK(faulted_with(context, istle_library_load(context, init_own_dependency),
+                       "library own needs own, which is not loaded"));
+    CHECK(faulted_with(context, istle_library_load(context, init_early_require),
+                       "cannot require base before istle_library_declare"));
     istle_context_destroy(context);
 
     context = istle_context_create(NULL);
-    CHECK(istle_plugin_load(context, init_outer) == ISTLE_OK);
+    CHECK(istle_library_load(context, init_outer) == ISTLE_OK);
     istle_context_destroy(context);
 }
 
@@ -256,17 +252,15 @@ static void test_seeds(void) {
     }
 }
 
-static void test_rejected_plugins(void) {
+static void test_rejected_libraries(void) {
     istle_context *context = istle_context_create(NULL);
-    CHECK(faulted_with(context, istle_plugin_load(context, init_wrong_abi),
-                       "plugin future was built for ABI 5, but this is ABI 4"));
-    CHECK(faulted_with(context, istle_plugin_load(context, init_undeclared),
-                       "plugin did not declare its name and ABI version"));
-    CHECK(faulted_with(context, istle_plugin_load(context, init_silent),
-                       "plugin faulted without a message"));
-    CHECK(faulted_with(context, istle_plugin_load(context, init_early_register),
-                       "cannot register nothing before istle_plugin_declare"));
-    CHECK(faulted_with(context, istle_plugin_load(context, init_bad_name),
+    CHECK(faulted_with(context, istle_library_load(context, init_undeclared),
+                       "library did not declare its name"));
+    CHECK(faulted_with(context, istle_library_load(context, init_silent),
+                       "library faulted without a message"));
+    CHECK(faulted_with(context, istle_library_load(context, init_early_register),
+                       "cannot register nothing before istle_library_declare"));
+    CHECK(faulted_with(context, istle_library_load(context, init_bad_name),
                        "cannot register a function with the name: a/b"));
     istle_context_destroy(context);
 }
@@ -349,7 +343,7 @@ static void test_keywords_and_tables(void) {
 
 static void test_errors(void) {
     istle_context *context = istle_context_create(NULL);
-    CHECK(istle_embedder_load(context, init) == ISTLE_OK);
+    CHECK(istle_owner_load(context, init) == ISTLE_OK);
     istle_value error;
     istle_value data;
     istle_value key;
@@ -357,7 +351,7 @@ static void test_errors(void) {
     const char *text;
     size_t length;
 
-    /* The embedder reads what the plugin reported. */
+    /* The owner reads what the library reported. */
     CHECK(evaluate(context, "(find 1)", &error) == ISTLE_OK);
     CHECK(istle_type_of(error) == ISTLE_ERROR);
     CHECK(istle_error_data(context, error, &data) == ISTLE_OK);
@@ -376,7 +370,7 @@ static void test_errors(void) {
     CHECK(istle_get_boolean(context, value, &same) == ISTLE_OK && same);
     CHECK(evaluate(context, "((function () (try (find 1)) missing))", &value) == ISTLE_OK);
     CHECK(istle_type_of(value) == ISTLE_ERROR);
-    /* A program evaluated by a plugin is not part of the function that called it. */
+    /* A program evaluated by a library is not part of the function that called it. */
     CHECK(faulted_with(context,
                        evaluate(context, "((function () (run \"(try (find 1))\")))", &value),
                        "inner:1:1: uncaught error: "
@@ -402,11 +396,11 @@ static void test_errors(void) {
 
 static void test_incomplete(void) {
     istle_context *context = istle_context_create(NULL);
-    CHECK(istle_embedder_load(context, init) == ISTLE_OK);
+    CHECK(istle_owner_load(context, init) == ISTLE_OK);
     CHECK(evaluate(context, "(define x 1) (+ x", NULL) == ISTLE_INCOMPLETE);
     CHECK(strcmp(istle_fault_message(context), "t:1:14: list is never closed") == 0);
     CHECK(evaluate(context, "x", NULL) == ISTLE_FAULT); /* nothing was evaluated */
-    /* Inside a plugin call, the outer source is complete. */
+    /* Inside a library call, the outer source is complete. */
     CHECK(faulted_with(context, evaluate(context, "(run \"(\")", NULL),
                        "inner:1:1: list is never closed"));
     istle_context_destroy(context);
@@ -718,11 +712,11 @@ static void test_pairs(void) {
 }
 
 int main(void) {
-    RUN(test_plugin);
+    RUN(test_library);
     RUN(test_nested_evaluation);
     RUN(test_seeds);
-    RUN(test_rejected_plugins);
-    RUN(test_required_plugins);
+    RUN(test_rejected_libraries);
+    RUN(test_required_libraries);
     RUN(test_values);
     RUN(test_floats);
     RUN(test_keywords_and_tables);

@@ -1,4 +1,4 @@
-; The compression plugin, exchanging data with the commands gzip and zstd.
+; The compression library, exchanging data with the commands gzip and zstd.
 
 (use compression)
 (use sequences)

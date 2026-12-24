@@ -15,7 +15,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-/* Covers plugins/files/, and reading and writing whole files with the prelude. */
+/* Covers libraries/files/, and reading and writing whole files with the prelude. */
 
 istle_init istle_event_loop_init;
 istle_init istle_files_init;
@@ -40,9 +40,9 @@ static bool gives(istle_context *context, const char *source, const char *expect
 
 static istle_context *create_context(void) {
     istle_context *context = istle_context_create(NULL);
-    CHECK(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK);
+    CHECK(istle_library_load(context, istle_event_loop_init) == ISTLE_OK);
     CHECK(load_and_use(context, istle_files_init, "files") == ISTLE_OK);
-    CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
+    CHECK(istle_library_load(context, istle_prelude_init) == ISTLE_OK);
     return context;
 }
 
@@ -283,7 +283,7 @@ static void test_descriptor_limit(void) {
     struct rlimit previous = set_limit(RLIMIT_NOFILE, (rlim_t)next_descriptor());
     CHECK(gives(context, "(get (error-data (files/open \"data\")) :kind)", ":open-failed"));
     istle_context *other = istle_context_create(NULL);
-    CHECK(istle_plugin_load(other, istle_event_loop_init) == ISTLE_FAULT);
+    CHECK(istle_library_load(other, istle_event_loop_init) == ISTLE_FAULT);
     CHECK(strcmp(istle_fault_message(other), "event-loop: cannot create the queue of events") == 0);
     istle_context_destroy(other);
     /* Closing a file makes room for another one. */

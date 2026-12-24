@@ -1,0 +1,12 @@
+; The describe of the repl library (ADR-051). The C part gives repl/name-description. The
+; documentation is read where the name is written, so a name that is not defined is a fault there.
+
+(use repl)
+(use standard-streams)
+
+(define describe
+  "Writes how a name is called and its documentation."
+  (macro (name)
+    (template
+      (standard-streams/print
+        (repl/name-description (quote (unquote name)) (documentation (unquote name)))))))

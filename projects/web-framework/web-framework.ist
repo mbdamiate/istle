@@ -1,4 +1,4 @@
-; A small web framework over the http plugin: routes, pages, forms and redirects.
+; A small web framework over the http library: routes, pages, forms and redirects.
 ;
 ; A route is a vector [method path handler], and its path a vector of parts, where a string stands
 ; for itself and a keyword for any part, which the request then has in its :parameters. A middleware

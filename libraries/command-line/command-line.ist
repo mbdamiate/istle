@@ -1,0 +1,434 @@
+; The command-line library: reading the arguments of a program and writing its help, described in
+; Istle Reference and in ADR-061. It uses the prelude, sequences and text.
+;
+; Everything is in one let, whose value is a vector with command-line/parse-arguments and
+; command-line/help. The C part of the library defines those two names, so the others stay private.
+;
+; A description is checked whole at each call, so that a mistake in it shows at once, whatever the
+; arguments are. The check gives an item for each option and argument: its table, with what it
+; leaves out filled in, and how messages show it, as :shown.
+
+(use sequences)
+(use text)
+
+(let (sequence? (function (value) (or (= (type-of value) :vector) (= (type-of value) :list)))
+
+      contains? (function (sequence value)
+                  (reduce (function (found element) (or found (= element value))) false sequence))
+
+      ; As in source code, so that a string has its quotes.
+      written (function (value)
+                (let (text (text/of [value])) (text/slice text 1 (- (length text) 1))))
+
+      starts-with? (function (text start) (= (text/position-of text start) 0))
+
+      name-text (function (name) (text/slice (text/of name) 1))
+
+      types [:string :integer :float :boolean]
+      command-keys [:name :description :options :arguments]
+      common-keys [:name :description :type :default :choices :many]
+      option-keys (sequences/concatenate common-keys [:short :required :variable])
+      argument-keys (append common-keys :optional)
+      letters "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+      ; --- The description ---
+
+      ; Faults unless the value is a table with no keys but these.
+      check-keys
+      (function (caller what value allowed)
+        (if (= (type-of value) :table)
+          (each (function (key)
+                  (unless (contains? allowed key)
+                    (fault (string caller ": " what " cannot have " (written key)))))
+                (keys value))
+          (fault (string caller ": " what " must be a table, not " (written value)))))
+
+      ; Faults unless the key is missing or its value passes the test.
+      check-value
+      (function (caller what value key test expected)
+        (when (and (has? value key) (not (test (get value key))))
+          (fault (string caller ": the " (text/of key) " of " what " must be " expected ", not "
+                         (written (get value key))))))
+
+      string? (function (value) (= (type-of value) :string))
+      boolean? (function (value) (= (type-of value) :boolean))
+      full-string? (function (value) (and (string? value) (not (empty? value))))
+
+      check-name
+      (function (caller kind name)
+        (let (text (if (= (type-of name) :keyword) (name-text name) ""))
+          (when (or (empty? text) (starts-with? text "-") (text/position-of text "="))
+            (fault (string caller ": the :name of each " kind
+                           " must be a keyword without = and without - at its start, not "
+                           (written name))))
+          (when (= name :help)
+            (fault (string caller ": the name :help is taken")))))
+
+      ; The item of an option or an argument, whose kind is "option" or "argument".
+      item-of
+      (function (caller kind description)
+        (let (option? (= kind "option")
+              unused-keys (check-keys caller (string "an " kind) description
+                                      (if option? option-keys argument-keys))
+              name (get description :name)
+              unused-name (check-name caller kind name)
+              what (string "the " kind " " (text/of name))
+              type (if (has? description :type) (get description :type) :string)
+              many (get description :many)
+              choices (get description :choices)
+              short (get description :short)
+              of-type? (function (value) (= (type-of value) type))
+              allowed? (function (value)
+                         (and (of-type? value) (or (not choices) (contains? choices value))))
+              all? (function (test values)
+                     (reduce (function (result value) (and result (test value))) true values))
+              check (function (key test expected)
+                      (check-value caller what description key test expected))
+              refuse (function (text) (fault (string caller ": " what " " text))))
+          (check :description string? "a string")
+          (check :type (function (type) (contains? types type))
+                 "one of :string, :integer, :float and :boolean")
+          (check :many boolean? "true or false")
+          (check :required boolean? "true or false")
+          (check :optional boolean? "true or false")
+          (check :variable full-string? "a string that is not empty")
+          (check :short
+                 (function (short)
+                   (and (string? short) (= (length short) 1) (text/position-of letters short)
+                        (not (= short "h"))))
+                 "a string with one letter from a to z or from A to Z, but h")
+          (check :choices
+                 (function (choices)
+                   (and (sequence? choices) (not (empty? choices)) (all? of-type? choices)))
+                 (string "a sequence of values of the type " (text/of type)))
+          (if many
+            (check :default
+                   (function (values) (and (sequence? values) (all? allowed? values)))
+                   "a sequence of values that it accepts")
+            (check :default allowed? "a value that it accepts"))
+          (when (= type :boolean)
+            (unless option? (refuse "cannot be :boolean, which is only for options"))
+            (when (or many choices (get description :required))
+              (refuse "is :boolean, and cannot have :many, :choices or :required")))
+          (when (and (get description :required) (has? description :default))
+            (refuse "cannot have both :required and :default"))
+          (when (and many (has? description :variable))
+            (refuse "cannot have both :many and :variable"))
+          (table :name name
+                 :type type
+                 :description (or (get description :description) "")
+                 :choices choices
+                 :many many
+                 :short short
+                 :variable (get description :variable)
+                 :given-default (has? description :default)
+                 :default (if (has? description :default)
+                            (if many
+                              (sequences/concatenate [] (get description :default))
+                              (get description :default))
+                            (if many [] (if (= type :boolean) false nil)))
+                 :required (if option?
+                             (or (get description :required) false)
+                             (not (or (get description :optional) (has? description :default))))
+                 :shown (if option?
+                          (string "--" (name-text name))
+                          (string "<" (name-text name) ">")))))
+
+      ; Faults when two items have the same value for a key.
+      check-repeated
+      (function (caller key items)
+        (each (function ([value count])
+                (when (and value (> count 1))
+                  (fault (string caller ": more than one item has the " (text/of key) " "
+                                 (written value)))))
+              (sequences/pairs (sequences/count-by (function (item) (get item key)) items))))
+
+      check-order
+      (function (caller arguments)
+        (reduce
+          (function (before argument)
+            (when (and before (get before :many))
+              (fault (string caller ": only the last argument can have :many")))
+            (when (and before (not (get before :required)) (get argument :required))
+              (fault (string caller ": the argument " (text/of (get argument :name))
+                             " is required, and comes after one that is not")))
+            argument)
+          nil arguments))
+
+      ; The name, the description and the items of a command.
+      command-of
+      (function (caller command)
+        (check-keys caller "a command" command command-keys)
+        (unless (full-string? (get command :name))
+          (fault (string caller ": the :name of a command must be a string that is not empty, not "
+                         (written (get command :name)))))
+        (check-value caller "a command" command :description string? "a string")
+        (check-value caller "a command" command :options sequence? "a sequence")
+        (check-value caller "a command" command :arguments sequence? "a sequence")
+        (let (items (function (kind key)
+                      (reduce (function (items description)
+                                (append items (item-of caller kind description)))
+                              [] (or (get command key) [])))
+              options (items "option" :options)
+              arguments (items "argument" :arguments))
+          (check-repeated caller :name (sequences/concatenate options arguments))
+          (check-repeated caller :short options)
+          (check-order caller arguments)
+          (table :name (get command :name)
+                 :description (or (get command :description) "")
+                 :options options
+                 :arguments arguments)))
+
+      ; --- command-line/parse-arguments ---
+
+      problem (function (message context) (error :invalid-arguments message context))
+
+      item-problem
+      (function (item shown message)
+        (problem (string shown " " message) (table :name (get item :name))))
+
+      choices-text (function (choices) (text/join (map text/of choices) ", "))
+
+      ; The value that a text stands for, or an error that names where the text came from.
+      value-of
+      (function (item shown text)
+        (let (type (get item :type)
+              choices (get item :choices)
+              number-of (function ()
+                          (let (value (text/number text)) (if (error? value) nil value)))
+              value (match type
+                      :string text
+                      :integer (let (value (number-of))
+                                 (if (= (type-of value) :integer) value nil))
+                      :float (let (value (number-of)) (if (= value nil) nil (float value)))
+                      :boolean (match text "true" true "false" false other nil))
+              refuse (function (expected)
+                       (item-problem item shown
+                                     (string "needs " expected ", not " (written text)))))
+          (if (= value nil)
+            (refuse (match type
+                      :integer "an integer"
+                      :float "a number"
+                      :boolean "true or false"))
+            (if (and choices (not (contains? choices value)))
+              (refuse (string "one of " (choices-text choices)))
+              value))))
+
+      ; Keeps only the first problem, as the others may come from it.
+      with-problem
+      (function (state found)
+        (if (get state :problem) state (put state :problem found)))
+
+      ; The state with a value for an option.
+      with-option
+      (function (state item text)
+        (let (name (get item :name)
+              values (get state :values)
+              value (value-of item (get item :shown) text))
+          (if (error? value)
+            (with-problem state value)
+            (if (get item :many)
+              (put state :values (put values name (append (or (get values name) []) value)))
+              (if (has? values name)
+                (with-problem state (item-problem item (get item :shown) "is given twice"))
+                (put state :values (put values name value)))))))
+
+      ; The state after an argument that starts with - and has more than that.
+      after-option
+      (function (state flags text)
+        (let (end (if (starts-with? text "--") (text/position-of text "="))
+              flag (if end (text/slice text 0 end) text)
+              value (if end (text/slice text (+ end 1)))
+              item (get flags flag))
+          (if (or (= flag "--help") (= flag "-h"))
+            (if end
+              (with-problem state (problem "--help takes no value" (table :name :help)))
+              (put state :help true))
+            (if (not item)
+              (with-problem state (problem (string "unknown option " flag) (table :text flag)))
+              (if end
+                (with-option state item value)
+                (if (= (get item :type) :boolean)
+                  (with-option state item "true")
+                  (put state :waiting item)))))))
+
+      after-argument
+      (function (state flags text)
+        (let (waiting (get state :waiting))
+          (if waiting
+            (with-option (put state :waiting nil) waiting text)
+            (if (or (get state :only-arguments) (= text "-") (not (starts-with? text "-")))
+              (sequences/update state :rest (function (others) (append others text)))
+              (if (= text "--")
+                (put state :only-arguments true)
+                (after-option state flags text))))))
+
+      ; The options by what stands for them on the command line.
+      flags-of
+      (function (options)
+        (reduce
+          (function (flags item)
+            (let (flags (put flags (get item :shown) item)
+                  short (get item :short))
+              (if short (put flags (string "-" short) item) flags)))
+          (table) options))
+
+      read-arguments
+      (function (flags arguments)
+        (let (state (reduce (function (state text)
+                              (if (get state :help) state (after-argument state flags text)))
+                            (table :values (table) :rest []) arguments)
+              waiting (get state :waiting))
+          (if waiting
+            (with-problem state (item-problem waiting (get waiting :shown) "needs a value"))
+            state)))
+
+      ; The values with those of the arguments, which take the texts left by their order.
+      with-arguments
+      (function (values items texts)
+        (let (count (length items)
+              many (and (> count 0) (get (get items (- count 1)) :many))
+              value-at (function (item index)
+                         (value-of item (get item :shown) (get texts index))))
+          (if (and (> (length texts) count) (not many))
+            (let (text (get texts count))
+              (problem (string "unexpected argument " (written text)) (table :text text)))
+            (reduce
+              (function (values index)
+                (let (item (get items index))
+                  (if (>= index (length texts))
+                    values
+                    (put values (get item :name)
+                         (if (get item :many)
+                           (try (map (function (index) (value-at item index))
+                                     (sequences/range index (length texts))))
+                           (try (value-at item index)))))))
+              values (sequences/range 0 count)))))
+
+      ; The value of an option in the environment, or nil.
+      variable-value
+      (function (item environment)
+        (let (variable (get item :variable)
+              text (if variable (try (environment variable))))
+          (if (or (= text nil) (= text ""))
+            nil
+            (if (string? text)
+              (value-of item variable text)
+              (fault (string "command-line/parse-arguments: the environment gave " (written text) " for "
+                             variable ", which is not a string"))))))
+
+      ; The values with those of the environment and the defaults where nothing was given.
+      with-missing
+      (function (values items environment)
+        (reduce
+          (function (values item)
+            (let (name (get item :name))
+              (if (has? values name)
+                values
+                (let (found (try (variable-value item environment)))
+                  (if (not (= found nil))
+                    (put values name found)
+                    (if (get item :required)
+                      (item-problem item (get item :shown) "is required")
+                      (put values name (get item :default))))))))
+          values items))
+
+      check-environment
+      (function (options environment)
+        (match environment
+          [] (each (function (item)
+                     (when (get item :variable)
+                       (fault (string "command-line/parse-arguments: the option " (text/of (get item :name))
+                                      " has a :variable, which needs a function that reads the"
+                                      " environment as the third argument"))))
+                   options)
+          (where [read-variable] (= (type-of read-variable) :function)) nil
+          others (fault (string "command-line/parse-arguments: expected a command, its arguments and perhaps"
+                                " a function that reads the environment"))))
+
+      parse-arguments
+      (function (command arguments (rest environment))
+        (let ((table :options options :arguments items) (command-of "command-line/parse-arguments" command))
+          (check-environment options environment)
+          (unless (and (sequence? arguments)
+                       (reduce (function (result text) (and result (string? text)))
+                               true arguments))
+            (fault (string "command-line/parse-arguments: the arguments must be a sequence of strings, not "
+                           (written arguments))))
+          (let (state (read-arguments (flags-of options) arguments))
+            (if (get state :help)
+              (table :help true)
+              (if (get state :problem)
+                (get state :problem)
+                (let (values (try (with-arguments (get state :values) items (get state :rest))))
+                  (put (try (with-missing values (sequences/concatenate items options) (first environment)))
+                       :help false)))))))
+
+      ; --- command-line/help ---
+
+      spaces (function (count)
+               (loop (text "" left count)
+                 (if (> left 0) (again (string text " ") (- left 1)) text)))
+
+      ; What follows the description of an item, between parentheses.
+      notes
+      (function (item)
+        (let (choices (get item :choices)
+              default (get item :default)
+              found (filter (function (note) note)
+                            [(if choices (string "one of " (choices-text choices)))
+                             (if (and (get item :given-default) (not (= default false))
+                                      (not (= default [])))
+                               (string "default "
+                                       (if (get item :many)
+                                         (text/join (map written default) ", ")
+                                         (written default))))
+                             (if (get item :variable) (string "or " (get item :variable)))
+                             (if (and (get item :required) (get item :option)) "required")
+                             (if (and (get item :many) (get item :option)) "can repeat")]))
+          (if (empty? found) "" (string "(" (text/join found "; ") ")"))))
+
+      ; Lines with a title, the left column and, aligned, the description of each item.
+      section
+      (function (title rows)
+        (if (empty? rows)
+          ""
+          (let (width (+ (sequences/maximum (map (function ([left]) (length left)) rows)) 4)
+                line (function ([left text])
+                       (if (empty? text)
+                         (string "  " left)
+                         (string "  " left (spaces (- width (length left) 2))
+                                 (text/replace text "\n" (string "\n" (spaces width)))))))
+            (string "\n\n" title ":\n" (text/join (map line rows) "\n")))))
+
+      row
+      (function (left item)
+        [left (text/join (filter (function (text) (not (empty? text)))
+                                 [(get item :description) (notes item)])
+                         " ")])
+
+      option-row
+      (function (item)
+        (let (short (get item :short)
+              type (get item :type))
+          (row (string (if short (string "-" short ", ") "    ") (get item :shown)
+                       (if (= type :boolean) "" (string " <" (name-text type) ">")))
+               (put item :option true))))
+
+      usage
+      (function (item)
+        (let (text (string (get item :shown) (if (get item :many) "..." "")))
+          (if (get item :required) text (string "[" text "]"))))
+
+      command-help
+      (function (command)
+        (let ((table :name name :description description :options options :arguments arguments)
+              (command-of "command-line/help" command))
+          (string "Usage: " (text/join (sequences/concatenate [name "[options]"] (map usage arguments)) " ")
+                  (if (empty? description) "" (string "\n\n" description))
+                  (section "Arguments"
+                           (map (function (item) (row (get item :shown) item)) arguments))
+                  (section "Options"
+                           (append (map option-row options)
+                                   ["-h, --help" "Shows this help"]))))))
+  [parse-arguments command-help])

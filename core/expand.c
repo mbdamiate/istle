@@ -83,7 +83,7 @@ static size_t find_local(const struct expander *expander, const struct symbol *n
 }
 
 /*
- * The place of a local name, or the name itself, which is global. One that a plugin defines at its
+ * The place of a local name, or the name itself, which is global. One that a library defines at its
  * first use gets its value here, before the code runs (ADR-062).
  */
 static istle_status resolve_name(const struct expander *expander, struct value name,
@@ -107,7 +107,7 @@ static istle_status resolve_name(const struct expander *expander, struct value n
     return ISTLE_OK;
 }
 
-/* Whether the first element of a list names a macro, which a plugin may define only now. */
+/* Whether the first element of a list names a macro, which a library may define only now. */
 static istle_status find_macro(const struct expander *expander, struct value name, bool *found) {
     *found = false;
     if (name.type != ISTLE_SYMBOL || (!name.as.symbol->macro && !core_is_pending(name.as.symbol)) ||

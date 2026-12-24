@@ -127,10 +127,10 @@ static enum step start_define(struct evaluator *evaluator, const struct node *op
     if (core_check_define(context, operands) != ISTLE_OK) {
         return STEP_FAULT;
     }
-    if (core_check_owner(context, operands->first.as.symbol) != ISTLE_OK) {
+    if (core_check_definition(context, operands->first.as.symbol) != ISTLE_OK) {
         return STEP_FAULT;
     }
-    if (context->declared != NULL) { /* in the init function of a plugin */
+    if (context->declared != NULL) { /* in the init function of a library */
         core_share(context, operands->first.as.symbol);
     }
     const struct node *given = core_defined_value(operands);
@@ -353,7 +353,7 @@ static enum step start_call(struct evaluator *evaluator, const struct node *call
 }
 
 /*
- * Calls a function of the core or of a plugin, in a scope of its own (ADR-010). If it pauses the
+ * Calls a function of the core or of a library, in a scope of its own (ADR-010). If it pauses the
  * fiber, it leaves other values for the next call.
  */
 static enum step call_native(struct evaluator *evaluator, istle_function *native, size_t base) {

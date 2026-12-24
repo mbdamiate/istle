@@ -25,7 +25,7 @@ report() {
 case $path in
 # The two files that test what cannot be read, as in the Makefile.
 tests/lang/fault-syntax.ist | tests/lang/fault-read-depth.ist) ;;
-plugins/*.ist | projects/*.ist | tests/*.ist | editors/test/*.ist)
+libraries/*.ist | projects/*.ist | tests/*.ist | editors/test/*.ist)
     [ -x build/istle ] || exit 0
     report ./build/istle format "$path"
     case $path in
@@ -39,8 +39,8 @@ plugins/*.ist | projects/*.ist | tests/*.ist | editors/test/*.ist)
         ;;
     esac
     ;;
-plugins/repl/linenoise/*) ;; # not ours
-core/*.[ch] | include/*.h | plugins/*.[ch] | cli/*.[ch] | tests/*.[ch])
+libraries/repl/linenoise/*) ;; # not ours
+core/*.[ch] | include/*.h | libraries/*.[ch] | cli/*.[ch] | tests/*.[ch])
     for formatter in clang-format /opt/homebrew/opt/llvm@22/bin/clang-format \
         /usr/local/opt/llvm@22/bin/clang-format; do
         if "$formatter" --version 2>/dev/null | grep -q 'version 22\.'; then

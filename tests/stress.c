@@ -46,12 +46,12 @@ istle_init istle_terminal_init;
 
 static istle_context *start(void) {
     istle_context *context = istle_context_create(NULL);
-    CHECK(istle_plugin_load(context, istle_event_loop_init) == ISTLE_OK &&
+    CHECK(istle_library_load(context, istle_event_loop_init) == ISTLE_OK &&
           load_and_use(context, istle_files_init, "files") == ISTLE_OK &&
           load_and_use(context, istle_clock_init, "clock") == ISTLE_OK &&
           load_and_use(context, istle_randomness_init, "randomness") == ISTLE_OK &&
           load_and_use(context, istle_networking_init, "networking") == ISTLE_OK &&
-          istle_plugin_load(context, istle_prelude_init) == ISTLE_OK &&
+          istle_library_load(context, istle_prelude_init) == ISTLE_OK &&
           load_and_use(context, istle_sequences_init, "sequences") == ISTLE_OK &&
           load_and_use(context, istle_text_init, "text") == ISTLE_OK &&
           load_and_use(context, istle_json_init, "json") == ISTLE_OK &&

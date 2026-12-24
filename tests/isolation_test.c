@@ -4,7 +4,9 @@
 
 #include <string.h>
 
-/* Covers plugins/isolation/ (ADR-056): what goes in and out, the limits, the errors and faults. */
+/*
+ * Covers libraries/isolation/ (ADR-056): what goes in and out, the limits, the errors and faults.
+ */
 
 istle_init istle_text_init;
 istle_init istle_prelude_init;
@@ -14,7 +16,7 @@ istle_init istle_isolation_init;
 static istle_context *create(void) {
     istle_context *context = istle_context_create(NULL);
     CHECK(load_and_use(context, istle_text_init, "text") == ISTLE_OK);
-    CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
+    CHECK(istle_library_load(context, istle_prelude_init) == ISTLE_OK);
     CHECK(load_and_use(context, istle_sequences_init, "sequences") == ISTLE_OK);
     CHECK(load_and_use(context, istle_isolation_init, "isolation") == ISTLE_OK);
     return context;
@@ -174,21 +176,22 @@ static void test_isolation(void) {
     istle_context_destroy(context);
 }
 
-static void test_plugins(void) {
+static void test_libraries(void) {
     istle_context *context = create();
-    CHECK(gives(context, "(isolation/evaluate \"(+ 1 2)\" (table :plugins []))", "3"));
-    CHECK(stops(context, "(or 1 2)", ":plugins []", "isolated-fault", "undefined name: or"));
-    CHECK(gives(context, "(isolation/evaluate \"(or 1 2)\" (table :plugins [:prelude :prelude]))",
+    CHECK(gives(context, "(isolation/evaluate \"(+ 1 2)\" (table :libraries []))", "3"));
+    CHECK(stops(context, "(or 1 2)", ":libraries []", "isolated-fault", "undefined name: or"));
+    CHECK(gives(context, "(isolation/evaluate \"(or 1 2)\" (table :libraries [:prelude :prelude]))",
                 "1"));
     /* In any order, as those that others need are loaded first. */
-    CHECK(gives(context,
-                "(isolation/evaluate \"(use dates) (dates/text 0)\" (table :plugins [:dates :text "
-                ":prelude]))",
-                "\"1970-01-01T00:00:00.000Z\""));
-    CHECK(gives(context, "(isolation/evaluate \"1\" (table :plugins [:dates]))",
-                "t:1:1: isolation/evaluate: plugin dates needs prelude, which is not loaded"));
-    CHECK(gives(context, "(isolation/evaluate \"1\" (table :plugins [:files]))",
-                "t:1:1: isolation/evaluate: isolated code cannot have the plugin :files"));
+    CHECK(
+        gives(context,
+              "(isolation/evaluate \"(use dates) (dates/text 0)\" (table :libraries [:dates :text "
+              ":prelude]))",
+              "\"1970-01-01T00:00:00.000Z\""));
+    CHECK(gives(context, "(isolation/evaluate \"1\" (table :libraries [:dates]))",
+                "t:1:1: isolation/evaluate: library dates needs prelude, which is not loaded"));
+    CHECK(gives(context, "(isolation/evaluate \"1\" (table :libraries [:files]))",
+                "t:1:1: isolation/evaluate: isolated code cannot have the library :files"));
     istle_context_destroy(context);
 }
 
@@ -303,9 +306,10 @@ static void test_faults(void) {
          "the keys of the :values must be keywords"},
         {"(isolation/evaluate \"1\" (table :values (table :if 1)))",
          "cannot define a value with the name: if"},
-        {"(isolation/evaluate \"1\" (table :plugins :text))",
-         "the :plugins must be a vector of keywords"},
-        {"(isolation/evaluate \"1\" (table :plugins [\"text\"]))", "the :plugins must be keywords"},
+        {"(isolation/evaluate \"1\" (table :libraries :text))",
+         "the :libraries must be a vector of keywords"},
+        {"(isolation/evaluate \"1\" (table :libraries [\"text\"]))",
+         "the :libraries must be keywords"},
     };
     istle_context *context = create();
     for (size_t i = 0; i < sizeof calls / sizeof calls[0]; i++) {
@@ -339,7 +343,7 @@ int main(void) {
     RUN(test_data);
     RUN(test_what_is_not_data);
     RUN(test_isolation);
-    RUN(test_plugins);
+    RUN(test_libraries);
     RUN(test_limits);
     RUN(test_limits_of_the_caller);
     RUN(test_errors);

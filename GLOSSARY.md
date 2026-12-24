@@ -5,28 +5,28 @@ The language and runtime terms of Istle, a Lisp for network services and command
 ## Architecture
 
 **Core**:
-The part of Istle that is always present: **reader**, **evaluator**, **values**, **fibers** and the plugin interface. It performs no I/O.
+The part of Istle that holds the language: **reader**, **evaluator**, **values**, **fibers** and the **library** interface. It performs no I/O.
 _Avoid_: Kernel, engine
 
-**Plugin**:
+**Library**:
 A part of the **standard library**, such as `text` or `http`, that adds functions and types to the language. Its names start with its own, as in `text/slice`, and a file declares it with `use`.
-_Avoid_: Extension, module, native library
+_Avoid_: Plugin, extension, module. One of the system, such as that of OpenSSL, is a *shared library* or a *system library*
 
 **Module**:
 A source file that another one loads with `use` and its path. Its names are private, except those it exports.
 _Avoid_: Package, namespace, library, import
 
-**Embedder**:
-The code in C that makes a context and runs Istle in it, such as the `istle` executable. It is internal to the project: hosting Istle in other programs is not a goal.
-_Avoid_: Host, client
+**Owner**:
+The code in C that creates a **context** and runs Istle in it: the `istle` executable, the **library** `isolation` or a test. It is always part of the project.
+_Avoid_: Embedder, host, client
 
 **Standard library**:
-All the **plugins** together. Every program has them, with the version of the language.
+All the **libraries** together. Every program has them, with the version of the language.
 _Avoid_: Standard distribution
 
 **Prelude**:
-The **plugin** with the **macros** and functions of convenience that are written in Istle itself.
-_Avoid_: Standard library, boot file
+The **library** with the **macros** and functions of convenience that are written in Istle itself.
+_Avoid_: Boot file
 
 **Reader**:
 The part of the **core** that turns source text into **values**.
@@ -75,7 +75,7 @@ A number computed from bytes and kept beside them, which shows later whether the
 _Avoid_: Hash, signature, digest
 
 **Resource**:
-A **value** that belongs to a **plugin** and stands for something with a state of its own, such as an open file. A **stream** is one.
+A **value** that belongs to a **library** and stands for something with a state of its own, such as an open file. A **stream** is one.
 _Avoid_: Handle, userdata, object
 
 **Symbol**:
@@ -121,7 +121,7 @@ The unit of work that a **limit** of steps counts: a call, a turn of a **loop**,
 _Avoid_: Instruction, tick, gas
 
 **Limit**:
-How much memory, how many **steps**, how much time or how many nested calls an embedder lets a context spend. Going past one is a **fault**.
+How much memory, how many **steps**, how much time or how many nested calls the **owner** of a context lets it spend. Going past one is a **fault**.
 _Avoid_: Quota, budget
 
 **Isolated code**:
@@ -224,7 +224,7 @@ A **value** through which **fibers** send each other **values**, in order. It ma
 _Avoid_: Queue, pipe, mailbox
 
 **Event loop**:
-The **plugin** that waits for the descriptors and the **deadlines** that paused **fibers** depend on. It says which descriptors are ready and what time it is, and the **core** then resumes the fibers.
+The **library** that waits for the descriptors and the **deadlines** that paused **fibers** depend on. It says which descriptors are ready and what time it is, and the **core** then resumes the fibers.
 _Avoid_: Scheduler, reactor
 
 **Timeout**:
@@ -282,24 +282,20 @@ _Avoid_: Compilation, preprocessing
 A **symbol** guaranteed not to collide with any other, generated automatically inside a **template**.
 _Avoid_: Gensym
 
-## Plugin API
+## Library API
 
 **Opaque value**:
-A **value** as a **plugin** sees it: usable only through the API, with its structure hidden.
+A **value** as a **library** sees it: usable only through the API, with its structure hidden.
 _Avoid_: Raw value, object pointer
 
 **Scope**:
-A stretch of a **plugin** call or of the **embedder**'s work that owns the **opaque values** created in it and releases them when it ends.
+A stretch of a **library** call or of the **owner**'s work that owns the **opaque values** created in it and releases them when it ends.
 _Avoid_: Arena, pool
 
 **Pin**:
-A **plugin**'s request to keep a **value** beyond the current call, in force until the matching unpin.
+A **library**'s request to keep a **value** beyond the current call, in force until the matching unpin.
 _Avoid_: Retain, reference, root
 
 **Init function**:
-The single entry point of a **plugin**, where it registers its functions and types.
+The single entry point of a **library**, where it registers its functions and types.
 _Avoid_: Constructor, main
-
-**ABI version**:
-The version of the plugin interface that a **plugin** declares it was built for.
-_Avoid_: API version, release version

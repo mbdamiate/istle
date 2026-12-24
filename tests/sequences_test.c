@@ -4,7 +4,7 @@
 
 #include <string.h>
 
-/* Covers plugins/sequences/: its faults and its need of the prelude. */
+/* Covers libraries/sequences/: its faults and its need of the prelude. */
 
 istle_init istle_prelude_init;
 istle_init istle_sequences_init;
@@ -28,16 +28,16 @@ static bool gives(istle_context *context, const char *source, const char *expect
 
 static istle_context *create_context(void) {
     istle_context *context = istle_context_create(NULL);
-    CHECK(istle_plugin_load(context, istle_prelude_init) == ISTLE_OK);
+    CHECK(istle_library_load(context, istle_prelude_init) == ISTLE_OK);
     CHECK(load_and_use(context, istle_sequences_init, "sequences") == ISTLE_OK);
     return context;
 }
 
 static void test_needs_the_prelude(void) {
     istle_context *context = istle_context_create(NULL);
-    CHECK(istle_plugin_load(context, istle_sequences_init) == ISTLE_FAULT);
+    CHECK(istle_library_load(context, istle_sequences_init) == ISTLE_FAULT);
     CHECK(strcmp(istle_fault_message(context),
-                 "plugin sequences needs prelude, which is not loaded") == 0);
+                 "library sequences needs prelude, which is not loaded") == 0);
     CHECK(gives(context, "(sequences/sort 1)", "t:1:2: undefined name: sequences/sort"));
     istle_context_destroy(context);
 }

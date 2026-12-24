@@ -2,6 +2,8 @@
 
 How to run Istle inside a program in C, how to run code that nobody can trust, and how far that goes. `include/istle.h` describes each function; ADR-010 has the reasons of the API and ADR-055 those of the limits. The example runs in `make test`.
 
+> Embedding is no longer a goal of Istle (ADR-082). This document describes what still works today, with no promise that it will go on, until P78 of *Istle Roadmap* moves the parts on limits and on what each plugin reaches to *Istle Reference*.
+
 ## Building
 
 `make` gives `build/libistle.a`, which is the core, and one or more object files for each plugin, in `build/obj/plugins/<name>/`. A program links the core with the plugins that it loads, with `build/obj/plugins/openssl/openssl.o` only if it loads `tls`, `cryptography` or `websockets`, with SQLite only if it loads `sqlite`, and with zlib and zstd only if it loads `compression`:

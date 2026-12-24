@@ -86,6 +86,22 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 | P75 Cheaper calls | P62, ADR-078 | **Done (2026-12-23)** |
 | P76 OpenSSL when it is used | P53, P58, P61, ADR-079 | **Done (2026-12-23)** |
 | P77 File trees and links | P30, P65, ADR-080 | **Done (2026-12-23)** |
+| P78 Standard library | P77, ADR-082 | Planned |
+| P79 Direct calls to the standard library | P78, an ADR on the internal API | Planned |
+| P80 Faults that end one fiber | P78, an ADR revising ADR-014 and ADR-017 | Planned |
+| P81 Servers that survive faults | P80 | Planned |
+| P82 Profiler | P78, an ADR on measuring programs | Planned |
+| P83 Statistics of memory | P78 | Planned |
+| P84 Debugger | P80, an ADR on debugging | Planned |
+| P85 Debugger in editors | P84 | Planned |
+| P86 Projects and names of packages | P78, an ADR extending ADR-027 | Planned |
+| P87 Fetching packages | P86, an ADR on versions and the lock file | Planned |
+| P88 Versions and installing | P81, P87, an ADR on compatibility | Planned |
+| P89 Release 0.1 | P88 | Planned |
+| P90 Workers | P80, an ADR on parallelism | Planned |
+| P91 Servers on many cores | P81, P90 | Planned |
+| P92 Choosing native code | P79, P82, an ADR with the choice | Planned |
+| P93 Native code | P92 | Planned |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -1673,3 +1689,253 @@ A program of one expression executes 19.9 million instructions on macOS where it
 - An empty program and each program of `make bench` execute at most 1% more instructions.
 
 An empty program executes 19.8 million instructions to start where it executed 19.7, 0.5% more, and each program of `make bench` at most 0.9% more. These are medians on macOS, with the versions taken in turns. Each function of the system that the executable did not use before adds up to 0.1 million to its start there, so the plugin does without two that it could use. Deleting 50,000 files takes about 2 s on macOS, 40 µs for each, almost all of it in the system. A disk image mounted inside a tree, which no test does, was tried by hand on macOS: the deletion stopped before it.
+
+## Package: Istle for services (P78 to P93)
+
+**Goal:** Istle competes with Node.js and Java for network services and command-line tools. Graphical interfaces, Android and numeric computing stay out of the target.
+
+**How to use it:** the package is not one delivery. Each phase has its own branch and pull request, can wait, and can be split again when it starts. Only the dependencies in the table fix the order; the numbers give the suggested one.
+
+**What it decides.** The package wins over earlier phases, ADRs and ideas that say otherwise. ADR-082 holds the decisions below. The phases that are done stay as they were written, and the other ADRs change in the phases that the table names.
+
+- **Embedding is no longer a goal.** `include/istle.h` becomes internal, with no promise to programs in C. Separate contexts stay inside the runtime, since tests, `isolation` and workers need them.
+- **The plugins become the standard library,** always present and with the version of the language. `(use text)` and `text/slice` stay as they are (ADR-073).
+- **Packages hold only Istle code** at first. Code in C from other people, through an interface to foreign functions, waits until after 0.1.
+- **Packages come from Git,** with no central registry and no scripts that run when they are installed.
+- **Parallelism is workers,** each with a context and a thread of its own, that exchange copies of messages. Memory is not shared, so counting references stays without atomic operations.
+
+| Part | Phases |
+| --- | --- |
+| Standard library | P78, P79 |
+| Faults | P80, P81 |
+| Seeing what a program does | P82, P83, P84, P85 |
+| Packages | P86, P87 |
+| Release | P88, P89 |
+| Many cores | P90, P91 |
+| Native code | P92, P93 |
+
+## P78 Standard library
+
+**Goal:** what were plugins is one standard library that every program has, in the code and in the documents (ADR-082).
+
+**Scope:**
+
+- *Istle Reference*, *Istle Tutorial* and the comments of `include/istle.h` say standard library where they speak of plugins to choose. ADR-082, `CLAUDE.md`, the README and the Glossary already do.
+- *Istle Embedding* leaves, with its example in `make test`. What it says about limits and about what each part reaches moves to *Istle Reference*.
+- `isolation/evaluate` still chooses what the code reaches.
+- Left out: moving directories, and changing how the library calls the core (P79).
+
+**Done when:**
+
+- Every program and test in Istle passes unchanged.
+- No document tells a reader to embed Istle or to write a plugin.
+
+## P79 Direct calls to the standard library
+
+**Goal:** calling a function of the standard library costs close to calling one of the core.
+
+**Scope:**
+
+- Measuring what each call through the API takes. After P75, `(text/position-of "abc" "b")` took about 740 instructions, with handles and scopes among the largest parts.
+- Finding the function when the code is compiled, since nothing can define its name again (ADR-073), and checking the count of its arguments in `istle check`.
+- An internal API without handles where the measures justify it, moved one library at a time, starting with `text` and `json`.
+
+**Done when:**
+
+- The ADR sets a target from the first measures, and `make bench` reaches it with no program over 1% slower.
+- Both evaluators give the same results and faults as before.
+
+## P80 Faults that end one fiber
+
+**Goal:** a program can go on after a fault in one of its fibers.
+
+**Scope:**
+
+- A boundary, chosen by the program, that turns the fault of a fiber into a value for whoever supervises it, with its message and the calls that led to it. Its name and form are decided with the user.
+- Without that boundary, a fault still ends the program.
+- Going past a limit (ADR-055) still cannot be intercepted.
+- What a fiber held is released when it faults.
+
+**Done when:**
+
+- Tests on both evaluators cover faults while waiting, inside a transaction, in fibers that others wait for, and at limits.
+- The stress test makes many fibers fault and leaves no memory or descriptor behind.
+
+## P81 Servers that survive faults
+
+**Goal:** a defect in the handler of one request does not end the server.
+
+**Scope:**
+
+- `http/serve` answers 500, reports the fault and goes on. The same holds for conversations over WebSocket.
+- The web framework, and *Istle Web Framework*, which now says that a fault ends the whole server.
+
+**Done when:**
+
+- A server under load, with handlers that fault, answers the other requests and keeps its memory level.
+
+## P82 Profiler
+
+**Goal:** a program shows where its time goes, by function and by line.
+
+**Scope:**
+
+- A command of `istle` that runs a program and writes a report, for people and in a format that existing viewers read.
+- What each function allocates.
+- Left out: recording each call and switch of fibers (*Tracing* in *Istle Ideas*).
+
+**Done when:**
+
+- The report finds the known slow part of the programs of `make bench`.
+- A program that is not being profiled executes at most 1% more instructions.
+
+## P83 Statistics of memory
+
+**Goal:** a program that runs for long can show what it keeps.
+
+**Scope:**
+
+- Living objects by type, and what the pools hold (ADR-034), as a table that a program reads and in the report of P82.
+
+**Done when:**
+
+- A test finds a cell that keeps growing from the statistics alone.
+
+## P84 Debugger
+
+**Goal:** stopping a program and looking inside it, in the terminal.
+
+**Scope:**
+
+- Stopping at a line, at a fault or on request while it runs, which needs a way to interrupt the evaluation from outside.
+- Going on one step at a time, and showing the calls, the local names and the fibers.
+- Names on the stack (ADR-078) stay visible.
+
+**Done when:**
+
+- Tests drive a session over programs with several fibers, tail calls and macros.
+- A program that is not being debugged executes at most 1% more instructions.
+
+## P85 Debugger in editors
+
+**Goal:** the debugger of P84 from an editor, through the Debug Adapter Protocol.
+
+**Scope:**
+
+- An adapter written in Istle, as the language server is, and the extension of VS Code using it.
+
+**Done when:**
+
+- `make editors-test` stops at a line, reads a name and goes on.
+
+## P86 Projects and names of packages
+
+**Goal:** a project says what it is and what it uses, and modules of a package have names that do not depend on where it is.
+
+**Scope:**
+
+- A project file, read as data and never evaluated.
+- `use` for modules of a package, without a path to its directory. The form is decided with the user.
+- A way for a module to find files that its package brings.
+- `istle check`, `istle test`, `istle lint` and the language server understand projects.
+- Packages from a local directory only; the network comes in P87.
+
+**Done when:**
+
+- The programs in `projects/` use each other as packages, without being copied.
+
+## P87 Fetching packages
+
+**Goal:** one command gets the packages of a project, always the same ones.
+
+**Scope:**
+
+- Packages from Git repositories, by tag, with those that they need in turn.
+- A lock file with the exact commit and a digest of the content of each package.
+- The rule that chooses a version when two packages ask for different ones, which answers the open question of ADR-027 on versions.
+- Commands to add, update and remove a package, and to work without a network.
+- Left out: a central registry, code in C and scripts of installation.
+
+**Done when:**
+
+- Two machines get the same content from the same lock file, and content that changed is refused.
+- Hostile packages, with paths and links that leave their directory, have tests.
+
+## P88 Versions and installing
+
+**Goal:** people know what an update can break, and install Istle without knowing its source.
+
+**Scope:**
+
+- `istle --version`, a changelog, and the rules for what may change between versions and how a name is deprecated.
+- `make install` and `make uninstall`.
+- Built programs for the four systems of *Istle Tech Stack*, and what they need from the system.
+
+**Done when:**
+
+- On a clean machine of each system, the built program runs the examples of the README.
+
+## P89 Release 0.1
+
+**Goal:** the first version that other people can depend on.
+
+**Scope:**
+
+- The tag, the notes and the built programs, with digests, published once the user approves.
+- A service of the project's own that runs on the release, to find what the tests do not.
+
+**Done when:**
+
+- Someone who did not write Istle installs it and runs a service from the documents alone.
+
+## P90 Workers
+
+**Goal:** a program uses more than one core.
+
+**Scope:**
+
+- Starting a worker from a module, and exchanging messages with it as copies, waiting as with channels.
+- What a fault, a limit or the end of a worker means to the others, following P80, and stopping a worker from outside.
+- The parts that exist once in a process, such as the terminal and OpenSSL.
+- Left out: shared memory, and workers on other machines (*Fibers across processes* in *Istle Ideas*).
+
+**Done when:**
+
+- Work of the processor alone on four workers takes at most a third of the time of one, on a machine with four equal cores or more.
+- The tests pass with ThreadSanitizer, and a program without workers executes at most 1% more instructions.
+
+## P91 Servers on many cores
+
+**Goal:** an HTTP server spreads its connections over workers.
+
+**Scope:**
+
+- Workers that share a port, and stopping them without losing requests in progress.
+- A load test with requests per second and latency, against the same service in Node.js and Java, in *Istle Benchmarks*.
+
+**Done when:**
+
+- Requests per second grow with the workers, and the comparison is published whatever it says.
+
+## P92 Choosing native code
+
+**Goal:** a decision, from measures, on how Istle code becomes code of the processor.
+
+**Scope:**
+
+- Programs of `make bench` in Node.js and Java, to know the distance.
+- Prototypes of compiling while the program runs and of compiling ahead, through C, from the bytecode or the intermediate tree of ADR-034. Either could serve only the modules marked for it, while the rest stays with the machine.
+- What each one costs in start, memory, size, dependencies, debugging and systems supported.
+
+**Done when:**
+
+- The ADR chooses one, or none, with its numbers, and P93 is rewritten or removed.
+
+## P93 Native code
+
+**Goal:** the choice of P92 in the runtime. Its scope is written when P92 ends.
+
+**Done when:**
+
+- Native code gives the same results, faults and limits as the two evaluators, which the fuzzer compares.
+- `make bench` reaches the target of the ADR.

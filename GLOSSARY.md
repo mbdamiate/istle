@@ -1,6 +1,6 @@
 # Istle
 
-The language and runtime terms of Istle, a small embeddable Lisp whose core is extended through plugins.
+The language and runtime terms of Istle, a Lisp for network services and command-line tools.
 
 ## Architecture
 
@@ -9,7 +9,7 @@ The part of Istle that is always present: **reader**, **evaluator**, **values**,
 _Avoid_: Kernel, engine
 
 **Plugin**:
-A unit that adds functions and types to the language through the C API, chosen by the **embedder**. Its names start with its own, as in `text/slice`, and a file declares it with `use`.
+A part of the **standard library**, such as `text` or `http`, that adds functions and types to the language. Its names start with its own, as in `text/slice`, and a file declares it with `use`.
 _Avoid_: Extension, module, native library
 
 **Module**:
@@ -17,12 +17,12 @@ A source file that another one loads with `use` and its path. Its names are priv
 _Avoid_: Package, namespace, library, import
 
 **Embedder**:
-A program that hosts Istle and decides which **plugins** it gets.
+The code in C that makes a context and runs Istle in it, such as the `istle` executable. It is internal to the project: hosting Istle in other programs is not a goal.
 _Avoid_: Host, client
 
-**Standard distribution**:
-The **core** together with the set of reference **plugins** that makes the language useful out of the box.
-_Avoid_: Standard library
+**Standard library**:
+All the **plugins** together. Every program has them, with the version of the language.
+_Avoid_: Standard distribution
 
 **Prelude**:
 The **plugin** with the **macros** and functions of convenience that are written in Istle itself.

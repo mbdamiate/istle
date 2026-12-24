@@ -221,6 +221,7 @@
                "- [ ] " "a|b\n-|-\n" "\"" "&"])
 
 (test "reads any repetition of marks without a fault"
+  (limit-test-time 300000) ; it takes half a minute on the tree walker, and longer on a busy machine
   (each (function (mark)
           (do
             (html (repeated mark 1500))

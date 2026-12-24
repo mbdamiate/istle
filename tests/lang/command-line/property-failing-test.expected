@@ -49,7 +49,7 @@ failed: command-line/property-failing-test.ist: depends on other runs
   it did not fail again alone: it depends on the runs before it, or on something outside
   repeat with: --seed 1 --runs 5
 failed: command-line/property-failing-test.ist: stops at the limit of time
-  command-line/property-failing-test.ist:41:31: the limit of time was reached
+  command-line/property-failing-test.ist:41:53: the limit of time was reached
   value: 20086
   repeat with: --seed 3
 failed: command-line/property-failing-test.ist: calls a generator in the body

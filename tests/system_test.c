@@ -1,4 +1,4 @@
-#define _DEFAULT_SOURCE /* mkdtemp, setenv and usleep */
+#define _DEFAULT_SOURCE /* mkdtemp and setenv */
 #define _DARWIN_C_SOURCE
 
 #include "istle.h"
@@ -72,6 +72,24 @@ static bool no_children(void) {
     for (int i = 0; i < 3000; i++) {
         siginfo_t information;
         if (waitid(P_ALL, 0, &information, WEXITED | WNOHANG | WNOWAIT) < 0 && errno == ECHILD) {
+            return true;
+        }
+        poll(NULL, 0, 10);
+    }
+    return false;
+}
+
+/*
+ * Whether a child that ended is still there, waiting to be reaped, which this does not do. Waits up
+ * to 30 seconds for one to end.
+ */
+static bool has_ended_child(void) {
+    for (int i = 0; i < 3000; i++) {
+        siginfo_t information = {0};
+        if (waitid(P_ALL, 0, &information, WEXITED | WNOHANG | WNOWAIT) < 0) {
+            return false;
+        }
+        if (information.si_pid != 0) {
             return true;
         }
         poll(NULL, 0, 10);
@@ -258,15 +276,14 @@ static void test_release(void) {
     int before = next_descriptor();
     CHECK(gives(context, "(do (system/start-process \"sleep\" [\"0.2\"]) nil)", "nil"));
     CHECK(next_descriptor() == before);
-    CHECK(!no_children());
-    usleep(400000);
+    CHECK(has_ended_child());
     /* The next function of processes reaps the child left behind. */
     CHECK(gives(context, "(system/wait-process (get (system/start-process \"true\") :process))",
                 "0"));
     CHECK(no_children());
     /* A child left behind that has already ended is reaped at once. */
     CHECK(gives(context, "(do (define child (system/start-process \"true\")) nil)", "nil"));
-    usleep(200000);
+    CHECK(has_ended_child());
     CHECK(gives(context, "(do (define child nil) nil)", "nil"));
     CHECK(no_children());
     istle_context_destroy(context);

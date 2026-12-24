@@ -2,6 +2,6 @@
 
 ; Properties without the time to look for a smaller input (ADR-071).
 (property "fails slowly" (value (any-integer 100 200))
-  (clock/sleep 1100)
+  (clock/sleep 2100)
   (fault "too slow to shrink"))
 (property "does not end" (value (any-integer 100 200)) (clock/sleep 60000))

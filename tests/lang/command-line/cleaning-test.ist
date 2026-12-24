@@ -3,13 +3,14 @@
 
 ; What after-test calls when a test has ended in each way (ADR-063).
 (define say-after (function (text) (after-test (function () (print "after:" text)))))
+; Only the tests that go past the limit have a short one, which their after-test has too.
 (define broken (function () (error :broken "it does not work")))
 
 (test "ends" (say-after "first") (say-after "second") (print "ends"))
 (test "faults" (say-after "a fault") (fault "a defect") (say-after "never"))
 (test-fault "expects a fault" "a defect" (say-after "an expected fault") (fault "a defect"))
 (test "gives an error" (say-after "an error") (broken))
-(test "takes too long" (say-after "the limit of time") (loop () (again)))
+(test "takes too long" (limit-test-time 2000) (say-after "the limit of time") (loop () (again)))
 (test "waits after the test" (after-test (function () (do (clock/sleep 1) (print "waited")))))
 (test "faults after the test"
   (say-after "a function that faults")
@@ -17,11 +18,12 @@
 (test "gives an error after the test" (after-test broken))
 (test-fault "fails twice" "a defect" (after-test broken) (fault "another one"))
 (test "takes too long after the test"
+  (limit-test-time 2000)
   (say-after "a function that takes too long")
   (after-test (function () (clock/sleep 60000))))
 (test "is interrupted after the test"
   (start (function () (do (clock/sleep 1) (fault "left behind"))))
-  (after-test (function () (do (clock/sleep 100) (print "never"))))
+  (after-test (function () (do (clock/sleep 60000) (print "never"))))
   (fault "a defect"))
 (test "calls after-test too late" (after-test (function () (say-after "never"))))
 (test-fault "needs a function" "after-test: expected a function" (after-test 1))

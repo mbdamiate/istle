@@ -534,7 +534,7 @@ static void test_ends(void) {
 }
 
 static void test_limits_of_programs(void) {
-    static char *const options[][2] = {{"--steps", "200000"}, {"--time", "300"}};
+    static char *const options[][2] = {{"--steps", "200000"}, {"--time", "2000"}};
     for (size_t i = 0; i < 2; i++) {
         char *command[] = {executable, options[i][0], options[i][1], path, NULL};
         CHECK(write_program(TAKE "(loop () (again)))))") && start_command(command));

@@ -636,7 +636,7 @@ istle_status istle_tls_init(istle_context *context) {
          "`(tls/server stream options)`: speaks TLS as a server over a stream, with the "
          "certificate and the key that the options name, and gives a new stream."},
     };
-    if (istle_library_declare(context, "tls", ISTLE_ABI_VERSION) != ISTLE_OK) {
+    if (istle_library_declare(context, "tls") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     for (size_t i = 0; i < sizeof functions / sizeof functions[0]; i++) {

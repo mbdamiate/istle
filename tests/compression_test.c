@@ -159,7 +159,7 @@ static istle_status memory_closings(istle_context *context, size_t count,
 }
 
 static istle_status memory_init(istle_context *context) {
-    if (istle_library_declare(context, "memory", ISTLE_ABI_VERSION) != ISTLE_OK ||
+    if (istle_library_declare(context, "memory") != ISTLE_OK ||
         istle_function_register(context, "memory", create_memory) != ISTLE_OK ||
         istle_function_register(context, "memory-bytes", memory_bytes) != ISTLE_OK) {
         return ISTLE_FAULT;

@@ -103,7 +103,7 @@ static istle_status exit_program(istle_context *context, size_t count, const ist
 }
 
 istle_status cli_command_line_init(istle_context *context) {
-    if (istle_library_declare(context, "executable", ISTLE_ABI_VERSION) != ISTLE_OK ||
+    if (istle_library_declare(context, "executable") != ISTLE_OK ||
         istle_function_register(context, "exit", exit_program) != ISTLE_OK ||
         istle_documentation_set(context, "exit",
                                 "`(exit status)`: ends the program at once with the status, an "

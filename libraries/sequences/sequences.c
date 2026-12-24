@@ -20,7 +20,7 @@ istle_status istle_sequences_init(istle_context *context) {
         "sort",        "sort-by",  "sum",      "minimum", "maximum",
         "reduce-by",   "group-by", "count-by", "pairs",   "table-from-pairs",
         "map-values",  "update",   "get-in",   "put-in",  "update-in"};
-    if (istle_library_declare(context, "sequences", ISTLE_ABI_VERSION) != ISTLE_OK ||
+    if (istle_library_declare(context, "sequences") != ISTLE_OK ||
         istle_library_require(context, "prelude") != ISTLE_OK) {
         return ISTLE_FAULT;
     }

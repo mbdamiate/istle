@@ -523,7 +523,7 @@ istle_status istle_cryptography_init(istle_context *context) {
          "a time that "
          "does not tell where they differ."},
     };
-    if (istle_library_declare(context, "cryptography", ISTLE_ABI_VERSION) != ISTLE_OK) {
+    if (istle_library_declare(context, "cryptography") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     for (size_t i = 0; i < sizeof functions / sizeof functions[0]; i++) {

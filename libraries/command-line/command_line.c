@@ -46,7 +46,7 @@ static istle_status define_names(istle_context *context) {
 }
 
 istle_status istle_command_line_init(istle_context *context) {
-    if (istle_library_declare(context, "command-line", ISTLE_ABI_VERSION) != ISTLE_OK ||
+    if (istle_library_declare(context, "command-line") != ISTLE_OK ||
         istle_library_require(context, "prelude") != ISTLE_OK ||
         istle_library_require(context, "sequences") != ISTLE_OK ||
         istle_library_require(context, "text") != ISTLE_OK) {

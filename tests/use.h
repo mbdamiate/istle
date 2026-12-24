@@ -28,7 +28,7 @@ static inline istle_status print_nothing(istle_context *context, size_t count,
 
 /* An init of an owner that gives a print without a prefix, which writes nothing. */
 static inline istle_status register_print(istle_context *context) {
-    if (istle_library_declare(context, "test", ISTLE_ABI_VERSION) != ISTLE_OK) {
+    if (istle_library_declare(context, "test") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     return istle_function_register(context, "print", print_nothing);

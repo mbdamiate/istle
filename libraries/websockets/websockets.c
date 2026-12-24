@@ -150,7 +150,7 @@ static istle_status define_names(istle_context *context) {
 }
 
 istle_status istle_websockets_init(istle_context *context) {
-    if (istle_library_declare(context, "websockets", ISTLE_ABI_VERSION) != ISTLE_OK ||
+    if (istle_library_declare(context, "websockets") != ISTLE_OK ||
         istle_library_require(context, "prelude") != ISTLE_OK ||
         istle_library_require(context, "text") != ISTLE_OK ||
         istle_library_require(context, "http") != ISTLE_OK) {

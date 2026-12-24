@@ -28,7 +28,7 @@ static istle_status shapes_init(istle_context *context) {
         "(define area (function (side) (reduce + 0 [(double side) (shapes/double side)])))\n"
         "(define when-large (macro (x form) (template (if (< 9 (shapes/area (unquote x)))\n"
         "  (unquote form) nil))))";
-    if (istle_library_declare(context, "shapes", ISTLE_ABI_VERSION) != ISTLE_OK ||
+    if (istle_library_declare(context, "shapes") != ISTLE_OK ||
         istle_function_register(context, "two", give_two) != ISTLE_OK ||
         istle_global_define(context, "sides", istle_integer(context, 4)) != ISTLE_OK ||
         istle_documentation_set(context, "sides", "Of a square.") != ISTLE_OK) {
@@ -42,7 +42,7 @@ static istle_status solids_init(istle_context *context) {
     static const char source[] = "(use shapes area)\n"
                                  "(define volume (function (side) (* side (area side))))\n"
                                  "(define sides 6)";
-    if (istle_library_declare(context, "solids", ISTLE_ABI_VERSION) != ISTLE_OK ||
+    if (istle_library_declare(context, "solids") != ISTLE_OK ||
         istle_library_require(context, "shapes") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
@@ -51,14 +51,14 @@ static istle_status solids_init(istle_context *context) {
 
 /* Can do without a library that is not there. */
 static istle_status optional_init(istle_context *context) {
-    return istle_library_declare(context, "optional", ISTLE_ABI_VERSION) != ISTLE_OK
+    return istle_library_declare(context, "optional") != ISTLE_OK
                ? ISTLE_FAULT
                : define_source(context, "optional.ist",
                                "(use absent) (define try-it (function () (absent/name 1)))");
 }
 
 static istle_status program_init(istle_context *context) {
-    return istle_library_declare(context, "program", ISTLE_ABI_VERSION) != ISTLE_OK
+    return istle_library_declare(context, "program") != ISTLE_OK
                ? ISTLE_FAULT
                : istle_global_define(context, "arguments", istle_integer(context, 7));
 }
@@ -202,27 +202,23 @@ static void test_definitions(void) {
 /* --- What a library cannot do --- */
 
 static istle_status slash_init(istle_context *context) {
-    return istle_library_declare(context, "a/b", ISTLE_ABI_VERSION);
-}
-
-static istle_status old_init(istle_context *context) {
-    return istle_library_declare(context, "old", 3);
+    return istle_library_declare(context, "a/b");
 }
 
 static istle_status nested_init(istle_context *context) {
-    return istle_library_declare(context, "nested", ISTLE_ABI_VERSION) != ISTLE_OK
+    return istle_library_declare(context, "nested") != ISTLE_OK
                ? ISTLE_FAULT
                : define_source(context, "nested.ist", "(do (define hidden 1))");
 }
 
 static istle_status intruding_init(istle_context *context) {
-    return istle_library_declare(context, "intruding", ISTLE_ABI_VERSION) != ISTLE_OK
+    return istle_library_declare(context, "intruding") != ISTLE_OK
                ? ISTLE_FAULT
                : define_source(context, "intruding.ist", "(define shapes/area 1)");
 }
 
 static istle_status careless_init(istle_context *context) {
-    return istle_library_declare(context, "careless", ISTLE_ABI_VERSION) != ISTLE_OK
+    return istle_library_declare(context, "careless") != ISTLE_OK
                ? ISTLE_FAULT
                : define_source(context, "careless.ist", "(define f (function () (shapes/two)))");
 }
@@ -233,7 +229,6 @@ static void test_libraries(void) {
         const char *message;
     } wrong[] = {
         {slash_init, "a library cannot have the name: a/b"},
-        {old_init, "library old was built for ABI 3, but this is ABI 4"},
         {nested_init,
          "nested.ist:1:5: define: a library can only define its own names, not hidden"},
         {intruding_init,

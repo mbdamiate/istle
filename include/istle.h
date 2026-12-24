@@ -2,10 +2,12 @@
 #define ISTLE_H
 
 /*
- * The public API of Istle, for the owners of contexts and for libraries.
+ * The internal API between the core and the code around it: the libraries of the standard library,
+ * and the owners of contexts, which create them, such as the istle executable, the isolation
+ * library and the tests. Libraries include no other header of the core.
  *
- * The ABI version grows only when something that exists changes in an incompatible way. Additions
- * do not change it, so a switch over the enumerations below needs a default case.
+ * All of them are built together, so it can change in any version, and nothing here is promised to
+ * code outside the project (ADR-082).
  *
  * Functions that can fault return a status and leave a message in the context. A fault is a defect,
  * such as a value of the wrong type, and ends the evaluation. What can go wrong in a correct
@@ -23,8 +25,6 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-
-#define ISTLE_ABI_VERSION 4
 
 /* An independent instance of the language. */
 typedef struct istle_context istle_context;
@@ -86,7 +86,7 @@ typedef istle_status istle_function(istle_context *context, size_t count,
 istle_context *istle_context_create(const unsigned char seed[ISTLE_SEED_SIZE]);
 void istle_context_destroy(istle_context *context);
 
-/* Runs a library's init function. Faults if the library was built for another ABI version. */
+/* Runs a library's init function. */
 istle_status istle_library_load(istle_context *context, istle_init *init);
 
 /*
@@ -287,15 +287,13 @@ void istle_free(void *memory);                     /* ignores NULL */
 /* --- For init functions --- */
 
 /*
- * abi_version is always ISTLE_ABI_VERSION, as the library saw it when it was compiled.
- *
  * Every name that the library defines from here on, in C or in Istle, starts with this name and a
  * slash (ADR-073): slice of the library text is text/slice. Programs write it after (use text). The
  * functions below that define a name take it without the prefix, and those that read one take the
  * whole name. Only the names of the library prelude have no prefix. The name is that of a symbol,
  * without a slash.
  */
-istle_status istle_library_declare(istle_context *context, const char *name, uint32_t abi_version);
+istle_status istle_library_declare(istle_context *context, const char *name);
 
 /*
  * Faults unless the library with this name is already loaded. A library that uses the names of

@@ -244,7 +244,7 @@ static istle_status pause_in_order(istle_context *context, size_t count,
 }
 
 static istle_status pauses_init(istle_context *context) {
-    if (istle_library_declare(context, "pauses", ISTLE_ABI_VERSION) != ISTLE_OK ||
+    if (istle_library_declare(context, "pauses") != ISTLE_OK ||
         istle_function_register(context, "pause-in-order", pause_in_order) != ISTLE_OK ||
         istle_function_register(context, "pause-twice", pause_twice) != ISTLE_OK) {
         return ISTLE_FAULT;
@@ -457,7 +457,7 @@ static istle_status evaluate_inside(istle_context *context, size_t count,
 }
 
 static istle_status inside_init(istle_context *context) {
-    if (istle_library_declare(context, "inside", ISTLE_ABI_VERSION) != ISTLE_OK) {
+    if (istle_library_declare(context, "inside") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     return istle_function_register(context, "evaluate", evaluate_inside);

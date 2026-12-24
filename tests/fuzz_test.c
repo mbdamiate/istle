@@ -523,7 +523,7 @@ static istle_status simulated_clock_init(istle_context *context) {
     static const istle_event_loop event_loop = {
         .watch = watch_nothing, .wait = wait_simulated, .now = now_simulated};
     simulated_time = 0;
-    if (istle_library_declare(context, "clock", ISTLE_ABI_VERSION) != ISTLE_OK ||
+    if (istle_library_declare(context, "clock") != ISTLE_OK ||
         istle_event_loop_set(context, &event_loop, NULL) != ISTLE_OK ||
         istle_function_register(context, "sleep", sleep_simulated) != ISTLE_OK ||
         istle_function_register(context, "running-time", time_simulated) != ISTLE_OK ||
@@ -537,7 +537,7 @@ static istle_status simulated_clock_init(istle_context *context) {
 static istle_status silent_streams_init(istle_context *context) {
     static const istle_stream_operations operations = {.write = write_nowhere};
     static const istle_resource_type type = {.name = "nowhere", .stream = &operations};
-    if (istle_library_declare(context, "standard-streams", ISTLE_ABI_VERSION) != ISTLE_OK ||
+    if (istle_library_declare(context, "standard-streams") != ISTLE_OK ||
         istle_global_define(context, "output", istle_resource(context, &type, NULL)) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
@@ -2170,7 +2170,7 @@ static istle_status store_bytes(istle_context *context, size_t count, const istl
 }
 
 static istle_status store_init(istle_context *context) {
-    if (istle_library_declare(context, "store", ISTLE_ABI_VERSION) != ISTLE_OK ||
+    if (istle_library_declare(context, "store") != ISTLE_OK ||
         istle_function_register(context, "store-bytes", store_bytes) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
@@ -3249,7 +3249,7 @@ static istle_status type_keys(istle_context *context, size_t count, const istle_
 }
 
 static istle_status typing_init(istle_context *context) {
-    if (istle_library_declare(context, "typing", ISTLE_ABI_VERSION) != ISTLE_OK) {
+    if (istle_library_declare(context, "typing") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     return istle_function_register(context, "type-keys", type_keys);

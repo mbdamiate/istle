@@ -186,7 +186,7 @@ static istle_status refuse_exit(istle_context *context, size_t count, const istl
 }
 
 istle_status cli_tests_init(istle_context *context) {
-    if (istle_library_declare(context, "tests", ISTLE_ABI_VERSION) != ISTLE_OK ||
+    if (istle_library_declare(context, "tests") != ISTLE_OK ||
         istle_function_register(context, "exit", refuse_exit) != ISTLE_OK ||
         istle_documentation_set(context, "exit", "Faults, as a test cannot end the program.") !=
             ISTLE_OK ||

@@ -3,7 +3,7 @@
 #include <math.h>
 #include <string.h>
 
-/* The public API, apart from creating and destroying contexts (context.c). */
+/* The API of istle.h, apart from creating and destroying contexts (context.c). */
 
 /* --- Libraries --- */
 
@@ -18,7 +18,7 @@ static istle_status load(istle_context *context, istle_init *init, bool by_owner
     if (status != ISTLE_OK && context->fault == NULL) {
         core_fault(context, "library faulted without a message");
     } else if (status == ISTLE_OK && context->declared == NULL) {
-        status = core_fault(context, "library did not declare its name and ABI version");
+        status = core_fault(context, "library did not declare its name");
     }
     if (status == ISTLE_OK) {
         context->declared->next = context->libraries;
@@ -41,11 +41,7 @@ istle_status istle_owner_load(istle_context *context, istle_init *init) {
     return load(context, init, true);
 }
 
-istle_status istle_library_declare(istle_context *context, const char *name, uint32_t abi_version) {
-    if (abi_version != ISTLE_ABI_VERSION) {
-        return core_fault(context, "library %s was built for ABI %lu, but this is ABI %lu", name,
-                          (unsigned long)abi_version, (unsigned long)ISTLE_ABI_VERSION);
-    }
+istle_status istle_library_declare(istle_context *context, const char *name) {
     if (context->declared != NULL && core_has_later(context, context->declared)) {
         return core_fault(context, "library %s was declared already", context->declared->name);
     }

@@ -69,7 +69,7 @@ static istle_status define_names(istle_context *context) {
 }
 
 static istle_status init(istle_context *context) {
-    if (istle_library_declare(context, "later", ISTLE_ABI_VERSION) != ISTLE_OK) {
+    if (istle_library_declare(context, "later") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     return istle_names_define_later(context, NAME_COUNT, names, define_names);
@@ -172,7 +172,7 @@ static void test_definitions_of_the_program(void) {
 }
 
 static istle_status redefining_init(istle_context *context) {
-    if (istle_library_declare(context, "redefining", ISTLE_ABI_VERSION) != ISTLE_OK ||
+    if (istle_library_declare(context, "redefining") != ISTLE_OK ||
         istle_global_define(context, "own", istle_integer(context, 1)) != ISTLE_OK ||
         istle_global_define(context, "own", istle_integer(context, 2)) != ISTLE_OK) {
         return ISTLE_FAULT;
@@ -183,7 +183,7 @@ static istle_status redefining_init(istle_context *context) {
 
 /* What was defined after a library was loaded is nothing that it could find. */
 static istle_status last_init(istle_context *context) {
-    if (istle_library_declare(context, "last", ISTLE_ABI_VERSION) != ISTLE_OK) {
+    if (istle_library_declare(context, "last") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     return istle_global_define(context, "last-name", istle_integer(context, 1));
@@ -254,18 +254,18 @@ static istle_status define_one(istle_context *context) {
 }
 
 static istle_status incomplete_init(istle_context *context) {
-    if (istle_library_declare(context, "incomplete", ISTLE_ABI_VERSION) != ISTLE_OK) {
+    if (istle_library_declare(context, "incomplete") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     return istle_names_define_later(context, NAME_COUNT, names, define_one);
 }
 
 static istle_status declare_again(istle_context *context) {
-    return istle_library_declare(context, "again", ISTLE_ABI_VERSION);
+    return istle_library_declare(context, "again");
 }
 
 static istle_status declaring_init(istle_context *context) {
-    if (istle_library_declare(context, "declaring", ISTLE_ABI_VERSION) != ISTLE_OK) {
+    if (istle_library_declare(context, "declaring") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     return istle_names_define_later(context, NAME_COUNT, names, declare_again);
@@ -277,7 +277,7 @@ static istle_status silent(istle_context *context) {
 }
 
 static istle_status silent_init(istle_context *context) {
-    if (istle_library_declare(context, "silent", ISTLE_ABI_VERSION) != ISTLE_OK) {
+    if (istle_library_declare(context, "silent") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     return istle_names_define_later(context, NAME_COUNT, names, silent);
@@ -288,7 +288,7 @@ static istle_status undeclared_init(istle_context *context) {
 }
 
 static istle_status empty_init(istle_context *context) {
-    if (istle_library_declare(context, "empty", ISTLE_ABI_VERSION) != ISTLE_OK) {
+    if (istle_library_declare(context, "empty") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     return istle_names_define_later(context, 0, NULL, define_names);
@@ -296,7 +296,7 @@ static istle_status empty_init(istle_context *context) {
 
 static istle_status invalid_init(istle_context *context) {
     static const char *const invalid[] = {"fine", "a b"};
-    if (istle_library_declare(context, "invalid", ISTLE_ABI_VERSION) != ISTLE_OK) {
+    if (istle_library_declare(context, "invalid") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     return istle_names_define_later(context, 2, invalid, define_names);

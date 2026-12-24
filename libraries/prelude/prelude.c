@@ -20,7 +20,7 @@ istle_status istle_prelude_init(istle_context *context) {
     static const char *const names[] = {"or",   "and", "when",   "unless",   "assert",
                                         "not",  ">",   "<=",     ">=",       "reduce",
                                         "each", "map", "filter", "read-all", "write-all"};
-    if (istle_library_declare(context, "prelude", ISTLE_ABI_VERSION) != ISTLE_OK) {
+    if (istle_library_declare(context, "prelude") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     return istle_names_define_later(context, sizeof names / sizeof names[0], names, define_names);

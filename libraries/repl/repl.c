@@ -377,7 +377,7 @@ static const unsigned char source[] = {
 istle_init istle_repl_init;
 
 istle_status istle_repl_init(istle_context *context) {
-    if (istle_library_declare(context, "repl", ISTLE_ABI_VERSION) != ISTLE_OK ||
+    if (istle_library_declare(context, "repl") != ISTLE_OK ||
         istle_function_register(context, "start", repl) != ISTLE_OK ||
         istle_function_register(context, "name-description", name_description) != ISTLE_OK ||
         istle_evaluate(context, NULL, (const char *)source, sizeof source, NULL) != ISTLE_OK ||

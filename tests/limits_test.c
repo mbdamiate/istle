@@ -353,7 +353,7 @@ static istle_status spend(istle_context *context, size_t count, const istle_valu
 }
 
 static istle_status spend_init(istle_context *context) {
-    return istle_library_declare(context, "spend", ISTLE_ABI_VERSION) == ISTLE_OK
+    return istle_library_declare(context, "spend") == ISTLE_OK
                ? istle_function_register(context, "spend", spend)
                : ISTLE_FAULT;
 }

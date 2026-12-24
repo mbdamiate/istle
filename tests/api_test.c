@@ -4,7 +4,7 @@
 #include <math.h>
 #include <string.h>
 
-/* Uses only the public header, as an owner or a library would. */
+/* Uses only istle.h, as an owner or a library would. */
 
 static istle_status evaluate(istle_context *context, const char *source, istle_value *result) {
     return istle_evaluate(context, "t", source, strlen(source), result);
@@ -89,7 +89,7 @@ static istle_status find(istle_context *context, size_t count, const istle_value
 }
 
 static istle_status init(istle_context *context) {
-    if (istle_library_declare(context, "test", ISTLE_ABI_VERSION) != ISTLE_OK ||
+    if (istle_library_declare(context, "test") != ISTLE_OK ||
         istle_function_register(context, "repeat", repeat) != ISTLE_OK ||
         istle_function_register(context, "nothing", nothing) != ISTLE_OK ||
         istle_function_register(context, "silent-fault", silent_fault) != ISTLE_OK ||
@@ -149,10 +149,6 @@ static istle_status init_silent(istle_context *context) {
     return ISTLE_FAULT;
 }
 
-static istle_status init_wrong_abi(istle_context *context) {
-    return istle_library_declare(context, "future", ISTLE_ABI_VERSION + 1);
-}
-
 static istle_status init_undeclared(istle_context *context) {
     (void)context;
     return ISTLE_OK;
@@ -163,7 +159,7 @@ static istle_status init_early_register(istle_context *context) {
 }
 
 static istle_status init_bad_name(istle_context *context) {
-    if (istle_library_declare(context, "bad", ISTLE_ABI_VERSION) != ISTLE_OK) {
+    if (istle_library_declare(context, "bad") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     static const char *const names[] = {"", "two words", "1st", "nil", "a:b", "\xFF", "a/b"};
@@ -174,7 +170,7 @@ static istle_status init_bad_name(istle_context *context) {
 }
 
 static istle_status init_library(istle_context *context) {
-    return istle_library_declare(context, "base", ISTLE_ABI_VERSION);
+    return istle_library_declare(context, "base");
 }
 
 static istle_status init_faulty_library(istle_context *context) {
@@ -183,14 +179,14 @@ static istle_status init_faulty_library(istle_context *context) {
 }
 
 static istle_status init_dependent(istle_context *context) {
-    if (istle_library_declare(context, "dependent", ISTLE_ABI_VERSION) != ISTLE_OK) {
+    if (istle_library_declare(context, "dependent") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     return istle_library_require(context, "base");
 }
 
 static istle_status init_own_dependency(istle_context *context) {
-    if (istle_library_declare(context, "own", ISTLE_ABI_VERSION) != ISTLE_OK) {
+    if (istle_library_declare(context, "own") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     return istle_library_require(context, "own");
@@ -202,7 +198,7 @@ static istle_status init_early_require(istle_context *context) {
 
 /* Loads what it depends on by itself. */
 static istle_status init_outer(istle_context *context) {
-    if (istle_library_declare(context, "outer", ISTLE_ABI_VERSION) != ISTLE_OK ||
+    if (istle_library_declare(context, "outer") != ISTLE_OK ||
         istle_library_load(context, init_library) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
@@ -258,10 +254,8 @@ static void test_seeds(void) {
 
 static void test_rejected_libraries(void) {
     istle_context *context = istle_context_create(NULL);
-    CHECK(faulted_with(context, istle_library_load(context, init_wrong_abi),
-                       "library future was built for ABI 5, but this is ABI 4"));
     CHECK(faulted_with(context, istle_library_load(context, init_undeclared),
-                       "library did not declare its name and ABI version"));
+                       "library did not declare its name"));
     CHECK(faulted_with(context, istle_library_load(context, init_silent),
                        "library faulted without a message"));
     CHECK(faulted_with(context, istle_library_load(context, init_early_register),

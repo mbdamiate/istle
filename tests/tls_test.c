@@ -150,7 +150,7 @@ static istle_status memory_pair(istle_context *context, size_t count, const istl
 }
 
 static istle_status memory_init(istle_context *context) {
-    if (istle_library_declare(context, "memory", ISTLE_ABI_VERSION) != ISTLE_OK) {
+    if (istle_library_declare(context, "memory") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     return istle_function_register(context, "memory-pair", memory_pair);

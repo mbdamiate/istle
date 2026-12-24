@@ -161,7 +161,7 @@ istle_status istle_standard_streams_init(istle_context *context) {
          {STDERR_FILENO, "cannot write to standard error"},
          "The stream that the process writes its messages to, apart from its output."},
     };
-    if (istle_library_declare(context, "standard-streams", ISTLE_ABI_VERSION) != ISTLE_OK) {
+    if (istle_library_declare(context, "standard-streams") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     for (size_t i = 0; i < sizeof streams / sizeof streams[0]; i++) {

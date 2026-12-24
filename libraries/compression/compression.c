@@ -637,7 +637,7 @@ istle_status istle_compression_init(istle_context *context) {
          "or an error. The format is `:gzip` or `:zstd`. The options, a table, are optional: "
          "`:size-limit`, 64 MiB unless given."},
     };
-    if (istle_library_declare(context, "compression", ISTLE_ABI_VERSION) != ISTLE_OK) {
+    if (istle_library_declare(context, "compression") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     for (size_t i = 0; i < sizeof functions / sizeof functions[0]; i++) {

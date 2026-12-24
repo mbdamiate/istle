@@ -461,7 +461,7 @@ istle_status istle_text_patterns_init(istle_context *context) {
          "match of a "
          "pattern replaced by a text, or by what a function gives for the match."},
     };
-    if (istle_library_declare(context, "text-patterns", ISTLE_ABI_VERSION) != ISTLE_OK ||
+    if (istle_library_declare(context, "text-patterns") != ISTLE_OK ||
         define_replace_text(context) != ISTLE_OK) {
         return ISTLE_FAULT;
     }

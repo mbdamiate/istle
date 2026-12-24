@@ -976,7 +976,7 @@ istle_status istle_binary_init(istle_context *context) {
          "URLs "
          "stands for."},
     };
-    if (istle_library_declare(context, "binary", ISTLE_ABI_VERSION) != ISTLE_OK) {
+    if (istle_library_declare(context, "binary") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     for (size_t i = 0; i < sizeof functions / sizeof functions[0]; i++) {

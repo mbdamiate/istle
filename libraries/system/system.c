@@ -673,7 +673,7 @@ istle_status istle_system_init(istle_context *context) {
          "`nil` if "
          "it is not set."},
     };
-    if (istle_library_declare(context, "system", ISTLE_ABI_VERSION) != ISTLE_OK) {
+    if (istle_library_declare(context, "system") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     for (size_t i = 0; i < sizeof functions / sizeof functions[0]; i++) {

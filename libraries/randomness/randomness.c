@@ -264,7 +264,7 @@ istle_init istle_randomness_init;
  */
 istle_status istle_randomness_init(istle_context *context) {
     istle_value shuffle;
-    if (istle_library_declare(context, "randomness", ISTLE_ABI_VERSION) != ISTLE_OK ||
+    if (istle_library_declare(context, "randomness") != ISTLE_OK ||
         istle_function_register(context, "integer", random_integer) != ISTLE_OK ||
         istle_function_register(context, "float", random_float) != ISTLE_OK ||
         istle_function_register(context, "buffer", random_buffer) != ISTLE_OK ||

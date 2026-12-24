@@ -655,7 +655,7 @@ istle_status istle_sqlite_init(istle_context *context) {
          "is an error."},
     };
     istle_value run_transaction;
-    if (istle_library_declare(context, "sqlite", ISTLE_ABI_VERSION) != ISTLE_OK ||
+    if (istle_library_declare(context, "sqlite") != ISTLE_OK ||
         istle_function_register(context, "open-database", open_database) != ISTLE_OK ||
         istle_function_register(context, "query-database", query_database) != ISTLE_OK ||
         istle_function_register(context, "execute-statement", execute_statement) != ISTLE_OK ||

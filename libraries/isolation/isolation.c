@@ -485,7 +485,7 @@ static istle_status evaluate_isolated(istle_context *context, size_t count,
 }
 
 istle_status istle_isolation_init(istle_context *context) {
-    if (istle_library_declare(context, "isolation", ISTLE_ABI_VERSION) != ISTLE_OK ||
+    if (istle_library_declare(context, "isolation") != ISTLE_OK ||
         istle_function_register(context, "evaluate", evaluate_isolated) != ISTLE_OK) {
         return ISTLE_FAULT;
     }

@@ -108,7 +108,7 @@ istle_status istle_clock_init(istle_context *context) {
     istle_value every;
     int64_t unset = 0;
     atomic_compare_exchange_strong(&start, &unset, read_monotonic());
-    if (istle_library_declare(context, "clock", ISTLE_ABI_VERSION) != ISTLE_OK ||
+    if (istle_library_declare(context, "clock") != ISTLE_OK ||
         istle_function_register(context, "sleep", sleep_for) != ISTLE_OK ||
         istle_function_register(context, "running-time", running_time) != ISTLE_OK ||
         istle_function_register(context, "current-time", current_time) != ISTLE_OK ||

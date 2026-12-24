@@ -669,7 +669,7 @@ static istle_status define_names(istle_context *context) {
 }
 
 istle_status istle_terminal_init(istle_context *context) {
-    if (istle_library_declare(context, "terminal", ISTLE_ABI_VERSION) != ISTLE_OK) {
+    if (istle_library_declare(context, "terminal") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     return istle_names_define_later(context, NAME_COUNT, names, define_names);

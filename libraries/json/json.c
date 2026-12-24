@@ -1015,7 +1015,7 @@ istle_status istle_json_init(istle_context *context) {
          "`(json/parse text)`: the value that a string or a buffer of JSON writes, or an error."},
         {"of", json_of, "`(json/of value)`: a string with the value written as JSON."},
     };
-    if (istle_library_declare(context, "json", ISTLE_ABI_VERSION) != ISTLE_OK) {
+    if (istle_library_declare(context, "json") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     for (size_t i = 0; i < sizeof functions / sizeof functions[0]; i++) {

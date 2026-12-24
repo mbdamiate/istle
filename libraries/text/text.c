@@ -527,7 +527,7 @@ istle_status istle_text_init(istle_context *context) {
          "`(text/replace text piece replacement)`: a string or a buffer with every piece "
          "replaced."},
     };
-    if (istle_library_declare(context, "text", ISTLE_ABI_VERSION) != ISTLE_OK) {
+    if (istle_library_declare(context, "text") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     for (size_t i = 0; i < sizeof functions / sizeof functions[0]; i++) {

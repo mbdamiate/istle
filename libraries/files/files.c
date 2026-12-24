@@ -1019,7 +1019,7 @@ istle_status istle_files_init(istle_context *context) {
          "and "
          "gives `nil`."},
     };
-    if (istle_library_declare(context, "files", ISTLE_ABI_VERSION) != ISTLE_OK) {
+    if (istle_library_declare(context, "files") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     for (size_t i = 0; i < sizeof functions / sizeof functions[0]; i++) {

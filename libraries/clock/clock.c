@@ -40,7 +40,8 @@ static istle_status sleep_until(istle_context *context, size_t count, const istl
 
 static istle_status sleep_for(istle_context *context, size_t count, const istle_value *arguments,
                               istle_value *result) {
-    if (count != 1 || istle_type_of(arguments[0]) != ISTLE_INTEGER) {
+    (void)count;
+    if (istle_type_of(arguments[0]) != ISTLE_INTEGER) {
         return istle_fault(context, "clock/sleep: expected an integer, the number of milliseconds");
     }
     int64_t milliseconds;
@@ -59,20 +60,16 @@ static istle_status sleep_for(istle_context *context, size_t count, const istle_
 
 static istle_status running_time(istle_context *context, size_t count, const istle_value *arguments,
                                  istle_value *result) {
+    (void)count;
     (void)arguments;
-    if (count != 0) {
-        return istle_fault(context, "clock/running-time: expected no arguments");
-    }
     *result = istle_integer(context, (read_monotonic() - atomic_load(&start)) / NANOSECONDS);
     return ISTLE_OK;
 }
 
 static istle_status current_time(istle_context *context, size_t count, const istle_value *arguments,
                                  istle_value *result) {
+    (void)count;
     (void)arguments;
-    if (count != 0) {
-        return istle_fault(context, "clock/current-time: expected no arguments");
-    }
     struct timespec time;
     clock_gettime(CLOCK_REALTIME, &time);
     *result = istle_integer(context, (int64_t)time.tv_sec * 1000 + time.tv_nsec / NANOSECONDS);
@@ -82,9 +79,10 @@ static istle_status current_time(istle_context *context, size_t count, const ist
 /* Faults unless every can work with these arguments. clock.ist does the rest. */
 static istle_status check_every(istle_context *context, size_t count, const istle_value *arguments,
                                 istle_value *result) {
+    (void)count;
     (void)result;
     int64_t milliseconds = 0;
-    if (count == 2 && istle_type_of(arguments[0]) == ISTLE_INTEGER &&
+    if (istle_type_of(arguments[0]) == ISTLE_INTEGER &&
         istle_get_integer(context, arguments[0], &milliseconds) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
@@ -105,29 +103,35 @@ istle_init istle_clock_init;
 
 /* The source gives every. It has no name, so that faults point to the program. */
 istle_status istle_clock_init(istle_context *context) {
+    static const istle_definition functions[] = {
+        {"sleep",
+         sleep_for,
+         {1, 1, "clock/sleep: expected an integer, the number of milliseconds"},
+         "`(clock/sleep milliseconds)`: pauses the fiber for this long, and gives `nil`."},
+        {"running-time",
+         running_time,
+         {0, 0, "clock/running-time: expected no arguments"},
+         "`(clock/running-time)`: the milliseconds since the program "
+         "started. It never goes back."},
+        {"current-time",
+         current_time,
+         {0, 0, "clock/current-time: expected no arguments"},
+         "`(clock/current-time)`: the milliseconds since the start of 1970, in UTC."},
+        {"every",
+         check_every,
+         {2, 2, "clock/every: expected an integer, 1 or more milliseconds"},
+         NULL},
+    };
     istle_value every;
     int64_t unset = 0;
     atomic_compare_exchange_strong(&start, &unset, read_monotonic());
     if (istle_library_declare(context, "clock") != ISTLE_OK ||
-        istle_function_register(context, "sleep", sleep_for) != ISTLE_OK ||
-        istle_function_register(context, "running-time", running_time) != ISTLE_OK ||
-        istle_function_register(context, "current-time", current_time) != ISTLE_OK ||
-        istle_function_register(context, "every", check_every) != ISTLE_OK ||
+        istle_functions_register(context, sizeof functions / sizeof functions[0], functions) !=
+            ISTLE_OK ||
         istle_evaluate(context, NULL, (const char *)source, sizeof source, &every) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    if (istle_global_define(context, "every", every) != ISTLE_OK ||
-        istle_documentation_set(
-            context, "sleep",
-            "`(clock/sleep milliseconds)`: pauses the fiber for this long, and gives `nil`.") !=
-            ISTLE_OK ||
-        istle_documentation_set(context, "running-time",
-                                "`(clock/running-time)`: the milliseconds since the program "
-                                "started. It never goes back.") != ISTLE_OK ||
-        istle_documentation_set(
-            context, "current-time",
-            "`(clock/current-time)`: the milliseconds since the start of 1970, in UTC.") !=
-            ISTLE_OK) {
+    if (istle_global_define(context, "every", every) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     return istle_documentation_set(

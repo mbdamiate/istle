@@ -58,12 +58,25 @@ static struct activation *innermost(const struct fiber *fiber) {
     return &fiber->activations[fiber->activation_count - 1];
 }
 
+/* Whether the function in C at the base takes the arguments after it, or else faults. */
+static bool accepts(istle_context *context, const struct fiber *fiber, size_t base) {
+    const struct function *function = fiber->values[base].as.function;
+    if (core_accepts(function, fiber->value_count - base - 1)) {
+        return true;
+    }
+    core_fault_count(context, function);
+    return false;
+}
+
 /*
  * Calls a function of a library, in a scope of its own (ADR-010), with the arguments after the
  * function. If it pauses the fiber, it leaves other values for the next call.
  */
 static enum called call_native(istle_context *context, struct fiber *fiber, istle_function *native,
                                size_t base) {
+    if (!accepts(context, fiber, base)) {
+        return FAULTED;
+    }
     istle_value few[4];
     size_t count = fiber->value_count - base - 1;
     istle_value *arguments =
@@ -137,8 +150,12 @@ static enum called finish_core(istle_context *context, struct fiber *fiber, size
     return CALLED;
 }
 
-static enum called call_core(istle_context *context, struct fiber *fiber, core_native *function,
-                             size_t base) {
+/* Always inline: as a call, it takes registers from the loop of the machine (ADR-083). */
+__attribute__((always_inline)) static inline enum called
+call_core(istle_context *context, struct fiber *fiber, core_native *function, size_t base) {
+    if (!accepts(context, fiber, base)) {
+        return FAULTED;
+    }
     reserve(fiber, 8); /* more than a pause leaves: a function and its arguments */
     size_t end = fiber->value_count;
     struct value result = core_nil();

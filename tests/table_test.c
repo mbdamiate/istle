@@ -291,16 +291,15 @@ static void test_from_pairs(void) {
     bool same = true;
     for (int64_t keys = 1; keys <= MOST; keys += keys < 40 ? 1 : 10) { /* fewer keys repeat */
         for (size_t count = 0; count <= MOST; count++) {
-            istle_scope scope = istle_scope_open(context);
-            istle_value pairs[2 * MOST + 1];
+            struct value pairs[2 * MOST + 1];
             struct table *expected = core_table_new(context);
             for (size_t i = 0; i < count; i++) {
                 int64_t key = (int64_t)(i * i) % keys;
-                pairs[2 * i] = istle_integer(context, key);
-                pairs[2 * i + 1] = istle_integer(context, (int64_t)i);
+                pairs[2 * i] = core_integer(key);
+                pairs[2 * i + 1] = core_integer((int64_t)i);
                 expected = put(expected, key, (int64_t)i);
             }
-            struct table *table = core_table_from(context, count, pairs);
+            struct table *table = core_table_of(context, count, pairs);
             same =
                 same && table->length == expected->length &&
                 core_equal(context, core_table(table), core_table(expected)) &&
@@ -321,7 +320,6 @@ static void test_from_pairs(void) {
             same = same && core_equal(context, core_table(table), core_table(expected));
             core_release_object(context, table);
             core_release_object(context, expected);
-            istle_scope_close(context, scope);
         }
     }
     CHECK(same);

@@ -494,11 +494,6 @@ static istle_status child_table(istle_context *context, const char *program, int
 
 static istle_status start_process(istle_context *context, size_t count,
                                   const istle_value *arguments, istle_value *result) {
-    if (count < 1 || count > 3) {
-        return istle_fault(
-            context,
-            "system/start-process: expected a program and, optionally, arguments and options");
-    }
     reap_left_behind();
     struct start start = {0};
     bool has_null = false;
@@ -551,11 +546,9 @@ static istle_status start_process(istle_context *context, size_t count,
 
 /* --- Waiting and stopping --- */
 
-static istle_status get_process(istle_context *context, const char *function, size_t count,
-                                size_t most, const istle_value *arguments,
-                                struct process **process) {
-    if (count < 1 || count > most ||
-        istle_get_resource(context, arguments[0], &process_type, (void **)process) != ISTLE_OK) {
+static istle_status get_process(istle_context *context, const char *function,
+                                const istle_value *arguments, struct process **process) {
+    if (istle_get_resource(context, arguments[0], &process_type, (void **)process) != ISTLE_OK) {
         char message[96];
         snprintf(message, sizeof message, "%s: expected a process", function);
         istle_fault(context, message);
@@ -590,8 +583,9 @@ static istle_status wait_again(istle_context *context, size_t count, const istle
 
 static istle_status wait_process(istle_context *context, size_t count, const istle_value *arguments,
                                  istle_value *result) {
+    (void)count;
     struct process *process;
-    if (get_process(context, "system/wait-process", count, 1, arguments, &process) != ISTLE_OK) {
+    if (get_process(context, "system/wait-process", arguments, &process) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     reap_left_behind();
@@ -603,7 +597,7 @@ static istle_status stop_process(istle_context *context, size_t count, const ist
                                  istle_value *result) {
     (void)result;
     struct process *process = NULL;
-    if (get_process(context, "system/stop-process", count, 2, arguments, &process) != ISTLE_OK) {
+    if (get_process(context, "system/stop-process", arguments, &process) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
     int signal_number = SIGTERM;
@@ -627,9 +621,10 @@ static istle_status stop_process(istle_context *context, size_t count, const ist
 
 static istle_status environment_variable(istle_context *context, size_t count,
                                          const istle_value *arguments, istle_value *result) {
+    (void)count;
     const char *name;
     size_t length;
-    if (count != 1 || istle_get_string(context, arguments[0], &name, &length) != ISTLE_OK) {
+    if (istle_get_string(context, arguments[0], &name, &length) != ISTLE_OK) {
         return istle_fault(context, "system/environment-variable: expected the name of a variable");
     }
     if (strlen(name) != length) {
@@ -651,24 +646,28 @@ static istle_status environment_variable(istle_context *context, size_t count,
 istle_init istle_system_init;
 
 istle_status istle_system_init(istle_context *context) {
-    static const struct {
-        const char *name;
-        istle_function *function;
-        const char *documentation;
-    } functions[] = {
-        {"start-process", start_process,
+    static const istle_definition functions[] = {
+        {"start-process",
+         start_process,
+         {1, 3, "system/start-process: expected a program and, optionally, arguments and options"},
          "`(system/start-process program arguments options)`: starts a program, and gives a table "
          "with "
          "its `:process` and the streams `:input`, `:output` and `:error`. The arguments and the "
          "options are optional."},
-        {"wait-process", wait_process,
+        {"wait-process",
+         wait_process,
+         {1, 1, "system/wait-process: expected a process"},
          "`(system/wait-process process)`: pauses until the process ends, and gives its exit "
          "status."},
-        {"stop-process", stop_process,
+        {"stop-process",
+         stop_process,
+         {1, 2, "system/stop-process: expected a process"},
          "`(system/stop-process process)`: asks the process to end, and gives `nil` without "
          "waiting. With "
          "`:force` after it, ends the process."},
-        {"environment-variable", environment_variable,
+        {"environment-variable",
+         environment_variable,
+         {1, 1, "system/environment-variable: expected the name of a variable"},
          "`(system/environment-variable name)`: the value of a variable of the environment, or "
          "`nil` if "
          "it is not set."},
@@ -676,13 +675,5 @@ istle_status istle_system_init(istle_context *context) {
     if (istle_library_declare(context, "system") != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    for (size_t i = 0; i < sizeof functions / sizeof functions[0]; i++) {
-        if (istle_function_register(context, functions[i].name, functions[i].function) !=
-                ISTLE_OK ||
-            istle_documentation_set(context, functions[i].name, functions[i].documentation) !=
-                ISTLE_OK) {
-            return ISTLE_FAULT;
-        }
-    }
-    return ISTLE_OK;
+    return istle_functions_register(context, sizeof functions / sizeof functions[0], functions);
 }

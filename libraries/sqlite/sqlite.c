@@ -366,9 +366,6 @@ static istle_status open_database(istle_context *context, size_t count,
     enum { CANNOT_OPEN = 14 }; /* SQLITE_CANTOPEN */
     struct options options = {.read_only = false, .busy_limit = BUSY_LIMIT};
     const char *path = NULL;
-    if (count != 1 && count != 2) {
-        return istle_fault(context, "sqlite/open-database: expected a path and maybe options");
-    }
     if (read_path(context, arguments[0], &path) != ISTLE_OK ||
         (count == 2 && read_options(context, arguments[1], &options) != ISTLE_OK)) {
         return ISTLE_FAULT;
@@ -537,9 +534,6 @@ static istle_status run_statement(istle_context *context, const char *function, 
     int64_t transaction;
     const char *source;
     size_t length;
-    if (count != 2 && count != 3) {
-        return fault_in(context, function, "expected a database, a statement and maybe parameters");
-    }
     if (find_connection(context, function, arguments[0], &connection, &transaction) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
@@ -608,7 +602,7 @@ static istle_status step_transaction(istle_context *context, size_t count,
                                      const istle_value *arguments, istle_value *result) {
     const char *step = "";
     void *data;
-    if (count < 2 || istle_get_keyword(context, arguments[0], &step) != ISTLE_OK) {
+    if (istle_get_keyword(context, arguments[0], &step) != ISTLE_OK) {
         return istle_fault(context, "sqlite/run-transaction: expected a database and a function");
     }
     if (count == 3) {
@@ -635,41 +629,44 @@ istle_init istle_sqlite_init;
 
 /* The source gives sqlite/run-transaction. It has no name, so that faults point to the program. */
 istle_status istle_sqlite_init(istle_context *context) {
-    static const char *const documentation[][2] = {
+    static const istle_definition functions[] = {
         {"open-database",
+         open_database,
+         {1, 2, "sqlite/open-database: expected a path and maybe options"},
          "`(sqlite/open-database path options)`: opens the database in a file, which it creates if "
          "there "
          "is none, or a new one in memory if the path is `:memory`. Of the options, `:mode` can be "
          "`:read`, and `:busy-limit` is how long to wait for other programs, in milliseconds."},
         {"query-database",
+         query_database,
+         {2, 3, "sqlite/query-database: expected a database, a statement and maybe parameters"},
          "`(sqlite/query-database database statement parameters)`: runs a statement of SQL that "
          "gives "
          "rows, and gives a vector of tables whose keys are the names of the columns."},
-        {"execute-statement", "`(sqlite/execute-statement database statement parameters)`: runs a "
-                              "statement of SQL that gives "
-                              "no rows, and gives how many rows it inserted, changed or deleted."},
+        {"execute-statement",
+         execute_statement,
+         {2, 3, "sqlite/execute-statement: expected a database, a statement and maybe parameters"},
+         "`(sqlite/execute-statement database statement parameters)`: runs a "
+         "statement of SQL that gives "
+         "no rows, and gives how many rows it inserted, changed or deleted."},
         {"run-transaction",
-         "`(sqlite/run-transaction database action)`: calls the action with a transaction, to use "
-         "in "
-         "place of the database, and gives its value. Everything is kept, or nothing if that value "
-         "is an error."},
+         step_transaction,
+         {2, 3, "sqlite/run-transaction: expected a database and a function"},
+         NULL},
     };
     istle_value run_transaction;
     if (istle_library_declare(context, "sqlite") != ISTLE_OK ||
-        istle_function_register(context, "open-database", open_database) != ISTLE_OK ||
-        istle_function_register(context, "query-database", query_database) != ISTLE_OK ||
-        istle_function_register(context, "execute-statement", execute_statement) != ISTLE_OK ||
-        istle_function_register(context, "run-transaction", step_transaction) != ISTLE_OK ||
+        istle_functions_register(context, sizeof functions / sizeof functions[0], functions) !=
+            ISTLE_OK ||
         istle_evaluate(context, NULL, (const char *)source, sizeof source, &run_transaction) !=
             ISTLE_OK ||
         istle_global_define(context, "run-transaction", run_transaction) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    for (size_t i = 0; i < sizeof documentation / sizeof documentation[0]; i++) {
-        if (istle_documentation_set(context, documentation[i][0], documentation[i][1]) !=
-            ISTLE_OK) {
-            return ISTLE_FAULT;
-        }
-    }
-    return ISTLE_OK;
+    return istle_documentation_set(
+        context, "run-transaction",
+        "`(sqlite/run-transaction database action)`: calls the action with a transaction, to use "
+        "in "
+        "place of the database, and gives its value. Everything is kept, or nothing if that value "
+        "is an error.");
 }

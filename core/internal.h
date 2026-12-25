@@ -3,7 +3,7 @@
 
 /* Shared by the files of the core. Libraries never include this header. */
 
-#include "istle.h"
+#include "istle_values.h"
 
 /* The first two limits keep recursion within an 8 MiB C stack, sanitized builds included. */
 #define CORE_MAX_READ_DEPTH 1000
@@ -29,49 +29,7 @@ enum object_kind {
     OBJECT_CODE
 };
 
-/* Starts every reference-counted heap object. */
-struct object {
-    union {
-        struct object *next_dead; /* used only while releasing */
-        uint32_t hash;            /* of the bytes of a string or a buffer, when hashed */
-    } as;
-    uint32_t references;
-    uint8_t kind;
-    bool hashed;
-};
-
-/*
- * Whoever holds a value owns one reference to its object. Symbols are the exception: they belong to
- * the context and are not counted, and neither are keywords, which share the structure of the
- * symbol of the same name. The empty list has no object.
- */
 #define CORE_MAX_SLOTS 65535 /* names that one form binds */
-
-/*
- * In resolved code only (ADR-032), a symbol that names a local is found by its place in the frames
- * of its scope: depth and slot, which programs and libraries never see.
- */
-struct value {
-    istle_type type;
-    uint16_t depth; /* of a local name: how many frames out from the innermost, plus one; else 0 */
-    uint16_t slot;  /* of a local name: which slot of that frame */
-    union {
-        bool boolean;
-        int64_t integer;
-        double floating; /* always finite */
-        struct object *object;
-        struct string *string; /* of a buffer too */
-        struct symbol *symbol; /* of a keyword too */
-        struct node *list;     /* of an error too */
-        struct vector *vector;
-        struct table *table;
-        struct function *function;
-        struct resource *resource;
-        struct fiber *fiber;
-        struct cell *cell;
-        struct channel *channel;
-    } as;
-};
 
 /*
  * Bytes that buffers built one piece at a time share. Each buffer sees only its own length, and the
@@ -83,15 +41,6 @@ struct buffer_storage {
     size_t used;
     size_t capacity;
     char bytes[];
-};
-
-/* The bytes are valid UTF-8 in a string, and can be any in a buffer. */
-struct string {
-    struct object object;
-    size_t length;
-    struct buffer_storage *storage; /* where the bytes of a buffer are, or NULL */
-    char *bytes; /* followed by a null byte, except in a storage, which is only for buffers */
-    char own_bytes[];
 };
 
 enum special_form {
@@ -187,42 +136,6 @@ struct table {
     bool hashed;
 };
 
-/* A key of a table and its value, without references to them. */
-struct pair {
-    const struct value *key;
-    const struct value *value;
-};
-
-struct vector_cursor {
-    const struct vector_node *root;
-    const struct vector_node *leaf; /* NULL at the start */
-    uint32_t shift;
-    size_t position;
-    size_t remaining;
-};
-
-/* One level for each five bits of a 32-bit hash, then one for keys with the same hash. */
-#define CORE_TABLE_LEVELS 8
-
-struct table_cursor {
-    const struct table_node *root;
-    uint32_t indexes[CORE_TABLE_LEVELS]; /* the path to the next pair */
-};
-
-/*
- * Walks through the elements of a collection or an error. Those of a table are each key followed by
- * its value. Holds no references.
- */
-struct cursor {
-    istle_type type;
-    union {
-        const struct node *list;
-        struct vector_cursor vector;
-        struct table_cursor table;
-    } as;
-    const struct value *value; /* in a table, the one that comes next; NULL before a key */
-};
-
 /* One local name. Frames are chained from the innermost name outwards. */
 /* The values of the names of a call, of one turn of a loop, or of one name of a let (ADR-032). */
 struct frame {
@@ -232,15 +145,6 @@ struct frame {
     struct value slots[]; /* nil until bound */
 };
 
-/*
- * A function of the core that works on values directly, without the handles and scopes of the
- * library API. The caller owns the arguments, which the function may take, leaving nil, as an
- * update reuses a value that nothing else refers to. The function owns the result it gives. It can
- * pause the fiber as a function of a library does, but cannot run code.
- */
-typedef istle_status core_native(istle_context *context, size_t count, struct value *arguments,
-                                 struct value *result);
-
 /* The same as core_check_type, for the functions of the core that work on values. */
 istle_status core_check_value_type(istle_context *context, const char *name, struct value value,
                                    istle_type type);
@@ -248,11 +152,15 @@ istle_status core_check_value_type(istle_context *context, const char *name, str
 struct function {
     struct object object;
     istle_function *native; /* of a library, or of the core through the library API */
-    core_native *core;      /* of the core, on values; both are NULL for a function in Istle */
+    core_native *core;      /* on values, of the core or of a library that works on them (ADR-083);
+                               both are NULL for a function in Istle */
     struct node *parameters;
     struct node *body;
     struct frame *scope;
-    size_t parameter_count;    /* the slots of the frame of a call */
+    union {
+        size_t parameter_count;           /* in Istle: the slots of the frame of a call */
+        const istle_arguments *arguments; /* in C: how many it takes; NULL if it checks that */
+    };
     bool rest_parameter;       /* whether the last parameter takes the other arguments */
     const struct symbol *name; /* the first that define gave it, for messages of faults; or NULL */
     struct code *code;         /* of a function in Istle run by the machine (ADR-033); or NULL */
@@ -690,21 +598,7 @@ struct istle_context {
 #endif
 };
 
-/* value.c, inline as they are everywhere. core_float must be given a finite number. */
-static inline struct value core_nil(void) { return (struct value){.type = ISTLE_NIL}; }
-
-static inline struct value core_boolean(bool boolean) {
-    return (struct value){.type = ISTLE_BOOLEAN, .as.boolean = boolean};
-}
-
-static inline struct value core_integer(int64_t integer) {
-    return (struct value){.type = ISTLE_INTEGER, .as.integer = integer};
-}
-
-static inline struct value core_float(double floating) {
-    return (struct value){.type = ISTLE_FLOAT, .as.floating = floating};
-}
-
+/* value.c: the constructors that istle_values.h leaves out, inline as they are everywhere. */
 static inline struct value core_list(struct node *list) {
     return (struct value){.type = ISTLE_LIST, .as.list = list};
 }
@@ -715,22 +609,6 @@ static inline struct value core_symbol_value(struct symbol *symbol) {
 
 static inline struct value core_keyword(struct symbol *name) {
     return (struct value){.type = ISTLE_KEYWORD, .as.symbol = name};
-}
-
-static inline struct value core_vector(struct vector *vector) {
-    return (struct value){.type = ISTLE_VECTOR, .as.vector = vector};
-}
-
-static inline struct value core_table(struct table *table) {
-    return (struct value){.type = ISTLE_TABLE, .as.table = table};
-}
-
-static inline struct value core_string(struct string *string) {
-    return (struct value){.type = ISTLE_STRING, .as.string = string};
-}
-
-static inline struct value core_buffer(struct string *bytes) {
-    return (struct value){.type = ISTLE_BUFFER, .as.string = bytes};
 }
 
 static inline struct value core_function(struct function *function) {
@@ -750,8 +628,6 @@ static inline struct value core_channel(struct channel *channel) {
 }
 
 /* The constructors below take over the references they are given. */
-struct string *core_string_new(istle_context *context,
-                               size_t length); /* the caller fills in the bytes */
 
 /* Leaves out the end of a string that was just made, which may move. */
 struct string *core_string_shorten(istle_context *context, struct string *string, size_t length);
@@ -790,70 +666,15 @@ void core_free_object(istle_context *context, void *memory, size_t size);
 /* Frees every object in the pools of the context. */
 void core_pools_destroy(istle_context *context);
 
-/*
- * Frees the object, whose last reference this was, and releases what it refers to. Releasing takes
- * the context of the value, so that what it frees goes back to the pools and is no longer counted.
- */
-void core_release_last(istle_context *context, void *object);
-
-/* Both ignore NULL. Inline, as the evaluator retains and releases at every step. */
-static inline void core_retain_object(void *object) {
-    if (object != NULL) {
-        ((struct object *)object)->references++;
-    }
-}
-
-static inline void core_release_object(istle_context *context, void *object) {
-    struct object *counted = object;
-    if (counted == NULL) {
-        return;
-    }
-    if (counted->references > 1) {
-        counted->references--;
-        return;
-    }
-    core_release_last(context, counted);
-}
-
-/* The types whose values have an object, which the empty list does not. */
-#define CORE_COUNTED_TYPES                                                                         \
-    (1u << ISTLE_STRING | 1u << ISTLE_BUFFER | 1u << ISTLE_LIST | 1u << ISTLE_VECTOR |             \
-     1u << ISTLE_TABLE | 1u << ISTLE_ERROR | 1u << ISTLE_FUNCTION | 1u << ISTLE_RESOURCE |         \
-     1u << ISTLE_FIBER | 1u << ISTLE_CELL | 1u << ISTLE_CHANNEL)
-
-/* Inline, as most values that the evaluator passes around have no object to count. */
-static inline struct object *core_counted_object(struct value value) {
-    return (unsigned)value.type < 32 && (CORE_COUNTED_TYPES >> value.type & 1u) != 0
-               ? value.as.object
-               : NULL;
-}
-
-static inline struct value core_retain(struct value value) {
-    struct object *object = core_counted_object(value);
-    if (object != NULL) {
-        object->references++;
-    }
-    return value;
-}
-
-static inline void core_release(istle_context *context, struct value value) {
-    struct object *object = core_counted_object(value);
-    if (object != NULL) {
-        core_release_object(context, object);
-    }
-}
-
 struct object core_object(enum object_kind kind); /* with one reference */
 
 const char *core_type_name(istle_type type); /* with its article */
 const char *core_type_word(istle_type type); /* as type-of gives it */
-struct value core_to_text(istle_context *context, struct value value);
 
 bool core_is_sequence(struct value value);   /* a list or a vector */
 bool core_is_collection(struct value value); /* a sequence or a table */
 bool core_has_elements(struct value value);  /* a collection or an error */
 bool core_is_stream(struct value value);
-struct cursor core_cursor(struct value collection);
 
 /* The special form that a form is a call of, if any. */
 enum special_form core_special(struct value form);
@@ -864,9 +685,6 @@ bool core_is_rest_parameter(const istle_context *context, struct value parameter
 struct node *core_list_copy(istle_context *context,
                             const struct node *list); /* with the positions */
 
-/* Takes the next element, without a reference to it. Returns whether there was one. */
-bool core_cursor_next(struct cursor *cursor, struct value *element);
-
 /* Makes room for one more item in an array, which it may move. */
 void *core_make_room(void *items, size_t count, size_t *capacity, size_t item_size);
 
@@ -874,18 +692,12 @@ void *core_make_room(void *items, size_t count, size_t *capacity, size_t item_si
 void *core_make_counted_room(istle_context *context, void *items, size_t count, size_t *capacity,
                              size_t item_size);
 
-/* The length of the longest valid UTF-8 prefix. */
-size_t core_utf8_prefix(const char *bytes, size_t length);
-
 /*
  * vector.c: updates take over the vector and the item, and return the new vector. They reuse
  * whatever nothing else refers to.
  */
 struct vector *core_vector_new(istle_context *context);
 struct vector *core_vector_append(istle_context *context, struct vector *vector, struct value item);
-
-/* A vector of the values of these handles, which it retains. */
-struct vector *core_vector_from(istle_context *context, size_t count, const istle_value *elements);
 
 struct vector *core_vector_put(istle_context *context, struct vector *vector, size_t index,
                                struct value item);
@@ -909,9 +721,6 @@ const struct value *core_vector_next(struct vector_cursor *cursor); /* NULL at t
 /* table.c: updates work like those of vectors, except that core_table_remove only reads the key. */
 struct table *core_table_new(istle_context *context);
 
-/* A table of these pairs, each key before its value, as putting them one by one would make. */
-struct table *core_table_from(istle_context *context, size_t count, const istle_value *pairs);
-
 struct table *core_table_put(istle_context *context, struct table *table, struct value key,
                              struct value value);
 struct table *core_table_remove(istle_context *context, struct table *table, struct value key);
@@ -926,9 +735,6 @@ const struct value *core_table_get(istle_context *context, const struct table *t
  */
 bool core_table_candidate(istle_context *context, const struct table *table, struct value key,
                           struct pair *pair);
-
-struct table_cursor core_table_cursor(const struct table *table);
-bool core_table_next(struct table_cursor *cursor, struct pair *pair); /* false at the end */
 
 /* The memory of a node, as release gives it back. */
 size_t core_vector_node_size(const struct vector_node *node);
@@ -1179,6 +985,18 @@ bool core_has_bindings(const struct node *operands);
 
 /* Checks that again is only in tail position of the loop, with a value for each name. */
 istle_status core_check_loop(istle_context *context, const struct node *operands);
+
+/*
+ * Whether a function in C takes this many arguments, as far as the core knows: those of the core
+ * and some others check it themselves.
+ */
+static inline bool core_accepts(const struct function *function, size_t count) {
+    const istle_arguments *arguments = function->arguments;
+    return arguments == NULL || (count >= arguments->minimum && count <= arguments->maximum);
+}
+
+/* Faults because a function in C was given a count of arguments that it does not accept. */
+istle_status core_fault_count(istle_context *context, const struct function *function);
 
 /* Checks the function of a call before its arguments are evaluated. The name may be NULL. */
 istle_status core_check_call(istle_context *context, struct value function,

@@ -81,11 +81,9 @@ static const istle_resource_type connections_type = {
 
 istle_status http_create_connections(istle_context *context, size_t count,
                                      const istle_value *arguments, istle_value *result) {
+    (void)count;
     int64_t idle_limit;
     int64_t count_limit;
-    if (count != 2) {
-        return istle_fault(context, "create-connections: expected 2 arguments");
-    }
     if (istle_get_integer(context, arguments[0], &idle_limit) != ISTLE_OK ||
         istle_get_integer(context, arguments[1], &count_limit) != ISTLE_OK) {
         return ISTLE_FAULT;
@@ -160,10 +158,8 @@ static istle_status unpinned(istle_context *context, istle_value pinned, istle_v
 
 istle_status http_take_connection(istle_context *context, size_t count,
                                   const istle_value *arguments, istle_value *result) {
+    (void)count;
     void *data;
-    if (count != 2) {
-        return istle_fault(context, "take-connection: expected 2 arguments");
-    }
     if (istle_get_resource(context, arguments[0], &connections_type, &data) != ISTLE_OK) {
         return istle_fault(context, "http/request: the :connections must be a value that "
                                     "http/connections gave");
@@ -273,10 +269,8 @@ static istle_status wait_first(istle_context *context, size_t count, const istle
 
 istle_status http_read_first(istle_context *context, size_t count, const istle_value *arguments,
                              istle_value *result) {
+    (void)count;
     int64_t limit = 0;
-    if (count != 2) {
-        return istle_fault(context, "read-first: expected 2 arguments");
-    }
     if (istle_type_of(arguments[1]) != ISTLE_NIL &&
         istle_get_integer(context, arguments[1], &limit) != ISTLE_OK) {
         return ISTLE_FAULT;

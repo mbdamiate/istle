@@ -189,7 +189,7 @@ A plugin may depend on another only through an interface, never directly. The co
 
 ## ADR-010 — Plugin API: opaque values and core-managed references
 
-**Status:** Accepted. ADR-082 makes the API internal, with no promise to plugins of other people
+**Status:** Accepted. ADR-082 makes the API internal, with no promise to plugins of other people, and ADR-083 lets chosen libraries work on values without handles
 
 **Context.** With reference counting (ADR-005), someone must decide who owns each value that crosses the C API. In Python's model, the plugin increments and decrements by hand; a forgotten decrement leaks memory and one too many crashes the program. In Lua's model, the core controls value lifetimes by scope.
 
@@ -1106,7 +1106,7 @@ A file only for the lock would never move, but the module of P37 does not know i
 
 ## ADR-047 — Checking a program without running it: `istle check`
 
-**Status:** Accepted
+**Status:** Accepted. ADR-083 adds the counts of arguments of functions in C of the libraries
 
 **Context.** A name written wrong, or an `if` without a branch, inside a function only faults when the function is called, maybe in production. The compiler already finds each malformed form before the code runs (ADR-033), and turns it into an instruction that faults when reached; undefined names are found only when they are read (ADR-032). A language server needs the same findings, as the code is written.
 
@@ -2125,6 +2125,31 @@ Keeping both goals would leave each choice between speed and a stable API open a
 - Without packages in C, what needs a library of the system has to enter the standard library, with an ADR.
 - Copying large messages between workers has a cost that shared memory would not have.
 - Competing with Node.js and Java takes more than this decision: the phases P78 to P93 hold the rest.
+
+## ADR-083 — Direct calls to the standard library: values without handles, and counts declared
+
+**Status:** Accepted. It revises ADR-010 and extends ADR-034 and ADR-047
+
+**Context.** A call of a function of a library took more than twice as long as one of the core. `(text/of "abc")`, which gives back its argument, took 386 instructions, against 166 of `(length "abc")`, and `(text/position-of "abc" "b")` 687. Most of the difference went to opening a scope, making a handle for each argument and each result, and closing it (ADR-010). The functions of the core skip all of that, since they work on the values of the fiber (ADR-034). Since ADR-082, the core and the libraries are always built together, so hiding the layout of values from every library protects nobody outside the project. And `istle check` could not tell that `(text/slice x)` is wrong, as functions in C counted their arguments only when they ran.
+
+**Decision.** The libraries that measures justify work on values directly, called as the functions of the core are, and every function in C of a library declares how many arguments it takes.
+
+- **Target.** `text/of` of a string costs at most 10% more than `length`, and `text/position-of` at most 350 instructions. `json.ist` and `json-messages.ist` execute at least 20% fewer instructions, `text.ist` at least 10% fewer, and no program of `make bench` over 1% more.
+- **A second header.** `include/istle_values.h` shows the layout of values, counts references, and makes and reads strings, vectors, tables and errors. Its names start with `core_`, as they are those that the core uses. `include/istle.h` stays as it is for everything else, and the other libraries include only that one.
+- **Who owns what.** The caller owns the arguments, and the function owns what it gives back. A library that uses this header counts references by hand, also on the way to a fault or an error. Destroying a context aborts if something was not given back, so the tests find what leaks.
+- **Which libraries.** `text` and `json`, whose functions are short and called often. The rest mostly wait for the system or do long work, where the call costs little. Another one moves when a measure shows that its calls matter.
+- **The same path.** The compiler and the machine treat these functions as those of the core, with nothing new. A call still checks that the name holds a function when it runs.
+- **Counts.** `istle_functions_register` takes a table with the name, the function, the least and the most arguments, the message of a wrong count and the documentation. The evaluators compare the count before calling, and the function no longer does. `istle check` reports a wrong count with that same message.
+- **The core** keeps counting inside its functions, and `istle check` does not report wrong counts of them.
+
+Finding the function when the code is compiled, without checking the name at run time, was measured too: it saves 1% of a call and needs new instructions. Making handles cheaper for every library saved only 5 to 10% of a call, and made `fibers.ist`, `grouping.ist` and `collections.ist` 0.3 to 0.4% slower. Hiding the layout behind functions, as `istle.h` does, would cost up to 23% of some calls. Moving every library at once would spread counting by hand over code where it gains nothing.
+
+**Consequences.**
+
+- `text` and `json` can break the count of references, which handles made impossible. The sanitizers and the check at the end of each context are what protects them.
+- Changing the layout of values means changing these two libraries with the core.
+- A wrong count faults with the same message, after the arguments are evaluated, as before. Only `terminal/read-key` and `terminal/draw-screen` change: a wrong count that used to say `expected a terminal` now says how they are called.
+- A function that takes two counts but not the one between them, as `networking/send-datagram`, declares the whole range and checks the rest itself, so `istle check` does not find that case.
 
 ## Open questions
 

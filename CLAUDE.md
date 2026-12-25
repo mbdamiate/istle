@@ -10,7 +10,7 @@ Scope rule: what serves services and command-line tools comes first, in small ph
 |----------|-------|
 | `STATUS.md` | Work in progress: current phase, next step, blockers. **Read it first in every session.** |
 | `docs/roadmap.md` (*Istle Roadmap*) | Phases, dependencies, done criteria, milestones, and phase status (**Done (date)**). |
-| `docs/adrs.md` (*Istle ADRs*) | Architecture decisions (ADR-001 to ADR-082) and open questions. |
+| `docs/adrs.md` (*Istle ADRs*) | Architecture decisions (ADR-001 to ADR-083) and open questions. |
 | `docs/tech-stack.md` (*Istle Tech Stack*) | Compilers, build tool, sanitizers, test and fuzz tools, with versions. |
 | `docs/reference.md` (*Istle Reference*) | The rules of names (ADR-002), then every special form and built-in function. Its examples run in `make test`. |
 | `docs/tutorial.md` (*Istle Tutorial*) | Teaches the core of the language and how to think in functions, chapter by chapter. Its examples run in `make test`. |
@@ -21,7 +21,8 @@ Scope rule: what serves services and command-line tools comes first, in small ph
 | `docs/benchmarks.md` (*Istle Benchmarks*) | Results of `make bench`, where the time goes, and what they mean for ADR-016. |
 | `docs/ideas.md` (*Istle Ideas*) | Ideas for later that no phase holds yet: what each solves, and what it depends on. |
 | `GLOSSARY.md` | Language and runtime terms (fiber, stream, pin, opaque value). No implementation details. |
-| `include/istle.h` | The internal API between the core and the libraries of the standard library. It is the only header of the core they may include. |
+| `include/istle.h` | The internal API between the core and the libraries of the standard library. It is the only header of the core they may include, but for `text` and `json`. |
+| `include/istle_values.h` | The values themselves, without handles, for the libraries whose calls measures showed to matter: `text` and `json` (ADR-083). |
 
 Do not create parallel plan or status files, and keep ADRs in the single file `docs/adrs.md` (no `docs/adr/`).
 
@@ -83,9 +84,9 @@ The build tool and flags are recorded in *Istle Tech Stack*; change them there f
 ## Code conventions
 
 - C11, no dependencies in `core/` beyond the C standard library. Compile with `-std=c11 -Wall -Wextra -Wpedantic -Werror`.
-- Layout: `core/` (runtime), `include/istle.h` (internal API), `libraries/<name>/` (one folder per library, and `libraries/openssl/`, which three of them share), `cli/` (the `istle` executable), `projects/<name>/` (programs and modules written in Istle, outside the executable), `editors/<name>/` (colors and indentation for each editor), `tests/`.
-- Symbols of `include/istle.h` carry the `istle_` prefix; everything else in `core/` is `static` or declared in internal headers under `core/`.
-- Library API (ADR-010): values are opaque handles; libraries never see internal structs. Each library exports one init function that declares its name and registers its functions and types. Libraries never touch reference counts: values live until the library call returns, and a value kept beyond the call is pinned and later unpinned explicitly.
+- Layout: `core/` (runtime), `include/` (internal API), `libraries/<name>/` (one folder per library, and `libraries/openssl/`, which three of them share), `cli/` (the `istle` executable), `projects/<name>/` (programs and modules written in Istle, outside the executable), `editors/<name>/` (colors and indentation for each editor), `tests/`.
+- Symbols of `include/istle.h` carry the `istle_` prefix, and those of `include/istle_values.h` the `core_` prefix; everything else in `core/` is `static` or declared in internal headers under `core/`.
+- Library API (ADR-010, ADR-083): values are opaque handles; libraries never see internal structs, except `text` and `json`, which count references by hand. Each function declares how many arguments it takes, and does not count them. Each library exports one init function that declares its name and registers its functions and types. Libraries never touch reference counts: values live until the library call returns, and a value kept beyond the call is pinned and later unpinned explicitly.
 - No abbreviations in C names: `length`, `context`, `result`, never `len`, `ctx`, `res`. The exceptions are loop counters (`i`, `j`), the two sides of an operation (`a`, `b`), `argc` and `argv`, and names that come from C, the operating system or a library.
 - Every allocation goes through the core allocator, never raw `malloc` in libraries.
 - Tests: C unit tests in `tests/` named after the file they cover (`tests/reader_test.c`); language-level tests as `.ist` files in `tests/lang/` with their expected output next to them; tests of the programs in `projects/<name>/` as files there that end in `-test.ist`, which `istle test` runs; examples in documents as a block marked `lisp`, or `lisp test` for tests, followed at once by a block marked `output`, which `tests/docs.sh` runs.

@@ -165,7 +165,7 @@ static void test_arguments(void) {
                  "P main.ist:1:24: not: expected 1 argument, got 2"));
     CHECK(checks("(define g (function () (not 1 2))) (define not (function (a b) a))",
                  "P main.ist:1:24: not: expected 1 argument, got 2"));
-    /* Functions in C check their own arguments. */
+    /* Functions of the core check their own arguments; for libraries in C, see arguments_test.c. */
     CHECK(checks("(define g (function () (first 1 2)))", ""));
     /* A value that only running gives is not checked. */
     CHECK(checks("(define f (function (a) a)) (define f (first (list (function (a b) a)))) (f 1 2)",

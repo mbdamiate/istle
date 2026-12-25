@@ -446,6 +446,11 @@ static enum step call(struct evaluator *evaluator) {
     struct activation *activation = innermost(evaluator);
     size_t base = activation->base;
     struct function *function = fiber->values[base].as.function;
+    if ((function->core != NULL || function->native != NULL) &&
+        !core_accepts(function, fiber->value_count - base - 1)) {
+        core_fault_count(evaluator->context, function);
+        return STEP_FAULT;
+    }
     if (function->core != NULL) {
         return call_core(evaluator, function->core, base);
     }

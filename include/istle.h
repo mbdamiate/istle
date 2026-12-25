@@ -4,7 +4,8 @@
 /*
  * The internal API between the core and the code around it: the libraries of the standard library,
  * and the owners of contexts, which create them, such as the istle executable, the isolation
- * library and the tests. Libraries include no other header of the core.
+ * library and the tests. Libraries include no other header of the core, but for the few that work
+ * on values directly, with istle_values.h (ADR-083).
  *
  * All of them are built together, so it can change in any version, and nothing here is promised to
  * code outside the project (ADR-082).
@@ -301,6 +302,32 @@ istle_status istle_library_declare(istle_context *context, const char *name);
  */
 istle_status istle_library_require(istle_context *context, const char *name);
 
+/*
+ * How many arguments a function takes, and the whole message of the fault when a call gives another
+ * count, as in "text/slice: expected a text, a start and perhaps an end". The core checks it when
+ * the call runs, before the function does, and istle_check without running it (ADR-083).
+ */
+typedef struct {
+    size_t minimum;
+    size_t maximum; /* ISTLE_ANY_COUNT for no limit */
+    const char *fault;
+} istle_arguments;
+
+#define ISTLE_ANY_COUNT SIZE_MAX
+
+/* A function that a library defines. The documentation is as istle_documentation_set takes it. */
+typedef struct {
+    const char *name;
+    istle_function *function;
+    istle_arguments arguments;
+    const char *documentation; /* or NULL */
+} istle_definition;
+
+/* Registers functions. The definitions must outlive the context, so they are usually static. */
+istle_status istle_functions_register(istle_context *context, size_t count,
+                                      const istle_definition *definitions);
+
+/* Registers a function that checks by itself how many arguments it was given. */
 istle_status istle_function_register(istle_context *context, const char *name,
                                      istle_function *function);
 

@@ -97,8 +97,10 @@ struct symbol *core_own_name(istle_context *context, const char *name) {
     return symbol->special == NOT_SPECIAL ? symbol : NULL;
 }
 
-istle_status istle_function_register(istle_context *context, const char *name,
-                                     istle_function *function) {
+/* Defines a function in C, which is one of the two and is NULL as the other. */
+static istle_status register_function(istle_context *context, const char *name,
+                                      istle_function *native, core_native *core,
+                                      const istle_arguments *arguments) {
     if (context->declared == NULL) {
         return core_fault(context, "cannot register %s before istle_library_declare", name);
     }
@@ -109,9 +111,46 @@ istle_status istle_function_register(istle_context *context, const char *name,
     if (core_prepare_definition(context, symbol) != ISTLE_OK) {
         return ISTLE_FAULT;
     }
-    core_define(context, symbol,
-                core_function(core_function_new(context, function, NULL, NULL, NULL)));
+    struct function *function = core_function_new(context, native, NULL, NULL, NULL);
+    function->core = core;
+    function->arguments = arguments;
+    core_define(context, symbol, core_function(function));
     core_share(context, symbol);
+    return ISTLE_OK;
+}
+
+istle_status istle_function_register(istle_context *context, const char *name,
+                                     istle_function *function) {
+    return register_function(context, name, function, NULL, NULL);
+}
+
+static istle_status document(istle_context *context, const char *name, const char *documentation) {
+    return documentation == NULL ? ISTLE_OK : istle_documentation_set(context, name, documentation);
+}
+
+istle_status istle_functions_register(istle_context *context, size_t count,
+                                      const istle_definition *definitions) {
+    for (size_t i = 0; i < count; i++) {
+        const istle_definition *definition = &definitions[i];
+        if (register_function(context, definition->name, definition->function, NULL,
+                              &definition->arguments) != ISTLE_OK ||
+            document(context, definition->name, definition->documentation) != ISTLE_OK) {
+            return ISTLE_FAULT;
+        }
+    }
+    return ISTLE_OK;
+}
+
+istle_status core_functions_register(istle_context *context, size_t count,
+                                     const struct core_definition *definitions) {
+    for (size_t i = 0; i < count; i++) {
+        const struct core_definition *definition = &definitions[i];
+        if (register_function(context, definition->name, NULL, definition->function,
+                              &definition->arguments) != ISTLE_OK ||
+            document(context, definition->name, definition->documentation) != ISTLE_OK) {
+            return ISTLE_FAULT;
+        }
+    }
     return ISTLE_OK;
 }
 
@@ -264,12 +303,22 @@ static struct string *copy_bytes(istle_context *context, const char *bytes, size
     return copy;
 }
 
-istle_status istle_string(istle_context *context, const char *bytes, size_t length,
-                          istle_value *result) {
-    if (core_utf8_prefix(bytes, length) != length) {
+istle_status core_copy_text(istle_context *context, istle_type type, const char *bytes,
+                            size_t length, struct value *result) {
+    if (type == ISTLE_STRING && core_utf8_prefix(bytes, length) != length) {
         return core_fault(context, "string is not valid UTF-8");
     }
-    *result = core_handle(context, core_string(copy_bytes(context, bytes, length)));
+    *result = (struct value){.type = type, .as.string = copy_bytes(context, bytes, length)};
+    return ISTLE_OK;
+}
+
+istle_status istle_string(istle_context *context, const char *bytes, size_t length,
+                          istle_value *result) {
+    struct value string = core_nil();
+    if (core_copy_text(context, ISTLE_STRING, bytes, length, &string) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    *result = core_handle(context, string);
     return ISTLE_OK;
 }
 
@@ -277,20 +326,55 @@ istle_value istle_buffer(istle_context *context, const char *bytes, size_t lengt
     return core_handle(context, core_buffer(copy_bytes(context, bytes, length)));
 }
 
+struct value core_keyword_named(istle_context *context, const char *name) {
+    return core_keyword(core_intern(context, name, strlen(name)));
+}
+
+const char *core_keyword_name(struct value keyword, size_t *length) {
+    *length = keyword.as.symbol->length;
+    return keyword.as.symbol->name;
+}
+
 istle_status istle_keyword(istle_context *context, const char *name, istle_value *result) {
     if (!core_is_name(name)) {
         return core_fault(context, "invalid name for a keyword: %s", name);
     }
-    *result = core_handle(context, core_keyword(core_intern(context, name, strlen(name))));
+    *result = core_handle(context, core_keyword_named(context, name));
     return ISTLE_OK;
 }
 
+enum { FEW_VALUES = 64 }; /* for which an array on the C stack is enough */
+
+/* The values of these handles, retained, in the few or in a new array, to give to free_values. */
+static struct value *retain_all(size_t count, const istle_value *handles, struct value *few) {
+    few[0] = core_nil(); /* so that GCC does not take it for uninitialized when there are none */
+    struct value *values = count <= FEW_VALUES ? few : istle_allocate(count * sizeof *values);
+    for (size_t i = 0; i < count; i++) {
+        values[i] = core_retain(handles[i]->value);
+    }
+    return values;
+}
+
+static void free_values(struct value *values, size_t count) {
+    if (count > FEW_VALUES) {
+        istle_free(values);
+    }
+}
+
 istle_value istle_vector(istle_context *context, size_t count, const istle_value *elements) {
-    return core_handle(context, core_vector(core_vector_from(context, count, elements)));
+    struct value few[FEW_VALUES];
+    struct value *values = retain_all(count, elements, few);
+    struct vector *vector = core_vector_of(context, count, values);
+    free_values(values, count);
+    return core_handle(context, core_vector(vector));
 }
 
 istle_value istle_table(istle_context *context, size_t pair_count, const istle_value *pairs) {
-    return core_handle(context, core_table(core_table_from(context, pair_count, pairs)));
+    struct value few[FEW_VALUES];
+    struct value *values = retain_all(2 * pair_count, pairs, few);
+    struct table *table = core_table_of(context, pair_count, values);
+    free_values(values, 2 * pair_count);
+    return core_handle(context, core_table(table));
 }
 
 static istle_status expect_type(istle_context *context, istle_value value, istle_type type) {
@@ -439,6 +523,19 @@ istle_status istle_error(istle_context *context, const char *kind, const char *m
     /* NOLINTNEXTLINE(clang-analyzer-core.NullDereference): core_fault always faults */
     *result = core_handle(context, core_error(context, keyword->value, string->value, table));
     return ISTLE_OK;
+}
+
+istle_status core_error_with(istle_context *context, const char *kind, const char *message,
+                             struct table *details, struct value *result) {
+    struct value table = core_table(details);
+    struct value text = core_nil();
+    istle_status status = core_copy_text(context, ISTLE_STRING, message, strlen(message), &text);
+    if (status == ISTLE_OK) {
+        *result = core_error(context, core_keyword_named(context, kind), text, &table);
+        core_release(context, text);
+    }
+    core_release(context, table);
+    return status;
 }
 
 istle_status istle_error_data(istle_context *context, istle_value error, istle_value *result) {

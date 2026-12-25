@@ -602,10 +602,14 @@ static struct ir *look_call(struct builder *builder, const struct node *call, st
         if (builder->recording && is_written(call->position)) {
             core_record_use(builder->context, function, call->position, 0);
         }
-        /* A direct call, which checks when it runs that the name still holds the function. */
+        /*
+         * A direct call, which checks when it runs that the name still holds the function, but not
+         * how many arguments it has: with a wrong count, it is a call like any other, which faults.
+         */
         const struct symbol *symbol = function.as.symbol;
         if (symbol->defined && !symbol->macro && symbol->special == NOT_SPECIAL &&
-            symbol->global.type == ISTLE_FUNCTION && symbol->global.as.function->core != NULL) {
+            symbol->global.type == ISTLE_FUNCTION && symbol->global.as.function->core != NULL &&
+            core_accepts(symbol->global.as.function, core_list_length(call->rest))) {
             node->flag = true;
             node->of.core = symbol->global.as.function;
         }

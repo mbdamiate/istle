@@ -398,15 +398,21 @@ void core_unwind(istle_context *context, struct fiber *fiber) {
 istle_status core_check_argument_count(istle_context *context, const char *subject,
                                        const char *separator, const struct function *function,
                                        size_t count) {
+    if (function->native != NULL || function->core != NULL) {
+        return ISTLE_OK; /* those are checked when the call runs */
+    }
     bool more = function->rest_parameter; /* whether a rest parameter takes any others */
     size_t expected = function->parameter_count - (more ? 1 : 0);
-    if (function->native != NULL || function->core != NULL || count == expected ||
-        (more && count > expected)) {
+    if (count == expected || (more && count > expected)) {
         return ISTLE_OK;
     }
     return core_fault(context, "%.*s%sexpected %s%zu argument%s, got %zu",
                       (int)strcspn(subject, "."), subject, separator, more ? "at least " : "",
                       expected, expected == 1 ? "" : "s", count);
+}
+
+istle_status core_fault_count(istle_context *context, const struct function *function) {
+    return core_fault(context, "%s", function->arguments->fault);
 }
 
 istle_status core_check_call(istle_context *context, struct value function,
@@ -415,7 +421,7 @@ istle_status core_check_call(istle_context *context, struct value function,
         return core_fault(context, "cannot call %s", core_type_name(function.type));
     }
     if (function.as.function->native != NULL || function.as.function->core != NULL) {
-        return ISTLE_OK; /* they check their own arguments */
+        return ISTLE_OK; /* those are checked when the call runs */
     }
     return core_check_argument_count(context, name != NULL ? name->name : "",
                                      name != NULL ? ": " : "", function.as.function, count);

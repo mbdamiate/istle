@@ -89,7 +89,7 @@ Phases before P78 say *plugin* and *embedder* for what are now a library and the
 | P76 OpenSSL when it is used | P53, P58, P61, ADR-079 | **Done (2026-12-23)** |
 | P77 File trees and links | P30, P65, ADR-080 | **Done (2026-12-23)** |
 | P78 Standard library | P77, ADR-082 | **Done (2026-12-24)** |
-| P79 Direct calls to the standard library | P78, an ADR on the internal API | Planned |
+| P79 Direct calls to the standard library | P78, ADR-083 | **Done (2026-12-24)** |
 | P80 Faults that end one fiber | P78, an ADR revising ADR-014 and ADR-017 | Planned |
 | P81 Servers that survive faults | P80 | Planned |
 | P82 Profiler | P78, an ADR on measuring programs | Planned |
@@ -1742,8 +1742,10 @@ An empty program executes 19.8 million instructions to start where it executed 1
 **Scope:**
 
 - Measuring what each call through the API takes. After P75, `(text/position-of "abc" "b")` took about 740 instructions, with handles and scopes among the largest parts.
-- Finding the function when the code is compiled, since nothing can define its name again (ADR-073), and checking the count of its arguments in `istle check`.
-- An internal API without handles where the measures justify it, moved one library at a time, starting with `text` and `json`.
+- An internal API without handles where the measures justify it: `include/istle_values.h`, used by `text` and `json`. Their functions are called as those of the core are.
+- Every function in C of a library declares how many arguments it takes, and `istle check` reports a wrong count.
+- `library-calls.ist` in `make bench`.
+- Left out: finding the function when the code is compiled, which the measures did not justify, and moving the other libraries.
 
 **Done when:**
 

@@ -1,0 +1,9 @@
+2.0
+:faulted supervised.ist:6:23: /: division by zero
+:faulted supervised.ist:6:26: +: expected a number, got a string
+supervised.ist:6:23: /: division by zero
+  in average, called at supervised.ist:19:43
+  in report-of, called at supervised.ist:22:31
+[2.0 5.0]
+:faulted
+[true true true] 6

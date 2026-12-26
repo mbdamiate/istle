@@ -430,6 +430,19 @@ static void test_cancelling(void) {
     istle_context_destroy(context);
 }
 
+/* A fault in the middle of a transaction undoes it, and the database goes on (ADR-084). */
+static void test_supervised(void) {
+    istle_context *context = create_with_table();
+    CHECK(gives(context,
+                "(define failing (start-supervised (function ()"
+                "  (sqlite/run-transaction d (function (t) (do (add t 2) (first 1)))))))"
+                "(define waiting (start (function () (add d 1))))"
+                "[(get (error-data (wait failing)) :kind) (wait waiting) (all d)]",
+                "[:faulted 1 [1]]"));
+    CHECK(gives(context, "(sqlite/run-transaction d (function (t) (add t 3))) (all d)", "[1 3]"));
+    istle_context_destroy(context);
+}
+
 #ifndef __APPLE__ /* whose SQLite has no automatic extensions, which reach the database here */
 static struct job *submit(struct connection *connection, enum job_kind kind, int64_t transaction,
                           const char *source) {
@@ -690,6 +703,7 @@ int main(void) {
     RUN(test_transactions);
     RUN(test_turns);
     RUN(test_cancelling);
+    RUN(test_supervised);
 #ifndef __APPLE__
     RUN(test_giving_up_a_rollback);
 #endif

@@ -279,6 +279,7 @@ A pattern by type chooses by what `type-of` gives, and can be wherever another p
 | `unique-symbol` | `(unique-symbol (quote name))`: a new symbol, different from any other |
 | `expand` | `(expand form)`: the form with all its macros expanded |
 | `start` | `(start function argument ...)`: creates a fiber that calls the function with the arguments, and gives the fiber |
+| `start-supervised` | `(start-supervised function argument ...)`: as `start`, but a fault of the fiber does not end the program: it becomes the value of the fiber, an error of the kind `:faulted` |
 | `wait` | `(wait fiber limit)`: pauses until the fiber ends, and gives its value. The limit, in milliseconds, is optional: when it runs out first, `wait` gives an error of the kind `:timed-out` |
 | `cancel` | `(cancel fiber)`: ends the fiber, which leaves whatever it waits for, and gives `nil` |
 | `pause` | `(pause)`: lets the other fibers run, and gives `nil` |
@@ -301,7 +302,7 @@ A pattern by type chooses by what `type-of` gives, and can be wherever another p
 
 ## Errors and faults
 
-An error is a value that a function returns when something goes wrong in a correct program. A fault is a defect in the program and ends it. ADR-014 in *Istle ADRs* explains the difference.
+An error is a value that a function returns when something goes wrong in a correct program. A fault is a defect in the program and ends it, unless it happens in a supervised fiber, as *Supervised fibers* says below. ADR-014 in *Istle ADRs* explains the difference.
 
 ```lisp
 (define load-port
@@ -816,7 +817,7 @@ This program copies in both directions at once, with `write-all` from the prelud
 - `start` takes functions, not macros. A wrong number of arguments is a fault at the `start`.
 - The program ends when all its fibers have ended. A REPL session ends them.
 - An error that ends a fiber is its value, and `wait` gives it. If nobody can receive it anymore, or if nobody did when the program ends, it is a fault, which points to the `start`.
-- A fault in any fiber ends the program. In the REPL, it ends that fiber and the current input. Waiting for that fiber later is a fault too.
+- A fault in any fiber ends the program, unless it was started with `start-supervised`. In the REPL, it ends that fiber and the current input. Waiting for that fiber later is a fault too.
 - Fibers that wait for each other, with nothing else to run, are a fault.
 - A fiber is written `<fiber>`.
 
@@ -846,6 +847,41 @@ This function gives up on a fiber that takes too long, as one that reads from a 
 - The value of a cancelled fiber is an error of the kind `:cancelled`, which `wait` gives. Nobody has to receive it.
 - Cancelling a fiber that has ended does nothing. A fiber that cancels itself is a fault.
 - A fiber that runs inside a function of a library, which runs the others meanwhile, is cancelled once that function returns and the fiber pauses.
+
+### Supervised fibers
+
+`start-supervised` starts a fiber whose faults do not end the program (ADR-084). Whoever waits for it receives an error in place of its value:
+
+```lisp
+(use standard-streams print)
+
+(define average
+  (function (numbers) (/ (reduce + 0 numbers) (length numbers))))
+
+(define report-of
+  (function (numbers) (string "average: " (average numbers))))
+
+(let (result (wait (start-supervised report-of [])))
+  (when (error? result)
+    (print (get (error-data result) :kind))
+    (print-to standard-streams/error (get (get (error-data result) :context) :report))))
+(print "the program goes on")
+```
+
+It prints `:faulted` and `the program goes on`, and writes the report to the standard error:
+
+```text
+main.ist:4:23: /: division by zero
+  in average, called at main.ist:7:43
+  in report-of, called at main.ist:9:20
+```
+
+- The error has the kind `:faulted`, the message of the fault with its place, and in its context the `:report`: the same message followed by the calls that led to it.
+- When the fiber gives a value or an error of its own, `wait` gives it, as with `start`.
+- What the fiber held is released, as when it is cancelled: a file that only it referred to is closed, and its transaction is undone. What it changed before stays, such as cells and files.
+- An error that nobody receives is still a fault, which ends the program. To go on whatever happens, name what `wait` gives, with `let`.
+- Only the fault of that fiber is kept. The fibers that it starts with `start` end the program if they fault, so start them with `start-supervised` too, and pass on what happens with `(try (wait fiber))`.
+- Going past a limit of memory, steps or time ends the program all the same, and so do fibers that all wait for each other. Too many nested calls end only the fiber.
 
 ## State and channels
 
@@ -2482,9 +2518,9 @@ The options are a table:
 | Memory: `--memory`, `:memory` | The bytes that the core allocated for the values, the code and the stacks, with those of the libraries | What the evaluation held is free again |
 | Steps: `--steps`, `:steps` | A step for each call of a function and each turn of a loop, and for each element that some functions walk through, such as comparing, writing as text and reading JSON | Nothing else runs |
 | Time: `--time` | Milliseconds of real time, even while every fiber waits | Nothing else runs |
-| Nesting | Calls in progress at once in a fiber, always up to 100,000 | The program ends, or the isolated code does |
+| Nesting | Calls in progress at once in a fiber, always up to 100,000 | The program ends, or the isolated code or the supervised fiber does |
 
-- Going past a limit is a fault that no program can intercept. In isolated code it ends only that code, and the program receives the error `:limit-reached`.
+- Going past a limit is a fault that no program can intercept, but for that of nesting in a supervised fiber. In isolated code it ends only that code, and the program receives the error `:limit-reached`.
 - The same code takes the same steps each time, so a limit of steps stops it at the same place on every machine. One of time does not.
 - The names of `prelude`, `sequences`, `http`, `websockets`, `dates`, `command-line` and `terminal` take memory only once something uses one of them, so the limit can be reached there. Defining them spends no steps.
 - ADR-055 in *Istle ADRs* explains these choices.

@@ -338,6 +338,34 @@ static void test_nesting(void) {
     istle_context_destroy(context);
 }
 
+/* --- Supervised fibers --- */
+
+/* Only the limit of nesting, which each fiber has for itself, ends in an error (ADR-084). */
+static void test_supervised(void) {
+    static const char *const sources[] = {
+        [ISTLE_LIMIT_MEMORY] = "(wait (start-supervised grow [1]))",
+        [ISTLE_LIMIT_STEPS] = "(wait (start-supervised (function () (loop () (again)))))",
+        [ISTLE_LIMIT_TIME] = "(wait (start-supervised (function () (loop () (again)))))",
+    };
+    static const int64_t values[] = {
+        [ISTLE_LIMIT_MEMORY] = MEGABYTE, [ISTLE_LIMIT_STEPS] = 20000, [ISTLE_LIMIT_TIME] = 10};
+    static const istle_limit limits[] = {ISTLE_LIMIT_MEMORY, ISTLE_LIMIT_STEPS, ISTLE_LIMIT_TIME};
+    for (size_t i = 0; i < sizeof limits / sizeof limits[0]; i++) {
+        istle_context *context = create();
+        CHECK(istle_library_load(context, istle_event_loop_init) == ISTLE_OK);
+        CHECK(works(context, "(define grow (function (all) (grow (sequences/concatenate all all))))"
+                             "(sequences/concatenate [1] [2])"));
+        CHECK(istle_limit_set(context, limits[i], values[limits[i]]) == ISTLE_OK);
+        CHECK(stops(context, sources[limits[i]], limits[i]));
+        istle_context_destroy(context);
+    }
+    istle_context *context = create();
+    CHECK(works(context, "(define deep (function (n) (+ 1 (deep n))))"
+                         "(define kind (get (error-data (wait (start-supervised deep 1))) :kind))"
+                         "(assert (= kind :faulted))"));
+    istle_context_destroy(context);
+}
+
 /* --- The interface --- */
 
 static istle_status spend(istle_context *context, size_t count, const istle_value *arguments,
@@ -476,6 +504,7 @@ int main(void) {
     RUN(test_time);
     RUN(test_time_of_run);
     RUN(test_nesting);
+    RUN(test_supervised);
     RUN(test_libraries);
     RUN(test_setting);
     RUN(test_sandbox);

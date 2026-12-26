@@ -1,0 +1,43 @@
+(use clock)
+(use standard-streams print)
+
+; The fault of a supervised fiber is what those that wait for it receive.
+(define average
+  (function (numbers) (/ (reduce + 0 numbers) (length numbers))))
+
+(define show-average
+  (function (numbers)
+    (let (result (wait (start-supervised average numbers)))
+      (if (error? result)
+        (print (get (error-data result) :kind) (get (error-data result) :message))
+        (print result)))))
+
+(each show-average [[1 2 3] [] [1 "2"]])
+
+; With the calls that led to it, as the program would have shown them.
+(define report-of
+  (function (numbers) (string "average: " (average numbers))))
+
+(print
+  (get (get (error-data (wait (start-supervised report-of []))) :context) :report))
+
+; try passes it on, as any other error.
+(define both
+  (function (a b)
+    (let (first-one (start-supervised average a)
+          second-one (start-supervised average b))
+      [(try (wait first-one)) (try (wait second-one))])))
+
+(print (both [1 3] [5]))
+(print (get (error-data (both [1 3] [])) :kind))
+
+; What it changed before stays, and the others go on.
+(define total (cell 0))
+(define add-slowly
+  (function (n)
+    (do
+      (set-cell total (+ (cell-value total) n))
+      (clock/sleep 1)
+      (first n))))
+(define workers (map (function (n) (start-supervised add-slowly n)) [1 2 3]))
+(print (map (function (worker) (error? (wait worker))) workers) (cell-value total))

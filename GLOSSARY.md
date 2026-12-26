@@ -135,7 +135,7 @@ A **value** that says what went wrong in a correct program. It has a kind, a mes
 _Avoid_: Exception, failure, result
 
 **Fault**:
-A defect in the program, such as a **value** of the wrong type. It ends the program or, in the **REPL**, the current input and the **fiber** where it happened.
+A defect in the program, such as a **value** of the wrong type. It ends the program or, in the **REPL**, the current input and the **fiber** where it happened. In a **supervised fiber**, it ends only that fiber.
 _Avoid_: Error, panic, crash
 
 **Assertion**:
@@ -214,6 +214,10 @@ _Avoid_: Would block, pending
 **Fiber**:
 A function in progress that can pause and later resume where it stopped. Fibers cooperate: one runs until it pauses. It is a **value** too, which others use to wait for its result.
 _Avoid_: Thread, coroutine, task
+
+**Supervised fiber**:
+A **fiber** whose **fault** does not end the program: it becomes an **error**, which whoever waits for the fiber receives.
+_Avoid_: Protected fiber, child, worker
 
 **Cell**:
 A **value** that holds another one and can be given a new one, the place for state that changes.

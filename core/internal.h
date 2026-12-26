@@ -340,7 +340,7 @@ enum fiber_state {
     FIBER_RUNNING, /* also while it waits for a function in C that runs other fibers */
     FIBER_WAITING, /* for a descriptor, a deadline or another fiber */
     FIBER_ENDED,
-    FIBER_FAULTED /* or left behind by the fault of another one */
+    FIBER_FAULTED /* or left behind by the fault of another one; a supervised one ends instead */
 };
 
 struct fiber_queue {
@@ -374,6 +374,7 @@ struct fiber {
     size_t value_capacity;
     struct value result; /* nil until it ends */
     bool awaited;        /* whether the program received the result */
+    bool supervised;     /* whether a fault of its own becomes its result (ADR-084) */
     struct node origin;  /* stands for the call that started it, and is not counted */
 
     /* A fiber is in one queue at most. */
@@ -560,6 +561,8 @@ struct istle_context {
     bool fault_located;
     int reached;          /* the istle_limit that the fault is about, or CORE_NO_LIMIT */
     bool fault_at_caller; /* whether a fault of a module points to the code that called it */
+    bool fault_escapes;   /* whether it is of the whole program, whatever fiber it goes through */
+    size_t fault_length;  /* of the message without the calls after it; 0 before they are added */
 
     struct fiber *fibers;     /* every one that still exists */
     struct fiber *current;    /* the one running; NULL outside any */
@@ -1132,8 +1135,9 @@ istle_status core_check_lost_errors(istle_context *context);
 struct value core_fiber_free(struct fiber *fiber);
 void core_fibers_destroy(istle_context *context);
 
-/* The functions start, wait, cancel and pause (ADR-017, ADR-035). */
+/* The functions start, start-supervised, wait, cancel and pause (ADR-017, ADR-035, ADR-084). */
 istle_function core_start;
+istle_function core_start_supervised;
 istle_function core_wait;
 istle_function core_cancel;
 istle_function core_pause;

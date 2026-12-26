@@ -365,6 +365,9 @@ void core_trace_callers(istle_context *context, const struct fiber *fiber) {
                                   ? locate_at_caller(context, fiber)
                                   : fiber->activation_count;
     core_locate_fault(context, core_fiber_position(fiber));
+    if (context->fault_length == 0) { /* a macro may have added the calls inside it already */
+        context->fault_length = strlen(context->fault);
+    }
     size_t count = 0;
     for (size_t i = 0; i < activation_count; i++) {
         count += is_traced(fiber, i);

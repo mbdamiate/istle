@@ -10,7 +10,7 @@ Scope rule: what serves services and command-line tools comes first, in small ph
 |----------|-------|
 | `STATUS.md` | Work in progress: current phase, next step, blockers. **Read it first in every session.** |
 | `docs/roadmap.md` (*Istle Roadmap*) | Phases, dependencies, done criteria, milestones, and phase status (**Done (date)**). |
-| `docs/adrs.md` (*Istle ADRs*) | Architecture decisions (ADR-001 to ADR-083) and open questions. |
+| `docs/adrs.md` (*Istle ADRs*) | Architecture decisions (ADR-001 to ADR-084) and open questions. |
 | `docs/tech-stack.md` (*Istle Tech Stack*) | Compilers, build tool, sanitizers, test and fuzz tools, with versions. |
 | `docs/reference.md` (*Istle Reference*) | The rules of names (ADR-002), then every special form and built-in function. Its examples run in `make test`. |
 | `docs/tutorial.md` (*Istle Tutorial*) | Teaches the core of the language and how to think in functions, chapter by chapter. Its examples run in `make test`. |
@@ -76,7 +76,7 @@ The build tool and flags are recorded in *Istle Tech Stack*; change them there f
 - **Data structures (ADR-003).** Linked lists represent code; vectors, tables, UTF-8 strings, buffers, symbols, keywords, 64-bit integers, floats, booleans and nil are the everyday types. Sequence functions accept lists and vectors alike.
 - **Immutable by default (ADR-004).** No built-in mutates a value. "Updates" return new values.
 - **Reference counting (ADR-005).** In-place reuse when a value has a single reference is an optimization of the runtime, never visible to programs.
-- **Errors as values (ADR-006, ADR-014).** Functions that can fail return their plain value or an error, and `try` propagates it. A defect in the program is a *fault*, which ends it: never call one an error, in code or documents. No exceptions, and no `longjmp` across the library API.
+- **Errors as values (ADR-006, ADR-014).** Functions that can fail return their plain value or an error, and `try` propagates it. A defect in the program is a *fault*, which ends it, or only the fiber if `start-supervised` started it (ADR-084): never call one an error, in code or documents. No exceptions, and no `longjmp` across the library API.
 - **Streams (ADR-007).** All I/O goes through the stream interface (read, write, close on buffers). Stream operations never block: they return "not ready" and what to wait on. A stream is a resource with stream operations (ADR-015).
 - **Fibers (ADR-008).** Cooperative fibers on a single thread; the event loop is a library.
 - **Macros (ADR-009).** Unhygienic macros, expanded before evaluation, with automatic unique names in templates.

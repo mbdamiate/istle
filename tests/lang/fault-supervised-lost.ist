@@ -1,0 +1,7 @@
+(use standard-streams print)
+
+; A fault that nobody receives ends the program, even in a supervised fiber.
+(start-supervised first 1)
+(print "before")
+(pause)
+(print "never")

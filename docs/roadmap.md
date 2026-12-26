@@ -90,7 +90,7 @@ Phases before P78 say *plugin* and *embedder* for what are now a library and the
 | P77 File trees and links | P30, P65, ADR-080 | **Done (2026-12-23)** |
 | P78 Standard library | P77, ADR-082 | **Done (2026-12-24)** |
 | P79 Direct calls to the standard library | P78, ADR-083 | **Done (2026-12-24)** |
-| P80 Faults that end one fiber | P78, an ADR revising ADR-014 and ADR-017 | Planned |
+| P80 Faults that end one fiber | P78, ADR-084 | **Done (2026-12-26)** |
 | P81 Servers that survive faults | P80 | Planned |
 | P82 Profiler | P78, an ADR on measuring programs | Planned |
 | P83 Statistics of memory | P78 | Planned |
@@ -1758,9 +1758,9 @@ An empty program executes 19.8 million instructions to start where it executed 1
 
 **Scope:**
 
-- A boundary, chosen by the program, that turns the fault of a fiber into a value for whoever supervises it, with its message and the calls that led to it. Its name and form are decided with the user.
+- A boundary, chosen by the program, that turns the fault of a fiber into a value for whoever supervises it, with its message and the calls that led to it: `start-supervised`, whose fiber ends with an error of the kind `:faulted`.
 - Without that boundary, a fault still ends the program.
-- Going past a limit (ADR-055) still cannot be intercepted.
+- Going past a limit of memory, steps or time (ADR-055) still cannot be intercepted. That of nesting, which each fiber has for itself, ends only a supervised fiber.
 - What a fiber held is released when it faults.
 
 **Done when:**

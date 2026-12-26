@@ -821,6 +821,124 @@ static void test_cancel_inside(void) {
     istle_context_destroy(context);
 }
 
+/* Gives the message of the fault of a fiber, which its waiters receive. */
+#define DEFINE_MESSAGE "(define message (function (f) (get (error-data (wait f)) :message)))"
+
+static void test_supervised(void) {
+    istle_context *context = start();
+    define_pipe(context, "in", "out");
+    CHECK(gives(context, DEFINE_MESSAGE, "<function>"));
+    CHECK(gives(context, "(wait (start-supervised + 1 2))", "3"));
+    CHECK(gives(context, "(wait (start-supervised error :a \"b\"))", "(error :a \"b\")"));
+    CHECK(gives(context,
+                "(define half (function (n) (/ n 0)))"
+                "(define f (start-supervised (function () (+ 1 (half 2)))))"
+                "[(wait f) (= (wait f) (wait f))]",
+                "[(error :faulted \"t:1:28: /: division by zero\" (table :report "
+                "\"t:1:28: /: division by zero\\n  in half, called at t:1:83\\n  in function, "
+                "called at t:1:47\")) true]"));
+    /* Many wait, before and after it ends. */
+    CHECK(gives(context,
+                "(define f (start-supervised (function () (do (pause) (first 1)))))"
+                "(define others [(start message f) (start message f)])"
+                "[(= (wait (get others 0)) (wait (get others 1))) (message f)]",
+                "[true \"t:1:54: first: expected a list or a vector, got an integer\"]"));
+    /* While it waits for a stream, a channel or a limit of time. */
+    CHECK(gives(context,
+                "(define f (start-supervised (function () (read in)))) (pause) (close in)"
+                "(message f)",
+                "\"t:1:42: cannot read from a closed stream\""));
+    CHECK(gives(context,
+                "(define c (channel)) (define f (start-supervised (function () (send c 1))))"
+                "(pause) (close c) (message f)",
+                "\"t:1:63: send: the channel closed before anyone received the value\""));
+    CHECK(gives(
+        context,
+        "(define f (start-supervised (function () (let (late (wait (start receive (channel)) 5))"
+        " (first 1)))))"
+        "(message f)",
+        "\"t:1:89: first: expected a list or a vector, got an integer\""));
+    CHECK(gives(context, "(define f (start-supervised receive (channel))) (cancel f) (message f)",
+                "\"the fiber was cancelled\""));
+    CHECK(gives(context, "(start-supervised)",
+                "t:1:1: start-supervised: expected at least 1 argument, got 0"));
+    CHECK(gives(context, "(start-supervised 1)",
+                "t:1:1: start-supervised: expected a function, got an integer"));
+    CHECK(gives(context, "(start-supervised (function (x) x))",
+                "t:1:1: start-supervised: the function expected 1 argument, got 0"));
+    istle_context_destroy(context);
+}
+
+/* What the supervision of a fiber does not keep from ending the program. */
+static void test_not_contained(void) {
+    static const char first_fault[] = "t:1:46: first: expected a list or a vector, got an integer";
+    istle_context *context = start();
+    CHECK(istle_owner_load(context, inside_init) == ISTLE_OK);
+    CHECK(gives(context, DEFINE_MESSAGE, "<function>"));
+    /* A fault that nobody can receive, and one that nobody did. */
+    CHECK(gives(context, "(start-supervised first 1) (pause) 1",
+                "t:1:1: uncaught error: (error :faulted \"t:1:1: first: expected a list or a "
+                "vector, got an integer\" (table :report \"t:1:1: first: expected a list or a "
+                "vector, got an integer\"))"));
+    CHECK(gives(context, "(define lost (start-supervised first 1)) 1", "1"));
+    CHECK(istle_run(context) == ISTLE_FAULT &&
+          strstr(istle_fault_message(context), "uncaught error: (error :faulted") != NULL);
+    /* A fiber that a supervised one started. */
+    CHECK(gives(context,
+                "(define f (start-supervised (function () (do (start first 1) (pause) 1))))"
+                "(message f)",
+                first_fault));
+    CHECK(istle_run(context) == ISTLE_OK);
+    /* The fault of another fiber, even inside a function in C or a macro of the supervised one. */
+    CHECK(gives(context,
+                "(define g (start (function () (do (pause) (first 1)))))"
+                "(define f (start-supervised evaluate \"(receive (channel))\"))"
+                "(message f)",
+                "t:1:43: first: expected a list or a vector, got an integer"));
+    CHECK(istle_run(context) == ISTLE_OK);
+    CHECK(gives(context, "(wait f)", "t:1:1: wait: the fiber ended with a fault"));
+    CHECK(gives(context,
+                "(define f (start-supervised evaluate"
+                " \"(do (start error :a (string)) (pause) (pause))\"))"
+                "(message f)",
+                "inside:1:5: uncaught error: (error :a \"\")"));
+    /* Its own fault there is still its own. */
+    CHECK(gives(context, "(message (start-supervised evaluate \"(+ 1 (first 1))\"))",
+                "\"inside:1:6: first: expected a list or a vector, got an integer\""));
+    CHECK(gives(context,
+                "(define broken (macro () (first 1)))"
+                "(message (start-supervised expand (quote (broken))))",
+                "\"t:1:26: first: expected a list or a vector, got an integer\""));
+    CHECK(gives(context, "(define f (start-supervised (function () (wait f)))) (wait f)",
+                "t:1:54: cannot go on: every fiber waits for another one"));
+    istle_context_destroy(context);
+}
+
+static istle_status fault_with_bytes(istle_context *context, size_t count,
+                                     const istle_value *arguments, istle_value *result) {
+    (void)count;
+    (void)arguments;
+    (void)result;
+    return istle_fault(context, "\xff"
+                                "a\xc3");
+}
+
+static istle_status bytes_init(istle_context *context) {
+    if (istle_library_declare(context, "bytes") != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    return istle_function_register(context, "fault-with-bytes", fault_with_bytes);
+}
+
+/* The message of a library may not be text, but a string always is. */
+static void test_supervised_bytes(void) {
+    istle_context *context = start();
+    CHECK(istle_owner_load(context, bytes_init) == ISTLE_OK);
+    CHECK(gives(context, "(get (error-data (wait (start-supervised fault-with-bytes))) :message)",
+                "\"t:1:24: ?a?\""));
+    istle_context_destroy(context);
+}
+
 /* Trying again is all that a fiber can do, after the others had their turn. */
 static void test_without_loop(void) {
     struct slow slow = {.descriptor = 7, .not_ready = 3};
@@ -883,6 +1001,9 @@ int main(void) {
     RUN(test_channel_limits);
     RUN(test_cancel);
     RUN(test_cancel_inside);
+    RUN(test_supervised);
+    RUN(test_not_contained);
+    RUN(test_supervised_bytes);
     RUN(test_without_loop);
     RUN(test_file);
     RUN(test_invalid_descriptor);

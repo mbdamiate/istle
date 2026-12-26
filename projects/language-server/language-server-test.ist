@@ -407,7 +407,7 @@
     (assert (= (labels state 1 49) ["summand" "sum-all" "sum"]))
     (assert (= (labels state 2 9) ["sum-all" "sum"]))
     (assert (= (filter (function (label) (not (text/position-of label "/"))) (labels state 2 11))
-               ["shared-name" "sum-all" "sum" "send" "set-cell" "source-files" "start" "string"]))
+               ["shared-name" "sum-all" "sum" "send" "set-cell" "source-files" "start" "start-supervised" "string"]))
     (assert (= (labels state 3 17) ["text/slice" "text/split"]))
     ; A name that use brought in is that of the library.
     (assert (= (hover-text state 3 8)

@@ -244,6 +244,9 @@ void core_document_built_ins(istle_context *context) {
         {"expand", "`(expand form)`: the form with all its macros expanded."},
         {"start", "`(start function argument ...)`: starts a fiber that calls the function with "
                   "the arguments, and gives the fiber."},
+        {"start-supervised",
+         "`(start-supervised function argument ...)`: starts a fiber as `start` does. If it "
+         "faults, the program goes on, and `wait` gives an error of the kind `:faulted`."},
         {"wait", "`(wait fiber limit)`: pauses until the fiber ends, and gives its value. The "
                  "limit, in milliseconds, is optional."},
         {"cancel",

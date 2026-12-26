@@ -1155,7 +1155,7 @@ Errors and composition fit together. The functions of the prelude on sequences s
 :invalid-number
 ```
 
-Not everything is an error. Passing a string to `+`, or dividing by zero, is a fault: a defect in the program, which ends it with a message that says where it happened and which calls led there. Errors are for what can go wrong in a correct program. A fault has nothing to catch: fix the program.
+Not everything is an error. Passing a string to `+`, or dividing by zero, is a fault: a defect in the program, which ends it with a message that says where it happened and which calls led there. Errors are for what can go wrong in a correct program. A fault has nothing to catch: fix the program. A service that has to go on meanwhile starts its work in supervised fibers, which *Istle Reference* describes.
 
 Your functions can end the program too. `fault` refuses an argument that only a defect could have given, and `assert` states what the code takes for granted:
 

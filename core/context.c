@@ -249,6 +249,8 @@ istle_status core_fault(istle_context *context, const char *format, ...) {
     va_end(arguments);
     context->fault_located = false;
     context->fault_at_caller = false;
+    context->fault_escapes = false;
+    context->fault_length = 0;
     context->reached = CORE_NO_LIMIT;
     return ISTLE_FAULT;
 }
@@ -256,6 +258,8 @@ istle_status core_fault(istle_context *context, const char *format, ...) {
 void core_clear_fault(istle_context *context) {
     istle_free(context->fault);
     context->fault = NULL;
+    context->fault_escapes = false;
+    context->fault_length = 0;
     context->reached = CORE_NO_LIMIT;
 }
 
@@ -278,12 +282,16 @@ void core_locate_fault(istle_context *context, struct position position) {
     if (context->fault == NULL || context->fault_located || position.source == NULL) {
         return;
     }
+    size_t length = strlen(context->fault);
     const char *macro = position.macro == NULL ? "" : position.macro->name;
     core_extend_fault(
         context, "%s:%lu:%lu: %s%.*s%s%s", position.source->name, (unsigned long)position.line,
         (unsigned long)position.column, position.macro == NULL ? "" : "in macro ",
         (int)strcspn(macro, "."), /* a unique name, as of a module, without its number */
         macro, position.macro == NULL ? "" : ": ", context->fault);
+    if (context->fault_length > 0) {
+        context->fault_length += strlen(context->fault) - length;
+    }
     context->fault_located = true;
     context->fault_at_caller = false;
 }

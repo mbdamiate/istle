@@ -454,6 +454,8 @@ void core_cancel_pause(istle_context *context, struct fiber *fiber) {
     int descriptor = fiber->wait.descriptor;
     char *fault = context->fault;
     bool located = context->fault_located;
+    bool escapes = context->fault_escapes;
+    size_t length = context->fault_length;
     int reached = context->reached;
     dequeue(fiber);
     fiber->state = FIBER_RUNNING;
@@ -462,6 +464,8 @@ void core_cancel_pause(istle_context *context, struct fiber *fiber) {
     istle_free(context->fault);
     context->fault = fault;
     context->fault_located = located;
+    context->fault_escapes = escapes;
+    context->fault_length = length;
     context->reached = reached;
 }
 
@@ -501,13 +505,55 @@ static void abandon(istle_context *context, struct fiber *fiber) {
     finish(fiber);
 }
 
-/* Runs a fiber until it pauses or ends. Faults if it does, or if an error was lost meanwhile. */
+/* A part of the message of a fault as a string, with a mark for each byte that is not UTF-8. */
+static struct value fault_text(istle_context *context, size_t length) {
+    struct string *text = core_string_new(context, length);
+    memcpy(text->bytes, context->fault, length);
+    size_t valid = 0;
+    while ((valid += core_utf8_prefix(text->bytes + valid, length - valid)) < length) {
+        text->bytes[valid] = '?';
+    }
+    return core_string(text);
+}
+
+/*
+ * Whether the current fault, which ended the fiber, stays in it: one of its own, and not of a limit
+ * that the whole program shares. That of nesting belongs to each fiber.
+ */
+static bool is_contained(const istle_context *context, const struct fiber *fiber) {
+    return fiber->supervised && !context->fault_escapes &&
+           (context->reached == CORE_NO_LIMIT || context->reached == ISTLE_LIMIT_NESTING);
+}
+
+/* Ends a fiber that faulted with an error that has the fault, for whoever waits (ADR-084). */
+static void contain(istle_context *context, struct fiber *fiber) {
+    size_t length = strlen(context->fault);
+    struct value kind = core_keyword(core_intern(context, "faulted", strlen("faulted")));
+    struct value message =
+        fault_text(context, context->fault_length > 0 ? context->fault_length : length);
+    struct value report = core_keyword(core_intern(context, "report", strlen("report")));
+    struct value details = core_table(
+        core_table_put(context, core_table_new(context), report, fault_text(context, length)));
+    fiber->result = core_error(context, kind, message, &details);
+    fiber->state = FIBER_ENDED;
+    core_release(context, message);
+    core_release(context, details);
+    core_clear_fault(context);
+}
+
+/*
+ * Runs a fiber until it pauses or ends. Faults if it does, unless the fault stays in it, or if an
+ * error was lost meanwhile.
+ */
 static istle_status run_turn(istle_context *context, struct fiber *fiber) {
     struct fiber *previous = context->current;
     context->current = fiber;
     fiber->state = FIBER_RUNNING;
     core_step(context, fiber);
     context->current = previous;
+    if (fiber->state == FIBER_FAULTED && is_contained(context, fiber)) {
+        contain(context, fiber);
+    }
     bool faulted = fiber->state == FIBER_FAULTED;
     if (has_ended(fiber)) {
         fiber->cancelling = false;
@@ -556,7 +602,7 @@ static istle_status fault_stuck(istle_context *context) {
 
 /*
  * Runs fibers until this one ends, which the status is about unless another one faults first. Then
- * this one is abandoned.
+ * this one is abandoned, and the fault is not of the fiber that waits for it here either.
  */
 static istle_status run_until_end(istle_context *context, struct fiber *fiber,
                                   istle_status status) {
@@ -566,6 +612,9 @@ static istle_status run_until_end(istle_context *context, struct fiber *fiber,
         if (idle) {
             status = fault_stuck(context);
         }
+    }
+    if (status != ISTLE_OK && fiber->state != FIBER_FAULTED) {
+        context->fault_escapes = true;
     }
     if (!has_ended(fiber)) {
         abandon(context, fiber);
@@ -608,7 +657,11 @@ istle_status istle_wait_for(istle_context *context, const istle_wait *wait) {
     struct fiber *fiber = core_fiber_new(context);
     istle_status status = pause_for(context, fiber, NULL, wait);
     core_retain_object(fiber);
-    status = run_until_end(context, fiber, status);
+    if (status == ISTLE_OK) {
+        status = run_until_end(context, fiber, status);
+    } else {
+        abandon(context, fiber);
+    }
     core_release_object(context, fiber);
     context->depth--;
     return status;
@@ -665,22 +718,25 @@ istle_status istle_event_loop_set(istle_context *context, const istle_event_loop
 
 /* --- Functions --- */
 
-istle_status core_start(istle_context *context, size_t count, const istle_value *arguments,
-                        istle_value *result) {
+/* The subject is that of the fault about the arguments of the function. */
+static istle_status start(istle_context *context, const char *name, const char *subject,
+                          bool supervised, size_t count, const istle_value *arguments,
+                          istle_value *result) {
     if (count == 0) {
-        return core_fault(context, "start: expected at least 1 argument, got 0");
+        return core_fault(context, "%s: expected at least 1 argument, got 0", name);
     }
     struct value function = arguments[0]->value;
     if (function.type != ISTLE_FUNCTION) {
-        return core_fault(context, "start: expected a function, got %s",
+        return core_fault(context, "%s: expected a function, got %s", name,
                           core_type_name(function.type));
     }
-    if (core_check_argument_count(context, "start: the function ", "", function.as.function,
-                                  count - 1) != ISTLE_OK) {
+    if (core_check_argument_count(context, subject, "", function.as.function, count - 1) !=
+        ISTLE_OK) {
         return ISTLE_FAULT;
     }
     const struct fiber *current = context->current;
     struct fiber *fiber = core_fiber_new(context);
+    fiber->supervised = supervised;
     fiber->origin.position = core_fiber_position(current);
     core_prepare_call(fiber, core_retain(function));
     for (size_t i = 1; i < count; i++) {
@@ -689,6 +745,17 @@ istle_status core_start(istle_context *context, size_t count, const istle_value 
     core_fiber_start(fiber);
     *result = core_handle(context, core_retain(core_fiber(fiber)));
     return ISTLE_OK;
+}
+
+istle_status core_start(istle_context *context, size_t count, const istle_value *arguments,
+                        istle_value *result) {
+    return start(context, "start", "start: the function ", false, count, arguments, result);
+}
+
+istle_status core_start_supervised(istle_context *context, size_t count,
+                                   const istle_value *arguments, istle_value *result) {
+    return start(context, "start-supervised", "start-supervised: the function ", true, count,
+                 arguments, result);
 }
 
 /* Gives the error of a wait whose limit ran out. */

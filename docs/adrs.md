@@ -269,7 +269,7 @@ A node with a single reference is changed in place (ADR-005). In practice that r
 
 ## ADR-014 — Errors, faults and `try`
 
-**Status:** Accepted
+**Status:** Accepted. ADR-084 lets a program go on after the fault of a supervised fiber
 
 **Context.** ADR-006 makes errors values, but leaves open what a success looks like, which failures become errors, how an error is passed upward and what happens to one that nobody looks at. Nothing checks programs before they run, so a forgotten check must not go unnoticed.
 
@@ -339,7 +339,7 @@ Discarding an error is a fault. That covers every expression whose value goes no
 
 ## ADR-017 — Fibers and the entry point of event loops
 
-**Status:** Accepted
+**Status:** Accepted. ADR-084 adds fibers whose faults do not end the program
 
 **Context.** ADR-008 decides on cooperative fibers and an event loop in a plugin. It leaves open what programs see, what happens to errors and faults in a fiber, and how the core and an event loop talk.
 
@@ -1311,7 +1311,7 @@ Showing the warnings in `istle check` would mix what faults with what is only su
 
 ## ADR-055 — Limits for code that is not trusted
 
-**Status:** Accepted. ADR-082 keeps the limits, for `istle` and `isolation`, and no longer promises them to embedders
+**Status:** Accepted. ADR-082 keeps the limits, for `istle` and `isolation`, and no longer promises them to embedders, and ADR-084 lets the limit of nesting end only a supervised fiber
 
 **Context.** An embedder chooses what a context reaches by loading only some plugins (ADR-001), but any code could still run forever or take all the memory of the machine, which aborts the process (ADR-006). The only limit was that of 100,000 nested calls (ADR-033). Values are immutable and share their parts (ADR-004), so a small one can stand for more elements than anyone could ever write or compare.
 
@@ -2150,6 +2150,34 @@ Finding the function when the code is compiled, without checking the name at run
 - Changing the layout of values means changing these two libraries with the core.
 - A wrong count faults with the same message, after the arguments are evaluated, as before. Only `terminal/read-key` and `terminal/draw-screen` change: a wrong count that used to say `expected a terminal` now says how they are called.
 - A function that takes two counts but not the one between them, as `networking/send-datagram`, declares the whole range and checks the rest itself, so `istle check` does not find that case.
+
+## ADR-084 — Supervised fibers: faults that end one fiber
+
+**Status:** Accepted. It revises ADR-014, ADR-017 and ADR-055
+
+**Context.** A fault ends the whole program (ADR-014, ADR-017). That suits a command, whose defect is better seen at once, but not a service: a defect in what one request does ends the work of all the others. Fibers share only cells, channels and resources, since values are immutable (ADR-004), so most of what a fiber was doing can be dropped without leaving the others in the middle of anything, as cancelling already does (ADR-035).
+
+**Decision.** `(start-supervised function argument ...)` starts a fiber as `start` does. If that fiber faults, it ends with an error as its value, and the program goes on.
+
+- **The value.** An error of the kind `:faulted`. Its message is that of the fault, with its place, and its context has the `:report`: the whole text that the program would have ended with, with the calls that led to the fault. `wait` gives it, and `try`, `error?` and `error-data` work on it as on any other.
+- **What it held** is released, as when a fiber is cancelled: it leaves what it waits for, and a stream, a file or a transaction that only it referred to is closed or undone.
+- **Nobody to receive it.** The rule of errors holds (ADR-017): an error that nobody can receive anymore, or that nobody did when the program ends, is a fault, which ends the program. No defect goes unnoticed.
+- **Only its own faults.** Supervision is not inherited, since fibers have no parent: the fault of a fiber that a supervised one started with `start` ends the program. So does the fault of another fiber that runs while a supervised one is inside a function in C or a macro that runs the others.
+- **What is of no fiber** still ends the program: fibers that all wait for each other, and a failure of the event loop.
+- **Limits.** Going past the limits of memory, steps and time still ends the program, as they belong to all of it. That of nested calls belongs to each fiber, so it ends a supervised one like any other fault. Recursion without an end is a common defect, and ending the fiber gives back all that it took.
+- **Without `start-supervised`,** nothing changes.
+
+A form that catches a fault inside the fiber where it happens, as `try` and `catch` do in other languages, would bring back the exceptions that ADR-006 refused, and code would go on beside what the defect left half done. An option of `wait` would come too late, since a fault has to know whether to end the program when it happens. Letting the fibers that a supervised one starts inherit its supervision would make the meaning of `start` depend on who called the function.
+
+**Consequences.**
+
+- A program chooses, for each fiber, whether a defect in it is worth ending everything.
+- What the fiber changed before the fault stays: cells, values sent to channels, files. A cell that two changes have to keep in step can be left with only one of them.
+- A handler that starts fibers of its own has to use `start-supervised` for them too, with `(try (wait fiber))`, or their faults end the program.
+- A fault that a library uses to refuse a wrong argument reaches the supervisor too, with the same message.
+- An error of the kind `:faulted` can also be made by hand, with `error`. Isolated code is what tells the errors of others apart (ADR-056).
+- The calls come as text, for people and for logs. Reading them as data waits for a need.
+- `http/serve` starts its fibers with `start` until P81.
 
 ## Open questions
 

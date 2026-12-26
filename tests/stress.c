@@ -629,6 +629,47 @@ static void test_abandoned_channels(void) {
     }
 }
 
+/*
+ * Fibers that fault with files, pipes, timers and channels in their hands, deep in calls, again and
+ * again in one context, which ends each round with what it had before.
+ */
+static void test_faulting_fibers(void) {
+    make_pipes(1);
+    istle_context *context = start_with_pipes(1);
+    CHECK(gives(context,
+                "(define deep (function (n action) (if (= n 0) (action)"
+                "  (list n (deep (- n 1) action) [(string \"after\" \" it\")]))))"
+                "(define jobs (channel 10))"
+                "(define actions [(function () (first 1))"
+                "  (function () (let (file (files/open \"held\" :write))"
+                "    (do (write file (buffer \"x\")) (pause) (first file))))"
+                "  (function () (do (clock/sleep 1) (/ 1 0)))"
+                "  (function () (do (send jobs [1 2 3]) (receive jobs) (pause) (first :none)))"
+                "  (function () (let (reader (start read (get ins 0)))"
+                "    (let (late (wait reader 1)) (do (cancel reader) (first late)))))"
+                "  (function () (first (wait (start-supervised deep 5 (function () (/ 1 0))))))"
+                "  (function () (deep 200000 pause))])"
+                "(define round (function ()"
+                "  (let (all (map (function (n) (start-supervised deep (randomness/integer 0 60)"
+                "      (get actions (if (= n 0) 6 (randomness/integer 0 6)))))"
+                "      (sequences/range 0 1000)))"
+                "    (length (filter (function (f) (= (get (error-data (wait f)) :kind) :faulted))"
+                "      all)))))"
+                "(round)",
+                "1000"));
+    int descriptors = count_descriptors();
+    int64_t used = core_memory_in_use(context);
+    for (int i = 0; i < 10; i++) {
+        CHECK(gives(context, "(round)", "1000"));
+        CHECK(istle_run(context) == ISTLE_OK);
+        CHECK(count_descriptors() == descriptors);
+        CHECK(core_memory_in_use(context) < used + 65536);
+    }
+    istle_context_destroy(context);
+    delete_files("pipe", 1);
+    CHECK(unlink("held") == 0);
+}
+
 /* --- Contexts --- */
 
 /* Fibers in the middle of everything that can be waited for, deep in calls, when all ends. */
@@ -1591,6 +1632,7 @@ int main(void) {
     RUN_SHOWING_TIME(test_channel_limits);
     RUN_SHOWING_TIME(test_abandoned_channels);
     RUN_SHOWING_TIME(test_abandoned_fibers);
+    RUN_SHOWING_TIME(test_faulting_fibers);
     RUN_SHOWING_TIME(test_many_contexts);
     RUN_SHOWING_TIME(test_abandoned_connections);
     RUN_SHOWING_TIME(test_table);

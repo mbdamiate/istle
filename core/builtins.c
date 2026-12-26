@@ -1077,10 +1077,18 @@ void core_register_builtins(istle_context *context) {
         const char *name;
         istle_function *function;
     } on_handles[] = {
-        {"type-of", type_of},    {"read", read_stream},  {"write", write_stream},
-        {"close", close_stream}, {"print-to", print_to}, {"unique-symbol", unique_symbol},
-        {"expand", expand},      {"start", core_start},  {"wait", core_wait},
-        {"cancel", core_cancel}, {"pause", core_pause},
+        {"type-of", type_of},
+        {"read", read_stream},
+        {"write", write_stream},
+        {"close", close_stream},
+        {"print-to", print_to},
+        {"unique-symbol", unique_symbol},
+        {"expand", expand},
+        {"start", core_start},
+        {"start-supervised", core_start_supervised},
+        {"wait", core_wait},
+        {"cancel", core_cancel},
+        {"pause", core_pause},
     };
     for (size_t i = 0; i < sizeof on_handles / sizeof on_handles[0]; i++) {
         core_define_native(context, on_handles[i].name, on_handles[i].function);

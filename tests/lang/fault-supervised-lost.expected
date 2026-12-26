@@ -1,0 +1,3 @@
+before
+fault-supervised-lost.ist:4:1: uncaught error: (error :faulted "fault-supervised-lost.ist:4:1: first: expected a list or a vector, got an integer" (table :report "fault-supervised-lost.ist:4:1: first: expected a list or a vector, got an integer"))
+exit status 1

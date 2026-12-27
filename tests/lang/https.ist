@@ -19,10 +19,11 @@
 (define server
   (start http/serve listener
          (function (request)
-           (table :status 200
+           (table :status (if (= (get request :path) "/fault") (/ 1 0) 200)
                   :body (string (get request :method) " " (get request :path) " "
                                 (string (get request :body)) " from " (get request :address))))
-         (table :tls (table :certificate "../tls/server.pem" :key "../tls/server-key.pem"))))
+         (table :tls (table :certificate "../tls/server.pem" :key "../tls/server-key.pem")
+                :report (function (failure request) (print (get (error-data failure) :message))))))
 
 (define trust "../tls/authority.pem")
 (define base (string "https://localhost:" (text/of port)))
@@ -32,6 +33,10 @@
 (show (http/request (table :url (string base "/b") :method "POST" :body "data" :trust trust
                            :limit 5000)))
 (show (http/request (table :url (string "https://127.0.0.1:" (text/of port) "/c") :trust trust)))
+
+(print "-- a fault of the handler")
+(show (http/request (table :url (string base "/fault") :trust trust)))
+(show (http/request (table :url (string base "/after") :trust trust)))
 
 (print "-- a server that is not trusted")
 (show (http/request (table :url (string base "/d"))))

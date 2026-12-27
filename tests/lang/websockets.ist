@@ -103,6 +103,33 @@
           (print path (describe-end received) (describe-end (websockets/send-message websocket "x")))))
       ["/ends" "/fails" "/closes" "/drops" "/mask"])
 
+(print "-- a fault ends only its conversation, and the server reports it")
+(let (reports (channel 5)
+      faulty (try (networking/listen "127.0.0.1" 0 5000))
+      faulty-server
+      (start http/serve faulty
+             (function (request)
+               (websockets/accept request
+                                  (function (websocket)
+                                    (loop ()
+                                      (let (message (try (websockets/receive-message websocket)))
+                                        (when message
+                                          (do
+                                            (websockets/send-message websocket (text/of (/ 12 (length message))))
+                                            (again))))))))
+             (table :report (function (failure request)
+                              (send reports [(get (error-data failure) :message) (get request :path)]))))
+      other (try (websockets/open (url-of faulty "/other")))
+      websocket (try (websockets/open (url-of faulty "/faults"))))
+  (websockets/send-message websocket "abc")
+  (print (websockets/receive-message websocket))
+  (websockets/send-message websocket "")
+  (print (describe-end (websockets/receive-message websocket)) (receive reports 5000))
+  (websockets/send-message other "ab")
+  (print (websockets/receive-message other) (websockets/close other))
+  (close faulty)
+  (wait faulty-server))
+
 (print "-- limits of size")
 (let (websocket (try (open "/small")))
   (websockets/send-message websocket "12345")

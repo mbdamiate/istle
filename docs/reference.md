@@ -1865,18 +1865,64 @@ hello, Ada
 - A request is a table with `:method`, `:path` and `:query`, strings as the request wrote them, without decoding; `:query` is `nil` without `?`. It also has `:headers`, `:body`, a buffer that is empty when there is none, and the `:address` and `:port` of the client.
 - Headers are a table whose names are strings in lower case. A header that repeats has its values joined with `", "`.
 - A response is a table with `:status`, from 200 to 599, and optionally `:headers`, a table of strings, `:set-cookies`, a vector of strings, and `:body`, a string, a buffer or a stream. The status 101 is for *Other protocols*, below. The library writes `content-length` and `connection` itself, and a response cannot have them, nor `transfer-encoding`. A response to `HEAD` has no body, and those of 204 and 304 have neither a body nor its length.
-- A handler runs in the fiber of its connection, so it can pause. If it gives an error, the client receives 500. A response that is not a table as above is a fault.
+- A handler runs in the fiber of its connection, so it can pause. If it gives an error, the client receives 500. A response that is not a table as above is a fault of the handler.
 - A connection stays open for the next request, unless the client is on HTTP/1.0 or asked to close it.
 - The library answers by itself, and then closes the connection: 400 for a request that is not valid HTTP, 431 for a head larger than 64 KiB and 413 for a body larger than the limit. The limit is 1 MiB, or `(table :body-limit bytes)` in the options.
 - The limit of time of the listener covers each wait for a request. Without one, a connection that stays open waits for as long as the client wants.
 - A request for `http/request` has the `:url`, such as `"http://host:8080/path?query"`, and optionally the `:method`, `"GET"` when left out, `:headers`, `:body`, a string, a buffer or a stream, and a `:limit` of time, as `networking/connect` takes. The port is 80 when left out, and an address of IPv6 goes between brackets.
 - A URL of `https://` speaks TLS, with port 443 when it is left out, and the request may have `:trust`, as `tls/client` takes.
-- `(table :tls (table :certificate path :key path))` in the options of `http/serve` makes it speak TLS on each connection, as `tls/server` does. A server that cannot read its certificate or its key is a fault, at the first connection; any other failure of TLS closes the connection.
+- `(table :tls (table :certificate path :key path))` in the options of `http/serve` makes it speak TLS on each connection, as `tls/server` does. A server that cannot read its certificate or its key is a fault, at the first connection, which ends the program; any other failure of TLS closes the connection.
 - The library writes `host`, `content-length` and `connection` itself, and the headers of a request cannot have them, nor `transfer-encoding`.
 - Each string in `:set-cookies` goes in a header `set-cookie` of its own, as `"theme=dark; Path=/"`, since the values of this one cannot be joined. With it, the `:headers` cannot have `set-cookie`.
 - A response of `http/request` has the `:status`, the `:headers`, the `:body`, a buffer, and the `:url` that gave it. It also has `:set-cookies`, a vector with the value of each `set-cookie`, which is empty when there is none. In the `:headers` they are joined, like any other. A status of 4xx or 5xx is a response like any other.
 - The body of a response goes up to 64 MiB, or up to the `:body-limit` of the request. Beyond it, `http/request` gives an error of the kind `:body-too-large`.
 - `http/request` gives an error of the kind `:invalid-url`, with the `:url` in its context, for a URL that is not of `http://` or `https://`; `:invalid-request` for a method that is not a word, or headers or a body that cannot be sent; and `:invalid-http` for a response that is not valid HTTP. Errors of the connection come from `networking`, and those of TLS from `tls`.
+
+### Faults of handlers
+
+A fault of a handler does not end the server (ADR-085). The client receives 500, the connection closes, and the server reports the fault and goes on:
+
+```lisp
+(use http)
+(use networking)
+(use standard-streams print)
+(use text)
+
+(define share
+  (function (request)
+    (let (people (text/number (string (get request :body))))
+      (table :status 200 :body (text/of (quotient 12 people))))))
+(define report
+  (function (failure request)
+    (print (get request :method) (get request :path) (get (error-data failure) :kind))))
+
+(define listener (try (networking/listen "127.0.0.1" 0 60000)))
+(define server (start http/serve listener share (table :report report)))
+(define url (string "http://127.0.0.1:" (text/of (networking/listening-port listener)) "/share"))
+(define ask
+  (function (people)
+    (let (response (try (http/request (table :url url :method "POST" :body people))))
+      (if (= (get response :status) 200)
+        (print 200 (string (get response :body)))
+        (print (get response :status))))))
+(ask "0")
+(ask "3")
+(close listener)
+```
+
+```output
+POST /share :faulted
+500
+200 4
+```
+
+- `:report` is a function that receives the fault, an error of the kind `:faulted` as `start-supervised` gives, and the request. Without it, the server writes to the standard error the method, the path and the `:report` of the fault, which has the calls that led to it. The query is left out, since it may have secrets.
+- The request that `:report` receives is whole, so take care with what goes from it to a log.
+- `:report` runs after the client was answered, in a fiber of its own. If it faults or gives an error, the server writes that and the first fault to the standard error, and goes on. To end the program at the first fault, call `exit` there.
+- An error that a handler gives is not reported, except one of the kind `:faulted`, as that of a supervised fiber that the handler waited for with `(try (wait fiber))`.
+- **When the response had started,** as with a `:body` that is a closed stream or in the function of `:upgrade`, the connection only closes. A websocket closes with the code 1011.
+- **The fibers that a handler starts** with `start` end the program if they fault. Start them with `start-supervised`.
+- Going past a limit of memory, steps or time still ends the program.
 
 ### Paths and queries
 
@@ -2153,7 +2199,7 @@ A connection can leave HTTP for another protocol that both sides agree on, as th
 101 HELLO
 ```
 
-- A response with the `:status` 101 has an `:upgrade`, a function, and no `:body`. The function receives the connection as a stream that reads and writes, in the fiber of the connection, which closes when the function ends. The response names the protocol in the header `upgrade`, and the library writes `connection`.
+- A response with the `:status` 101 has an `:upgrade`, a function, and no `:body`. The function receives the connection as a stream that reads and writes, which closes when the function ends. The response names the protocol in the header `upgrade`, and the library writes `connection`.
 - The handler checks that the request asked for the protocol, in its header `upgrade`. A client on HTTP/1.0, or one that sent a body that the handler did not read, receives 400 instead.
 - `:upgrade` in the request for `http/request` is the name of a protocol. If the server agrees, the response has the `:status` 101 and its `:body` is a stream that reads and writes. If not, it is a response like any other.
 
@@ -2204,7 +2250,7 @@ hello
 ```
 
 - The URL is of `ws://`, or of `wss://` for TLS. The server speaks TLS with the option `:tls` of `http/serve`.
-- The action runs in the fiber of the connection, and the websocket closes when it ends: with the code 1000, or 1011 if it gave an error.
+- The action runs in a fiber of its own, and the websocket closes when it ends: with the code 1000, or 1011 if it gave an error or faulted. The server reports a fault as that of a handler, and goes on.
 - A message is received whole, even if the other side sent it in fragments.
 - **The end.** `websockets/receive-message` gives `nil` when the other side closes with the code 1000 or 1001, or without one, and after this side closes. Any other end is an error, the same each time:
 

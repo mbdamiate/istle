@@ -2,6 +2,10 @@
 200 GET /a  from 127.0.0.1
 200 POST /b data from 127.0.0.1
 200 GET /c  from 127.0.0.1
+-- a fault of the handler
+https.ist:22:64: /: division by zero
+500 
+200 GET /after  from 127.0.0.1
 -- a server that is not trusted
 :untrusted-certificate
 -- plain HTTP to a server of TLS

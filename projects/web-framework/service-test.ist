@@ -175,6 +175,35 @@
                 (assert (= (get (post (string base "/guests") (table "name" "a") headers) :status) 403)))
               [(table "origin" "null") (table "origin" "://") (table "sec-fetch-site" "x")])))))
 
+(test "answers with a page after a fault, and reports it once"
+  (let (listener (try (networking/listen "127.0.0.1" 0 10000))
+        reports (channel 10)
+        supervised (function (handler) (function (request) (wait (start-supervised handler request))))
+        faulty (function (request) (/ 1 0))
+        with-report (function (handler)
+                      (function (request)
+                        (let (response (handler request))
+                          (match response
+                            (error :faulted message)
+                            (do (send reports message) (put (try (page [:p "Sorry."])) :status 500))
+                            other response))))
+        server (start http/serve listener
+                      (with-report (supervised (handler-of [["GET" ["broken"] faulty]
+                                                            ["GET" [] forget]])))
+                      (table :report (function (failure request) (send reports :twice))))
+        base (string "http://127.0.0.1:" (text/of (networking/listening-port listener)))
+        broken (ask (string base "/broken") [])
+        after (ask base []))
+    (do
+      (after-test (function () (close listener)))
+      (assert (= (get broken :status) 500))
+      (assert (= (body-of broken) "<p>Sorry.</p>"))
+      (assert (= (get after :status) 303))
+      (assert (text/position-of (receive reports 1000) "division by zero"))
+      (assert (= (get (error-data (receive reports 0)) :kind) :timed-out))
+      (close listener)
+      (wait server))))
+
 (define open-files (function () (length (try (files/list-directory "/dev/fd")))))
 
 (test "leaves nothing open after many connections"

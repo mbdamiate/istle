@@ -596,7 +596,7 @@ Counting characters would match what a person sees a little better, but every po
 
 ## ADR-028 — HTTP: a plugin in Istle, with handlers of tables
 
-**Status:** Accepted
+**Status:** Accepted. ADR-085 lets a server go on after the fault of a handler
 
 **Context.** Programs need to serve and call HTTP/1.1, the first protocol above TCP. Since ADR-027, a library written in Istle can be a module, but modules have no search path and `use` does not reach plugins, so a module that comes with Istle would be copied into every project. A server must also hand each request to the program, and HTTP/1.1 is large: much of it is rarely used by programs that speak JSON.
 
@@ -1600,7 +1600,7 @@ Threads, as those of SQLite (ADR-060), would keep every piece away from the othe
 
 ## ADR-065 — WebSockets: a plugin over an Upgrade of HTTP
 
-**Status:** Accepted. ADR-079 loads OpenSSL when it is first used, instead of linking it
+**Status:** Accepted. ADR-079 loads OpenSSL when it is first used, instead of linking it, and ADR-085 closes a conversation whose action faults, without ending the server
 
 **Context.** With HTTP, only the client starts. A program that has news for a browser, or two programs that talk for long, need a connection that stays open for messages in both directions, which is what WebSocket (RFC 6455) gives. It starts as a request of HTTP that asks for `Upgrade`, which ADR-028 left out, and its handshake needs SHA-1, which ADR-057 left out on purpose.
 
@@ -2049,7 +2049,7 @@ A thread would not hold back the other fibers at all, but it would go on deletin
 
 ## ADR-081 — Web framework: routes and HTML as data, and safe answers to what comes from outside
 
-**Status:** Accepted
+**Status:** Accepted. ADR-085 lets a server go on after the fault of a handler
 
 **Context.** `http/serve` gives every request to one handler (ADR-028). Each program chose by itself what to do with a method and a path, joined HTML as text, and wrote cookies by hand, which is where holes in security come from. A response could not even set two cookies: headers are a table of strings, and `set-cookie` is the one header whose values cannot be joined with a comma. A fault ends the whole program (ADR-014), so a value from outside that reaches one, such as a line break in a `location`, stops a server.
 
@@ -2177,7 +2177,34 @@ A form that catches a fault inside the fiber where it happens, as `try` and `cat
 - A fault that a library uses to refuse a wrong argument reaches the supervisor too, with the same message.
 - An error of the kind `:faulted` can also be made by hand, with `error`. Isolated code is what tells the errors of others apart (ADR-056).
 - The calls come as text, for people and for logs. Reading them as data waits for a need.
-- `http/serve` starts its fibers with `start` until P81.
+- ADR-085 uses it in `http/serve`.
+
+## ADR-085 — Servers that survive faults: connections supervised, and faults reported
+
+**Status:** Accepted. It revises ADR-028, ADR-065 and ADR-081, and uses ADR-084
+
+**Context.** A defect in the handler of one request ended the server, and with it the requests of everybody else. ADR-084 lets a program choose which fibers survive their faults, but `http/serve` starts the fibers of its connections itself, so a program could only protect each handler by hand, and not what the library does with the response. A server that hides faults is no better: a defect that nobody sees is never fixed.
+
+**Decision.** `http/serve` answers 500 after a fault of a handler, reports it and goes on.
+
+- **What is supervised** is the whole of a connection, in a fiber that another one waits for. This covers the handler, a response that is not valid and what fails while a response is sent, such as a stream that was already closed.
+- **The client** receives 500 without a body, and the connection closes, as after an error of the handler. When the response had started, the connection only closes, since a second one would be read as part of the first.
+- **The report** goes to the standard error: the method and the path of the request, and the fault with the calls that led to it. The query is left out, as it may have secrets, and the bytes that a URL cannot have are encoded, so that no client can forge a line of a log.
+- **`:report`,** an option, is a function that takes the place of the standard error. It receives the error of the kind `:faulted` and the whole request. When it faults or gives an error, both reports go to the standard error and the server goes on: a defect in a log should not stop a service.
+- **Errors of the kind `:faulted`** that a handler gives count as faults of its own, since `(try (wait fiber))` is how it passes on those of its fibers. Other errors are still answered with 500 and not reported.
+- **WebSocket.** The action of `websockets/accept` runs in a supervised fiber of its own, and the conversation closes with 1011 when it faults. The function of any other `:upgrade` is covered by the fiber of the connection.
+- **What still ends the program:** a certificate or a key that cannot be read, which is a defect of the server and not of a request, going past a limit of the program, and the faults of fibers that a handler starts with `start`.
+- **The web framework** has nothing new. A middleware of one line turns a fault into an error for those around it, and *Istle Web Framework* shows it.
+
+A supervised fiber for each request would keep the connection open after a fault and take no memory while a connection waits, but small requests took about 50% longer in a prototype, against about 1% with one for each connection. Giving the fault to the program only through an option, with nothing written without it, would let a new server fail in silence. Letting the option choose the response too would make two ways of writing a page of error, since a middleware already does it.
+
+**Consequences.**
+
+- Each open connection takes one more fiber, about 4 KB, and each conversation over WebSocket another.
+- An `assert` in a handler no longer ends a test by itself: the test sees a response of 500.
+- What a handler changed before it faulted stays, as ADR-084 says.
+- A program that wants to end at the first fault, to be started again by something else, calls `exit` in `:report`.
+- A client that finds a request that faults can fill the log with reports. Limiting them is left to `:report`.
 
 ## Open questions
 

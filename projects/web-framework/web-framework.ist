@@ -4,7 +4,7 @@
 ; for itself and a keyword for any part, which the request then has in its :parameters. A middleware
 ; is any function that takes a handler and gives another, so there is nothing for it here.
 ;
-; Nothing that a request says can make a function of this module fault, since a fault ends the server.
+; Nothing that a request says can make a function of this module fault, since a fault is for defects of the program.
 (export handler-of form-of page redirect-to)
 (use http)
 (use text)

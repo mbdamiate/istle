@@ -22,6 +22,10 @@ nil nil nil
 /closes [:websocket-closed 4001 "enough"] [:websocket-closed 4001 "enough"]
 /drops [:websocket-closed 1006 ""] [:websocket-closed 1006 ""]
 /mask [:invalid-websocket nil nil] [:invalid-websocket nil nil]
+-- a fault ends only its conversation, and the server reports it
+4.0
+[:websocket-closed 1011 ""] ["websockets.ist:118:89: /: division by zero" "/faults"]
+6.0 nil
 -- limits of size
 12345
 [:websocket-closed 1009 ""] [[:message-too-large nil nil] true]

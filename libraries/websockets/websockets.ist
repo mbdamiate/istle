@@ -125,8 +125,12 @@
                          :upgrade
                          (function (stream)
                            (let (websocket (create stream true limit protocol)
-                                 outcome (action websocket))
-                             (websockets/close websocket (if (error? outcome) 1011 1000)))))))))))
+                                 ; Supervised, so that a fault ends only this conversation, and the
+                                 ; other side hears of it. The server reports it (ADR-085).
+                                 outcome (wait (start-supervised (function () (action websocket))))
+                                 unused-closed (websockets/close websocket
+                                                                 (if (error? outcome) 1011 1000)))
+                             outcome)))))))))
 
       ; --- Client ---
 

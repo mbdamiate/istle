@@ -307,6 +307,29 @@ The versions in the other languages are written as people write them in those la
 - Against Janet after P28, Istle was 2.5 times slower in `calls` and 1.9 times slower in `loop`. The instructions that calculate by themselves (ADR-066) are the main change since then in what these two programs run.
 - In `collections`, what is left comes mostly from the persistent structures, which the other languages do not build.
 
+## Profiling
+
+P82 added `istle profile` (ADR-086). On December 27, 2026, on the same machine, the smallest of seven counts of instructions, in millions, alternating the versions:
+
+| Program | P81 | P82 | Profiled | More when profiled |
+| --- | --- | --- | --- | --- |
+| `calls.ist` | 1,204 | 1,204 | 1,306 | 8.5% |
+| `loop.ist` | 1,121 | 1,121 | 1,190 | 6.2% |
+| `collections.ist` | 1,041 | 1,042 | 1,102 | 5.7% |
+| `text.ist` | 390 | 391 | 410 | 4.8% |
+| `library-calls.ist` | 973 | 975 | 1,051 | 7.7% |
+| `text-patterns.ist` | 1,221 | 1,222 | 1,229 | 0.5% |
+| `json.ist` | 2,099 | 2,102 | 2,111 | 0.4% |
+| `json-messages.ist` | 2,566 | 2,581 | 2,587 | 0.2% |
+| `fibers.ist` | 2,426 | 2,431 | 2,597 | 6.8% |
+| `grouping.ist` | 6,668 | 6,675 | 7,029 | 5.3% |
+| `event-store.ist` | 6,652 | 6,705 | 6,872 | 2.5% |
+
+- A program that is not profiled executes up to 0.8% more, in `event-store.ist`, whose counts vary by 2% from one run to the next, and up to 0.3% in the programs that do not use the disk or many small messages. What it adds is the count of the allocated bytes, three instructions in each allocation.
+- Prototypes compared the ways of taking samples, before the choice. Looking for a request at each step in the only machine took 1.6% more in `calls.ist` and 1.8% in `loop.ist`. Stopping at each step through the limits (ADR-055) took 2.5 times as many in `calls.ist` and 2.7 times in `loop.ist`, only when profiled.
+- The profiles find what these programs exercise: `fibonacci` takes all of `calls.ist`, `text-patterns/find-all` and `text-patterns/replace` nine tenths of `text-patterns.ist`, and `json/parse` and `json/of` four fifths of `json.ist`. In `event-store.ist`, `binary/parse`, `files/read-at` and `files/write-at` take 40%.
+- A program that computes for 0.3 ms and then sleeps for 2 ms showed that asking for samples while it slept gave that time to the scheduler. Asking only while it runs, at moments that vary, gives the function 79% to 91% of the time, where about 90% is its own.
+
 ## Where the time goes
 
 `sample`, on macOS, sampled each program after P28, made long enough to run for more than a second. Each sample counts toward the function at the top of the stack, grouped like this:

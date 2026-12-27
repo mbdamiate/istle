@@ -12,6 +12,53 @@
  * call, a fault, or a function of a library that asks where the fiber is.
  */
 
+/*
+ * Where samples of a profile are taken (ADR-086): before and after each call of a function in C, so
+ * that its time is told from that of its caller, and wherever a step is spent or a call ends. Only
+ * the machine of machine_profiled.c has them; here these functions are empty.
+ */
+
+/* The place in progress is already in the activation. */
+static inline void observe(istle_context *context, const struct fiber *fiber,
+                           const struct symbol *name) {
+#ifdef CORE_PROFILED
+    if (core_must_sample(context)) {
+        core_take_sample(context, fiber, name == NULL ? NULL : name->name);
+    }
+#else
+    (void)context;
+    (void)fiber;
+    (void)name;
+#endif
+}
+
+static inline void observe_at(istle_context *context, const struct fiber *fiber,
+                              struct activation *frame, uint32_t place) {
+#ifdef CORE_PROFILED
+    if (core_must_sample(context)) {
+        frame->place_in_code = place;
+        core_take_sample(context, fiber, NULL);
+    }
+#else
+    (void)context;
+    (void)fiber;
+    (void)frame;
+    (void)place;
+#endif
+}
+
+/* What was done outside any call. */
+static inline void observe_between(istle_context *context, const char *name) {
+#ifdef CORE_PROFILED
+    if (core_must_sample(context)) {
+        core_take_sample(context, NULL, name);
+    }
+#else
+    (void)context;
+    (void)name;
+#endif
+}
+
 /* What a call of a function in C did. */
 enum called { CALLED, PAUSED, FAULTED };
 
@@ -77,6 +124,8 @@ static enum called call_native(istle_context *context, struct fiber *fiber, istl
     if (!accepts(context, fiber, base)) {
         return FAULTED;
     }
+    const struct symbol *name = fiber->values[base].as.function->name;
+    observe(context, fiber, NULL);
     istle_value few[4];
     size_t count = fiber->value_count - base - 1;
     istle_value *arguments =
@@ -91,6 +140,7 @@ static enum called call_native(istle_context *context, struct fiber *fiber, istl
     core_clear_fault(context);
     enum called called = PAUSED;
     istle_status status = native(context, count, arguments, &handle);
+    observe(context, fiber, name);
     core_count_steps(context, 1);
     if (status == ISTLE_OK && fiber->state == FIBER_RUNNING) {
         status = core_spend(context, 0, 0); /* a pause leaves the look to a later step */
@@ -156,10 +206,13 @@ call_core(istle_context *context, struct fiber *fiber, core_native *function, si
     if (!accepts(context, fiber, base)) {
         return FAULTED;
     }
+    const struct symbol *name = fiber->values[base].as.function->name;
+    observe(context, fiber, NULL);
     reserve(fiber, 8); /* more than a pause leaves: a function and its arguments */
     size_t end = fiber->value_count;
     struct value result = core_nil();
     istle_status status = function(context, end - base - 1, fiber->values + base + 1, &result);
+    observe(context, fiber, name);
     core_count_steps(context, 1);
     return finish_core(context, fiber, base, end, status, result);
 }
@@ -474,6 +527,7 @@ static void run(istle_context *context, struct fiber *fiber) {
             break;
         }
         case OPERATION_STACK_AGAIN: {
+            observe_at(context, fiber, frame, place);
             core_count_steps(context, 1);
             if (core_must_look(context, 0)) {
                 goto limited;
@@ -561,6 +615,7 @@ static void run(istle_context *context, struct fiber *fiber) {
             /* fall through */
         calculated: {
             /* The core call at the place gives the result, a number or a boolean. */
+            observe_at(context, fiber, frame, place);
             core_count_steps(context, 1);
             const struct instruction *next = &instructions[place + 1];
             if (next->operation == OPERATION_JUMP_IF_FALSE) {
@@ -632,11 +687,13 @@ static void run(istle_context *context, struct fiber *fiber) {
                 goto call; /* the name holds another function now */
             }
             frame->place_in_code = place;
+            observe(context, fiber, NULL);
             reserve(fiber, 8); /* as call_core does */
             size_t end = fiber->value_count;
             struct value result = core_nil();
             istle_status status = constants[instruction->c].as.function->core(
                 context, instruction->a, fiber->values + base + 1, &result);
+            observe(context, fiber, constants[instruction->c].as.function->name);
             core_count_steps(context, 1);
             if (status == ISTLE_OK && fiber->state == FIBER_RUNNING && fiber->value_count == end &&
                 !core_must_look(context, 0)) {
@@ -695,6 +752,7 @@ static void run(istle_context *context, struct fiber *fiber) {
                 }
                 break;
             }
+            observe(context, fiber, NULL);
             core_count_steps(context, 1);
             if (core_must_look(context, 0)) {
                 goto limited;
@@ -737,6 +795,7 @@ static void run(istle_context *context, struct fiber *fiber) {
             /* fall through */
         case OPERATION_RETURN:
         leave: {
+            observe_at(context, fiber, frame, place);
             struct value value = fiber->values[--fiber->value_count];
             if (frame->code->stacked) {
                 /* The names, and the function below them, which holds the code. */
@@ -820,6 +879,7 @@ static void run(istle_context *context, struct fiber *fiber) {
             break;
         }
         case OPERATION_AGAIN: {
+            observe_at(context, fiber, frame, place);
             core_count_steps(context, 1);
             if (core_must_look(context, 0)) {
                 goto limited;
@@ -979,11 +1039,15 @@ void core_machine_step(istle_context *context, struct fiber *fiber) {
         return;
     }
     struct activation *frame = innermost(fiber);
+    bool is_new = frame->work != WORK_CALL && frame->code == NULL;
+    if (!is_new) {
+        observe_between(context, "(between fibers)");
+    }
     if (frame->work == WORK_CALL) {
         resume(context, fiber);
         return;
     }
-    if (frame->code == NULL) { /* a new expression */
+    if (is_new) { /* an expression that was just read and expanded */
         frame->code = core_compile(context, frame->at, true);
         frame->place_in_code = 0;
         frame->work = WORK_BODY;
@@ -991,6 +1055,7 @@ void core_machine_step(istle_context *context, struct fiber *fiber) {
         if (frame->code->stacked) {
             keep(fiber, core_nil()); /* where a call has its function */
         }
+        observe_between(context, "(reading and compiling)");
     }
     run(context, fiber);
 }

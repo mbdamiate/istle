@@ -94,7 +94,7 @@ Phases before P82 say `projects/` for what is now in `packages/` and, for the la
 | P79 Direct calls to the standard library | P78, ADR-083 | **Done (2026-12-24)** |
 | P80 Faults that end one fiber | P78, ADR-084 | **Done (2026-12-26)** |
 | P81 Servers that survive faults | P80, ADR-085 | **Done (2026-12-26)** |
-| P82 Profiler | P78, an ADR on measuring programs | Planned |
+| P82 Profiler | P78, ADR-086 | **Done (2026-12-27)** |
 | P83 Statistics of memory | P78 | Planned |
 | P84 Debugger | P80, an ADR on debugging | Planned |
 | P85 Debugger in editors | P84 | Planned |
@@ -1790,8 +1790,9 @@ An empty program executes 19.8 million instructions to start where it executed 1
 
 **Scope:**
 
-- A command of `istle` that runs a program and writes a report, for people and in a format that existing viewers read.
+- `istle profile`, a command that runs a program and writes a report, for people and, with `--output`, in the format of pprof, which existing viewers read.
 - What each function allocates.
+- Servers: the report comes after a signal too.
 - Left out: recording each call and switch of fibers (*Tracing* in *Istle Ideas*).
 
 **Done when:**

@@ -1,0 +1,6 @@
+(export build-elsewhere)
+
+(define build-elsewhere
+  (function (size)
+    (loop (i 0 items [])
+      (if (= i size) (length items) (again (+ i 1) (append items i))))))

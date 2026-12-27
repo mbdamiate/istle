@@ -1,0 +1,17 @@
+; Ends in the way that its argument says.
+
+(use standard-streams print)
+
+(define spin
+  (function (n)
+    (loop (i 0 total 0)
+      (if (= i n) total (again (+ i 1) (+ total i))))))
+
+(define end
+  (function (way)
+    (if (= way "exit")
+      (exit 3)
+      (if (= way "fault") (fault "on purpose") (spin -1)))))
+
+(print (spin 300000))
+(+ 1 (end (get program-arguments 0)))

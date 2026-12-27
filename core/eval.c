@@ -466,6 +466,10 @@ void core_step(istle_context *context, struct fiber *fiber) {
         return;
     }
 #endif
+    if (context->profile != NULL) {
+        core_machine_profiled_step(context, fiber);
+        return;
+    }
     core_machine_step(context, fiber);
 }
 

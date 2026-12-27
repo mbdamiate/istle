@@ -30,7 +30,7 @@
 - Always when linking: `-ldl`, for `dlopen`, which glibc before 2.34 keeps in a library of its own
 - For the `sqlite` library and when linking: `-lsqlite3`, or `SQLITE_CFLAGS` and `SQLITE_LIBS` on the command line of `make`
 - For the `compression` library and when linking: the path of `libzstd.a` and `-lz`, or `ZSTD_CFLAGS`, `ZSTD_LIBS`, `ZLIB_CFLAGS` and `ZLIB_LIBS` on the command line of `make`
-- `make`: `-O2 -g`, and `-falign-functions=64` for `core/machine.c`: without it, any change elsewhere moves the machine in the executable, and *Istle Benchmarks* saw that make a program up to 9% slower. The library is also made from nothing each time, so that the order of its files, which moves the machine too, does not depend on earlier builds
+- `make`: `-O2 -g`, and `-falign-functions=64` for `core/machine.c`: without it, any change elsewhere moves the machine in the executable, and *Istle Benchmarks* saw that make a program up to 9% slower. `core/machine_profiled.c` compiles the same code again for `istle profile` (ADR-086), without that flag. The library is also made from nothing each time, so that the order of its files, which moves the machine too, does not depend on earlier builds
 - `make test`: `-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -g -O1 -DCORE_ORACLE`, which also builds the tree walker that checks the machine (ADR-033). `make tidy` defines `CORE_ORACLE` too, so that it reads the tree walker as well.
 
 `make test` also builds linenoise with the sanitizers. Both builds silence its warnings with `-w`.
@@ -76,7 +76,7 @@ It was preferred over a copy in the repository, a file of over 250,000 lines, wh
 
 ## zlib and zstd
 
-The `compression` library uses [zlib](https://zlib.net) for gzip and [zstd](https://facebook.github.io/zstd/) for its own format (ADR-064). Neither is copied into the repository.
+The `compression` library uses [zlib](https://zlib.net) for gzip, as `istle profile` does (ADR-086), and [zstd](https://facebook.github.io/zstd/) for its own format (ADR-064). Neither is copied into the repository.
 
 - **Versions:** zlib 1.2.11 or later, and zstd 1.4.0 or later. In December 2026, macOS has zlib 1.2.12 and Homebrew has zstd 1.6; CI uses those of Ubuntu 24.04.
 - **License:** that of zlib, and BSD 3-Clause for zstd, which also offers the GPL 2.
@@ -95,6 +95,7 @@ The Makefile turns the source of `prelude`, `sequences` and `http`, such as `lib
 - **C unit tests:** each `tests/*_test.c` is its own executable, built with the sanitizers and linked against the core and the libraries.
 - **Language tests:** `tests/lang.sh` runs each `tests/lang/*.ist` with a sanitized `istle` and compares the output with the `.expected` file next to it: stdout, then stderr, then the exit status when it is not zero. Each `tests/lang/*.input` goes to the standard input of the REPL in the same way. The files in `tests/lang/command-line/` run with the arguments that `tests/lang.sh` gives them. `istle check` (ADR-047) must find no problem in each test that runs without a fault. Those of the programs in `packages/` and `tools/` that need a second program are there too, and so is a whole session of the language server (ADR-048), framed as the protocol frames it.
 - **Tests of the projects:** `tests/projects.sh` runs `istle test` (ADR-042) on each `packages/<name>/` and `tools/<name>/`, whose files that end in `-test.ist` it finds (ADR-063), in an empty directory, and `istle check` and `istle lint` (ADR-054) on all the files of each project and of the libraries written in Istle, which must have no problem and no warning. It also makes the site of `docs/` with the static site generator (ADR-069), and `tests/site-links.ist` checks its links by the HTML alone.
+- **Profiles:** `tests/profile.sh` runs `istle profile` (ADR-086) on the programs of `tests/profile/`, only on the machine, as the tree walker takes no samples. Times vary, so it looks at the calls that the samples have, at how the profile ends, with signals too, and at which function of three benchmarks takes the most time. `tests/profile-reader.ist` reads the files in the format of pprof. It needs `perl`, to give back a signal that shells ignore in the background.
 - **Examples in documents:** `tests/docs.sh` takes from `README.md`, *Istle Reference*, *Istle Tutorial* and *Istle Event Store* each block marked `lisp` that a block marked `output` follows, runs it alone in an empty directory and compares the output in the same way. A block marked `lisp test` runs with `istle test`. `istle check` must find no problem in an example that runs without a fault. `tests/reference_test.c` checks that *Istle Reference* names every global of the core and of the standard library.
 - **Failures of I/O:** the tests provoke them with the operating system itself, such as a broken or full pipe, a limit on the size of files and a limit on descriptors. Nothing simulates system calls, so a failure that cannot be provoked has no test, like that of `getentropy`.
 - **Event loop:** `tests/fiber_test.c` runs fibers over pipes and sockets, with the real event loop, and also over simulated ones, which have a simulated clock.

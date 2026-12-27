@@ -113,6 +113,7 @@ static istle_status register_function(istle_context *context, const char *name,
     }
     struct function *function = core_function_new(context, native, NULL, NULL, NULL);
     function->core = core;
+    function->name = symbol;
     function->arguments = arguments;
     core_define(context, symbol, core_function(function));
     core_share(context, symbol);

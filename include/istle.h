@@ -243,6 +243,50 @@ bool istle_limit_reached(const istle_context *context, istle_limit *limit);
  */
 istle_status istle_limit_spend(istle_context *context, uint64_t steps, size_t bytes);
 
+/* --- Profiles (ADR-086) --- */
+
+/* A call in progress when a sample was taken. */
+typedef struct {
+    const char *name;   /* of the function, up to its first dot; NULL outside any */
+    const char *source; /* of the place in progress in it; NULL in C and in code without places */
+    uint32_t line;      /* of that place, or 0 */
+    uint32_t start;     /* the line where the body of the function starts, or 0 outside any */
+} istle_profile_call;
+
+/*
+ * Receives a sample: the calls in progress, from the innermost one outwards, without those that a
+ * tail call replaced, and only the innermost ones if there are very many. What was done outside any
+ * call has a single one, whose name is in parentheses. The strings are valid as long as the
+ * context, and their addresses tell them apart. The sample is one of time if istle_profile_ask
+ * asked for it, and one of memory if the bytes are not 0: those allocated since the last one of
+ * memory.
+ */
+typedef void istle_profile_sample(void *data, const istle_profile_call *calls, size_t count,
+                                  bool is_time, uint64_t bytes);
+
+/*
+ * Gives the function a sample at the next step after each call of istle_profile_ask, and another
+ * each time the context has allocated a few more kilobytes, until istle_profile_stop. A function in
+ * C is not interrupted: the sample comes when it returns. To call when nothing runs in the context.
+ */
+void istle_profile_start(istle_context *context, istle_profile_sample *sample, void *data);
+
+/* Asks for a sample. The only function that another thread can call, before istle_profile_stop. */
+void istle_profile_ask(istle_context *context);
+
+/* The bytes that the context allocated since istle_profile_start, those given back included. */
+uint64_t istle_profile_allocated(const istle_context *context);
+
+/* Ends the profile, if there is one. To call when nothing runs in the context, or never again. */
+void istle_profile_stop(istle_context *context);
+
+/*
+ * Of the library terminal, for an owner whose handler of a signal ends the process afterwards: a
+ * program that has the terminal then gives it back before the handler runs, as it does for the
+ * signals that nothing handles. To call before the program runs.
+ */
+void istle_terminal_ends_with(int number);
+
 /* The message of the latest fault, valid until the next call that takes the context. */
 const char *istle_fault_message(const istle_context *context);
 

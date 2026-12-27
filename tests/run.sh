@@ -3,9 +3,10 @@
 #
 # Each test binary runs on the machine, then on the tree walker that is its oracle (ADR-033); the
 # fuzzer compares the two itself, so it runs once. The language tests and the examples of the
-# documents run on both as well, and so do the tests of the projects. Up to <jobs> runs go at the same time, each with its output and its
-# exit status in <output directory>; the outputs show in a fixed order once all of them have ended,
-# so that the log reads the same whatever the number of jobs.
+# documents run on both as well, and so do the tests of the projects. Only the machine takes the
+# samples of istle profile (ADR-086), so its tests run once. Up to <jobs> runs go at the same time,
+# each with its output and its exit status in <output directory>; the outputs show in a fixed order
+# once all of them have ended, so that the log reads the same whatever the number of jobs.
 set -u
 
 if [ "$1" = --one ]; then
@@ -41,6 +42,7 @@ runs() {
     echo "language.machine machine sh tests/lang.sh $istle $build/lang"
     echo "documents.machine machine sh tests/docs.sh $istle $build/docs"
     echo "projects.machine machine sh tests/projects.sh $istle $build/projects"
+    echo "profile.machine machine sh tests/profile.sh $istle $build/profile"
     for binary in "$@"; do
         case $binary in
         */fuzz_test) ;;

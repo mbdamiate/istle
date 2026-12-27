@@ -1,0 +1,80 @@
+; Shows what a file of istle profile --output holds: istle profile-reader.ist <file>
+;
+; The file is a message of Protocol Buffers in the format of pprof, compressed with gzip. It shows
+; the types of its values, then a line for each sample: its values, and its calls from the innermost
+; one outwards, as name@file:line.
+
+(use binary)
+(use compression)
+(use files)
+(use standard-streams print)
+(use text)
+
+; The value of a number at a position, and the position after it. A number has seven bits in each
+; byte, the lowest ones first, and all of its bytes but the last have the highest bit.
+(define read-number
+  (function (bytes position)
+    (loop (at position unit 1 total 0)
+      (let (byte (get (try (binary/parse [:byte :unsigned-8] bytes at)) :byte))
+        (if (< byte 128)
+          [(+ total (* unit byte)) (+ at 1)]
+          (again (+ at 1) (* unit 128) (+ total (* unit (- byte 128)))))))))
+
+(define read-numbers
+  (function (bytes)
+    (loop (position 0 numbers [])
+      (if (= position (length bytes))
+        numbers
+        (let ([number next] (read-number bytes position))
+          (again next (append numbers number)))))))
+
+; The fields of a message, as pairs of a number and a value: an integer, or a buffer.
+(define read-fields
+  (function (bytes)
+    (loop (position 0 fields [])
+      (if (= position (length bytes))
+        fields
+        (let ([key start] (read-number bytes position)
+              [number next] (read-number bytes start)
+              field (quotient key 8))
+          (if (= (remainder key 8) 0)
+            (again next (append fields [field number]))
+            (again (+ next number)
+                   (append fields [field (text/slice bytes next (+ next number))]))))))))
+
+(define all
+  (function (fields wanted)
+    (map (function (field) (get field 1)) (filter (function (field) (= (get field 0) wanted)) fields))))
+
+(define one (function (fields wanted) (get (all fields wanted) 0)))
+
+(define profile
+  (read-fields
+    (try (compression/decompress (try (read-all (try (files/open (get program-arguments 0))))) :gzip))))
+
+; A string, which can have no bytes.
+(define texts (map string (all profile 6)))
+(define functions (map read-fields (all profile 5)))
+(define locations (map read-fields (all profile 4)))
+
+(define describe-location
+  (function (number)
+    (let (location (get locations (- number 1))
+          line (read-fields (one location 4))
+          called (get functions (- (one line 1) 1)))
+      (assert (= (one location 1) number))
+      (string (get texts (one called 2)) "@" (get texts (one called 4)) ":" (text/of (one line 2))))))
+
+(each
+  (function (type)
+    (let (fields (read-fields type))
+      (print "type" (get texts (one fields 1)) (get texts (one fields 2)))))
+  (all profile 1))
+
+(each
+  (function (sample)
+    (let (fields (read-fields sample))
+      (print "sample"
+             (text/join (map text/of (read-numbers (one fields 2))) " ")
+             (text/join (map describe-location (read-numbers (one fields 1))) " "))))
+  (all profile 2))

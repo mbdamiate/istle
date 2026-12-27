@@ -142,6 +142,12 @@ Given a directory, it runs the files in it that end in `-test.ist`, and `--name`
 ./build/istle lint main.ist greetings.ist
 ```
 
+`istle profile` runs a program and shows which functions and lines took its time, and what they allocated. With `--output`, it also writes a file for viewers such as speedscope:
+
+```sh
+./build/istle profile --output profile.pb.gz main.ist
+```
+
 With no file, `istle` starts a REPL, where Tab completes names, Ctrl-C discards the current input and Ctrl-D leaves:
 
 ```text

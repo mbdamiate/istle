@@ -161,6 +161,9 @@ $(BUILD)/obj/libraries/sqlite/%.o $(BUILD)/test/obj/libraries/sqlite/%.o: ISTLE_
 $(BUILD)/obj/libraries/compression/%.o $(BUILD)/test/obj/libraries/compression/%.o: \
 	ISTLE_CFLAGS += $(ZSTD_CFLAGS) $(ZLIB_CFLAGS)
 
+# The files of istle profile are compressed with zlib (ADR-086).
+$(BUILD)/obj/cli/profile.o $(BUILD)/test/obj/cli/profile.o: ISTLE_CFLAGS += $(ZLIB_CFLAGS)
+
 # These libraries are written in Istle, some with a part in C, and go into the binary as lists of
 # bytes. A file in C has underscores where the name of its library has hyphens.
 ISTLE_LIBRARIES := prelude sequences http dates randomness clock repl text-patterns sqlite \

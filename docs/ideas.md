@@ -320,6 +320,10 @@ Formatting only a part of a document and changes sent in pieces, which P43, P44 
 
 An extension for Zed with the grammar in `editors/tree-sitter/`, which P50 left out. Zed downloads the grammar from a published commit, and starting the language server takes code in Rust.
 
+### More from the debugger
+
+What P84 left out (ADR-089): evaluating code at a stop, changing values, stops with a condition, debugging `istle test`, and reaching a process that already runs.
+
 ### Tracing
 
 Recording calls and switches between fibers, to see what a concurrent program did.

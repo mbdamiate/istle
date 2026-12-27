@@ -287,6 +287,101 @@ void istle_profile_stop(istle_context *context);
  */
 void istle_terminal_ends_with(int number);
 
+/* --- Debugger (ADR-089) --- */
+
+/* Why the program stopped. */
+typedef enum {
+    ISTLE_STOP_LINE,  /* a line that the owner chose */
+    ISTLE_STOP_STEP,  /* the end of a step */
+    ISTLE_STOP_FAULT, /* before the fault ends anything; the program cannot go on from it */
+    ISTLE_STOP_ASKED  /* istle_debug_ask */
+} istle_debug_reason;
+
+/* How to go on after a stop. The last three only stop in the same fiber, while it lasts. */
+typedef enum {
+    ISTLE_WAY_CONTINUE, /* until the next stop */
+    ISTLE_WAY_STEP,     /* to the next line, also in the functions that it calls */
+    ISTLE_WAY_NEXT,     /* to the next line of the same call, or of its caller once it ends */
+    ISTLE_WAY_FINISH    /* to the caller, once the call ends */
+} istle_debug_way;
+
+/*
+ * Called when the program stops, with the message of the fault or NULL. Nothing else runs until it
+ * returns how to go on. Meanwhile, the functions below tell what the program was doing.
+ */
+typedef istle_debug_way istle_debug_report(istle_context *context, istle_debug_reason reason,
+                                           const char *fault, void *data);
+
+/* Whether to stop at a line that is about to run. Called for each of them, so it has to be fast. */
+typedef bool istle_debug_line(const char *source, uint32_t line, void *data);
+
+/*
+ * Starts to debug what the context evaluates from here on, in the way given for the first stop,
+ * until istle_debug_stop. To call before the context evaluates any source of the program: code that
+ * exists already, as that of the libraries, never stops and has no names to show.
+ */
+void istle_debug_start(istle_context *context, istle_debug_way way, istle_debug_report *report,
+                       istle_debug_line *line, void *data);
+
+/*
+ * Asks the program to stop at its next step, or while it waits. The only function that a handler of
+ * a signal or another thread can call. A function in C is not interrupted.
+ */
+void istle_debug_ask(istle_context *context);
+
+/* Ends the debugger, if there is one. To call when nothing runs in the context. */
+void istle_debug_stop(istle_context *context);
+
+/* What a fiber was doing when the program stopped. */
+typedef enum {
+    ISTLE_FIBER_RUNNING,
+    ISTLE_FIBER_READY,
+    ISTLE_FIBER_WAITS_TIME,
+    ISTLE_FIBER_WAITS_STREAM,
+    ISTLE_FIBER_WAITS_FIBER,
+    ISTLE_FIBER_WAITS_SENDING,
+    ISTLE_FIBER_WAITS_RECEIVING
+} istle_debug_state;
+
+typedef struct {
+    istle_value fiber; /* for the functions below, valid until the report returns */
+    uint64_t number;   /* in the order in which start made them, from 1; 0 for the program itself */
+    istle_debug_state state;
+    bool is_current;    /* whether it was running when the program stopped */
+    uint64_t waits_for; /* the number of the fiber that it waits for */
+} istle_debug_fiber;
+
+/* The fibers that have not ended, the oldest first. To free with istle_free. */
+void istle_debug_fibers(istle_context *context, istle_debug_fiber **fibers, size_t *count);
+
+/* A call in progress. */
+typedef struct {
+    const char *name;   /* of the function, up to its first dot; NULL outside any */
+    const char *source; /* of the place in progress; NULL in code of a library */
+    uint32_t line;
+    uint32_t column;
+    const char *macro; /* when it made the code at that place, which is where it was called */
+} istle_debug_call;
+
+/* The calls of a fiber, from the innermost one outwards. To free with istle_free. */
+void istle_debug_calls(istle_context *context, istle_value fiber, istle_debug_call **calls,
+                       size_t *count);
+
+/* Receives a local name, with NULL for a value that is no longer kept, after its last use. */
+typedef void istle_debug_name(istle_context *context, const char *name, istle_value value,
+                              void *data);
+
+/*
+ * Tells the local names that a call sees, by its place among the calls, from the innermost scope
+ * outwards. Names that others hide, and those that macros made unique, are left out.
+ */
+void istle_debug_names(istle_context *context, istle_value fiber, size_t call,
+                       istle_debug_name *report, void *data);
+
+/* Gives the value of a global name as the file of a call sees it. Faults if it has none. */
+istle_status istle_debug_global(istle_context *context, istle_value fiber, size_t call,
+                                const char *name, istle_value *value);
+
 /* --- Statistics of memory (ADR-088) --- */
 
 /* What istle_memory_read counts, each with the name that istle_living_name gives. */

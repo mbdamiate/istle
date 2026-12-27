@@ -1,0 +1,54 @@
+fibers.ist is about to start. Write help for the commands.
+debug> stop-at fibers.ist:12
+debug> stop-at fibers.ist:20
+debug> continue
+work at fibers.ist:12, in fiber 2
+>   12          (send results name)
+debug> fibers
+     0  the program, waits for fiber 3, (top level) at fibers.ist:29
+     1  ready to run, work at fibers.ist:14
+>    2  running, work at fibers.ist:12
+     3  waits to receive from a channel, collect at fibers.ist:19
+     4  waits for a time, function at fibers.ist:28
+debug> names
+  i  2
+  name  "quick"
+  count  2
+debug> fiber 1
+work at fibers.ist:14, in fiber 1
+>   14            (pause)
+debug> names
+  i  2
+  name  "slow"
+  count  5
+debug> calls
+>    1  work at fibers.ist:14
+debug> fiber 0
+(top level) at fibers.ist:29
+>   29  (print (wait both))
+debug> fiber 9
+there is no fiber 9
+debug> next
+work at fibers.ist:15, in fiber 1
+>   15            (again (+ i 1)))))))
+debug> next
+work at fibers.ist:11, in fiber 1
+>   11        (if (= i count)
+debug> remove fibers.ist:12
+debug> continue
+collect at fibers.ist:20, in fiber 3
+>   20            two (receive results))
+debug> next
+collect at fibers.ist:21, in fiber 3
+>   21        (wait first)
+debug> next
+collect at fibers.ist:22, in fiber 3
+>   22        (wait second)
+debug> fibers
+     0  the program, waits for fiber 3, (top level) at fibers.ist:29
+>    3  running, collect at fibers.ist:22
+     4  waits for a time, function at fibers.ist:28
+debug> continue
+["quick" "slow"]
+late
+The program ended.

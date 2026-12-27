@@ -351,6 +351,27 @@ P83 counts the living objects of each type (ADR-088). On December 27, 2026, on t
 - A prototype that also counted the bytes of each type took 2.2% more in `text.ist`, 1.7% in `json-messages.ist` and 1.4% in `fibers.ist`, so the bytes were left out.
 - `memory/cells` took about 5 ms to walk through a cell with a vector of 200,000 tables, which keep 34 MiB. `memory/statistics` takes the same time however much there is.
 
+## Debugging
+
+P84 added `istle debug` (ADR-089). On December 27, 2026, on the same machine, the smallest of seven counts of instructions, in millions, alternating the versions, and the smallest of three in the debugger without any stop:
+
+| Program | P83 | P84 | Change | In the debugger | More there |
+| --- | --- | --- | --- | --- | --- |
+| `calls.ist` | 1,204 | 1,204 | 0.0% | 1,693 | 40.6% |
+| `loop.ist` | 1,121 | 1,121 | 0.0% | 1,503 | 34.1% |
+| `collections.ist` | 1,041 | 1,043 | +0.1% | 1,184 | 13.5% |
+| `text.ist` | 393 | 393 | 0.0% | 428 | 9.0% |
+| `library-calls.ist` | 978 | 977 | −0.1% | 1,137 | 16.4% |
+| `text-patterns.ist` | 1,223 | 1,224 | +0.1% | 1,235 | 0.9% |
+| `json.ist` | 2,102 | 2,104 | +0.1% | 2,137 | 1.6% |
+| `json-messages.ist` | 2,587 | 2,586 | 0.0% | 2,604 | 0.7% |
+| `fibers.ist` | 2,445 | 2,456 | +0.4% | 2,905 | 18.3% |
+| `grouping.ist` | 6,674 | 6,670 | −0.1% | 7,369 | 10.5% |
+| `event-store.ist` | 6,671 | 6,652 | −0.3% | 7,257 | 9.1% |
+
+- What a program pays without the debugger is a look at whether there is one each time that a fiber takes its turn, which only `fibers.ist` shows.
+- The executable takes 39 KB more, most of them for the third copy of the machine.
+
 ## Where the time goes
 
 `sample`, on macOS, sampled each program after P28, made long enough to run for more than a second. Each sample counts toward the function at the top of the stack, grouped like this:

@@ -1,0 +1,16 @@
+; Computes without an end, or waits, as its argument says.
+
+(use clock)
+(use standard-streams print)
+
+(define spin
+  (function (i)
+    (loop (i i)
+      (again (+ i 1)))))
+
+(print "ready")
+(if (= (get program-arguments 0) "wait")
+  (do
+    (clock/sleep 60000)
+    (print "woke"))
+  (spin 0))

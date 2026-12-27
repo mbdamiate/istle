@@ -1,0 +1,15 @@
+stuck.ist is about to start. Write help for the commands.
+debug> continue
+Fault: cannot go on: every fiber waits for another one
+debug> fibers
+     0  the program, waits for fiber 1, (top level) at stuck.ist:5
+     1  waits to receive from a channel, function at stuck.ist:4
+debug> calls
+every fiber waits: choose one with fiber, from the list of fibers
+debug> fiber 1
+function at stuck.ist:4, in fiber 1
+>    4  (define waiting (start (function () (receive values))))
+debug> calls
+>    1  function at stuck.ist:4
+debug> 
+stuck.ist:5:1: cannot go on: every fiber waits for another one

@@ -1,0 +1,11 @@
+; Uses a module, whose lines run first.
+
+(use sequences)
+(use standard-streams print)
+(use "helper" double)
+
+(define add-one
+  (function (n)
+    (+ n 1)))
+
+(print (sequences/sort-by add-one < [(double 1) 1]))

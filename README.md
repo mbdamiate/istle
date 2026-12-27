@@ -148,6 +148,12 @@ Given a directory, it runs the files in it that end in `-test.ist`, and `--name`
 ./build/istle profile --output profile.pb.gz main.ist
 ```
 
+`istle debug` runs a program and stops it at a line, at a fault or with Ctrl-C, to look at its calls, its names and its fibers:
+
+```sh
+./build/istle debug main.ist
+```
+
 With no file, `istle` starts a REPL, where Tab completes names, Ctrl-C discards the current input and Ctrl-D leaves:
 
 ```text

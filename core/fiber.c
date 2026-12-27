@@ -197,6 +197,7 @@ istle_status core_check_lost_errors(istle_context *context) {
     lost->rest = NULL;
     core_fault_uncaught(context, lost->first);
     core_locate_fault(context, lost->position);
+    core_tell_fault(context);
     core_release_object(context, lost);
     return ISTLE_FAULT;
 }
@@ -411,11 +412,19 @@ static istle_status wake_timers(istle_context *context) {
     return ISTLE_OK;
 }
 
+/* How long the debugger lets the event loop sleep at once, in milliseconds. */
+enum { DEBUG_WAIT = 100 };
+
 /* Wakes the fibers whose descriptors are ready or whose deadlines have passed. */
 static istle_status ask_event_loop(istle_context *context, bool block) {
     istle_event events[EVENTS_AT_ONCE];
     size_t count = 0;
     int64_t timeout = block ? find_timeout(context) : 0;
+    if (context->debug != NULL && block) {
+        core_debug_wait(context);
+        /* A signal that asks to stop can come right before the wait, which would not see it. */
+        timeout = timeout < 0 || timeout > DEBUG_WAIT ? DEBUG_WAIT : timeout;
+    }
     core_clear_fault(context);
     istle_status status = context->event_loop->wait(context, context->event_loop_data, timeout,
                                                     events, EVENTS_AT_ONCE, &count);
@@ -597,7 +606,9 @@ static istle_status run_next(istle_context *context, bool *idle) {
 }
 
 static istle_status fault_stuck(istle_context *context) {
-    return core_fault(context, "cannot go on: every fiber waits for another one");
+    core_fault(context, "cannot go on: every fiber waits for another one");
+    core_tell_fault(context);
+    return ISTLE_FAULT;
 }
 
 /*
@@ -702,6 +713,7 @@ istle_status istle_run(istle_context *context) {
         fiber->awaited = true;
         core_fault_uncaught(context, fiber->result);
         core_locate_fault(context, fiber->origin.position);
+        core_tell_fault(context);
     }
     return ISTLE_FAULT;
 }
@@ -737,6 +749,7 @@ static istle_status start(istle_context *context, const char *name, const char *
     const struct fiber *current = context->current;
     struct fiber *fiber = core_fiber_new(context);
     fiber->supervised = supervised;
+    fiber->number = ++context->fibers_started;
     fiber->origin.position = core_fiber_position(current);
     core_prepare_call(fiber, core_retain(function));
     for (size_t i = 1; i < count; i++) {

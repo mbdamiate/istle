@@ -744,6 +744,22 @@ bool core_is_module(const istle_context *context, const struct symbol *source) {
     return module != NULL;
 }
 
+size_t core_modules_loading(const istle_context *context) {
+    size_t count = 0;
+    for (const struct module *module = context->module; module != NULL; module = module->user) {
+        count++;
+    }
+    return count;
+}
+
+const struct symbol *core_name_in_file(istle_context *context, const struct symbol *source,
+                                       const char *name, size_t length) {
+    const struct symbol *symbol = core_intern(context, name, length);
+    const struct module *file = source == NULL ? NULL : find_module(context, source);
+    const struct module_name *entry = find_name(file == NULL ? &context->program : file, symbol);
+    return entry == NULL ? symbol : entry->private_name;
+}
+
 void core_module_empty(struct module *module) {
     istle_free(module->names);
     istle_free(module->index);

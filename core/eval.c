@@ -389,6 +389,9 @@ void core_trace_callers(istle_context *context, const struct fiber *fiber) {
 }
 
 void core_unwind(istle_context *context, struct fiber *fiber) {
+    if (context->debug != NULL) {
+        core_debug_fiber_end(context, fiber);
+    }
     core_locate_fault(context, core_fiber_position(fiber));
     while (fiber->activation_count > 0) {
         core_pop(fiber);
@@ -466,6 +469,13 @@ void core_step(istle_context *context, struct fiber *fiber) {
         return;
     }
 #endif
+    if (context->debug != NULL) {
+        core_machine_debugged_step(context, fiber);
+        if (fiber->state == FIBER_ENDED) {
+            core_debug_fiber_end(context, fiber);
+        }
+        return;
+    }
     if (context->profile != NULL) {
         core_machine_profiled_step(context, fiber);
         return;
@@ -482,6 +492,7 @@ istle_status core_apply_macro(istle_context *context, const struct node *call,
     }
     struct fiber *fiber = core_fiber_new(context);
     fiber->origin.position = position;
+    fiber->expands = true;
     core_prepare_call(fiber, core_retain(name->global));
     fiber->activations[0].next = call->rest;
     for (const struct node *node = call->rest; node != NULL; node = node->rest) {
@@ -496,6 +507,7 @@ istle_status core_discard(istle_context *context, const struct node *at, struct 
         /* A value that define names is still within reach. */
         status = core_fault_uncaught(context, value);
         core_locate_fault(context, at->position);
+        core_tell_fault(context);
     }
     core_release(context, value);
     return status;

@@ -1,0 +1,12 @@
+; A fault that stays in its fiber, and one that ends the program.
+
+(use standard-streams print)
+
+(define divide
+  (function (a b)
+    (let (rest-of (remainder a 10))
+      (+ rest-of (/ a b)))))
+
+(print (error? (wait (start-supervised divide 17 0))))
+(define total (+ 1 (divide 5 (length []))))
+(print "never")

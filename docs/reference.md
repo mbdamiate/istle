@@ -3007,6 +3007,68 @@ istle profile --output profile.pb.gz main.ist
 
 It is written over a file that is already there. If it cannot be, nothing runs and the exit status is 1.
 
+## Debugging
+
+`istle debug file.ist [argument ...]` runs a program, stops it where it is told to and shows what it was doing. It takes `--memory` and `--steps`, as *Limits of a program* says. ADR-089 in *Istle ADRs* explains its choices.
+
+It first stops before anything runs, to choose where to stop:
+
+```text
+main.ist is about to start. Write help for the commands.
+debug> stop-at main.ist:8
+debug> continue
+divide at main.ist:8, in fiber 1
+>    8        (+ rest-of (/ a b)))))
+debug> names
+  rest-of  7
+  a  17
+  b  0
+debug> continue
+Fault: main.ist:8:18: /: division by zero
+divide at main.ist:8, in fiber 1
+>    8        (+ rest-of (/ a b)))))
+```
+
+| Command | What it does |
+| --- | --- |
+| `stop-at file.ist:12` | stops before this line runs, in any fiber |
+| `remove file.ist:12` | no longer stops there |
+| `stops` | lists where it stops |
+| `continue` | goes on to the next stop |
+| `step` | goes on to the next line, also in the functions that are called |
+| `next` | goes on to the next line of this call, or of its caller once it ends |
+| `finish` | goes on until this call ends |
+| `calls` | lists the calls in progress, from the innermost one |
+| `call 2` | looks at one of them |
+| `names` | lists the local names that the call sees, the innermost first |
+| `show name` | shows the whole value of a local or global name |
+| `fibers` | lists the fibers and what each one waits for |
+| `fiber 3` | looks at one of them |
+| `source` | shows the lines around the call |
+| `help` | lists the commands |
+| `exit` | ends the program |
+
+- An empty line repeats the last `step` or `next`. The end of the input, Ctrl-D, is `exit`.
+- **Faults.** The program stops at every fault, also one that a supervised fiber keeps, with its calls and names still there. It cannot go on from it: `continue` lets it end what it would have ended.
+- **Ctrl-C** stops the program as it runs or waits. A second one before it stops ends the program, for a function in C that takes too long.
+- **Files.** A stop takes the path of the file or only its end, so `store.ist:12` is also line 12 of `packages/event-store/store.ist`. A line without code is refused. One where only the last arguments of a call are, names or constants, has code but never starts to run.
+- **Fibers.** `step`, `next` and `finish` follow the fiber that was running, also after looking at another one. The others run when it waits, and nothing runs while the program is stopped. Once the fiber ends, the step ends at the next line of any. Fibers have the numbers in which `start` made them, and 0 is the program itself.
+- **Tail calls** replace the call they come from, so `next` at one goes on to the caller, and `calls` does not list the call that ended. When a function calls itself, `next` stops in the new turn.
+- **Values that are gone.** A name whose value was used for the last time shows `(no longer kept)`, unless it is a number, a boolean, a keyword, a symbol or `nil`. To see it, stop at a line before that use.
+- **Macros.** Code that a macro made is at the line of the call of the macro. Steps go over its expansion, and `stop-at` works inside the macro.
+- **Libraries.** Their calls appear in `calls`, without places or names. Steps go through them, and stop in the functions of the program that they call.
+- **Modules.** Their forms run as `use` loads them: `step` stops there, and `next` does not. Outside any function, `finish` goes on to the end of the file.
+- **Time** goes on while the program is stopped, so timers and deadlines can pass meanwhile. For the same reason there is no `--time`.
+- Code in `isolation/evaluate` does not stop, and a program that uses the `terminal` library shares the terminal with the debugger, which shows neither well.
+
+The commands come from the terminal, and what they show goes to the standard error, so a program can read its standard input and write to its standard output as always. `--commands file` reads them from a file, for scripts:
+
+```sh
+istle debug --commands commands.txt main.ist
+```
+
+At the end of the file, the program goes on without stopping again. If the file cannot be read, or there is no terminal, nothing runs and the exit status is 1.
+
 ## Other library functions and values
 
 | Name | Library | Meaning |

@@ -57,6 +57,7 @@ struct ir_binding {
     bool captured;  /* read by a function made in its scope, which may read it later */
     uint32_t place; /* its slot, in code with its names on the stack (ADR-078) */
     size_t name;    /* its definition among the names that the check records (ADR-049), or 0 */
+    const struct symbol *symbol; /* what the source calls it, for the debugger */
 };
 
 /* Writes the instructions of a code. */
@@ -67,6 +68,13 @@ struct writer {
     size_t instruction_capacity;
     size_t constant_capacity;
     size_t function_capacity;
+
+    /* For the debugger (ADR-089), whose code has the names and the places where lines start. */
+    size_t scope_capacity;
+    struct position *lines; /* those that have a place where they start, on the way to this point */
+    size_t line_count;
+    size_t line_capacity;
+    bool quiet; /* whether what comes next is a simple argument, which starts no line */
 };
 
 /* What becomes a code: a top-level form, or a function or a macro in it. */
@@ -303,6 +311,10 @@ static void free_made(struct builder *builder, struct ir *made, struct ir_bindin
 static void find_last_uses(const struct ir_code *code, struct ir *root);
 static void count_memory(struct writer *writer);
 static void combine(struct code *code);
+static void open_names(struct writer *writer, struct ir_binding **bindings, uint32_t count,
+                       uint32_t place);
+static void close_names(struct writer *writer, uint32_t first);
+static void keep_names_around(const struct builder *builder, struct code *code);
 
 /*
  * Whether the names of a code that was looked at can stay on the stack (ADR-078): only a function
@@ -332,10 +344,17 @@ static uint32_t look_function(struct builder *builder, const struct node *operan
     struct ir_code code = {.writer = &writer};
     struct ir_code *outer = builder->code;
     builder->code = &code;
+    keep_names_around(builder, function);
     open_frame(builder, count);
-    for (uint32_t i = 0; i < count; i++) {
-        builder->frames[builder->frame_count - 1].bindings[i]->place = i;
+    struct ir_binding **parameters = builder->frames[builder->frame_count - 1].bindings;
+    const struct node *parameter = function->parameters;
+    for (uint32_t i = 0; i < count; i++, parameter = parameter->rest) {
+        struct value name = parameter->first;
+        parameters[i]->place = i;
+        parameters[i]->symbol =
+            name.type == ISTLE_LIST ? name.as.list->rest->first.as.symbol : name.as.symbol;
     }
+    open_names(&writer, parameters, count, 0);
     uint32_t slot = 0;
     for (const struct node *node = function->parameters; builder->recording && node != NULL;
          node = node->rest, slot++) {
@@ -358,6 +377,8 @@ static uint32_t look_function(struct builder *builder, const struct node *operan
     }
     write(&writer, root);
     emit(&writer, OPERATION_RETURN, 0, 0, 0, (struct position){0});
+    close_names(&writer, 0);
+    istle_free(writer.lines);
     count_memory(&writer);
     if (builder->combined) {
         combine(function);
@@ -464,6 +485,7 @@ static uint32_t look_bindings(struct builder *builder, struct ir *form, const st
         open_frame(builder, 1);
         form->bound = istle_reallocate(form->bound, (count + 1) * sizeof *form->bound);
         form->bound[count] = builder->frames[builder->frame_count - 1].bindings[0];
+        form->bound[count]->symbol = bindings->first.as.symbol;
         struct position place =
             bindings->position.source != NULL ? bindings->position : where.around;
         record_binding(builder, 0, ISTLE_NAME_LOCAL, bindings->first, place);
@@ -904,6 +926,10 @@ static void find_last_uses(const struct ir_code *code, struct ir *root) {
 static struct code *code_new(istle_context *context) {
     struct code *code = istle_allocate(sizeof *code);
     *code = (struct code){.object = core_object(context, OBJECT_CODE)};
+    if (context->debug != NULL) {
+        code->names = istle_allocate(sizeof *code->names);
+        *code->names = (struct code_names){0};
+    }
     return code;
 }
 
@@ -1019,6 +1045,115 @@ static uint32_t take_constant(struct writer *writer, struct ir *node) {
     return index;
 }
 
+/* --- For the debugger (ADR-089) --- */
+
+static bool is_debugged(const struct writer *writer) { return writer->context->debug != NULL; }
+
+/* The names of these bindings are there from the next instruction on. */
+static void open_names(struct writer *writer, struct ir_binding **bindings, uint32_t count,
+                       uint32_t place) {
+    if (!is_debugged(writer)) {
+        return;
+    }
+    struct code_names *names = writer->code->names;
+    names->scopes = core_make_room(names->scopes, names->scope_count, &writer->scope_capacity,
+                                   sizeof names->scopes[0]);
+    struct name_scope *scope = &names->scopes[names->scope_count++];
+    *scope = (struct name_scope){.from = writer->code->count,
+                                 .to = UINT32_MAX,
+                                 .place = place,
+                                 .count = count,
+                                 .names = istle_allocate((count + 1) * sizeof scope->names[0])};
+    for (uint32_t i = 0; i < count; i++) {
+        scope->names[i] = bindings[i]->symbol;
+    }
+}
+
+/* Those opened since the first are gone from the next instruction on. */
+static void close_names(struct writer *writer, uint32_t first) {
+    struct code_names *names = writer->code->names;
+    for (uint32_t i = first; names != NULL && i < names->scope_count; i++) {
+        if (names->scopes[i].to == UINT32_MAX) {
+            names->scopes[i].to = writer->code->count;
+        }
+    }
+}
+
+static uint32_t count_names(const struct writer *writer) {
+    return is_debugged(writer) ? writer->code->names->scope_count : 0;
+}
+
+/* The frames that a function made here keeps, the innermost first. */
+static void keep_names_around(const struct builder *builder, struct code *code) {
+    if (code->names == NULL || builder->frame_count == 0) {
+        return;
+    }
+    struct code_names *names = code->names;
+    names->around = istle_allocate(builder->frame_count * sizeof names->around[0]);
+    for (size_t i = builder->frame_count; i > 0; i--) {
+        const struct ir_frame *frame = &builder->frames[i - 1];
+        struct name_scope *scope = &names->around[names->around_count++];
+        *scope = (struct name_scope){
+            .count = frame->count,
+            .names = istle_allocate((frame->count + 1) * sizeof scope->names[0])};
+        for (uint32_t j = 0; j < frame->count; j++) {
+            scope->names[j] = frame->bindings[j]->symbol;
+        }
+    }
+}
+
+static bool has_line(const struct writer *writer, struct position position) {
+    for (size_t i = writer->line_count; i > 0; i--) {
+        const struct position *line = &writer->lines[i - 1];
+        if (line->line == position.line && line->source == position.source) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void add_line(struct writer *writer, struct position position) {
+    writer->lines = core_make_room(writer->lines, writer->line_count, &writer->line_capacity,
+                                   sizeof writer->lines[0]);
+    writer->lines[writer->line_count++] = position;
+}
+
+/* Marks where a line starts to run: at the first of its forms that is more than an argument. */
+static void start_line(struct writer *writer, const struct ir *node) {
+    bool quiet = writer->quiet;
+    writer->quiet = false;
+    if (quiet || !is_debugged(writer) || node->position.source == NULL ||
+        has_line(writer, node->position)) {
+        return;
+    }
+    add_line(writer, node->position);
+    emit(writer, OPERATION_POSITION, 0, true, 0, node->position);
+}
+
+/* Marks the start of each turn of a loop, which the first one skips if its line has started. */
+static void start_turns(struct writer *writer, struct ir *loop) {
+    struct position position = loop->position;
+    const struct ir_list *body = &loop->child->items;
+    if (body->count > 0 && body->items[0]->position.source != NULL) {
+        position = body->items[0]->position;
+    }
+    loop->index = writer->code->count;
+    if (!is_debugged(writer) || position.source == NULL) {
+        return;
+    }
+    if (!has_line(writer, position)) {
+        add_line(writer, position);
+        emit(writer, OPERATION_POSITION, 0, true, 0, position);
+        return;
+    }
+    uint32_t first = emit(writer, OPERATION_JUMP, 0, 0, 0, position);
+    loop->index = writer->code->count;
+    emit(writer, OPERATION_POSITION, 0, true, 0, position);
+    land(writer, first);
+}
+
+/* --- Expressions --- */
+
 /* Gives how many names were bound; after a fault, the last item is not. */
 static uint32_t write_bindings(struct writer *writer, struct ir *form) {
     uint32_t count = 0;
@@ -1032,6 +1167,7 @@ static uint32_t write_bindings(struct writer *writer, struct ir *form) {
         } else {
             emit(writer, OPERATION_BIND, 0, 0, 0, form->position);
         }
+        open_names(writer, &form->bound[i], 1, form->bound[i]->place);
         count++;
     }
     return count;
@@ -1043,6 +1179,14 @@ static void write_items(struct writer *writer, const struct ir_list *items) {
     }
 }
 
+static void write_arguments(struct writer *writer, const struct ir_list *items) {
+    for (uint32_t i = 0; i < items->count; i++) {
+        uint8_t kind = items->items[i]->kind;
+        writer->quiet = kind == IR_CONSTANT || kind == IR_LOCAL || kind == IR_GLOBAL;
+        write(writer, items->items[i]);
+    }
+}
+
 static void write_call(struct writer *writer, struct ir *call) {
     uint32_t count = call->items.count;
     if (call->flag) {
@@ -1050,7 +1194,7 @@ static void write_call(struct writer *writer, struct ir *call) {
         uint32_t core = add_constant(writer, core_retain(core_function(call->of.core)));
         emit(writer, OPERATION_CORE_CALLEE, name, 0, count, call->position);
         emit(writer, OPERATION_POSITION, 0, 0, 0, call->more.name_position);
-        write_items(writer, &call->items);
+        write_arguments(writer, &call->items);
         emit(writer, OPERATION_CORE_CALL, count, call->tail, core, call->position);
         return;
     }
@@ -1063,7 +1207,7 @@ static void write_call(struct writer *writer, struct ir *call) {
             call->value.type == ISTLE_SYMBOL ? add_symbol(writer, call->value) : CORE_NO_NAME;
         emit(writer, OPERATION_CHECK_CALL, name, 0, count, call->position);
     }
-    write_items(writer, &call->items);
+    write_arguments(writer, &call->items);
     emit(writer, call->tail ? OPERATION_TAIL_CALL : OPERATION_CALL, count, 0, 0, call->position);
 }
 
@@ -1071,12 +1215,21 @@ static void write_if(struct writer *writer, struct ir *node) {
     write(writer, node->child);
     uint32_t otherwise = emit(writer, OPERATION_JUMP_IF_FALSE, 0, 0, 0, node->position);
     int64_t depth = writer->depth; /* where each branch starts */
+    size_t line_count = writer->line_count;
     write(writer, node->more.branches.then);
     /* In tail position, nothing comes after the if but the end of the call. */
     uint32_t end =
         emit(writer, node->tail ? OPERATION_RETURN : OPERATION_JUMP, 0, 0, 0, node->position);
     land(writer, otherwise);
     writer->depth = depth;
+    /* The lines that started in one branch did not in the other one. */
+    size_t then_count = writer->line_count - line_count;
+    struct position *then_lines = NULL;
+    if (then_count > 0) {
+        then_lines = istle_allocate(then_count * sizeof *then_lines);
+        memcpy(then_lines, writer->lines + line_count, then_count * sizeof *then_lines);
+        writer->line_count = line_count;
+    }
     if (node->more.branches.otherwise != NULL) {
         write(writer, node->more.branches.otherwise);
     } else {
@@ -1085,6 +1238,10 @@ static void write_if(struct writer *writer, struct ir *node) {
     if (!node->tail) {
         land(writer, end);
     }
+    for (size_t i = 0; i < then_count; i++) {
+        add_line(writer, then_lines[i]);
+    }
+    istle_free(then_lines);
 }
 
 static void write_define(struct writer *writer, struct ir *node) {
@@ -1110,14 +1267,17 @@ static void write_scope(struct writer *writer, struct ir *node) {
     bool stacked = writer->code->stacked;
     int64_t depth = writer->depth;
     node->place = (uint32_t)depth;
+    uint32_t first_names = count_names(writer);
     uint32_t count = write_bindings(writer, node);
     if (!node->failed) {
         if (node->kind == IR_LOOP) {
             if (!stacked) {
                 emit(writer, OPERATION_JOIN, count, 0, 0, node->position);
+                close_names(writer, first_names);
+                open_names(writer, node->bound, count, 0);
                 count = 1;
             }
-            node->index = writer->code->count;
+            start_turns(writer, node);
         }
         write(writer, node->child);
         if (!node->tail && count > 0) {
@@ -1125,11 +1285,13 @@ static void write_scope(struct writer *writer, struct ir *node) {
                  node->position);
         }
     }
+    close_names(writer, first_names);
     /* One that faults leaves its names, but the code after the if around it counts without them. */
     writer->depth = depth + 1;
 }
 
 static void write(struct writer *writer, struct ir *node) {
+    start_line(writer, node);
     switch ((enum ir_kind)node->kind) {
     case IR_CONSTANT:
         emit(writer, OPERATION_CONSTANT, take_constant(writer, node), 0, 0, node->position);
@@ -1180,7 +1342,7 @@ static void write(struct writer *writer, struct ir *node) {
         write_scope(writer, node);
         return;
     case IR_AGAIN:
-        write_items(writer, &node->items);
+        write_arguments(writer, &node->items);
         if (writer->code->stacked) {
             emit(writer, OPERATION_STACK_AGAIN, node->of.loop->index, (uint16_t)node->items.count,
                  node->of.loop->place, node->position);
@@ -1197,13 +1359,13 @@ static void write(struct writer *writer, struct ir *node) {
         emit(writer, OPERATION_TRY, 0, node->flag, 0, node->position);
         return;
     case IR_TEMPLATE: {
-        write_items(writer, &node->items);
+        write_arguments(writer, &node->items);
         uint32_t count = node->items.count;
         emit(writer, OPERATION_FILL, take_constant(writer, node), 0, count, node->position);
         return;
     }
     case IR_VECTOR:
-        write_items(writer, &node->items);
+        write_arguments(writer, &node->items);
         emit(writer, OPERATION_VECTOR, node->items.count, 0, 0, node->position);
         return;
     case IR_CALL:
@@ -1292,6 +1454,8 @@ struct code *core_compile(istle_context *context, const struct node *at, bool co
     code->stacked = can_stack(&builder, code);
     write(&writer, root);
     emit(&writer, OPERATION_RETURN, 0, 0, 0, (struct position){0});
+    close_names(&writer, 0);
+    istle_free(writer.lines);
     count_memory(&writer);
     if (combined) {
         combine(code);

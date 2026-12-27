@@ -1,0 +1,18 @@
+stop-at fibers.ist:12
+stop-at fibers.ist:20
+continue
+fibers
+names
+fiber 1
+names
+calls
+fiber 0
+fiber 9
+next
+next
+remove fibers.ist:12
+continue
+next
+next
+fibers
+continue

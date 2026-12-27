@@ -1,0 +1,5 @@
+; Every fiber waits for another one.
+
+(define values (channel 1))
+(define waiting (start (function () (receive values))))
+(wait waiting)

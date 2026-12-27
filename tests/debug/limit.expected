@@ -1,0 +1,11 @@
+steps.ist is about to start. Write help for the commands.
+debug> finish
+(top level) at steps.ist:5
+>    5  (define limit 3)
+debug> 
+sum 6
+some
+6
+before
+steps.ist:32:7: the limit of steps was reached
+  in count-down, called at steps.ist:32:7

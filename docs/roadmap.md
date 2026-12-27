@@ -96,7 +96,7 @@ Phases before P82 say `projects/` for what is now in `packages/` and, for the la
 | P81 Servers that survive faults | P80, ADR-085 | **Done (2026-12-26)** |
 | P82 Profiler | P78, ADR-086 | **Done (2026-12-27)** |
 | P83 Statistics of memory | P78, ADR-088 | **Done (2026-12-27)** |
-| P84 Debugger | P80, an ADR on debugging | Planned |
+| P84 Debugger | P80, ADR-089 | **Done (2026-12-27)** |
 | P85 Debugger in editors | P84 | Planned |
 | P86 Projects and names of packages | P78, an ADR extending ADR-027 | Planned |
 | P87 Fetching packages | P86, an ADR on versions and the lock file | Planned |
@@ -1821,9 +1821,11 @@ An empty program executes 19.8 million instructions to start where it executed 1
 
 **Scope:**
 
-- Stopping at a line, at a fault or on request while it runs, which needs a way to interrupt the evaluation from outside.
+- `istle debug`, a command that stops a program at a line, at a fault or with Ctrl-C while it runs or waits.
 - Going on one step at a time, and showing the calls, the local names and the fibers.
-- Names on the stack (ADR-078) stay visible.
+- Names on the stack (ADR-078) stay visible, but for the values that nothing else will use.
+- The functions of `include/istle.h` that P85 will use too.
+- Left out: evaluating code at a stop, changing values, stops with a condition, debugging `istle test` and reaching a process that already runs (*Istle Ideas*).
 
 **Done when:**
 

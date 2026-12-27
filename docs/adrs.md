@@ -2228,7 +2228,7 @@ Looking for a request in the only machine took 1.6% more instructions in `calls.
 
 **Consequences.**
 
-- The machine is in the executable twice, which with the profiler takes about 18 KB more. A change to `core/machine.c` has to keep the places of the samples right. The debugger of P84 can use the same copy.
+- The machine is in the executable twice, which with the profiler takes about 18 KB more. A change to `core/machine.c` has to keep the places of the samples right. The debugger has a copy of its own (ADR-089).
 - A profiled program executes from 1% to 9% more instructions, the most where calls are short.
 - Shares are estimates: a function with a few samples may have more or less than it shows. What the program does between two samples of memory is not seen at all.
 - What libraries allocate for themselves is not counted, as with the limits, and neither is the time of other threads, as those of `sqlite`.
@@ -2283,6 +2283,38 @@ Walking through the whole memory in place of counting would cost nothing to the 
 - Channels appear only in the counts, and not with what they hold.
 - Isolated code does not have the library, which `isolation/evaluate` can offer later.
 - What libraries allocate for themselves is not there, as with the limits.
+
+## ADR-089 — Debugging: a third copy of the machine, and lines marked by the compiler
+
+**Status:** Accepted. It extends ADR-033, ADR-034, ADR-078 and ADR-086
+
+**Context.** Finding why a program does the wrong thing took prints. A debugger has to stop a program at a line, at a fault or while it runs, and to show the calls, the names and the fibers of that moment. Names lose their place as the program is compiled (ADR-032, ADR-078), and nothing could interrupt the evaluation from outside. A program that is not being debugged can pay at most 1% more instructions.
+
+**Decision.** `istle debug` runs a program and reads commands each time it stops.
+
+- **A third copy of the machine.** `core/machine_debugged.c` compiles `core/machine.c` again, with the places where it can stop, as `core/machine_profiled.c` does with samples. That copy could have served here too, as ADR-086 expected, but looking for a stop at each instruction would have made its profiles less true.
+- **Lines.** When there is a debugger, the compiler marks where each line of a function starts to run, with an instruction that does nothing else. Arguments that are only a name or a constant start no line. Each branch of an `if` has lines of its own, and each turn of a loop starts its first line again.
+- **Names.** The compiler also keeps which names each instruction sees and where their values are. Without a debugger it does neither.
+- **Values after their last use.** The machine still takes a value out of its name at the last use (ADR-034), or code that builds a collection in a loop would copy it at each turn, only in the debugger. The name then shows `(no longer kept)`. Numbers, booleans, keywords, symbols and `nil`, which have nothing to use again, stay.
+- **Steps** follow the fiber that was running. `step` goes to the next line, also in the functions it calls; `next` to the next line of the same call, or to its caller once it ends; `finish` to the caller. The other fibers run when that one waits, and once it ends, the step ends at the next line of any. A tail call ends the call that makes it (ADR-012), so `next` goes on to the caller, except when a function calls itself, which is how some loops are written.
+- **Faults.** The program stops at each fault before anything of the fiber is released, also in supervised fibers (ADR-084) and for what is of no fiber. It cannot go on from there: `continue` lets the fault do what it would have done.
+- **On request.** Ctrl-C asks for a stop at the next instruction. While every fiber waits, the event loop wakes every 100 ms in the debugger to look for it. A second Ctrl-C before the stop ends the process, as a function in C is not interrupted.
+- **Macros and libraries.** Code that a macro made is at the line of the call of the macro, and steps go over the expansion. The code of the libraries has no lines, so steps go through it and stop only in the functions of the program that it calls.
+- **Commands** are whole words, without abbreviations. They come from the terminal itself, `/dev/tty`, and what they show goes to the standard error, so that the program keeps its input and its output. `--commands` reads them from a file, and at its end the program goes on without stopping.
+- **Limits.** `--memory` and `--steps` work, and looking at the program spends neither. `--time` is refused, as the clock goes on while the program is stopped.
+- **The core** still performs no I/O. `include/istle.h` gives the stops, calls, names and fibers as data, and `cli/debug.c` does the rest. P85 can use the same functions.
+
+Stopping through the limits of ADR-055 would need no other copy, but steps are calls and turns of loops, not lines. Compiling without taking values at their last use would always show them, at the cost of loops that take the square of the time. Reading commands from the standard input would be simpler, and would leave none for the program.
+
+**Consequences.**
+
+- The executable has the machine three times. A change to `core/machine.c` has to keep the places of the debugger right as well.
+- The clock goes on while the program is stopped, so timers and deadlines can pass meanwhile.
+- A program that takes the terminal with the `terminal` library shares it with the debugger, and both suffer.
+- Isolated code (ADR-056) is not debugged: it runs in a context of its own, as a single call.
+- A source that cannot be read or expanded faults before it runs, so there is no stop, unless a macro of the program faulted.
+- The fuzzer runs each program in the debugger too, looks at every name and compares what the program did.
+- Left in *Istle Ideas*: evaluating code at a stop, changing values, stops with a condition, debugging tests and reaching a process that already runs.
 
 ## Open questions
 

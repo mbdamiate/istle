@@ -1,10 +1,11 @@
 #!/bin/sh
 # Runs the tests of the projects: sh tests/projects.sh <istle executable> <output directory>
 #
-# Each projects/<name>/ has its tests in files that end in -test.ist, which istle test finds. They
-# run in an empty directory, where they can leave files. istle check and istle lint look at all the
-# files of each project, and tests/libraries.ist at those of the libraries written in Istle. The
-# static site generator also makes the site of docs/, whose links are checked.
+# Each packages/<name>/ and tools/<name>/ has its tests in files that end in -test.ist, which
+# istle test finds. They run in an empty directory, where they can leave files. istle check and
+# istle lint look at all the files of each project, and tests/libraries.ist at those of the
+# libraries written in Istle. The static site generator also makes the site of docs/, whose links
+# are checked.
 
 set -u
 
@@ -14,7 +15,7 @@ rm -rf "${2:?}"
 mkdir -p "$2" && cd "$2" || exit 1
 
 failures=0
-for project in "$root"/projects/*/; do
+for project in "$root"/packages/*/ "$root"/tools/*/; do
     printf '%s: ' "$(basename "$project")"
     "$istle" test "$project" || failures=$((failures + 1))
     # istle check finds no problem in the files of a project.
@@ -33,7 +34,7 @@ for store in event-store-*.store; do
 done
 # The site of the documents has no broken link, by what the generator says and by its HTML (ADR-069).
 printf 'site of docs/: '
-"$istle" "$root/projects/static-site-generator/main.ist" --link-titles --title Istle "$root/docs" site ||
+"$istle" "$root/packages/static-site-generator/main.ist" --link-titles --title Istle "$root/docs" site ||
     failures=$((failures + 1))
 printf 'site of docs/, links: '
 "$istle" "$root/tests/site-links.ist" site || failures=$((failures + 1))

@@ -4,7 +4,7 @@ Dec 14, 2026 · Matheus Damiate
 
 ## Overview and principles
 
-Istle is a Lisp written in C for network services and command-line tools (ADR-082). The core holds only the evaluator, the basic types and memory management. Everything else is in the standard library, a set of libraries: standard input, output and error, files, networking (TCP, UDP, HTTP) and the event loop itself. The ADRs before ADR-082 were written when Istle was to be embedded in other programs, and keep the words of their time: a *plugin* is now a **library**, an *embedder* the **owner** of a context, `plugins/` is `libraries/`, `istle_plugin_load` and the others like it are `istle_library_load`, `istle_embedder_load` is `istle_owner_load`, and the ABI has no version.
+Istle is a Lisp written in C for network services and command-line tools (ADR-082). The core holds only the evaluator, the basic types and memory management. Everything else is in the standard library, a set of libraries: standard input, output and error, files, networking (TCP, UDP, HTTP) and the event loop itself. The ADRs before ADR-082 were written when Istle was to be embedded in other programs, and keep the words of their time: a *plugin* is now a **library**, an *embedder* the **owner** of a context, `plugins/` is `libraries/`, `istle_plugin_load` and the others like it are `istle_library_load`, `istle_embedder_load` is `istle_owner_load`, and the ABI has no version. The ADRs before ADR-087 also say `projects/` for what is now in `packages/` and, for the language server, in `tools/`.
 
 Principles behind every decision below:
 
@@ -2205,6 +2205,29 @@ A supervised fiber for each request would keep the connection open after a fault
 - What a handler changed before it faulted stays, as ADR-084 says.
 - A program that wants to end at the first fault, to be started again by something else, calls `exit` in `:report`.
 - A client that finds a request that faults can fill the log with reports. Limiting them is left to `:report`.
+
+## ADR-087 — What belongs in the repository of the language: tools stay, packages leave
+
+**Status:** Accepted. It revises where ADR-040, ADR-048, ADR-069 and ADR-081 keep their code
+
+**Context.** `projects/` held two different things: the language server, which is part of what the language offers, and an event store, a web framework and a static site generator, which were written to prove and to test the language. Nothing said which was which, nor what a new program had to be to enter the repository. The programs cannot leave yet: without packages (P86, P87), another repository could only be used by copying it or by submodules of Git. They also find regressions, since `make test` runs their tests on both evaluators, and a change of the language often changes them in the same commit.
+
+**Decision.** The repository holds what must change together with the language. Everything else written in Istle is a package, with a repository of its own.
+
+- **What stays:** the core, the standard library, the `istle` executable, the tools of the language, the support for editors, and their tests and documents. The language server is a tool, since it shows what `check-source`, `lint-source` and the others like them in the executable find.
+- **What leaves:** the event store, the web framework and the static site generator.
+- **Now,** `projects/` is split into `tools/`, with the language server, and `packages/`, with the other three. `make test` runs the tests of both, as before.
+- **Later,** P94 takes each package to a repository of its own, with its document, its tests and its history, once P87 can fetch packages from Git.
+- **Regressions after that:** CI runs the tests of the packages at fixed commits, with a command separate from `make test`, which never needs a network. The benchmark of the event store keeps a fixed copy of it, so that its results can still be compared.
+
+Taking the packages out now would trade one inconsistency for copies of code. Keeping them for ever would tie their versions to those of the language, and leave the packages of P87 without a real use. Moving the language server out too would let its version differ from that of the executable that it depends on.
+
+**Consequences.**
+
+- An editor that was set up with the path of the language server in `projects/` needs the new one, in `tools/`.
+- Programs that copied a package do not change.
+- After P94, a change of the language that breaks a package takes two steps: the change in the package, and then the new commit that CI uses.
+- The colors of Istle in the static site generator leave with it. The test that they know every special form and built-in name goes to the command that tests the packages.
 
 ## Open questions
 

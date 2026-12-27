@@ -53,7 +53,7 @@
           "type": "string",
           "default": "",
           "scope": "machine",
-          "markdownDescription": "The path of `projects/language-server/main.ist`. When empty, there are only colors."
+          "markdownDescription": "The path of `tools/language-server/main.ist`. When empty, there are only colors."
         }
       }
     },

@@ -5,9 +5,9 @@
 (use standard-streams print)
 (use system)
 (use text)
-(use "../../../projects/event-store/event-store"
+(use "../../../packages/event-store/event-store"
   open-store close-store append-events read-history read-events follow-events)
-(use "../../../projects/event-store/test-helpers"
+(use "../../../packages/event-store/test-helpers"
   log-of store-path event texts kind size-of read-log-bytes write-log-bytes)
 
 ; The child says what happened, and waits for its input to end. The store has a global name, so that

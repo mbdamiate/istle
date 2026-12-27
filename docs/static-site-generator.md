@@ -7,7 +7,7 @@ A program written in Istle that turns a directory of Markdown files into a site 
 The program receives the directory with the documents and that of the site:
 
 ```sh
-istle projects/static-site-generator/main.ist --title Istle --link-titles docs build/site
+istle packages/static-site-generator/main.ist --title Istle --link-titles docs build/site
 ```
 
 It ends with a line such as `12 files, 0 broken links`.

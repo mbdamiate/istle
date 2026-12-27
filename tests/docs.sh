@@ -23,9 +23,11 @@ for document in README.md docs/reference.md docs/tutorial.md docs/event-store.md
     rm -rf "${output:?}/$name"
     mkdir -p "$output/$name"
     # A module that the examples of a document use, copied as its reader would.
-    if [ -d "$root/projects/$name" ]; then
-        cp -R "$root/projects/$name" "$output/$name/$name" || exit 1
-    fi
+    for project in "$root/packages/$name" "$root/tools/$name"; do
+        if [ -d "$project" ]; then
+            cp -R "$project" "$output/$name/$name" || exit 1
+        fi
+    done
     # Writes <line>.ist and <line>.expected for each example, named after the line of its code.
     awk -v directory="$output/$name" '
         function finish_code() { code_end = NR; state = "after" }

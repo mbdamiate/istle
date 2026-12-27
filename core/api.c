@@ -489,8 +489,8 @@ istle_status istle_table_get(istle_context *context, istle_value table, istle_va
 
 istle_value istle_resource(istle_context *context, const istle_resource_type *type, void *data) {
     struct resource *resource = core_allocate(context, sizeof *resource);
-    *resource =
-        (struct resource){.object = core_object(OBJECT_RESOURCE), .type = type, .data = data};
+    *resource = (struct resource){
+        .object = core_object(context, OBJECT_RESOURCE), .type = type, .data = data};
     return core_handle(context, (struct value){.type = ISTLE_RESOURCE, .as.resource = resource});
 }
 

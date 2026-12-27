@@ -287,6 +287,40 @@ void istle_profile_stop(istle_context *context);
  */
 void istle_terminal_ends_with(int number);
 
+/* --- Statistics of memory (ADR-088) --- */
+
+/* What istle_memory_read counts, each with the name that istle_living_name gives. */
+enum { ISTLE_LIVING_COUNT = 11 };
+
+typedef struct {
+    uint64_t in_use;                     /* bytes, as the limit of memory counts them */
+    uint64_t living[ISTLE_LIVING_COUNT]; /* objects that exist, by type */
+    uint64_t pool_objects;               /* freed ones, kept for the next of their size */
+    uint64_t pool_bytes;
+} istle_memory_statistics;
+
+/* The name of a type: that of type-of without the colon, or frame or code. */
+const char *istle_living_name(size_t index);
+
+/* Only reads counters, so it takes no longer in a context that keeps much. */
+void istle_memory_read(const istle_context *context, istle_memory_statistics *statistics);
+
+/* The cells made by the same line. */
+typedef struct {
+    const char *source; /* valid as long as the context; NULL when no line of a source made them */
+    uint32_t line;
+    uint64_t count;
+    uint64_t bytes; /* of the cells and of what they keep */
+} istle_cell_place;
+
+/*
+ * Walks through what every cell keeps, and gives a line for each place that made cells, those that
+ * keep the most first. *places has to be freed with istle_free. When it spends, it takes a step for
+ * each object and can fault for a limit. Otherwise it never faults, so it can follow a fault.
+ */
+istle_status istle_cells_measure(istle_context *context, bool spends, istle_cell_place **places,
+                                 size_t *count);
+
 /* The message of the latest fault, valid until the next call that takes the context. */
 const char *istle_fault_message(const istle_context *context);
 

@@ -296,6 +296,14 @@ _Avoid_: Trace, benchmark
 The calls in progress at one moment, with the time or the memory that they stand for.
 _Avoid_: Tick, snapshot, event
 
+**Living object**:
+A piece of memory that a **value**, or a call in progress, still uses.
+_Avoid_: Allocation, block, reachable object
+
+**Pool**:
+Freed objects of one size that a context keeps, so that the next ones do not have to be allocated.
+_Avoid_: Cache, arena, free list
+
 ## Library API
 
 **Opaque value**:

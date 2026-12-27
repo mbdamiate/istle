@@ -6,13 +6,9 @@
 
 /* --- Construction --- */
 
-struct object core_object(enum object_kind kind) {
-    return (struct object){.references = 1, .kind = (uint8_t)kind};
-}
-
 struct string *core_string_new(istle_context *context, size_t length) {
     struct string *string = core_allocate_object(context, sizeof *string + length + 1);
-    string->object = core_object(OBJECT_STRING);
+    string->object = core_object(context, OBJECT_STRING);
     string->length = length;
     string->storage = NULL;
     string->bytes = string->own_bytes;
@@ -48,7 +44,7 @@ struct string *core_buffer_extend(istle_context *context, const struct string *f
     storage->used = end + more;
     storage->references++;
     struct string *buffer = core_allocate_object(context, sizeof *buffer);
-    buffer->object = core_object(OBJECT_STRING);
+    buffer->object = core_object(context, OBJECT_STRING);
     buffer->length = first->length + more;
     buffer->storage = storage;
     buffer->bytes = storage->bytes + end - first->length;
@@ -57,14 +53,15 @@ struct string *core_buffer_extend(istle_context *context, const struct string *f
 
 struct node *core_node_new(istle_context *context, struct value first, struct node *rest) {
     struct node *node = core_allocate_object(context, sizeof *node);
-    *node = (struct node){.object = core_object(OBJECT_NODE), .first = first, .rest = rest};
+    *node =
+        (struct node){.object = core_object(context, OBJECT_NODE), .first = first, .rest = rest};
     return node;
 }
 
 struct frame *core_frame_new(istle_context *context, struct frame *parent, size_t count) {
     struct frame *frame =
         core_allocate_object(context, sizeof *frame + count * sizeof frame->slots[0]);
-    frame->object = core_object(OBJECT_FRAME);
+    frame->object = core_object(context, OBJECT_FRAME);
     frame->parent = parent;
     frame->count = count;
     for (size_t i = 0; i < count; i++) {
@@ -77,7 +74,7 @@ struct frame *core_frame_from(istle_context *context, struct frame *parent, size
                               const struct value *values) {
     struct frame *frame =
         core_allocate_object(context, sizeof *frame + count * sizeof frame->slots[0]);
-    frame->object = core_object(OBJECT_FRAME);
+    frame->object = core_object(context, OBJECT_FRAME);
     frame->parent = parent;
     frame->count = count;
     if (count > 0) {
@@ -90,7 +87,7 @@ struct function *core_function_new(istle_context *context, istle_function *nativ
                                    struct node *parameters, struct node *body,
                                    struct frame *scope) {
     struct function *function = core_allocate_object(context, sizeof *function);
-    *function = (struct function){.object = core_object(OBJECT_FUNCTION),
+    *function = (struct function){.object = core_object(context, OBJECT_FUNCTION),
                                   .native = native,
                                   .parameters = parameters,
                                   .body = body,
@@ -121,6 +118,7 @@ void core_release_last(istle_context *context, void *pointer) {
         struct object *object = dead;
         dead = object->as.next_dead;
         size_t size = 0; /* of the memory of a pooled object */
+        context->living[object->kind]--;
         switch ((enum object_kind)object->kind) {
         case OBJECT_STRING: {
             struct string *string = (struct string *)object;

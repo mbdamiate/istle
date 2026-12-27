@@ -65,6 +65,8 @@ static size_t rounded(size_t size) {
     return size > LARGEST ? size : (size + CORE_POOL_STEP - 1) / CORE_POOL_STEP * CORE_POOL_STEP;
 }
 
+size_t core_object_room(size_t size) { return rounded(size); }
+
 void *core_allocate_object(istle_context *context, size_t size) {
     size_t room = rounded(size);
     core_count_memory(context, room);

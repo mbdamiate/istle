@@ -43,7 +43,7 @@ hello, world
 ./build/istle hello.ist
 ```
 
-Macros and functions such as `or`, `when` and `map` come from the prelude, and `sequences/sort`, `sequences/range` and others on sequences from the `sequences` library. The names of a library start with its name, and `use` declares the libraries of a file, as `(use standard-streams print)` above, which also brings in `print` without its prefix. Both are written in Istle. Turning text into numbers, taking parts of it, searching in it, changing its case and replacing in it come from the `text` library, finding and replacing what a pattern describes from the `text-patterns` library, dates at UTC or at a fixed offset, as tables and as ISO 8601 text, from the `dates` library, also written in Istle, the options and arguments of a program and its help from the `command-line` library, written in Istle too, reading and writing JSON from the `json` library, binary data, checksums, hexadecimal and base64 from the `binary` library, digests, encryption and hashes of passwords from the `cryptography` library, HTTP servers and clients from the `http` library, also written in Istle, conversations over WebSocket from the `websockets` library, TLS, for `https://` too, from the `tls` library, databases of SQLite from the `sqlite` library, reading and writing gzip and zstd from the `compression` library, and keys, colors and the whole screen of a terminal from the `terminal` library.
+Macros and functions such as `or`, `when` and `map` come from the prelude, and `sequences/sort`, `sequences/range` and others on sequences from the `sequences` library. The names of a library start with its name, and `use` declares the libraries of a file, as `(use standard-streams print)` above, which also brings in `print` without its prefix. Both are written in Istle. Turning text into numbers, taking parts of it, searching in it, changing its case and replacing in it come from the `text` library, finding and replacing what a pattern describes from the `text-patterns` library, dates at UTC or at a fixed offset, as tables and as ISO 8601 text, from the `dates` library, also written in Istle, the options and arguments of a program and its help from the `command-line` library, written in Istle too, reading and writing JSON from the `json` library, binary data, checksums, hexadecimal and base64 from the `binary` library, digests, encryption and hashes of passwords from the `cryptography` library, HTTP servers and clients from the `http` library, also written in Istle, conversations over WebSocket from the `websockets` library, TLS, for `https://` too, from the `tls` library, databases of SQLite from the `sqlite` library, reading and writing gzip and zstd from the `compression` library, what a program keeps in memory from the `memory` library, and keys, colors and the whole screen of a terminal from the `terminal` library.
 
 Fibers wait without holding back the others:
 
@@ -142,7 +142,7 @@ Given a directory, it runs the files in it that end in `-test.ist`, and `--name`
 ./build/istle lint main.ist greetings.ist
 ```
 
-`istle profile` runs a program and shows which functions and lines took its time, and what they allocated. With `--output`, it also writes a file for viewers such as speedscope:
+`istle profile` runs a program and shows which functions and lines took its time, what they allocated and what was still in memory at the end. With `--output`, it also writes a file for viewers such as speedscope:
 
 ```sh
 ./build/istle profile --output profile.pb.gz main.ist

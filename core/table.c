@@ -39,7 +39,7 @@ static size_t size_for(uint32_t count) {
 
 static struct table_node *new_node(istle_context *context) {
     struct table_node *node = core_allocate_object(context, size_for(0));
-    *node = (struct table_node){.object = core_object(OBJECT_TABLE_NODE)};
+    *node = (struct table_node){.object = core_object(context, OBJECT_TABLE_NODE)};
     return node;
 }
 
@@ -50,7 +50,7 @@ static struct table_node *own_node(istle_context *context, struct table_node *no
     }
     struct table_node *copy = core_allocate_object(context, size_for(node->count));
     memcpy(copy, node, size_for(node->count));
-    copy->object = core_object(OBJECT_TABLE_NODE);
+    copy->object = core_object(context, OBJECT_TABLE_NODE);
     for (uint32_t i = 0; i < copy->count; i++) {
         core_retain_object(copy->entries[i].child);
         core_retain(copy->entries[i].key);
@@ -160,6 +160,7 @@ static struct table_node *delete(istle_context *context, struct table_node *node
         entry->child = child;
         if (child->count == 1 && child->entries[0].child == NULL) { /* a pair alone moves up */
             *entry = child->entries[0];
+            context->living[OBJECT_TABLE_NODE]--;
             core_free_object(context, child, size_for(1)); /* the pair has moved out of it */
         }
         return node;
@@ -178,7 +179,7 @@ static struct table_node *delete(istle_context *context, struct table_node *node
 
 struct table *core_table_new(istle_context *context) {
     struct table *table = core_allocate_object(context, sizeof *table);
-    *table = (struct table){.object = core_object(OBJECT_TABLE)};
+    *table = (struct table){.object = core_object(context, OBJECT_TABLE)};
     return table;
 }
 
@@ -225,7 +226,7 @@ struct table *core_table_of(istle_context *context, size_t count, const struct v
     uint32_t entries = (uint32_t)__builtin_popcount(groups);
     struct table_node *root = core_allocate_object(context, size_for(entries));
     *root = (struct table_node){
-        .object = core_object(OBJECT_TABLE_NODE), .groups = groups, .count = entries};
+        .object = core_object(context, OBJECT_TABLE_NODE), .groups = groups, .count = entries};
     table->root = root;
     uint32_t filled = 0; /* the groups whose entry is there */
     for (size_t i = 0; i < count; i++) {

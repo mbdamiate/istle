@@ -35,6 +35,7 @@ istle_init istle_isolation_init;
 istle_init istle_sqlite_init;
 istle_init istle_terminal_init;
 istle_init istle_repl_init;
+istle_init istle_memory_init;
 
 char *cli_read_file(const char *path, size_t *length) {
     FILE *file = fopen(path, "rb");
@@ -156,6 +157,7 @@ istle_context *cli_create_context(istle_init *last_library, istle_status *status
         istle_isolation_init,     istle_sqlite_init,
         istle_websockets_init,    istle_compression_init,
         istle_terminal_init,      istle_repl_init,
+        istle_memory_init,
     };
     unsigned char seed[ISTLE_SEED_SIZE];
     if (getentropy(seed, sizeof seed) != 0) {

@@ -30,6 +30,7 @@ istle_init istle_sqlite_init;
 istle_init istle_compression_init;
 istle_init istle_terminal_init;
 istle_init istle_repl_init;
+istle_init istle_memory_init;
 
 /* Loads every library, and defines the names that they left for later (ADR-062). */
 static void load_all_libraries(istle_context *context) {
@@ -46,6 +47,7 @@ static void load_all_libraries(istle_context *context) {
         istle_isolation_init,     istle_sqlite_init,
         istle_websockets_init,    istle_compression_init,
         istle_terminal_init,      istle_repl_init,
+        istle_memory_init,
     };
     for (size_t i = 0; i < sizeof libraries / sizeof libraries[0]; i++) {
         CHECK(istle_library_load(context, libraries[i]) == ISTLE_OK);

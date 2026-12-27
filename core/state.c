@@ -80,8 +80,11 @@ static istle_status make_cell(istle_context *context, size_t count, const istle_
         return ISTLE_FAULT;
     }
     struct cell *cell = core_allocate(context, sizeof *cell);
-    *cell = (struct cell){.object = core_object(OBJECT_CELL),
+    *cell = (struct cell){.object = core_object(context, OBJECT_CELL),
                           .value = core_retain(arguments[0]->value)};
+    if (context->current != NULL) {
+        cell->made = core_fiber_position(context->current);
+    }
     link_state(context, &cell->in_context, &cell->object);
     *result = core_handle(context, core_cell(cell));
     return ISTLE_OK;
@@ -264,7 +267,7 @@ static istle_status make_channel(istle_context *context, size_t count, const ist
     }
     struct channel *channel = core_allocate(context, sizeof *channel);
     *channel =
-        (struct channel){.object = core_object(OBJECT_CHANNEL),
+        (struct channel){.object = core_object(context, OBJECT_CHANNEL),
                          .capacity = (uint64_t)capacity > SIZE_MAX ? SIZE_MAX : (size_t)capacity};
     link_state(context, &channel->in_context, &channel->object);
     *result = core_handle(context, core_channel(channel));

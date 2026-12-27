@@ -1,0 +1,12 @@
+; Ends with a cell that keeps much and two that keep little.
+
+(define kept (cell []))
+
+(define make-counter
+  (function ()
+    (cell 0)))
+
+(define counters [(make-counter) (make-counter)])
+
+(loop (i 0)
+  (if (< i 1000) (do (set-cell kept (append (cell-value kept) (string "a text" ""))) (again (+ i 1)))))

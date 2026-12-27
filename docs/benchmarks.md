@@ -330,6 +330,27 @@ P82 added `istle profile` (ADR-086). On December 27, 2026, on the same machine, 
 - The profiles find what these programs exercise: `fibonacci` takes all of `calls.ist`, `text-patterns/find-all` and `text-patterns/replace` nine tenths of `text-patterns.ist`, and `json/parse` and `json/of` four fifths of `json.ist`. In `event-store.ist`, `binary/parse`, `files/read-at` and `files/write-at` take 40%.
 - A program that computes for 0.3 ms and then sleeps for 2 ms showed that asking for samples while it slept gave that time to the scheduler. Asking only while it runs, at moments that vary, gives the function 79% to 91% of the time, where about 90% is its own.
 
+## Statistics of memory
+
+P83 counts the living objects of each type (ADR-088). On December 27, 2026, on the same machine, the smallest of seven counts of instructions, in millions, alternating the versions:
+
+| Program | P82 | P83 | Change |
+| --- | --- | --- | --- |
+| `calls.ist` | 1,207 | 1,205 | −0.1% |
+| `loop.ist` | 1,122 | 1,122 | 0.0% |
+| `collections.ist` | 1,043 | 1,042 | −0.1% |
+| `text.ist` | 391 | 393 | +0.5% |
+| `library-calls.ist` | 976 | 978 | +0.2% |
+| `text-patterns.ist` | 1,221 | 1,222 | +0.1% |
+| `json.ist` | 2,099 | 2,107 | +0.4% |
+| `json-messages.ist` | 2,600 | 2,598 | −0.1% |
+| `fibers.ist` | 2,433 | 2,447 | +0.6% |
+| `grouping.ist` | 6,677 | 6,675 | 0.0% |
+| `event-store.ist` | 6,685 | 6,669 | −0.2% |
+
+- A prototype that also counted the bytes of each type took 2.2% more in `text.ist`, 1.7% in `json-messages.ist` and 1.4% in `fibers.ist`, so the bytes were left out.
+- `memory/cells` took about 5 ms to walk through a cell with a vector of 200,000 tables, which keep 34 MiB. `memory/statistics` takes the same time however much there is.
+
 ## Where the time goes
 
 `sample`, on macOS, sampled each program after P28, made long enough to run for more than a second. Each sample counts toward the function at the top of the stack, grouped like this:

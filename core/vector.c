@@ -27,7 +27,7 @@ static size_t size_for(uint32_t count) {
 
 static struct vector_node *new_node(istle_context *context, bool leaf) {
     struct vector_node *node = core_allocate_object(context, size_for(0));
-    *node = (struct vector_node){.object = core_object(OBJECT_VECTOR_NODE), .leaf = leaf};
+    *node = (struct vector_node){.object = core_object(context, OBJECT_VECTOR_NODE), .leaf = leaf};
     return node;
 }
 
@@ -38,7 +38,7 @@ static struct vector_node *own_node(istle_context *context, struct vector_node *
     }
     struct vector_node *copy = core_allocate_object(context, size_for(node->count));
     memcpy(copy, node, sizeof *node + node->count * sizeof node->slots[0]);
-    copy->object = core_object(OBJECT_VECTOR_NODE);
+    copy->object = core_object(context, OBJECT_VECTOR_NODE);
     for (uint32_t i = 0; i < copy->count; i++) {
         if (copy->leaf) {
             core_retain(copy->slots[i].item);
@@ -96,7 +96,7 @@ static const struct vector_node *find_leaf(const struct vector_node *node, uint3
 
 struct vector *core_vector_new(istle_context *context) {
     struct vector *vector = core_allocate_object(context, sizeof *vector);
-    *vector = (struct vector){.object = core_object(OBJECT_VECTOR)};
+    *vector = (struct vector){.object = core_object(context, OBJECT_VECTOR)};
     return vector;
 }
 
@@ -170,7 +170,7 @@ struct vector *core_vector_of(istle_context *context, size_t count, const struct
     /* A single leaf, made at once with the size that it would grow to. */
     struct vector_node *leaf = core_allocate_object(context, size_for((uint32_t)count));
     *leaf = (struct vector_node){
-        .object = core_object(OBJECT_VECTOR_NODE), .leaf = true, .count = (uint32_t)count};
+        .object = core_object(context, OBJECT_VECTOR_NODE), .leaf = true, .count = (uint32_t)count};
     for (size_t i = 0; i < count; i++) {
         leaf->slots[i].item = elements[i];
     }

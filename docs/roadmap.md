@@ -95,7 +95,7 @@ Phases before P82 say `projects/` for what is now in `packages/` and, for the la
 | P80 Faults that end one fiber | P78, ADR-084 | **Done (2026-12-26)** |
 | P81 Servers that survive faults | P80, ADR-085 | **Done (2026-12-26)** |
 | P82 Profiler | P78, ADR-086 | **Done (2026-12-27)** |
-| P83 Statistics of memory | P78 | Planned |
+| P83 Statistics of memory | P78, ADR-088 | **Done (2026-12-27)** |
 | P84 Debugger | P80, an ADR on debugging | Planned |
 | P85 Debugger in editors | P84 | Planned |
 | P86 Projects and names of packages | P78, an ADR extending ADR-027 | Planned |
@@ -1806,11 +1806,14 @@ An empty program executes 19.8 million instructions to start where it executed 1
 
 **Scope:**
 
-- Living objects by type, and what the pools hold (ADR-034), as a table that a program reads and in the report of P82.
+- Living objects by type, and what the pools hold (ADR-034), as a table that a program reads and in the report of P82: `memory/statistics`, in the new `memory` library.
+- What the cells made by each line keep, which tells the one that grows: `memory/cells`.
+- Left out: bytes by type, what channels hold, and the library in isolated code.
 
 **Done when:**
 
 - A test finds a cell that keeps growing from the statistics alone.
+- A program that does not ask for them executes at most 1% more instructions.
 
 ## P84 Debugger
 

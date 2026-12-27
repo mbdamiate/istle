@@ -195,6 +195,7 @@ static istle_status set_limits(istle_context *context, const struct limits *limi
  * to it before would be lost with its screen.
  */
 static int finish(istle_context *context, bool succeeded) {
+    cli_profile_stop();
     char *message = succeeded ? NULL : cli_join(istle_fault_message(context), "\n");
     istle_context_destroy(context);
     if (message != NULL) {
@@ -204,9 +205,16 @@ static int finish(istle_context *context, bool succeeded) {
     return succeeded ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
+/* How to run a program. */
+struct run_options {
+    struct limits limits;
+    bool profiled;
+    const char *output; /* the file of the profile, or NULL */
+};
+
 /* Evaluates the source of a program and waits for the fibers that it started. */
-static int run(const char *name, const char *source, size_t length, const struct limits *limits,
-               size_t argument_count, char **arguments) {
+static int run(const char *name, const char *source, size_t length,
+               const struct run_options *options, size_t argument_count, char **arguments) {
     istle_status status;
     istle_context *context = cli_create_context(cli_command_line_init, &status);
     if (context == NULL) {
@@ -214,13 +222,17 @@ static int run(const char *name, const char *source, size_t length, const struct
     }
     bool succeeded = status == ISTLE_OK &&
                      define_arguments(context, argument_count, arguments) == ISTLE_OK &&
-                     set_limits(context, limits) == ISTLE_OK &&
-                     istle_evaluate(context, name, source, length, NULL) == ISTLE_OK &&
-                     istle_run(context) == ISTLE_OK;
+                     set_limits(context, &options->limits) == ISTLE_OK;
+    if (succeeded && options->profiled && !cli_profile_start(context, name, options->output)) {
+        istle_context_destroy(context);
+        return EXIT_FAILURE;
+    }
+    succeeded = succeeded && istle_evaluate(context, name, source, length, NULL) == ISTLE_OK &&
+                istle_run(context) == ISTLE_OK;
     return finish(context, succeeded);
 }
 
-static int run_file(const char *path, const struct limits *limits, size_t argument_count,
+static int run_file(const char *path, const struct run_options *options, size_t argument_count,
                     char **arguments) {
     size_t length;
     char *source = cli_read_file(path, &length);
@@ -228,7 +240,7 @@ static int run_file(const char *path, const struct limits *limits, size_t argume
         fprintf(stderr, "istle: cannot read %s: %s\n", path, strerror(errno));
         return EXIT_FAILURE;
     }
-    int exit_status = run(path, source, length, limits, argument_count, arguments);
+    int exit_status = run(path, source, length, options, argument_count, arguments);
     free(source);
     return exit_status;
 }
@@ -300,6 +312,8 @@ static int show_usage(void) {
     fprintf(stderr, "usage: istle [file.ist [argument ...]]\n"
                     "       istle [--memory bytes] [--steps count] [--time milliseconds] file.ist "
                     "[argument ...]\n"
+                    "       istle profile [--output file] [--memory bytes] [--steps count] "
+                    "[--time milliseconds] file.ist [argument ...]\n"
                     "       istle test [--name text] [--time milliseconds] [--runs count] "
                     "[--seed number] path ...\n"
                     "       istle check file.ist ...\n"
@@ -349,12 +363,17 @@ static bool read_limit_option(const char *option, const char *text, bool is_byte
 }
 
 /*
- * Reads the options before the file of a program. Gives the position of the file, or 0 when the
- * command line is not valid, after saying what is wrong with a limit.
+ * Reads the options before the file of a program, from this position on. Gives the position of the
+ * file, or 0 when the command line is not valid, after saying what is wrong with a limit.
  */
-static int read_limits(int argc, char **argv, struct limits *limits) {
-    int i = 1;
+static int read_options(int argc, char **argv, int first, struct run_options *options) {
+    struct limits *limits = &options->limits;
+    int i = first;
     for (; i < argc && argv[i][0] == '-'; i += 2) {
+        if (options->profiled && i + 1 < argc && strcmp(argv[i], "--output") == 0) {
+            options->output = argv[i + 1];
+            continue;
+        }
         bool is_memory = strcmp(argv[i], "--memory") == 0;
         int64_t *limit = is_memory                         ? &limits->memory
                          : strcmp(argv[i], "--steps") == 0 ? &limits->steps
@@ -393,21 +412,23 @@ static int run_tests(int argc, char **argv) {
 }
 
 static bool is_command(const char *name) {
-    return strcmp(name, "test") == 0 || strcmp(name, "check") == 0 || strcmp(name, "lint") == 0 ||
-           strcmp(name, "format") == 0;
+    return strcmp(name, "test") == 0 || strcmp(name, "profile") == 0 ||
+           strcmp(name, "check") == 0 || strcmp(name, "lint") == 0 || strcmp(name, "format") == 0;
 }
 
 int main(int argc, char **argv) {
     if (argc < 2) {
         return run_repl();
     }
-    if (!is_command(argv[1])) {
-        struct limits limits = {0, 0, 0};
-        int file = read_limits(argc, argv, &limits);
-        if (file == 0 || is_command(argv[file])) { /* the limits are only for programs */
+    bool is_profile = strcmp(argv[1], "profile") == 0;
+    if (is_profile || !is_command(argv[1])) {
+        struct run_options options = {.profiled = is_profile};
+        int file = read_options(argc, argv, is_profile ? 2 : 1, &options);
+        /* The limits are only for programs. */
+        if (file == 0 || (!is_profile && is_command(argv[file]))) {
             return show_usage();
         }
-        return run_file(argv[file], &limits, (size_t)(argc - file - 1), argv + file + 1);
+        return run_file(argv[file], &options, (size_t)(argc - file - 1), argv + file + 1);
     }
     if (strcmp(argv[1], "test") == 0) {
         return run_tests(argc, argv);

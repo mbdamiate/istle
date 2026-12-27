@@ -2892,6 +2892,44 @@ The rest:
 list is never closed
 ```
 
+## Profiling
+
+`istle profile file.ist [argument ...]` runs a program as `istle` does and, when it ends, shows in the standard error where its time went and what it allocated. It takes the same options for limits, and `--output file`, which also writes the whole profile to a file. ADR-086 in *Istle ADRs* explains its choices.
+
+```text
+Profile of main.ist: 1171.2 ms, 159.5 ms of them in the processor, in 151 samples, and 12.4 MiB allocated
+
+By function:
+           own time       with its calls       allocated
+    141.3 ms  88.6%      141.3 ms  88.6%         0.0 MiB  total-of (main.ist:7)
+     17.0 ms  10.7%       17.0 ms  10.7%        12.4 MiB  append
+      1.2 ms   0.7%      159.5 ms 100.0%         0.0 MiB  (top level) (main.ist)
+
+By line:
+               time       allocated
+    141.3 ms  88.6%         0.0 MiB  main.ist:9
+     18.2 ms  11.4%        12.4 MiB  main.ist:12
+```
+
+- **Time** is that of the processor, estimated from a sample about each millisecond. Waiting for the network, the disk or another program is of no function: the title has the real time, waiting included, before that of the processor. The time of other threads, as those that `sqlite` uses, is not there.
+- **Own time** is that of the function itself, and the second column adds that of what it called. A function that calls itself counts once.
+- **Allocated** is all that the function itself allocated, also what is free again. The total is exact, and the rest is estimated from a sample each 32 KiB or so. It counts what the limit of memory counts, as *What the limits count* says.
+- **By function.** The place after a name is the line where the body of the function starts. Functions of the libraries have no place. Those without a name are `function`. `(top level)` is code outside any function, `(between fibers)` is choosing the next fiber and looking at what is ready, and `(reading and compiling)` is what comes before running.
+- **By line.** The time of a function in C, or of a library, belongs to the line of the program that called it.
+- Each table shows the 20 with the most time.
+- A tail call replaces the call it comes from, as in the message of a fault, so its caller is not in the second column for it. A fiber starts at its own function, not where `start` was called. The time of isolated code is that of `isolation/evaluate`.
+- A program that is profiled executes up to a tenth more instructions. One that is not pays nothing for it.
+
+The report also comes after `exit`, a fault and a limit. For a server, use Ctrl-C or `SIGTERM`: the report comes first, and then the signal ends the program.
+
+The file is in the format of [pprof](https://github.com/google/pprof), compressed with gzip, and has every function and line, with the calls that led to them. [speedscope](https://www.speedscope.app) and `go tool pprof` open it:
+
+```sh
+istle profile --output profile.pb.gz main.ist
+```
+
+It is written over a file that is already there. If it cannot be, nothing runs and the exit status is 1.
+
 ## Other library functions and values
 
 | Name | Library | Meaning |

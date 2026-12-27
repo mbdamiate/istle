@@ -1692,7 +1692,7 @@ Finding the scopes in the server, from the forms as read, would have left the co
 **Decision.** The `terminal` plugin offers `take-terminal`, `read-key`, `draw-screen`, `terminal-size`, `styled-text` and `text-width`. The `istle` executable always loads it.
 
 - **Taken for an action.** `(take-terminal action options)` calls the action with the terminal and gives it back when the action ends, as `run-transaction` does. The fiber that called it keeps a hold that the action never sees. When the fiber is cancelled or faults, the hold is released and the terminal is given back, even if other fibers still refer to the terminal.
-- **Every way to end.** What releases the hold also covers the end of the context. `atexit` covers `exit`, and handlers cover the signals that end a process, which then end it as they would have. A signal that the process already ignores or handles is left alone, but for those of defects. The handlers exist only while the terminal is taken. `SIGKILL` cannot be handled.
+- **Every way to end.** What releases the hold also covers the end of the context. `atexit` covers `exit`, and handlers cover the signals that end a process, which then end it as they would have. A signal that the process already ignores or handles is left alone, but for those of defects and those of `istle profile`, whose handlers end the process afterwards (ADR-086). The handlers exist only while the terminal is taken. `SIGKILL` cannot be handled.
 - **Ctrl-C and Ctrl-Z** keep their meaning unless `:interrupt` is false, so that no program holds its user by oversight. After a stop, the terminal is taken again.
 - **Keys are tables** that always have `:key`, `:control`, `:alt` and `:shift`, so that `match` can choose by shape. A character is a string and any other key a keyword.
 - **Escape** is a key when nothing follows it for 50 ms, since the sequences of other keys start with the same byte.
@@ -2205,6 +2205,35 @@ A supervised fiber for each request would keep the connection open after a fault
 - What a handler changed before it faulted stays, as ADR-084 says.
 - A program that wants to end at the first fault, to be started again by something else, calls `exit` in `:report`.
 - A client that finds a request that faults can fill the log with reports. Limiting them is left to `:report`.
+
+## ADR-086 — Measuring programs: samples in a second copy of the machine
+
+**Status:** Accepted
+
+**Context.** Finding what makes a program slow took a profiler of the operating system, which sees the functions of the runtime in C and not those of the program. A service needs to know which of its functions and lines take the time and the memory. Programs that are not measured cannot pay for it: the phase allows 1% more instructions, and what comes with each step already takes a part of every call (ADR-055).
+
+**Decision.** `istle profile` runs a program and takes samples of the calls in progress. When the program ends, it writes a report, and a file for viewers with `--output`.
+
+- **Asking.** A thread of the executable asks for a sample about each millisecond, only while the thread of the program is on a processor. The machine gives it at its next step.
+- **Time** is that of the processor. Each sample counts for what the thread of the program took since the one before, so a function in C that runs for long gets all of its time in one sample. Waiting is of no function, and the title of the report has the real time too.
+- **Memory.** The context counts every byte that it allocates, always. A sample comes each 32 KiB or so, by a number that varies, or a loop that always allocates the same would have them all in the same function.
+- **A second copy of the machine.** `core/machine_profiled.c` compiles `core/machine.c` again, with places that look for a request before and after each function in C, at each step and at the end of each call. A program that is not profiled runs the first copy, where those places are empty.
+- **What a sample has.** Up to 512 calls, from the innermost one outwards, each with its function and its line. Functions in C have their names. A tail call replaces its caller, as in faults (ADR-012), a fiber starts at its own function, and isolated code is all in `isolation/evaluate`.
+- **The core** still has no clock and no threads. `include/istle.h` lets the owner of a context ask for a sample and receive it, and `cli/profile.c` does the rest.
+- **The report** goes to the standard error: the 20 functions and the 20 lines that took the most time, with what they allocated.
+- **The file** is in the format of pprof, compressed with gzip, with the time and the memory together.
+- **The end.** The report comes after `exit`, a fault or a limit too. After `SIGINT` or `SIGTERM`, the thread writes it even while the program waits, and then lets the signal end the process, since that is how servers end.
+
+Looking for a request in the only machine took 1.6% more instructions in `calls.ist` and 1.8% in `loop.ist`. Stopping at each step through the limits of ADR-055 would cost nothing to the others, but the profiled program executed up to 2.7 times as many instructions, most of them in calls, which would seem slower than they are. A signal of the system in place of the thread would interrupt calls of the system in every library. Folded stacks hold a single value and no lines, and the format of Chrome has no memory.
+
+**Consequences.**
+
+- The machine is in the executable twice, which with the profiler takes about 18 KB more. A change to `core/machine.c` has to keep the places of the samples right. The debugger of P84 can use the same copy.
+- A profiled program executes from 1% to 9% more instructions, the most where calls are short.
+- Shares are estimates: a function with a few samples may have more or less than it shows. What the program does between two samples of memory is not seen at all.
+- What libraries allocate for themselves is not counted, as with the limits, and neither is the time of other threads, as those of `sqlite`.
+- Freeing a large value counts for the code that comes right after it.
+- Only the machine takes samples, not the tree walker of the tests.
 
 ## Open questions
 

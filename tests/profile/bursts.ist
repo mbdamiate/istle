@@ -1,0 +1,15 @@
+; Computes for a moment after each wait, as a server does.
+
+(use clock)
+
+(define spin
+  (function (n)
+    (loop (i 0 total 0)
+      (if (= i n) total (again (+ i 1) (+ total i))))))
+
+(loop (i 0)
+  (if (< i 300)
+    (do
+      (spin 20000)
+      (clock/sleep 2)
+      (again (+ i 1)))))

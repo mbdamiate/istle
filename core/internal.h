@@ -5,6 +5,8 @@
 
 #include "istle_values.h"
 
+#include <stdatomic.h>
+
 /* The first two limits keep recursion within an 8 MiB C stack, sanitized builds included. */
 #define CORE_MAX_READ_DEPTH 1000
 #define CORE_MAX_NESTING 5000     /* of macro expansions, templates and fibers run from C */
@@ -527,6 +529,9 @@ struct library {
 
 #define CORE_NO_LIMIT (-1)
 
+/* What istle profile measures (ADR-086). Only profile.c and the machine in it use it. */
+struct profile;
+
 struct istle_context {
     /*
      * Limits (ADR-055). What each step reads comes first: how many steps are left until
@@ -535,6 +540,7 @@ struct istle_context {
      */
     int64_t steps_until_look;
     int64_t memory_left;
+    uint64_t allocated;   /* all the bytes counted so far, those given back included */
     int64_t memory_limit; /* INT64_MAX without a limit */
     int64_t steps_left;
     bool steps_limited;
@@ -596,6 +602,7 @@ struct istle_context {
     struct module *module;   /* whose code is being evaluated; NULL in a program */
     struct module program;   /* the names of the program */
     struct checker *checker; /* while istle_check runs (ADR-047); NULL otherwise */
+    struct profile *profile; /* after istle_profile_start (ADR-086); NULL otherwise */
 #ifdef CORE_ORACLE
     bool tree_walker; /* whether code runs on the tree walker instead of the machine (ADR-033) */
 #endif
@@ -770,6 +777,11 @@ static inline bool core_must_look(const istle_context *context, size_t bytes) {
 /* The bytes that the context counts. */
 static inline int64_t core_memory_in_use(const istle_context *context) {
     return context->memory_limit - context->memory_left;
+}
+
+static inline void core_count_memory(istle_context *context, size_t bytes) {
+    context->memory_left -= (int64_t)bytes;
+    context->allocated += bytes;
 }
 
 static inline void core_count_steps(istle_context *context, uint64_t steps) {
@@ -1084,6 +1096,39 @@ enum calculation core_calculation_of(core_native *function);
 
 /* machine.c: runs the bytecode of the fiber (ADR-033). */
 void core_machine_step(istle_context *context, struct fiber *fiber);
+
+/*
+ * machine_profiled.c: the same machine, compiled again with places where it takes samples, so that
+ * programs that are not profiled pay nothing for them (ADR-086).
+ */
+void core_machine_profiled_step(istle_context *context, struct fiber *fiber);
+
+/* profile.c (ADR-086) */
+
+struct profile {
+    atomic_bool asked;   /* by another thread, for a sample of time */
+    uint64_t next_bytes; /* the count of allocated bytes that asks for a sample of them */
+    uint64_t bytes_at_start;
+    uint64_t random;       /* the state of the numbers that vary the bytes between samples */
+    uint64_t bytes_before; /* those that samples already told */
+    istle_profile_sample *sample;
+    void *data;
+    istle_profile_call *calls; /* room for those of a sample */
+};
+
+/* Whether to call core_take_sample. Only for a context with a profile. */
+static inline bool core_must_sample(const istle_context *context) {
+    const struct profile *profile = context->profile;
+    return atomic_load_explicit(&profile->asked, memory_order_relaxed) ||
+           context->allocated >= profile->next_bytes;
+}
+
+/*
+ * Gives a sample to whoever asked for the profile: the calls in progress of the fiber, which has
+ * its place in its innermost activation, inside a call of the function in C with this name, if it
+ * is not NULL. Without a fiber, the name is all there is.
+ */
+void core_take_sample(istle_context *context, const struct fiber *fiber, const char *name);
 
 #ifdef CORE_ORACLE
 /* tree.c: walks the code tree instead, as the oracle of the machine (ADR-016, ADR-033). */

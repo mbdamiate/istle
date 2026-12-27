@@ -368,7 +368,7 @@ void *core_make_counted_room(istle_context *context, void *items, size_t count, 
                              size_t item_size) {
     size_t before = *capacity;
     items = core_make_room(items, count, capacity, item_size);
-    context->memory_left -= (int64_t)((*capacity - before) * item_size);
+    core_count_memory(context, (*capacity - before) * item_size);
     return items;
 }
 

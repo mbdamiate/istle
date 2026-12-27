@@ -43,7 +43,7 @@ void *istle_reallocate(void *memory, size_t size) {
 void istle_free(void *memory) { free(memory); }
 
 void *core_allocate(istle_context *context, size_t size) {
-    context->memory_left -= (int64_t)size;
+    core_count_memory(context, size);
     return istle_allocate(size);
 }
 
@@ -67,7 +67,7 @@ static size_t rounded(size_t size) {
 
 void *core_allocate_object(istle_context *context, size_t size) {
     size_t room = rounded(size);
-    context->memory_left -= (int64_t)room;
+    core_count_memory(context, room);
     if (room - 1 >= LARGEST) { /* a size of zero has no pool either */
         return istle_allocate(room);
     }
@@ -89,7 +89,8 @@ void *core_resize_object(istle_context *context, void *memory, size_t size, size
         return memory;
     }
     if (size > LARGEST && new_size > LARGEST) {
-        context->memory_left += (int64_t)size - (int64_t)new_size;
+        context->memory_left += (int64_t)size;
+        core_count_memory(context, new_size);
         return istle_reallocate(memory, rounded(new_size));
     }
     void *moved = core_allocate_object(context, new_size);

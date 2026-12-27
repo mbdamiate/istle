@@ -51,6 +51,17 @@ struct cli_found_files cli_find_sources(const char *path);
 
 void cli_free_files(struct cli_found_files *files);
 
+/*
+ * istle profile (ADR-086): measures the program with this name in the context until
+ * cli_profile_stop. The report goes to the standard error as the process ends, even by exit or by a
+ * signal, and the whole profile to the file, if its name is not NULL. Gives false, after saying
+ * why, if it cannot start.
+ */
+bool cli_profile_start(istle_context *context, const char *name, const char *output);
+
+/* To call before the context is destroyed. Does nothing without a profile. */
+void cli_profile_stop(void);
+
 /* The two texts together, in new memory of istle_allocate. */
 char *cli_join(const char *before, const char *after);
 

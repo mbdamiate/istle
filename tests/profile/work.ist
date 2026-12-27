@@ -1,0 +1,37 @@
+; Work that allocates, in every kind of call that a profile tells apart. tests/profile.sh knows the
+; lines.
+
+(use "module" build-elsewhere)
+(use standard-streams print)
+(use text)
+
+(define build
+  (function (size)
+    (loop (i 0 items [])
+      (if (= i size) items (again (+ i 1) (append items i))))))
+
+(define calls-it (function () (+ 1 (length (build 20000)))))
+
+(define ends-with-it (function () (build 20000)))
+
+(define in-fiber (function () (length (build 20000))))
+
+(define twice
+  (macro (form)
+    (template (do (unquote form) (unquote form)))))
+
+(define in-macro
+  (function ()
+    (do
+      (twice (length (build 20000)))
+      0)))
+
+(define words (function () (length (text/split (text/join (map (function (i) "word") (build 20000)) " ") " "))))
+
+(print (calls-it))
+(print (length (ends-with-it)))
+(print (try (wait (start in-fiber))))
+(print (in-macro))
+(print (words))
+(print (length (map (function (i) [i]) (build 20000))))
+(print (build-elsewhere 20000))

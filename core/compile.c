@@ -986,7 +986,7 @@ static void count_memory(struct writer *writer) {
         writer->instruction_capacity * (sizeof code->instructions[0] + sizeof code->positions[0]) +
         writer->constant_capacity * sizeof code->constants[0] +
         writer->function_capacity * sizeof(struct code *);
-    writer->context->memory_left -= (int64_t)code->memory;
+    core_count_memory(writer->context, code->memory);
 }
 
 /* Makes a jump that was written before go to the next instruction. */

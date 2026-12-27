@@ -10,7 +10,7 @@ Scope rule: what serves services and command-line tools comes first, in small ph
 |----------|-------|
 | `STATUS.md` | Work in progress: current phase, next step, blockers. **Read it first in every session.** |
 | `docs/roadmap.md` (*Istle Roadmap*) | Phases, dependencies, done criteria, milestones, and phase status (**Done (date)**). |
-| `docs/adrs.md` (*Istle ADRs*) | Architecture decisions (ADR-001 to ADR-085) and open questions. |
+| `docs/adrs.md` (*Istle ADRs*) | Architecture decisions (ADR-001 to ADR-086) and open questions. |
 | `docs/tech-stack.md` (*Istle Tech Stack*) | Compilers, build tool, sanitizers, test and fuzz tools, with versions. |
 | `docs/reference.md` (*Istle Reference*) | The rules of names (ADR-002), then every special form and built-in function. Its examples run in `make test`. |
 | `docs/tutorial.md` (*Istle Tutorial*) | Teaches the core of the language and how to think in functions, chapter by chapter. Its examples run in `make test`. |
@@ -63,6 +63,7 @@ File names: convention files at the root in capitals (`README.md`, `CLAUDE.md`, 
 - `./build/istle check file.ist ...`: show what would fault in these files, without running them (ADR-047).
 - `./build/istle lint file.ist ...`: warn about names that are never used and forms that do nothing in these files (ADR-054).
 - `./build/istle format file.ist ...`: write these files in the layout of Istle code; `--check` before them only shows which would change (ADR-053).
+- `./build/istle profile [--output file] file.ist [argument ...]`: run a program and show where its time and its memory go, by function and by line (ADR-086).
 - `./build/istle [--memory bytes] [--steps count] [--time milliseconds] file.ist [argument ...]`: run a program, with limits if any are given (ADR-056); `./build/istle` with no file starts the REPL.
 
 The build tool and flags are recorded in *Istle Tech Stack*; change them there first.

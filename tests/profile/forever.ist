@@ -1,0 +1,12 @@
+; Computes for a while, says that it is ready and then waits, until a signal ends it.
+
+(use clock)
+(use standard-streams print)
+
+(define spin
+  (function (n)
+    (loop (i 0 total 0)
+      (if (= i n) total (again (+ i 1) (+ total i))))))
+
+(print (spin 300000))
+(clock/sleep 600000)

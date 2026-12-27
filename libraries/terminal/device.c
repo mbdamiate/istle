@@ -3,6 +3,8 @@
 
 #include "device.h"
 
+#include "istle.h"
+
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -204,16 +206,27 @@ static bool is_default(const struct sigaction *action) {
     return (action->sa_flags & SA_SIGINFO) == 0 && action->sa_handler == SIG_DFL;
 }
 
+/* Those whose handler, of the owner of the program, ends the process afterwards. */
+static bool ends_later[ENDING_COUNT];
+
+void istle_terminal_ends_with(int number) {
+    for (size_t i = 0; i < ENDING_COUNT; i++) {
+        ends_later[i] = ends_later[i] || ending[i] == number;
+    }
+}
+
 /*
- * A signal that the program ignores or handles stays as it is, since it may not end the process.
- * Those of defects always do, so whoever handles them comes after.
+ * A signal that the program ignores or handles stays as it is, since it may not end the process,
+ * unless istle_terminal_ends_with says that it does. Those of defects always do, so whoever handles
+ * them comes after.
  */
 static void install_all(void) {
     for (size_t i = 0; i < ENDING_COUNT; i++) {
         sigaction(ending[i], NULL, &ending_before[i]);
         bool is_ignored =
             (ending_before[i].sa_flags & SA_SIGINFO) == 0 && ending_before[i].sa_handler == SIG_IGN;
-        is_installed[i] = is_default(&ending_before[i]) || (i < DEFECT_COUNT && !is_ignored);
+        is_installed[i] =
+            is_default(&ending_before[i]) || (!is_ignored && (i < DEFECT_COUNT || ends_later[i]));
         if (is_installed[i]) {
             install(ending[i], end, &ending_before[i]);
         }

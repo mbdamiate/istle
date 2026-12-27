@@ -111,8 +111,9 @@ void core_define_macro(istle_context *context, struct symbol *symbol, struct val
 
 void core_define_native(istle_context *context, const char *name, istle_function *function) {
     struct symbol *symbol = core_intern(context, name, strlen(name));
-    core_define(context, symbol,
-                core_function(core_function_new(context, function, NULL, NULL, NULL)));
+    struct function *made = core_function_new(context, function, NULL, NULL, NULL);
+    made->name = symbol;
+    core_define(context, symbol, core_function(made));
     core_share(context, symbol);
 }
 
@@ -120,6 +121,7 @@ void core_define_core(istle_context *context, const char *name, core_native *fun
     struct symbol *symbol = core_intern(context, name, strlen(name));
     struct function *made = core_function_new(context, NULL, NULL, NULL, NULL);
     made->core = function;
+    made->name = symbol;
     core_define(context, symbol, core_function(made));
     core_share(context, symbol);
 }
@@ -384,6 +386,7 @@ void istle_context_destroy(istle_context *context) {
     }
     core_free(context, context->buckets, context->bucket_count * sizeof(struct symbol *));
     istle_free(context->fault);
+    istle_profile_stop(context);
     core_pools_destroy(context); /* last, as everything before may give objects back */
 #ifdef CORE_ORACLE
     if (core_memory_in_use(context) != 0) {

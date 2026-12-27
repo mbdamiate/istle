@@ -286,6 +286,16 @@ _Avoid_: Compilation, preprocessing
 A **symbol** guaranteed not to collide with any other, generated automatically inside a **template**.
 _Avoid_: Gensym
 
+## Measuring
+
+**Profile**:
+Where the time and the memory of a program went, by function and by line, added up from its **samples**.
+_Avoid_: Trace, benchmark
+
+**Sample**:
+The calls in progress at one moment, with the time or the memory that they stand for.
+_Avoid_: Tick, snapshot, event
+
 ## Library API
 
 **Opaque value**:

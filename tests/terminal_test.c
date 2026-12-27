@@ -559,6 +559,20 @@ static void test_signals(void) {
     }
 }
 
+/* The report of a profile (ADR-086) comes once the terminal is back, and then the signal. */
+static void test_signals_of_profiles(void) {
+    static const int signals[] = {SIGINT, SIGTERM};
+    for (size_t i = 0; i < sizeof signals / sizeof signals[0]; i++) {
+        char *command[] = {executable, "profile", path, NULL};
+        CHECK(write_program(TAKE "(terminal/read-key terminal))))") && start_command(command));
+        CHECK(expect("ready") && !is_restored());
+        CHECK(kill(session.process, signals[i]) == 0 && expect(LEFT) && expect("Profile of"));
+        int status = wait_end();
+        CHECK(WIFSIGNALED(status) && WTERMSIG(status) == signals[i] && is_restored());
+        close_terminal();
+    }
+}
+
 static void test_interrupt(void) {
     CHECK(start(TAKE "(terminal/read-key terminal))))"));
     CHECK(expect("ready") && type("\x03") && expect(LEFT));
@@ -791,6 +805,7 @@ int main(int argc, char **argv) {
     RUN(test_ends);
     RUN(test_limits_of_programs);
     RUN(test_signals);
+    RUN(test_signals_of_profiles);
     RUN(test_interrupt);
     RUN(test_suspend);
     RUN(test_drawing);

@@ -15,7 +15,7 @@ TEST_SRCS := $(wildcard tests/*_test.c)
 FORMAT_SRCS := $(wildcard core/*.[ch] include/*.h libraries/*/*.[ch] cli/*.[ch] tests/*.[ch] tests/bench/*.c)
 # All the code in Istle, but for the two files that test what cannot be read.
 FORMAT_ISTLE_SRCS := $(filter-out tests/lang/fault-syntax.ist tests/lang/fault-read-depth.ist, \
-	$(shell find libraries projects tests editors/test -name '*.ist'))
+	$(shell find libraries packages tools tests editors/test -name '*.ist'))
 
 CORE_OBJS := $(CORE_SRCS:%.c=$(BUILD)/obj/%.o)
 LIBRARY_OBJS := $(LIBRARY_SRCS:%.c=$(BUILD)/obj/%.o)

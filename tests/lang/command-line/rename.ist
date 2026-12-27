@@ -4,7 +4,7 @@
 (use standard-streams print)
 (use system)
 (use text)
-(use "../../../projects/language-server/references" rename-at)
+(use "../../../tools/language-server/references" rename-at)
 
 (define folder (get program-arguments 1))
 (define path-in (function (name) (string folder "/" name)))

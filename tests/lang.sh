@@ -236,7 +236,7 @@ check format-source command-line/format-source.expected command-line/format-sour
 
 # A session of the language server, with the framing of the protocol (ADR-048).
 check language-server command-line/language-server.expected \
-    ../../projects/language-server/main.ist <command-line/language-server.input
+    ../../tools/language-server/main.ist <command-line/language-server.input
 
 # A program of several files that runs the same after its names change (ADR-067).
 rm -rf "$output/renamed"

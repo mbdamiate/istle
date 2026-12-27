@@ -196,7 +196,7 @@ A loop of a million turns that calls one function, less the same loop without th
 | `(function (x) (function () x))`, which keeps its frame | 620 | 605 |
 
 - **The parts,** in prototypes. Names on the stack, with no reference to the code of a function that runs, took `calls.ist` to 22% fewer. The smaller changes to the call and to the loop of the machine made the rest.
-- **Which calls gain.** In `calls.ist`, `grouping.ist` and `json-messages.ist`, almost every call in Istle is of a function that makes no other, as are 97% in `event-store.ist`, and 96% to 99% in the tests of the programs in `projects/`.
+- **Which calls gain.** In `calls.ist`, `grouping.ist` and `json-messages.ist`, almost every call in Istle is of a function that makes no other, as are 97% in `event-store.ist`, and 96% to 99% in the tests of the programs in `packages/` and `tools/`.
 - **The loop of the machine is sensitive.** The same C, with an unlikely branch inside the loop or out of it, changed `calls.ist` by up to 5% and `loop.ist` by up to 6%, as the compiler ran out of registers. Measure after each change to it.
 - **Memory.** The peak of each program is the same, within 0.3 MB.
 - The comparison with Lua and Janet, below, is from before P75.

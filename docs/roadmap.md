@@ -8,6 +8,8 @@ Before P25, *Istle Reference* was the *Istle Naming Guide*, whose tables had a c
 
 Phases before P78 say *plugin* and *embedder* for what are now a library and the owner of a context, and cite *Istle Embedding*, which P78 took apart.
 
+Phases before P82 say `projects/` for what is now in `packages/` and, for the language server, in `tools/` (ADR-087).
+
 ## Phases
 
 | Phase | Depends on | Status |
@@ -104,6 +106,7 @@ Phases before P78 say *plugin* and *embedder* for what are now a library and the
 | P91 Servers on many cores | P81, P90 | Planned |
 | P92 Choosing native code | P79, P82, an ADR with the choice | Planned |
 | P93 Native code | P92 | Planned |
+| P94 Packages in their own repositories | P87, ADR-087 | Planned |
 
 **First milestone:** P01, a program that prints `hello, world`.
 
@@ -1692,7 +1695,7 @@ A program of one expression executes 19.9 million instructions on macOS where it
 
 An empty program executes 19.8 million instructions to start where it executed 19.7, 0.5% more, and each program of `make bench` at most 0.9% more. These are medians on macOS, with the versions taken in turns. Each function of the system that the executable did not use before adds up to 0.1 million to its start there, so the plugin does without two that it could use. Deleting 50,000 files takes about 2 s on macOS, 40 µs for each, almost all of it in the system. A disk image mounted inside a tree, which no test does, was tried by hand on macOS: the deletion stopped before it.
 
-## Package: Istle for services (P78 to P93)
+## Package: Istle for services (P78 to P94)
 
 **Goal:** Istle competes with Node.js and Java for network services and command-line tools. Graphical interfaces, Android and numeric computing stay out of the target.
 
@@ -1711,7 +1714,7 @@ An empty program executes 19.8 million instructions to start where it executed 1
 | Standard library | P78, P79 |
 | Faults | P80, P81 |
 | Seeing what a program does | P82, P83, P84, P85 |
-| Packages | P86, P87 |
+| Packages | P86, P87, P94 |
 | Release | P88, P89 |
 | Many cores | P90, P91 |
 | Native code | P92, P93 |
@@ -1850,7 +1853,7 @@ An empty program executes 19.8 million instructions to start where it executed 1
 
 **Done when:**
 
-- The programs in `projects/` use each other as packages, without being copied.
+- The programs in `packages/` use each other as packages, without being copied.
 
 ## P87 Fetching packages
 
@@ -1947,3 +1950,23 @@ An empty program executes 19.8 million instructions to start where it executed 1
 
 - Native code gives the same results, faults and limits as the two evaluators, which the fuzzer compares.
 - `make bench` reaches the target of the ADR.
+
+## P94 Packages in their own repositories
+
+**Goal:** the repository of the language holds only what must change together with it, and its packages are used as those of anybody else (ADR-087). It can start as soon as P87 ends, before P88.
+
+**Scope:**
+
+- A repository for each of the event store, the web framework and the static site generator, with its document, its tests and its history.
+- A command, separate from `make test`, that fetches the packages at fixed commits and runs their tests with the `istle` just built, on both evaluators. CI runs it.
+- The test that the colors of the static site generator know every name of the language, in that command.
+- The site of `docs/` made with the package of the static site generator, in that command too.
+- A fixed copy of the event store for `make bench`.
+- The tests in `tests/lang/command-line/` that use a package go with it, or use something else.
+- Creating the repositories, and what they are called, is decided with the user.
+
+**Done when:**
+
+- `packages/` is gone, and `make test` passes without a network.
+- A program uses each package from its repository, as *Istle Event Store*, *Istle Web Framework* and *Istle Static Site Generator* say in their new places.
+- A change of the language that breaks a package makes CI fail.

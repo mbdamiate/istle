@@ -12,7 +12,7 @@ Names and patterns inside `or`, symbols as fixed values, a warning about shapes 
 
 ### Patterns by type in the code that exists
 
-Reviewing the prelude, the libraries written in Istle, `projects/` and the examples in the documents, to use the patterns by type of `match` where they make the code clearer than `type-of` with `if` or `where`. It depends on P72 (ADR-075).
+Reviewing the prelude, the libraries written in Istle, `packages/`, `tools/` and the examples in the documents, to use the patterns by type of `match` where they make the code clearer than `type-of` with `if` or `where`. It depends on P72 (ADR-075).
 
 ### Contracts
 
@@ -334,7 +334,7 @@ What P67 left out (ADR-071): a generator of any nested data, a property that exp
 
 ### Coverage of programs
 
-Showing which lines of a `.ist` program its tests reach, as `make coverage` does for the core. The 6,064 lines of Istle in `libraries/` and `projects/`, tests left out, have no measure of what their tests reach. It would probably need the compiler or the machine to tell which places ran, and a function in `include/istle.h` for the command to ask.
+Showing which lines of a `.ist` program its tests reach, as `make coverage` does for the core. The 6,064 lines of Istle in `libraries/`, `packages/` and `tools/`, tests left out, have no measure of what their tests reach. It would probably need the compiler or the machine to tell which places ran, and a function in `include/istle.h` for the command to ask.
 
 ### More from the formatter
 
@@ -581,7 +581,7 @@ A page where people try Istle without installing it. It depends on WebAssembly.
 
 ### A site for Istle
 
-A site with the documents, the playground and examples. `projects/static-site-generator/` already makes the pages of the documents (ADR-069).
+A site with the documents, the playground and examples. `packages/static-site-generator/` already makes the pages of the documents (ADR-069).
 
 ### Lessons
 

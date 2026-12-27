@@ -1,5 +1,5 @@
 ; Generates a site from a directory (ADR-069):
-; istle projects/static-site-generator/main.ist <input> <output>
+; istle packages/static-site-generator/main.ist <input> <output>
 (use command-line)
 (use files)
 (use standard-streams print)

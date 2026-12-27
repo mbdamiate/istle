@@ -4,10 +4,10 @@ A server of the Language Server Protocol for `.ist` files, written in Istle. Edi
 
 ## Running it
 
-The server is the program `projects/language-server/main.ist`, which speaks the protocol on its standard input and output:
+The server is the program `tools/language-server/main.ist`, which speaks the protocol on its standard input and output:
 
 ```text
-istle /path/to/istle/projects/language-server/main.ist
+istle /path/to/istle/tools/language-server/main.ist
 ```
 
 Editors start it themselves; it is never run by hand but to try it. It ends when the editor asks it to, with status 0 after a `shutdown` and 1 without one, or when its input ends.
@@ -33,7 +33,7 @@ VSCodium has `codium` in place of `code`. For the language server, in the settin
 
 ```text
 "istle.command": "istle",
-"istle.languageServer": "/path/to/istle/projects/language-server/main.ist"
+"istle.languageServer": "/path/to/istle/tools/language-server/main.ist"
 ```
 
 Without `istle.languageServer` there are only colors. An editor started from the desktop may not have the `PATH` of the terminal; `istle.command` then needs the whole path.
@@ -62,7 +62,7 @@ Neovim 0.11 or later has a client of its own. In `init.lua`:
 
 ```text
 vim.lsp.config("istle", {
-  cmd = { "istle", "/path/to/istle/projects/language-server/main.ist" },
+  cmd = { "istle", "/path/to/istle/tools/language-server/main.ist" },
   filetypes = { "istle" },
   root_markers = { ".git" },
 })
@@ -79,7 +79,7 @@ use-grammars = { only = ["istle"] }
 
 [language-server.istle]
 command = "istle"
-args = ["/path/to/istle/projects/language-server/main.ist"]
+args = ["/path/to/istle/tools/language-server/main.ist"]
 
 [[language]]
 name = "istle"
@@ -113,7 +113,7 @@ Emacs 29 or later, which has Eglot, a client of the protocol. In `init.el`:
 (require 'istle-mode)
 (with-eval-after-load 'eglot
   (add-to-list 'eglot-server-programs
-               '(istle-mode "istle" "/path/to/istle/projects/language-server/main.ist")))
+               '(istle-mode "istle" "/path/to/istle/tools/language-server/main.ist")))
 (add-hook 'istle-mode-hook #'eglot-ensure)
 ```
 

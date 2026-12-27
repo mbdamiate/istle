@@ -1,0 +1,64 @@
+; What a program keeps in memory (ADR-088).
+
+(use memory)
+(use sequences)
+(use standard-streams print)
+
+; A service with a cell that it forgets to empty, which the statistics alone have to find.
+
+(define make-counter
+  (function ()
+    (cell 0)))
+
+(define requests (make-counter))
+(define failures (make-counter))
+(define latest (cell []))
+(define sessions (cell (table)))
+
+(define handle
+  (function (request)
+    (do
+      (set-cell requests (+ (cell-value requests) 1))
+      (set-cell latest (sequences/take 10 (prepend request (cell-value latest))))
+      (set-cell sessions (put (cell-value sessions) request (table :user "someone"))))))
+
+(define handle-many
+  (function (from count)
+    (each handle (sequences/range from (+ from count)))))
+
+(define bytes-by-line
+  (function ()
+    (sequences/table-from-pairs
+      (map (function (place) [(get place :line) (get place :bytes)]) (memory/cells)))))
+
+(define grew?
+  (function (line before after)
+    (> (get after line) (get before line))))
+
+(handle-many 0 100)
+(define first-look (bytes-by-line))
+(handle-many 100 1000)
+(define second-look (bytes-by-line))
+(handle-many 1100 1000)
+(define third-look (bytes-by-line))
+
+(print "lines that kept growing:"
+       (filter (function (line)
+                 (and (grew? line first-look second-look) (grew? line second-look third-look)))
+               (keys first-look)))
+(print "the first of all:" (get (get (memory/cells) 0) :source) (get (get (memory/cells) 0) :line))
+
+; The types tell the same: a table for each session, and the same cells.
+
+(define living (function () (get (memory/statistics) :living)))
+(define before (living))
+(handle-many 2100 500)
+(define after (living))
+(print "more tables:" (>= (- (get after :table) (get before :table)) 500))
+(print "more cells:" (- (get after :cell) (get before :cell)))
+(set-cell sessions nil)
+(print "tables that went away:" (>= (- (get after :table) (get (living) :table)) 2600))
+
+(define statistics (memory/statistics))
+(print "in use:" (> (get statistics :in-use) 0))
+(print "pools:" (>= (get (get statistics :pools) :bytes) (get (get statistics :pools) :objects)))

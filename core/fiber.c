@@ -115,7 +115,7 @@ static void dequeue(struct fiber *fiber) {
 
 struct fiber *core_fiber_new(istle_context *context) {
     struct fiber *fiber = core_allocate(context, sizeof *fiber);
-    *fiber = (struct fiber){.object = core_object(OBJECT_FIBER),
+    *fiber = (struct fiber){.object = core_object(context, OBJECT_FIBER),
                             .context = context,
                             .next_in_context = context->fibers,
                             .link = &context->fibers,

@@ -392,6 +392,11 @@ void istle_context_destroy(istle_context *context) {
     if (core_memory_in_use(context) != 0) {
         abort(); /* every byte that was counted has been given back (ADR-055) */
     }
+    for (size_t i = 0; i < OBJECT_KIND_COUNT; i++) {
+        if (context->living[i] != 0) {
+            abort(); /* and every object that was made has been freed (ADR-088) */
+        }
+    }
 #endif
     istle_free(context);
 }

@@ -31,6 +31,8 @@ enum object_kind {
     OBJECT_CODE
 };
 
+enum { OBJECT_KIND_COUNT = OBJECT_CODE + 1 };
+
 #define CORE_MAX_SLOTS 65535 /* names that one form binds */
 
 /*
@@ -191,6 +193,7 @@ struct cell {
     struct object object;
     struct state_link in_context;
     struct value value;
+    struct position made; /* where the program called cell, for core/statistics.c (ADR-088) */
 };
 
 /* --- Bytecode (ADR-033) --- */
@@ -594,7 +597,8 @@ struct istle_context {
 
     struct state_link *states; /* every cell and channel that still exists */
     struct pool pools[CORE_POOL_COUNT];
-    size_t pool_extra; /* the bytes in the pools beyond the limit of each one */
+    size_t pool_extra;                  /* the bytes in the pools beyond the limit of each one */
+    uint64_t living[OBJECT_KIND_COUNT]; /* objects that were made and not freed yet (ADR-088) */
 
     istle_module_reader *module_reader; /* NULL when there is none */
     void *module_reader_data;
@@ -676,7 +680,14 @@ void core_free_object(istle_context *context, void *memory, size_t size);
 /* Frees every object in the pools of the context. */
 void core_pools_destroy(istle_context *context);
 
-struct object core_object(enum object_kind kind); /* with one reference */
+/* The size of the memory that an object of the core of this size takes. */
+size_t core_object_room(size_t size);
+
+/* The start of a new object, with one reference, which counts it among the living ones. */
+static inline struct object core_object(istle_context *context, enum object_kind kind) {
+    context->living[kind]++;
+    return (struct object){.references = 1, .kind = (uint8_t)kind};
+}
 
 const char *core_type_name(istle_type type); /* with its article */
 const char *core_type_word(istle_type type); /* as type-of gives it */

@@ -24,6 +24,10 @@
  * program runs, and each sample counts for the time of the processor that the thread of the program
  * took since the one before. The samples with the same calls are added up as they come. The end of
  * the process writes them as tables, and in a file in the format of pprof.
+ *
+ * The report also tells what the program keeps (ADR-088). After a signal, the thread that writes it
+ * cannot look at the values, which the program may be changing, so it has the counts of the last
+ * sample and nothing about cells.
  */
 
 enum {
@@ -88,6 +92,10 @@ static struct {
     int64_t started_at; /* nanoseconds of the time of day */
     int64_t duration;   /* nanoseconds, once it stopped */
     int64_t last_time;  /* nanoseconds of the processor at the last sample of time */
+
+    istle_memory_statistics memory; /* at the last sample, or at the end */
+    istle_cell_place *places; /* those that made the cells that are left; NULL after a signal */
+    size_t place_count;
 
     struct measure all;
     struct function *functions;
@@ -247,6 +255,7 @@ static void take_sample(void *data, const istle_profile_call *calls, size_t coun
     add(&find_stack(locations, count)->measure, &measure);
     add(&profile.all, &measure);
     istle_free(locations);
+    istle_memory_read(profile.context, &profile.memory);
     pthread_mutex_unlock(&profile.mutex);
 }
 
@@ -318,7 +327,7 @@ static void write_title(const char *what, size_t count) {
     }
 }
 
-static void write_tables(void) {
+static void write_times(void) {
     fprintf(stderr,
             "\nProfile of %s: %.1f ms, %.1f ms of them in the processor, in %" PRId64
             " samples, and %.1f MiB allocated\n",
@@ -364,6 +373,40 @@ static void write_tables(void) {
                 to_mebibytes(lines[i].own.bytes), lines[i].source, lines[i].number);
     }
     istle_free(lines);
+}
+
+static double to_kibibytes(uint64_t bytes) { return (double)bytes / 1024; }
+
+static void write_memory(void) {
+    const istle_memory_statistics *memory = &profile.memory;
+    if (memory->in_use == 0) {
+        return; /* a signal came before the first sample */
+    }
+    fprintf(stderr,
+            "\nMemory at the %s: %.1f KiB in use, and %.1f KiB in the pools, of %" PRIu64
+            " freed objects\n",
+            profile.stopped ? "end" : "last sample", to_kibibytes(memory->in_use),
+            to_kibibytes(memory->pool_bytes), memory->pool_objects);
+    fprintf(stderr, "\nBy type:\n%12s\n", "living");
+    for (size_t i = 0; i < ISTLE_LIVING_COUNT; i++) {
+        if (memory->living[i] > 0) {
+            fprintf(stderr, "%12" PRIu64 "  %s\n", memory->living[i], istle_living_name(i));
+        }
+    }
+    if (profile.place_count == 0) {
+        return;
+    }
+    write_title("line that made cells", profile.place_count);
+    fprintf(stderr, "%12s  %14s\n", "cells", "kept");
+    for (size_t i = 0; i < profile.place_count && i < ROWS; i++) {
+        const istle_cell_place *place = &profile.places[i];
+        fprintf(stderr, "%12" PRIu64 "  %10.1f KiB  ", place->count, to_kibibytes(place->bytes));
+        if (place->source != NULL) {
+            fprintf(stderr, "%s:%" PRIu32 "\n", place->source, place->line);
+        } else {
+            fputs("(no line)\n", stderr);
+        }
+    }
 }
 
 /*
@@ -547,7 +590,8 @@ static void write_file(void) {
 
 static void write_report(void) {
     add_up();
-    write_tables();
+    write_times();
+    write_memory();
     if (profile.output >= 0) {
         write_file();
     }
@@ -706,4 +750,12 @@ void cli_profile_stop(void) {
     profile.stopped = true;
     /* Whatever came after the last sample of memory belongs to no function. */
     profile.all.bytes = (int64_t)istle_profile_allocated(profile.context);
+    istle_memory_read(profile.context, &profile.memory);
+    istle_cells_measure(profile.context, false, &profile.places, &profile.place_count);
+    /* The report comes after the context is gone, and the names of the sources with it. */
+    for (size_t i = 0; i < profile.place_count; i++) {
+        if (profile.places[i].source != NULL) {
+            profile.places[i].source = cli_join(profile.places[i].source, "");
+        }
+    }
 }

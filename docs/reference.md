@@ -1002,6 +1002,55 @@ The `clock` library adds these functions. They count time in milliseconds, as in
 - Use `clock/running-time` to measure how long something takes. `clock/current-time` can jump, forwards or backwards, when the clock of the system is adjusted.
 - The program ends only after the fibers that sleep have ended.
 
+## Memory
+
+The `memory` library tells what a program keeps in memory, to find what grows in one that runs for long. ADR-088 in *Istle ADRs* explains its choices.
+
+| Name | Meaning |
+| --- | --- |
+| `memory/statistics` | `(memory/statistics)`: a table with the bytes `:in-use`, how many objects of each type are `:living`, and the `:objects` and `:bytes` that the `:pools` keep for later |
+| `memory/cells` | `(memory/cells)`: a vector with a table for each line that made cells which still exist, those that keep the most first: its `:source` and `:line`, the `:count` of cells, and the `:bytes` of them and of what they keep |
+
+Looking at the cells twice shows which one grows:
+
+```lisp
+(use memory)
+(use standard-streams print)
+
+(define requests (cell 0))
+(define sessions (cell []))
+
+(define handle
+  (function (name)
+    (do
+      (set-cell requests (+ (cell-value requests) 1))
+      (set-cell sessions (append (cell-value sessions) (table :name name))))))
+
+(define bytes-by-line
+  (function ()
+    (reduce (function (lines place) (put lines (get place :line) (get place :bytes)))
+            (table)
+            (memory/cells))))
+
+(define before (bytes-by-line))
+(loop (i 0) (when (< i 1000) (handle "someone") (again (+ i 1))))
+(define after (bytes-by-line))
+
+(print "these lines grew:"
+       (filter (function (line) (> (get after line) (get before line))) (keys before)))
+```
+
+```output
+these lines grew: [5]
+```
+
+- **`:in-use`** is what the limit of memory counts, as *What the limits count* says, and does not include the pools. The pools hold freed objects that the next ones of the same size use again, so they are not a leak. The system still counts them as memory of the process.
+- **`:living`** has a number for each of `:string`, `:list`, `:vector`, `:table`, `:function`, `:resource`, `:fiber`, `:cell`, `:channel`, `:frame` and `:code`. Buffers count as strings. A list counts once for each of its elements, and errors and source code are made of lists too. A frame holds the names of a call that a function made inside it can still use, and code is what the program compiled to. The functions and names of the libraries are in the numbers, so compare two moments instead of reading one.
+- **`:bytes`** counts each value once for each line, even if several of its cells share it. What cells of two lines share counts in both. Another cell, a channel or a fiber inside a cell is not part of what it keeps, nor is the code of a function, but what a function keeps from around it is.
+- **`:source` and `:line`** are where `cell` was called, so cells made by the same function are together. They are `nil` for cells that a library made while no line of the program was calling it.
+- `memory/statistics` takes the same short time however much there is. `memory/cells` walks through everything that cells keep, one step for each object, and no other fiber runs meanwhile.
+- `istle profile` shows both when a program ends, as *Profiling* says.
+
 ## Networking
 
 The `networking` library adds these functions, for connections over TCP. *Unix sockets* and *Datagrams*, below, have the others.
@@ -2593,6 +2642,7 @@ A program has the whole standard library, so it reaches everything below, and th
 | `randomness` | Random bytes of the operating system |
 | `cryptography` | Random bytes of the operating system, and a thread for each password while it is hashed |
 | `event-loop` | Nothing by itself: it lets fibers wait, and has the clock of the limits |
+| `memory` | Nothing outside the program: how much memory it uses, and the lines that made its cells |
 | `clock` | The date, the running time, and waiting for as long as the program asks |
 | `standard-streams` | The standard input, output and error of the process |
 | `files` | Every file and directory that the process can read, write or delete |
@@ -2897,18 +2947,44 @@ list is never closed
 `istle profile file.ist [argument ...]` runs a program as `istle` does and, when it ends, shows in the standard error where its time went and what it allocated. It takes the same options for limits, and `--output file`, which also writes the whole profile to a file. ADR-086 in *Istle ADRs* explains its choices.
 
 ```text
-Profile of main.ist: 1171.2 ms, 159.5 ms of them in the processor, in 151 samples, and 12.4 MiB allocated
+Profile of main.ist: 53.4 ms, 50.7 ms of them in the processor, in 38 samples, and 15.0 MiB allocated
 
 By function:
            own time       with its calls       allocated
-    141.3 ms  88.6%      141.3 ms  88.6%         0.0 MiB  total-of (main.ist:7)
-     17.0 ms  10.7%       17.0 ms  10.7%        12.4 MiB  append
-      1.2 ms   0.7%      159.5 ms 100.0%         0.0 MiB  (top level) (main.ist)
+     20.2 ms  39.8%       27.3 ms  53.9%         0.0 MiB  function
+     15.3 ms  30.3%       23.4 ms  46.1%         0.0 MiB  total-of (main.ist:8)
+      7.1 ms  14.0%        7.1 ms  14.0%        14.0 MiB  append
+      4.9 ms   9.8%        4.9 ms   9.8%         0.0 MiB  get
+      3.1 ms   6.1%        3.1 ms   6.1%         0.0 MiB  length
+      0.0 ms   0.0%        0.0 ms   0.0%         0.6 MiB  (reading and compiling)
+      0.0 ms   0.0%        0.0 ms   0.0%         0.3 MiB  table
+      0.0 ms   0.0%        0.0 ms   0.0%         0.1 MiB  (between fibers)
+      0.0 ms   0.0%       27.3 ms  53.9%         0.0 MiB  (top level) (main.ist)
 
 By line:
                time       allocated
-    141.3 ms  88.6%         0.0 MiB  main.ist:9
-     18.2 ms  11.4%        12.4 MiB  main.ist:12
+     27.3 ms  53.9%        13.4 MiB  main.ist:12
+     23.4 ms  46.1%         0.0 MiB  main.ist:9
+      0.0 ms   0.0%         0.9 MiB  main.ist:11
+
+Memory at the end: 454.6 KiB in use, and 6934.3 KiB in the pools, of 14129 freed objects
+
+By type:
+      living
+         218  string
+        1905  list
+          33  vector
+        1000  table
+         199  function
+           3  resource
+           2  cell
+           6  frame
+          67  code
+
+By line that made cells:
+       cells            kept
+           1       126.7 KiB  main.ist:3
+           1         0.1 KiB  main.ist:4
 ```
 
 - **Time** is that of the processor, estimated from a sample about each millisecond. Waiting for the network, the disk or another program is of no function: the title has the real time, waiting included, before that of the processor. The time of other threads, as those that `sqlite` uses, is not there.
@@ -2916,6 +2992,7 @@ By line:
 - **Allocated** is all that the function itself allocated, also what is free again. The total is exact, and the rest is estimated from a sample each 32 KiB or so. It counts what the limit of memory counts, as *What the limits count* says.
 - **By function.** The place after a name is the line where the body of the function starts. Functions of the libraries have no place. Those without a name are `function`. `(top level)` is code outside any function, `(between fibers)` is choosing the next fiber and looking at what is ready, and `(reading and compiling)` is what comes before running.
 - **By line.** The time of a function in C, or of a library, belongs to the line of the program that called it.
+- **Memory at the end** is what the program still kept: the numbers of `memory/statistics` and `memory/cells`, as *Memory* describes them, with the 20 lines whose cells keep the most. After a signal, they are those of the last sample, without the cells: a server can print `memory/cells` itself.
 - Each table shows the 20 with the most time.
 - A tail call replaces the call it comes from, as in the message of a fault, so its caller is not in the second column for it. A fiber starts at its own function, not where `start` was called. The time of isolated code is that of `isolation/evaluate`.
 - A program that is profiled executes up to a tenth more instructions. One that is not pays nothing for it.

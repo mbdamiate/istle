@@ -119,6 +119,26 @@ expect "no program" "$output/usage.err" '^usage: '
 "$istle" --output file profile/work.ist >"$output/option.out" 2>"$output/option.err"
 expect_status "--output without profile" $? 2
 
+# --- What is left in memory ---
+
+"$istle" profile profile/keeps.ist >"$output/keeps.out" 2>"$output/keeps.err"
+expect_status "a program that keeps values" $? 0
+expect "memory at the end" "$output/keeps.err" \
+    '^Memory at the end: [0-9.]* KiB in use, and [0-9.]* KiB in the pools, of [0-9]* freed objects$'
+expect "living objects" "$output/keeps.err" '^ *3  cell$'
+sed -n '/^By line that made cells/{n;n;p;q;}' "$output/keeps.err" >"$output/keeps.first"
+expect "the cell that keeps the most" "$output/keeps.first" '^ *1  .* KiB  profile/keeps.ist:3$'
+expect "cells of the same line" "$output/keeps.err" '^ *2  .* KiB  profile/keeps.ist:7$'
+
+"$istle" profile --steps 100 profile/keeps.ist >"$output/few.out" 2>"$output/few.err"
+expect_status "a limit of steps" $? 1
+expect "the message of that limit" "$output/few.err" 'the limit of steps was reached'
+expect "cells after a limit" "$output/few.err" ' KiB  profile/keeps.ist:3$'
+
+expect "memory after a signal" "$output/TERM.err" '^Memory at the last sample: '
+count=$((count + 1))
+! grep -q 'made cells' "$output/TERM.err" || fail "cells were looked at after a signal"
+
 # --- The slow part of the benchmarks that have a single one ---
 
 # first_of <benchmark> <basic regular expression>: matches the function with the most time.

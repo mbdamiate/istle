@@ -2258,6 +2258,32 @@ Taking the packages out now would trade one inconsistency for copies of code. Ke
 - After P94, a change of the language that breaks a package takes two steps: the change in the package, and then the new commit that CI uses.
 - The colors of Istle in the static site generator leave with it. The test that they know every special form and built-in name goes to the command that tests the packages.
 
+## ADR-088 — Statistics of memory: living objects counted always, and cells walked through when asked
+
+**Status:** Accepted. It extends ADR-034, ADR-055 and ADR-086
+
+**Context.** A service that runs for long and grows gives no hint of why. The context knows how many bytes it uses (ADR-055) and `istle profile` tells who allocated them (ADR-086), but neither tells what is still there. Values never change, so what grows in a program is what a cell or a channel holds, or a name bound again.
+
+**Decision.** The context counts its living objects by type, always. A new library, `memory`, gives the counts, and finds how much each cell keeps when it is asked.
+
+- **Counts.** Making an object adds one to its type, and freeing it takes one away. Only the number is counted: counting the bytes of each type as well took up to 2.2% more instructions in a prototype, over the 1% that a program that asks for nothing may pay.
+- **`memory/statistics`** gives the bytes in use, the living objects by type, and the objects and bytes in the pools. It only reads counters, so a service can call it often.
+- **Types** are the words of `type-of`, with `:frame` for the names of calls and `:code` for bytecode. A buffer counts as a string, and each element of a list, or part of an error, as a list, since the objects are the same. The nodes inside vectors and tables are left out: they say nothing that a program can act on.
+- **`memory/cells`** gives a table for each line that made cells that still exist, with their number and the bytes of what they keep, the largest first. Each cell remembers the place of its call to `cell`, which is what tells one from another, as most have no name.
+- **What a cell keeps** is found by walking through its value, each object once for each line, so what cells of different lines share counts in both. Another cell, a channel, a fiber and the code of a function are not part of it. What a function keeps from around it is.
+- **Cost of the walk.** It takes a step for each object, and nothing else runs meanwhile. Only the objects with more than one reference have to be remembered, as the others can be reached only once.
+- **The report of `istle profile`** ends with the same numbers. After a signal it has the counts of the last sample and no cells, because the thread that writes it cannot walk through values that the program may be changing.
+
+Walking through the whole memory in place of counting would cost nothing to the others, but would stop a service for as long as it has objects, and could not be done after a signal. Counts by type alone would show that tables grow, and not where they are.
+
+**Consequences.**
+
+- Programs execute up to 0.7% more instructions, the most where many small objects come and go, and a cell takes 24 bytes more.
+- Every place in the core that makes or frees an object has to count it. The builds of the tests abort when a context that is destroyed has any left.
+- Channels appear only in the counts, and not with what they hold.
+- Isolated code does not have the library, which `isolation/evaluate` can offer later.
+- What libraries allocate for themselves is not there, as with the limits.
+
 ## Open questions
 
 - [ ] The language's name. Decided: Istle, after a plant fibre (a nod to cooperative fibers); source files use the .ist extension and C symbols the istle_ prefix.

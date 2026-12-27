@@ -296,7 +296,7 @@ static struct ir *look_body(struct builder *builder, const struct node *body, st
 }
 
 static void write(struct writer *writer, struct ir *node);
-static struct code *code_new(void);
+static struct code *code_new(istle_context *context);
 static uint32_t emit(struct writer *writer, enum instruction_operation operation, uint32_t a,
                      uint16_t b, uint32_t c, struct position position);
 static void free_made(struct builder *builder, struct ir *made, struct ir_binding *bindings);
@@ -317,7 +317,7 @@ static bool can_stack(const struct builder *builder, const struct code *code) {
  * a code of its own. Gives its index among the functions of the code around it.
  */
 static uint32_t look_function(struct builder *builder, const struct node *operands) {
-    struct code *function = code_new();
+    struct code *function = code_new(builder->context);
     function->parameters = operands->first.as.list;
     function->body = operands->rest;
     core_retain_object(function->parameters);
@@ -901,9 +901,9 @@ static void find_last_uses(const struct ir_code *code, struct ir *root) {
 
 /* --- Writing --- */
 
-static struct code *code_new(void) {
+static struct code *code_new(istle_context *context) {
     struct code *code = istle_allocate(sizeof *code);
-    *code = (struct code){.object = core_object(OBJECT_CODE)};
+    *code = (struct code){.object = core_object(context, OBJECT_CODE)};
     return code;
 }
 
@@ -1280,7 +1280,7 @@ static void free_made(struct builder *builder, struct ir *made, struct ir_bindin
 }
 
 struct code *core_compile(istle_context *context, const struct node *at, bool combined) {
-    struct code *code = code_new();
+    struct code *code = code_new(context);
     struct writer writer = {.context = context, .code = code};
     struct ir_code top = {.writer = &writer};
     struct builder builder = {.context = context,

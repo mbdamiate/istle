@@ -1,0 +1,74 @@
+-- a program that receives the reports
+/divide?secret=1
+500 
+[:faulted "http-faults.ist:10:36: /: division by zero" "GET" "/divide" "secret=1"]
+/nested
+500 
+[:faulted "http-faults.ist:11:41: evaluation is nested too deeply" "GET" "/nested" nil]
+/waited
+500 
+[:faulted "http-faults.ist:10:36: /: division by zero" "GET" "/waited" nil]
+/by-hand
+500 
+[:faulted "made by hand" "GET" "/by-hand" nil]
+/no-status
+500 
+[:faulted "http-faults.ist:45:18: http/serve: the :status of a response must be an integer from 200 to 599, or 101 with a function as :upgrade and no :body" "GET" "/no-status" nil]
+/compress
+500 
+[:faulted "http-faults.ist:45:18: http/serve: the :compress of a response must be true or false" "GET" "/compress" nil]
+/cookies
+500 
+[:faulted "http-faults.ist:45:18: http/serve: the :set-cookies of a response must be a vector of strings without line breaks, and its :headers cannot have set-cookie too" "GET" "/cookies" nil]
+/both-cookies
+500 
+[:faulted "http-faults.ist:45:18: http/serve: the :set-cookies of a response must be a vector of strings without line breaks, and its :headers cannot have set-cookie too" "GET" "/both-cookies" nil]
+/closed
+:invalid-http
+[:faulted "http-faults.ist:45:18: cannot read from a closed stream" "GET" "/closed" nil]
+/leaves
+101 nil
+[:faulted "http-faults.ist:31:52: first: expected a list or a vector, got an integer" "GET" "/leaves" nil]
+/error
+500 
+:timed-out
+200 fine
+-- the answers before a fault on the same connection, and none after
+["HTTP/1.1 200 OK" "Content-Length: 4" "" "fineHTTP/1.1 500 Internal Server Error" "Content-Length: 0" "Connection: close" "" ""]
+[:faulted "http-faults.ist:10:36: /: division by zero" "GET" "/divide" nil]
+-- reports in the standard error
+500 
+HTTP/1.1 500
+200 fine
+-- a report that fails
+500 
+200 fine
+500 
+200 fine
+500 
+200 fine
+http/serve: a fault while answering GET /divide
+http-faults.ist:10:36: /: division by zero
+  in divide, called at http-faults.ist:20:51
+  in handler, called at http-faults.ist:45:18
+http/serve: a fault while answering GET /no"%0A%1B[31mforged
+http-faults.ist:45:18: http/serve: the :status of a response must be an integer from 200 to 599, or 101 with a function as :upgrade and no :body
+http/serve: a fault while answering GET /divide
+http-faults.ist:10:36: /: division by zero
+  in divide, called at http-faults.ist:20:51
+  in handler, called at http-faults.ist:45:18
+http/serve: the :report failed
+http-faults.ist:109:36: first: expected a list or a vector, got an integer
+  in function, called at http-faults.ist:45:18
+http/serve: a fault while answering GET /divide
+http-faults.ist:10:36: /: division by zero
+  in divide, called at http-faults.ist:20:51
+  in handler, called at http-faults.ist:45:18
+http/serve: the :report failed
+http-faults.ist:45:18: report: expected 1 argument, got 2
+http/serve: a fault while answering GET /divide
+http-faults.ist:10:36: /: division by zero
+  in divide, called at http-faults.ist:20:51
+  in handler, called at http-faults.ist:45:18
+http/serve: the :report failed
+:no-space the disk is full

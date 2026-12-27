@@ -997,6 +997,77 @@ static void test_http(void) {
 }
 
 /*
+ * A server whose handlers fault in a third of the requests: before the answer, with an answer that
+ * is not valid, while the body goes and in conversations over WebSocket. The others get their
+ * answers, each fault is reported, and each round ends with the memory and the descriptors of
+ * before.
+ */
+static void test_http_faults(void) {
+    istle_context *context = start();
+    CHECK(gives(context,
+                "(define reported (cell 0))"
+                "(define closed (files/open \"held\" :write))"
+                "(close closed)"
+                "(define talk (function (websocket)"
+                "  (loop () (let (message (try (websockets/receive-message websocket)))"
+                "    (when message (do"
+                "      (websockets/send-message websocket (text/of (/ 6 (length message))))"
+                "      (again)))))))"
+                "(define listener (networking/listen \"127.0.0.1\" 0 10000))"
+                "(define server (start http/serve listener"
+                "  (function (request)"
+                "    (match (get request :path)"
+                "      \"/0\" (let (file (files/open \"held\" :write)) (do (pause) (first file)))"
+                "      \"/3\" (table :status :none)"
+                "      \"/6\" (table :status 200 :body closed)"
+                "      \"/talk\" (websockets/accept request talk)"
+                "      path (do (pause) (table :status 200 :body path))))"
+                "  (table :report (function (failure request)"
+                "    (set-cell reported (+ (cell-value reported) 1))))))"
+                "(define address (string \"127.0.0.1:\" (text/of (networking/listening-port "
+                "listener))))"
+                "(define ask (function (i)"
+                "  (let (path (string \"/\" (text/of (remainder i 9)))"
+                "        response (http/request (table :url (string \"http://\" address path)"
+                "                                      :body (buffer \"some data\"))))"
+                "    (match response"
+                "      (error :invalid-http) (= path \"/6\")"
+                "      (table :status 500) (or (= path \"/0\") (= path \"/3\"))"
+                "      (table :status 200 :body body) (= (string body) path)"
+                "      other false))))"
+                "(define converse (function (i)"
+                "  (let (websocket (try (websockets/open (string \"ws://\" address \"/talk\"))))"
+                "    (do (websockets/send-message websocket \"abc\")"
+                "        (let (answer (websockets/receive-message websocket))"
+                "          (do (websockets/send-message websocket \"\")"
+                "              (let (end (websockets/receive-message websocket))"
+                "                (and (= answer \"2.0\")"
+                "                     (= (get (get (error-data end) :context) :code) 1011)))))))))"
+                "(define round (function ()"
+                "  (let (all (map (function (n) (start (function ()"
+                "              (let (answers (map ask (sequences/range (* n 45) (* (+ n 1) 45))))"
+                "                (append answers (converse n))))))"
+                "            (sequences/range 0 20))"
+                "        right (filter (function (right) right)"
+                "                      (reduce sequences/concatenate [] (map wait all))))"
+                "    (do (clock/sleep 50)"
+                "        (let (count (cell-value reported))"
+                "          (do (set-cell reported 0) [(length right) count]))))))"
+                "(round)",
+                "[920 320]"));
+    int descriptors = count_descriptors();
+    int64_t used = core_memory_in_use(context);
+    for (int i = 0; i < 10; i++) {
+        CHECK(gives(context, "(round)", "[920 320]"));
+        CHECK(count_descriptors() == descriptors);
+        CHECK(core_memory_in_use(context) < used + 65536);
+    }
+    CHECK(gives(context, "(close listener) (wait server)", "nil"));
+    istle_context_destroy(context);
+    CHECK(unlink("held") == 0);
+}
+
+/*
  * Bodies of 300 MB as streams, sent to a server and received from it, by a context that cannot use
  * more than 32 MiB. Then many transfers that are cancelled in the middle, which leave nothing open.
  */
@@ -1639,6 +1710,7 @@ int main(void) {
     RUN_SHOWING_TIME(test_vector);
     RUN_SHOWING_TIME(test_modules);
     RUN_SHOWING_TIME(test_http);
+    RUN_SHOWING_TIME(test_http_faults);
     RUN_SHOWING_TIME(test_http_streams);
     RUN_SHOWING_TIME(test_http_reuse);
     RUN_SHOWING_TIME(test_websockets);

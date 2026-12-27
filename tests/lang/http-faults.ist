@@ -1,0 +1,111 @@
+; Servers that go on after a fault of a handler, which they report (ADR-085).
+
+(use files)
+(use http)
+(use networking)
+(use standard-streams print)
+(use text)
+
+(define message-of (function (failure) (get (error-data failure) :message)))
+(define divide (function (request) (/ 1 (length (get request :body)))))
+(define nested (function (request) (+ 1 (nested request))))
+(define closed
+  (function ()
+    (let (stream (try (files/open "http-faults.ist" :read)))
+      (do (close stream) stream))))
+
+(define handler
+  (function (request)
+    (match (get request :path)
+      "/divide" (table :status 200 :body (text/of (divide request)))
+      "/nested" (nested request)
+      "/waited" (try (wait (start-supervised divide request)))
+      "/by-hand" (error :faulted "made by hand")
+      "/error" (error :broken "an error is not a fault")
+      "/no-status" (table :body "no status")
+      "/compress" (table :status 200 :compress :gzip)
+      "/cookies" (table :status 200 :set-cookies ["a=1\r\nx: y"])
+      "/both-cookies" (table :status 200 :set-cookies ["a=1"] :headers (table "set-cookie" "b=2"))
+      "/closed" (table :status 200 :body (closed))
+      "/leaves" (table :status 101 :headers (table "upgrade" "other")
+                       :upgrade (function (stream) (first 1)))
+      "/" (table :status 200 :body "fine")
+      other (table :status 1))))
+
+(define show
+  (function (response)
+    (if (error? response)
+      (print (get (error-data response) :kind))
+      (print (get response :status) (string (get response :body))))))
+
+; Makes a server with these options, gives its address to the action, and waits until it ends.
+(define with-server
+  (function (options action)
+    (let (listener (try (networking/listen "127.0.0.1" 0 5000))
+          server (start http/serve listener handler options))
+      (do
+        (action listener (string "http://127.0.0.1:" (text/of (networking/listening-port listener))))
+        (close listener)
+        (wait server)))))
+
+(define reports (channel 20))
+(define keep-report
+  (function (failure request)
+    (send reports [(get (error-data failure) :kind) (message-of failure) (get request :method)
+                   (get request :path) (get request :query)])))
+
+(print "-- a program that receives the reports")
+(with-server (table :report keep-report)
+  (function (listener base)
+    (do
+      (each (function (path)
+              (do
+                (print path)
+                (show (http/request (table :url (string base path))))
+                (print (receive reports 5000))))
+            ["/divide?secret=1" "/nested" "/waited" "/by-hand" "/no-status" "/compress" "/cookies"
+             "/both-cookies" "/closed"])
+      (print "/leaves")
+      (let (response (try (http/request (table :url (string base "/leaves") :upgrade "other"))))
+        (print (get response :status) (try (read (get response :body)))))
+      (print (receive reports 5000))
+      (print "/error")
+      (show (http/request (table :url (string base "/error"))))
+      (print (get (error-data (receive reports 0)) :kind))
+      (show (http/request (table :url base))))))
+
+(print "-- the answers before a fault on the same connection, and none after")
+(with-server (table :report keep-report)
+  (function (listener base)
+    (let (connection (try (networking/connect "127.0.0.1" (networking/listening-port listener) 5000)))
+      (do
+        (write-all connection
+                   (buffer "GET / HTTP/1.1\r\n\r\nGET /divide HTTP/1.1\r\n\r\nGET / HTTP/1.1\r\n\r\n"))
+        (print (text/split (string (try (read-all connection))) "\r\n"))
+        (close connection)
+        (print (receive reports 5000))))))
+
+; The standard error comes after everything else in what this test expects.
+(print "-- reports in the standard error")
+(with-server (table)
+  (function (listener base)
+    (do
+      (show (http/request (table :url (string base "/divide?secret=1"))))
+      (let (connection (try (networking/connect "127.0.0.1" (networking/listening-port listener)
+                                                5000)))
+        (do
+          (write-all connection (buffer "GET /no\"\n" 27 "[31mforged HTTP/1.1\r\n\r\n"))
+          (print (text/slice (string (try (read-all connection))) 0 12))
+          (close connection)))
+      (show (http/request (table :url base))))))
+
+(print "-- a report that fails")
+(each (function (report)
+        (with-server (table :report report)
+          (function (listener base)
+            (do
+              (show (http/request (table :url (string base "/divide"))))
+              (show (http/request (table :url base)))))))
+      [(function (failure request) (first 1))
+       (function (failure) nil)
+       (function (failure request) (error :no-space "the disk is full"))])

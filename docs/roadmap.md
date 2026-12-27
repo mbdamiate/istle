@@ -91,7 +91,7 @@ Phases before P78 say *plugin* and *embedder* for what are now a library and the
 | P78 Standard library | P77, ADR-082 | **Done (2026-12-24)** |
 | P79 Direct calls to the standard library | P78, ADR-083 | **Done (2026-12-24)** |
 | P80 Faults that end one fiber | P78, ADR-084 | **Done (2026-12-26)** |
-| P81 Servers that survive faults | P80 | Planned |
+| P81 Servers that survive faults | P80, ADR-085 | **Done (2026-12-26)** |
 | P82 Profiler | P78, an ADR on measuring programs | Planned |
 | P83 Statistics of memory | P78 | Planned |
 | P84 Debugger | P80, an ADR on debugging | Planned |
@@ -1774,8 +1774,8 @@ An empty program executes 19.8 million instructions to start where it executed 1
 
 **Scope:**
 
-- `http/serve` answers 500, reports the fault and goes on. The same holds for conversations over WebSocket.
-- The web framework, and *Istle Web Framework*, which now says that a fault ends the whole server.
+- `http/serve` answers 500, reports the fault, in the standard error or to the function in `:report`, and goes on. The same holds for conversations over WebSocket, which close with the code 1011.
+- *Istle Web Framework*, which said that a fault ends the whole server, with a middleware that answers with a page after one.
 
 **Done when:**
 

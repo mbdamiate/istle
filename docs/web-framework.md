@@ -70,7 +70,9 @@ This guest book has a page with a form, remembers who signed it, and has a page 
 <p>&lt;b&gt;Ada&lt;/b&gt; was here.</p>
 ```
 
-**A fault ends the whole server,** as it does any program, and nothing can receive it. No request can make these modules fault. In your handlers, take care with what comes from outside: a field that the form does not have is `nil`, and JSON can have a value of any type.
+**A fault of a handler does not end the server.** The client receives 500 without a body, and `http/serve` reports the fault in the standard error, or to the function in its option `:report`. *Middleware* shows how to answer with a page. No request can make these modules fault. In your handlers, take care with what comes from outside: a field that the form does not have is `nil`, and JSON can have a value of any type.
+
+**A fiber that a handler starts with `start` still ends the server if it faults.** Start it with `start-supervised`, and wait for it with `(try (wait fiber))`, so that its fault counts as one of the handler.
 
 ## Routes
 
@@ -178,6 +180,40 @@ GET /missing 404
 ```
 
 A middleware around `handler-of` sees a request before it is checked for coming from another site. An error in place of a response would make `put` fault, hence the `try` before `page`. A middleware that turns every error into a page, as this one does, also takes the 400 and the 413 with which `http/serve` answers some errors, such as `:invalid-multipart`.
+
+A fault ends all the middleware around it too, so none of them sees it. To see it as an error, run the handler in a supervised fiber of its own:
+
+```lisp
+(use standard-streams print)
+(use "web-framework/web-framework" handler-of page)
+
+(define supervised
+  (function (handler)
+    (function (request) (wait (start-supervised handler request)))))
+
+(define with-pages
+  (function (handler)
+    (function (request)
+      (match (handler request)
+        (error :faulted)
+        (do
+          (print "fault:" (get request :method) (get request :path))
+          (put (try (page [:p "Something failed."])) :status 500))
+        response response))))
+
+(define divide (function (request) (page [:p (/ 1 0)])))
+(define handler (with-pages (supervised (handler-of [["GET" ["divide"] divide]]))))
+(define response (handler (table :method "GET" :path "/divide" :headers (table))))
+(print (get response :status) (get response :body))
+```
+
+```output
+fault: GET /divide
+500 <p>Something failed.</p>
+```
+
+- `http/serve` then receives a response like any other and reports nothing, so the middleware that makes the page has to report the fault. The calls that led to it are in the `:report` of its context.
+- What is around `supervised` is not covered by it. A fault there is one of those that `http/serve` answers.
 
 ## HTML
 

@@ -71,8 +71,8 @@ static void test_names(void) {
 }
 
 /*
- * The library works without compression, and asking for it is then a defect of the program. In a
- * handler, that ends the whole program.
+ * The library works without compression, and asking for it is then a defect of the program, which a
+ * server reports.
  */
 static void test_without_compression(void) {
     istle_context *context = create_context();
@@ -82,18 +82,22 @@ static void test_without_compression(void) {
                 "                    (text/of (networking/listening-port listener))))"
                 "(define large (reduce (function (text i) (string text text)) \"text\""
                 "                      [1 2 3 4 5 6 7 8 9]))"
+                "(define reported (cell nil))"
                 "(define server"
                 "  (start http/serve listener"
                 "         (function (request)"
                 "           (table :status 200 :compress (not (= (get request :path) \"/five\"))"
-                "                  :body large))))"
+                "                  :body large))"
+                "         (table :report (function (failure request)"
+                "           (set-cell reported (get (error-data failure) :message))))))"
                 "(length (get (http/request (table :url url)) :body))",
                 "2048"));
     CHECK(gives(context, "(http/request (table :url url :decompress true))",
                 "t:1:1: undefined name: compression/reader"));
     CHECK(gives(context,
-                "(http/request (table :url url :headers (table \"accept-encoding\" \"gzip\")))",
-                "t:1:290: undefined name: compression/compress"));
+                "[(get (http/request (table :url url :headers (table \"accept-encoding\" "
+                "\"gzip\"))) :status) (do (pause) (cell-value reported))]",
+                "[500 \"t:1:318: undefined name: compression/compress\"]"));
     istle_context_destroy(context);
 }
 
@@ -105,6 +109,9 @@ static void test_faults(void) {
     CHECK(gives(
         context, "(http/serve 1 (function (request) nil))",
         "t:1:1: networking/accept: expected a resource of the type listener, got an integer"));
+    CHECK(gives(context,
+                "(http/serve (networking/listen \"127.0.0.1\" 0) first (table :report \"x\"))",
+                "t:1:1: http/serve: the :report must be a function"));
     CHECK(gives(context, "(http/parse-url-path nil)",
                 "t:1:1: http/parse-url-path: expected a string or a buffer, got :nil"));
     CHECK(gives(context, "(http/parse-query 1)",

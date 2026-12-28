@@ -245,6 +245,15 @@ static const struct symbol *resolve(istle_context *context, const struct symbol 
     return symbol;
 }
 
+/* Asks the owner whether a source can name a path (ADR-092). */
+static istle_status check_path(istle_context *context, const struct symbol *source,
+                               const char *path) {
+    return context->path_checker == NULL
+               ? ISTLE_OK
+               : context->path_checker(context, source == NULL ? "" : source->name, path,
+                                       context->path_checker_data);
+}
+
 /* Whether a path can be one of a file. */
 static bool is_path(const struct string *path) {
     return path->length > 0 && memchr(path->bytes, '\0', path->length) == NULL;
@@ -258,7 +267,8 @@ static bool is_source_path(const struct node *operands) {
 
 /*
  * The string that a source-path stands for (ADR-090). It takes the place of the form before
- * anything else sees it, so in a template it is from the source that has the template.
+ * anything else sees it, so in a template it is from the source that has the template. A path that
+ * the source cannot name leaves a fault in the context, which core_rename finds.
  */
 static struct value source_path(istle_context *context, const struct node *form) {
     char *path = path_from(form->position.source, form->rest->first.as.string, "");
@@ -266,6 +276,9 @@ static struct value source_path(istle_context *context, const struct node *form)
     size_t length = strlen(text);
     struct string *result = core_string_new(context, length);
     memcpy(result->bytes, text, length);
+    if (context->fault == NULL && check_path(context, form->position.source, path) != ISTLE_OK) {
+        core_locate_fault(context, form->position);
+    }
     istle_free(path);
     return core_string(result);
 }
@@ -664,7 +677,8 @@ static istle_status bring_in(istle_context *context, const struct node *at,
 static const struct symbol *find_path(istle_context *context, const struct symbol *source,
                                       struct value module) {
     if (module.type == ISTLE_STRING) {
-        return resolve(context, source, module.as.string);
+        const struct symbol *path = resolve(context, source, module.as.string);
+        return check_path(context, source, path->name) == ISTLE_OK ? path : NULL;
     }
     if (context->package_finder == NULL) {
         core_fault(context, "use: there are no packages here");

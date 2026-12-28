@@ -108,7 +108,11 @@ A program can be split into files. A module exports some of its names and keeps 
 (greet "world")
 ```
 
-A `project.ist` names the packages that a program uses, which are other projects (*Istle Reference*).
+A `project.ist` names the packages that a program uses, which are other projects (*Istle Reference*). `istle packages` gets them from repositories of Git, always the same ones:
+
+```sh
+./build/istle packages add https://example.com/web-framework 1.4.2
+```
 
 `istle test` runs the tests of a file, each one on its own, and shows those that fail:
 

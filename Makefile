@@ -15,7 +15,7 @@ TEST_SRCS := $(wildcard tests/*_test.c)
 FORMAT_SRCS := $(wildcard core/*.[ch] include/*.h libraries/*/*.[ch] cli/*.[ch] tests/*.[ch] tests/bench/*.c)
 # All the code in Istle, but for the two files that test what cannot be read.
 FORMAT_ISTLE_SRCS := $(filter-out tests/lang/fault-syntax.ist tests/lang/fault-read-depth.ist, \
-	$(shell find libraries packages tools tests editors/test -name '*.ist'))
+	$(shell find cli libraries packages tools tests editors/test -name '*.ist'))
 
 CORE_OBJS := $(CORE_SRCS:%.c=$(BUILD)/obj/%.o)
 LIBRARY_OBJS := $(LIBRARY_SRCS:%.c=$(BUILD)/obj/%.o)
@@ -182,6 +182,14 @@ endef
 
 $(foreach library,$(ISTLE_LIBRARIES),$(eval $(call ISTLE_LIBRARY,$(library))))
 
+# istle packages is written in Istle too, and is part of the executable (ADR-092).
+$(BUILD)/generated/packages_source.inc: cli/packages.ist
+	@mkdir -p $(@D)
+	od -An -v -tu1 $< | sed 's/[0-9][0-9]*/&,/g' > $@
+
+$(BUILD)/obj/cli/packages.o $(BUILD)/test/obj/cli/packages.o: $(BUILD)/generated/packages_source.inc
+$(BUILD)/obj/cli/packages.o $(BUILD)/test/obj/cli/packages.o: ISTLE_CFLAGS += -I$(BUILD)/generated
+
 $(BUILD)/test/%_test: $(BUILD)/test/obj/tests/%_test.o $(TEST_LIB_OBJS)
 	$(CC) $(SANITIZE) $(LDFLAGS) -pthread $^ $(LIBS) -o $@
 
@@ -266,6 +274,7 @@ $(foreach library,$(ISTLE_LIBRARIES),\
 	$(eval $(BUILD)/tidy/libraries/$(library)/$(subst -,_,$(library)).stamp: $(BUILD)/generated/$(subst -,_,$(library))_source.inc))
 
 $(BUILD)/tidy/libraries/openssl/openssl.stamp: $(BUILD)/generated/openssl_libraries.inc
+$(BUILD)/tidy/cli/packages.stamp: $(BUILD)/generated/packages_source.inc
 
 check-clang-tidy:
 	@test -n "$(CLANG_TIDY)" || { echo "clang-tidy $(CLANG_TIDY_MAJOR) not found" >&2; exit 1; }

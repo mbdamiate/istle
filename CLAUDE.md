@@ -10,7 +10,7 @@ Scope rule: what serves services and command-line tools comes first, in small ph
 |----------|-------|
 | `STATUS.md` | Work in progress: current phase, next step, blockers. **Read it first in every session.** |
 | `docs/roadmap.md` (*Istle Roadmap*) | Phases, dependencies, done criteria, milestones, and phase status (**Done (date)**). |
-| `docs/adrs.md` (*Istle ADRs*) | Architecture decisions (ADR-001 to ADR-091) and open questions. |
+| `docs/adrs.md` (*Istle ADRs*) | Architecture decisions (ADR-001 to ADR-092) and open questions. |
 | `docs/tech-stack.md` (*Istle Tech Stack*) | Compilers, build tool, sanitizers, test and fuzz tools, with versions. |
 | `docs/reference.md` (*Istle Reference*) | The rules of names (ADR-002), then every special form and built-in function. Its examples run in `make test`. |
 | `docs/tutorial.md` (*Istle Tutorial*) | Teaches the core of the language and how to think in functions, chapter by chapter. Its examples run in `make test`. |
@@ -66,13 +66,14 @@ File names: convention files at the root in capitals (`README.md`, `CLAUDE.md`, 
 - `./build/istle format file.ist ...`: write these files in the layout of Istle code; `--check` before them only shows which would change (ADR-053).
 - `./build/istle profile [--output file] file.ist [argument ...]`: run a program and show where its time and its memory go, by function and by line (ADR-086).
 - `./build/istle debug [--commands file | --connect path] file.ist [argument ...]`: run a program and stop it at lines, at faults or with Ctrl-C, to look at its calls, names and fibers (ADR-089), or let the debug adapter do it (ADR-091).
+- `./build/istle packages fetch|add|update|remove [argument ...]`: get the packages of the project of the current directory from repositories of Git, and change which ones it uses (ADR-092).
 - `./build/istle [--memory bytes] [--steps count] [--time milliseconds] file.ist [argument ...]`: run a program, with limits if any are given (ADR-056); `./build/istle` with no file starts the REPL.
 
 The build tool and flags are recorded in *Istle Tech Stack*; change them there first.
 
 ## What belongs in this repository (ADR-087)
 
-What must change together with the language: the core, the standard library, the `istle` executable, its tools, the support for editors, and their tests and documents. Everything else written in Istle is a package. Do not add a new package here: propose a repository of its own once P87 is done, and until then ask the user.
+What must change together with the language: the core, the standard library, the `istle` executable, its tools, the support for editors, and their tests and documents. Everything else written in Istle is a package. Do not add a new package here: propose a repository of its own.
 
 ## Language design rules (from *Istle ADRs*)
 

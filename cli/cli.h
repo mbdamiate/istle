@@ -23,7 +23,17 @@ istle_context *cli_create_context(istle_init *last_library, istle_status *status
 /* Finds the modules of packages for use, through the project files (ADR-090). */
 istle_package_finder cli_find_package;
 
-/* Whether the name of a file is that of a project, project.ist. */
+/* Keeps use and source-path in a package from reaching files outside it (ADR-092). */
+istle_path_checker cli_check_path;
+
+/* The names of a program and those that istle packages needs to read projects and lock files. */
+istle_status cli_packages_init(istle_context *context);
+
+/* The program in Istle that istle packages runs, from cli/packages.ist. */
+extern const char cli_packages_source[];
+extern const size_t cli_packages_source_length;
+
+/* Whether the name of a file is one of those that hold data: project.ist or project-lock.ist. */
 bool cli_is_project_file(const char *path);
 
 /* Whether there is a project file in a directory, which is empty for the current one. */

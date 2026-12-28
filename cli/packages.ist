@@ -1,0 +1,826 @@
+; istle packages (ADR-092): gets the packages of the project of the current directory from their
+; repositories. It runs inside the istle executable, which adds four functions for it:
+; current-project, read-project, read-lock and repository?.
+;
+; project.ist says what the project asks for, and project-lock.ist, next to it, which packages that
+; led to, with the commit and the digest of each. They are in .packages/, with a copy of the lock
+; file that says which ones are there, and what is not finished yet is in .packages/.new/.
+(use binary)
+(use command-line)
+(use cryptography)
+(use files)
+(use sequences)
+(use standard-streams print)
+(use system)
+(use text)
+
+; --- Values and errors ---
+
+; As map, but gives the first error that the function gives.
+(define try-map
+  (function (action sequence)
+    (loop (left (sequences/concatenate [] sequence) results [])
+      (if (empty? left)
+        results
+        (again (rest left) (append results (try (action (first left)))))))))
+
+(define any?
+  (function (accepts? sequence)
+    (reduce (function (found element) (or found (accepts? element))) false sequence)))
+
+(define by-name
+  (function (packages)
+    (sequences/table-from-pairs (map (function (package) [(get package :name) package]) packages))))
+
+(define sorted-by-name
+  (function (packages) (sequences/sort-by (function (package) (get package :name)) < packages)))
+
+(define kind-of (function (failure) (get (error-data failure) :kind)))
+
+; What failed, with the place where it did before it.
+(define explain
+  (function (failure)
+    (let ((table :message message :context context) (error-data failure)
+          path (if (= (type-of context) :table) (get context :path) nil))
+      (if path (string path ": " message) message))))
+
+; The value, or its error with words before the message.
+(define failing-in
+  (function (place value)
+    (if (error? value)
+      (error (kind-of value) (string place ": " (explain value)))
+      value)))
+
+; --- Versions ---
+
+(define version-numbers
+  (function (version) (map text/number (text/split version "."))))
+
+; One to nine digits, without zeros before the number.
+(define version-part?
+  (function (text)
+    (let (bytes (buffer text)
+          digit? (function (index) (and (>= (get bytes index) 48) (<= (get bytes index) 57))))
+      (and (> (length bytes) 0) (< (length bytes) 10)
+           (or (= (length bytes) 1) (not (= (get bytes 0) 48)))
+           (not (any? (function (index) (not (digit? index))) (sequences/range 0 (length bytes))))))))
+
+(define version?
+  (function (text)
+    (let (parts (text/split text "."))
+      (and (= (length parts) 3) (not (any? (function (part) (not (version-part? part))) parts))))))
+
+(define higher?
+  (function (a b)
+    (let ([a-first a-second a-third] (version-numbers a)
+          [b-first b-second b-third] (version-numbers b))
+      (or (> a-first b-first)
+          (and (= a-first b-first)
+               (or (> a-second b-second) (and (= a-second b-second) (> a-third b-third))))))))
+
+; Whether two versions promise the same: their first number is the same, or the first two when the
+; first one is 0.
+(define compatible?
+  (function (a b)
+    (let ([a-first a-second] (sequences/take 2 (version-numbers a))
+          [b-first b-second] (sequences/take 2 (version-numbers b)))
+      (and (= a-first b-first) (or (> a-first 0) (= a-second b-second))))))
+
+; The highest version, or nil without any.
+(define highest
+  (function (versions)
+    (reduce (function (found version) (if (or (not found) (higher? version found)) version found))
+            nil versions)))
+
+; --- Files ---
+
+(define inside
+  (function (directory path) (if (= directory "") path (string directory "/" path))))
+
+(define read-file (function (path) (read-all (try (files/open path)))))
+
+; The file, or nil when there is none.
+(define read-file-if-there
+  (function (path)
+    (match (read-file path)
+      (error :not-found) nil
+      result result)))
+
+(define write-file
+  (function (path contents)
+    (let (file (try (files/open path :write)))
+      (try (write-all file (buffer contents)))
+      (close file))))
+
+(define there?
+  (function (path) (not (error? (files/details path :itself)))))
+
+(define directory-of
+  (function (path) (text/join (sequences/take (- (length (text/split path "/")) 1) (text/split path "/")) "/")))
+
+; --- What a package has ---
+
+(define hash
+  (function (contents) (binary/hexadecimal-of (cryptography/digest :sha-256 contents))))
+
+; The digest of a package, from a [path hash] for each file. It is that of a line for each one, in
+; the order of the paths, so it depends on nothing but the names and the contents of the files.
+(define digest-of
+  (function (entries)
+    (let (lines (map (function ([path hash]) (string hash "  " path "\n"))
+                     (sequences/sort-by first < entries)))
+      (string "sha-256:" (hash (text/join lines ""))))))
+
+; A [path hash] for each file in a directory and in those inside it.
+(define entries-in
+  (function (directory)
+    (loop (left [""] entries [])
+      (if (empty? left)
+        entries
+        (let (path (first left)
+              whole (if (= path "") directory (inside directory path))
+              kind (get (try (files/details whole :itself)) :kind))
+          (match kind
+            :directory (again (sequences/concatenate
+                                (rest left)
+                                (map (function (name) (inside path name))
+                                     (try (files/list-directory whole))))
+                              entries)
+            :file (again (rest left) (append entries [path (hash (try (read-file whole)))]))
+            other (error :changed "it is not a file nor a directory" (table :path whole))))))))
+
+(define control-byte?
+  (function (text)
+    (let (bytes (buffer text))
+      (any? (function (index) (or (< (get bytes index) 32) (= (get bytes index) 127)))
+            (sequences/range 0 (length bytes))))))
+
+; What makes a path one that no package can have, or nil.
+(define path-problem
+  (function (path)
+    (let (segments (text/split path "/"))
+      (if (any? (function (segment) (has? (table "" true "." true ".." true) segment)) segments)
+        "leaves the directory of the package"
+        (if (any? (function (segment) (= (text/lower-case segment) ".git")) segments)
+          "is inside a repository of Git"
+          (if (control-byte? path) "has control characters" nil))))))
+
+; Two paths that some systems take for the same one, as they differ only in the case of letters, or
+; nil. The directories of a path count too.
+(define same-paths
+  (function (paths)
+    (loop (left (reduce (function (all path)
+                          (let (segments (text/split path "/"))
+                            (reduce (function (all count)
+                                      (append all (text/join (sequences/take count segments) "/")))
+                                    all (sequences/range 1 (+ (length segments) 1)))))
+                        [] paths)
+           index 0
+           seen (table))
+      (if (= index (length left))
+        nil
+        (let (path (get left index)
+              key (text/lower-case path)
+              other (get seen key))
+          (if (and other (not (= other path)))
+            [other path]
+            (again left (+ index 1) (put seen key path))))))))
+
+; --- Git ---
+
+; Git without what the user or a repository could make it run, and with no transport but these.
+(define safe-options
+  ["-c" "core.hooksPath=/dev/null" "-c" "gc.auto=0" "-c" "maintenance.auto=false"
+   "-c" "protocol.allow=never" "-c" "protocol.https.allow=always" "-c" "protocol.ssh.allow=always"
+   "-c" "protocol.file.allow=always"])
+
+; Runs git, writes the input to it and gives its output.
+(define git
+  (function (arguments input)
+    (let (child (match (system/start-process "git" (sequences/concatenate safe-options arguments))
+                  (error :not-found) (error :git-failed "git is needed, and is not in the PATH")
+                  started started)
+          (table :input child-input :output output :error errors :process process) (try child)
+          reading (start read-all errors)
+          writing (start (function ()
+                           (let (written (write-all child-input input)) (close child-input) written)))
+          result (read-all output)
+          message (wait reading)
+          written (wait writing)
+          status (system/wait-process process))
+      (if (= status 0)
+        (do (try written) result)
+        (let (text (if (error? message) message (string message)))
+          (error :git-failed
+                 (if (or (error? text) (= (text/trim text) "")) "git failed" (text/trim text))))))))
+
+(define nothing (buffer))
+
+; The versions that a repository has, from its tags such as v1.4.2.
+(define versions-of
+  (function (repository)
+    (let (output (string (try (git ["ls-remote" "--tags" "--refs" "--" repository] nothing)))
+          tags (map (function (line) (get (text/split line "refs/tags/v") 1)) (text/split output "\n")))
+      (filter (function (tag) (and tag (version? tag))) tags))))
+
+; The files of a commit, as tables with a :path, a :mode and the :object with the contents. They are
+; read from the objects of Git, without a checkout, so nothing of the repository runs or changes them.
+(define files-of
+  (function (git-directory commit)
+    (let (output (try (git [git-directory "ls-tree" "-r" "-z" "--full-tree" commit] nothing)))
+      (try-map
+        (function (line)
+          (let (tab (text/position-of line (buffer "\t"))
+                [mode kind object] (text/split (string (text/slice line 0 tab)) " ")
+                path (string (text/slice line (+ tab 1))))
+            (if (error? path)
+              (error :refused "a path is not valid UTF-8")
+              (table :path path :mode mode :object object))))
+        (filter (function (line) (not (empty? line))) (text/split output (buffer 0)))))))
+
+; Refuses files that could be written outside the package or be something else on another system.
+(define check-files
+  (function (files)
+    (let (problems
+          (filter (function (problem) problem)
+                  (map (function ((table :path path :mode mode))
+                         (let (problem (match mode
+                                         "120000" "is a symbolic link"
+                                         "160000" "is a submodule"
+                                         (or "100644" "100755" "100664") (path-problem path)
+                                         other "is of a kind that packages cannot have"))
+                           (if problem (string (text/of [path]) " " problem) nil)))
+                       files))
+          same (same-paths (map (function (file) (get file :path)) files)))
+      (if (not (empty? problems))
+        (error :refused (string "the package is refused: " (first problems)))
+        (if same
+          (error :refused (string "the package is refused: only the case of letters tells "
+                                  (first same) " from " (get same 1)))
+          nil)))))
+
+; Writes the files of a commit in a directory, and gives a [path hash] for each.
+(define write-files
+  (function (git-directory files directory)
+    (let (objects (text/join (map (function (file) (string (get file :object) "\n")) files) "")
+          contents (try (git [git-directory "cat-file" "--batch"] (buffer objects))))
+      (try (files/create-directories directory))
+      (loop (index 0 position 0 entries [])
+        (if (= index (length files))
+          entries
+          (let (path (get (get files index) :path)
+                line-end (text/position-of contents (buffer "\n") position)
+                header (text/split (string (text/slice contents position line-end)) " ")
+                start (+ line-end 1)
+                end (+ start (text/number (get header 2)))
+                bytes (text/slice contents start end)
+                whole (inside directory path))
+            (try (files/create-directories (directory-of whole)))
+            (let (file (try (files/open whole :create)))
+              (try (write-all file bytes))
+              (try (close file)))
+            (again (+ index 1) (+ end 1) (append entries [path (hash bytes)]))))))))
+
+; --- The project ---
+
+; What the functions below share: the :directory of the project, that of its :packages and that of
+; what is :new, the packages in the :lock file and those that are :installed, by their names, and
+; :got, a cell with what get-package gave.
+(define open-place
+  (function (directory)
+    (let (packages (inside directory ".packages")
+          read-packages (function (path)
+                          (let (source (try (read-file-if-there path)))
+                            (if source (by-name (try (read-lock path source))) (table)))))
+      (table :directory directory
+             :packages packages
+             :new (inside packages ".new")
+             :lock (try (read-packages (inside directory "project-lock.ist")))
+             :installed (try (read-packages (inside packages "project-lock.ist")))
+             :got (cell (table))))))
+
+(define file?
+  (function (repository) (= (text/position-of repository "file:") 0)))
+
+; What the project of a package from a repository asks for.
+(define requests-of-package
+  (function (label repository (table :packages packages))
+    (try-map
+      (function (package)
+        (if (get package :directory)
+          (error :refused (string "the package is refused: it uses " (get package :name)
+                                  " from a directory"))
+          (if (and (file? (get package :repository)) (not (file? repository)))
+            (error :refused (string "the package is refused: it asks for " (get package :name)
+                                    " from this machine"))
+            (put package :from label))))
+      packages)))
+
+; Gets a version from its repository into .packages/.new/.
+(define fetch-package
+  (function (place repository version)
+    (let (new (inside (get place :new) (text/of (length (cell-value (get place :got)))))
+          git-directory (string "--git-dir=" new "/git")
+          tag (string "refs/tags/v" version))
+      (try (files/create-directories new))
+      (try (git [git-directory "init" "--quiet" "--bare" "--template="] nothing))
+      (try (git [git-directory "fetch" "--quiet" "--depth=1" "--no-tags" "--no-recurse-submodules"
+                 "--" repository (string tag ":" tag)]
+                nothing))
+      (let (output (try (git [git-directory "rev-parse" "--verify" (string tag "^{commit}")] nothing))
+            commit (text/trim (string output))
+            ; What a repository keeps of its own packages is not part of it.
+            files (filter (function (file)
+                            (not (= (text/position-of (get file :path) ".packages/") 0)))
+                          (try (files-of git-directory commit)))
+            directory (inside new "files"))
+        (try (check-files files))
+        (let (entries (try (write-files git-directory files directory)))
+          (try (files/delete-tree (inside new "git")))
+          (table :commit commit :digest (digest-of entries) :new directory))))))
+
+; The digest of the package that is in .packages/, or nil without one.
+(define installed-digest
+  (function (place name)
+    (let (directory (inside (get place :packages) name))
+      (if (there? directory) (digest-of (try (entries-in directory))) nil))))
+
+; Refuses a package that somebody changed in .packages/, which would be lost.
+(define check-unchanged
+  (function (place name)
+    (let (digest (try (installed-digest place name))
+          known (map (function (packages) (get (or (get packages name) (table)) :digest))
+                     [(get place :lock) (get place :installed)]))
+      (if (or (not digest) (any? (function (other) (= other digest)) known))
+        digest
+        (error :changed
+               (string (inside (get place :packages) name)
+                       " is not what was fetched: undo the change, or delete the directory to fetch "
+                       "it again"))))))
+
+; A package with this version, as a table with its :name, :repository, :version, :commit, :digest and
+; :requests, and the directory where it is :new unless it is in .packages/ already. Nobody asked for
+; it by its name yet when that is nil.
+(define find-package
+  (function (place name repository version)
+    (let (label (string (or name repository) " " version)
+          locked (get (get place :lock) name)
+          known (if (and locked (= (get locked :repository) repository)
+                         (= (get locked :version) version))
+                  locked
+                  nil)
+          digest (if known (try (check-unchanged place name)) nil)
+          here? (and known (= digest (get known :digest)))
+          fetched (if here?
+                    (table :commit (get known :commit) :digest digest)
+                    (try (failing-in label (fetch-package place repository version))))
+          directory (or (get fetched :new) (inside (get place :packages) name)))
+      (when (and known (not (= (get fetched :commit) (get known :commit))))
+        (try (error :changed
+                    (string label ": the tag v" version " was moved to another commit, "
+                            (get fetched :commit) ", from the one in project-lock.ist, "
+                            (get known :commit)))))
+      (when (and known (not (= (get fetched :digest) (get known :digest))))
+        (try (error :changed
+                    (string label ": its files are not those of the digest in project-lock.ist"))))
+      (let (project (match (read-file-if-there (inside directory "project.ist"))
+                      nil (error :refused "it has no project.ist, so it is not a package")
+                      (where failure (error? failure)) failure
+                      source (read-project "project.ist" source))
+            project (try (failing-in label project))
+            own-name (get project :name)
+            requests (try (failing-in label (requests-of-package (string own-name " " version) repository project))))
+        (if (and name (not (= name own-name)))
+          (error :refused (string label ": the project in this repository is named " own-name))
+          (table :name own-name :repository repository :version version :commit (get fetched :commit)
+                 :digest (get fetched :digest) :requests requests :new (get fetched :new)))))))
+
+; The same, which looks for each package once.
+(define get-package
+  (function (place name repository version)
+    (let (got (get place :got)
+          key [repository version]
+          found (or (get (cell-value got) key)
+                    (try (find-package place name repository version))))
+      (set-cell got (put (cell-value got) key found))
+      (if (and name (not (= name (get found :name))))
+        (error :refused (string name " " version ": the project in this repository is named "
+                                (get found :name)))
+        found))))
+
+; What a project asks for from repositories, with what the packages that it uses from directories
+; ask for.
+(define requests-of-project
+  (function (path source)
+    (loop (left [[path source]] seen (table) requests [])
+      (if (empty? left)
+        requests
+        (let ([path source] (first left)
+              source (or source (try (read-file path)))
+              packages (get (try (read-project path source)) :packages)
+              paths (filter (function (path) (not (has? seen path)))
+                            (map (function (package) (inside (get package :directory) "project.ist"))
+                                 (filter (function (package) (get package :directory)) packages))))
+          (again (sequences/concatenate (rest left) (map (function (path) [path nil]) paths))
+                 (reduce (function (seen path) (put seen path true)) (put seen path true) paths)
+                 (sequences/concatenate
+                   requests
+                   (map (function (package) (put package :from path))
+                        (filter (function (package) (get package :repository)) packages)))))))))
+
+; --- Choosing versions ---
+
+; What is asked for by the project and by the packages chosen so far that it leads to. The names in
+; replaced come from directories of the project.
+(define requests-with
+  (function (place own-requests replaced chosen)
+    (loop (left own-requests seen (table) requests [])
+      (if (empty? left)
+        requests
+        (let (request (first left)
+              name (get request :name)
+              package (get chosen name))
+          (if (has? replaced name)
+            (again (rest left) seen requests)
+            (if (or (not package) (has? seen name))
+              (again (rest left) seen (append requests request))
+              (again (sequences/concatenate
+                       (rest left)
+                       (get (try (get-package place name (get package :repository)
+                                              (get package :version)))
+                            :requests))
+                     (put seen name true) (append requests request)))))))))
+
+; The highest version that is asked for of each package, by name.
+(define choose
+  (function (requests)
+    (reduce (function (chosen request)
+              (let ((table :name name :repository repository :version version) request
+                    other (get chosen name))
+                (if (and other (not (higher? version (get other :version))))
+                  chosen
+                  (put chosen name (table :repository repository :version version)))))
+            (table) requests)))
+
+; Refuses two requests for the same package that no version can serve.
+(define check-requests
+  (function (requests chosen)
+    (try-map
+      (function (request)
+        (let ((table :name name :repository repository :version version :from from) request
+              package (get chosen name)
+              other (first (filter (function (other)
+                                     (and (= (get other :name) name)
+                                          (= (get other :repository) (get package :repository))
+                                          (= (get other :version) (get package :version))))
+                                   requests)))
+          (if (not (= repository (get package :repository)))
+            (error :conflict (string name ": " (get other :from) " asks for it from "
+                                     (get package :repository) ", and " from " from " repository))
+            (if (compatible? version (get package :version))
+              nil
+              (error :conflict (string name ": " (get other :from) " asks for version "
+                                       (get package :version) ", and " from " for " version
+                                       ", which are not compatible"))))))
+      requests)))
+
+; The packages that a project needs, by name: the highest version that the project or one of them
+; asks for. It starts from those of the lock file, so that nothing is fetched when they still serve.
+(define settle
+  (function (place path source)
+    (let (own-requests (try (requests-of-project path source))
+          replaced (by-name (filter (function (package) (get package :directory))
+                                    (get (try (read-project path source)) :packages)))
+          asked (choose own-requests)
+          locked (sequences/map-values
+                   (function ((table :repository repository :version version))
+                     (table :repository repository :version version))
+                   (get place :lock))
+          start (reduce (function (chosen [name package])
+                          (let (other (get chosen name))
+                            (if (and other (= (get other :repository) (get package :repository))
+                                     (compatible? (get other :version) (get package :version))
+                                     (higher? (get other :version) (get package :version)))
+                              chosen
+                              (put chosen name package))))
+                        locked (sequences/pairs asked)))
+      (loop (chosen start left 100)
+        (let (requests (try (requests-with place own-requests replaced chosen))
+              next (choose requests))
+          (if (= next chosen)
+            (do
+              (try (check-requests requests chosen))
+              (try-map (function ([name (table :repository repository :version version)])
+                         (get-package place name repository version))
+                       (sequences/pairs chosen)))
+            (if (= left 0)
+              (error :conflict (string "the packages ask for each other in a circle that no choice of "
+                                       "versions ends: ask for higher versions in " path))
+              (again next (- left 1)))))))))
+
+; --- Writing ---
+
+(define lock-source
+  (function (packages)
+    (let (lines (map (function ((table :name name :repository repository :version version
+                                       :commit commit :digest digest))
+                       (string "\n\"" name "\"\n(table :repository \"" repository "\"\n:version \""
+                               version "\"\n:commit \"" commit "\"\n:digest \"" digest "\")"))
+                     (sorted-by-name packages)))
+      (format-source (string "; Written by istle packages, not by hand (ADR-092).\n(table"
+                             (text/join lines "") ")\n")))))
+
+(define count-of
+  (function (count name) (string (text/of count) " " name (if (= count 1) "" "s"))))
+
+; Puts the packages in .packages/, writes the lock file and says what changed. The copy of the lock
+; file is written last, so if anything stops this in the middle, another run goes on.
+(define install
+  (function (place packages project-path project-source)
+    (let ((table :directory directory :packages packages-directory :installed installed) place
+          names (by-name packages)
+          there (if (there? packages-directory)
+                  (filter (function (name)
+                            (not (or (= name "project-lock.ist") (= (text/position-of name ".") 0))))
+                          (try (files/list-directory packages-directory)))
+                  [])
+          left-over (filter (function (name) (not (has? names name))) there)
+          new (filter (function (package) (get package :new)) packages)
+          source (try (lock-source packages))
+          lock-path (inside directory "project-lock.ist")
+          copy-path (inside packages-directory "project-lock.ist"))
+      (try (try-map (function (name) (check-unchanged place name)) there))
+      (when project-source (try (write-file project-path project-source)))
+      (if (empty? packages)
+        (when (there? lock-path) (try (files/delete lock-path)))
+        (try (write-file lock-path source)))
+      (try (try-map (function (name) (files/delete-tree (inside packages-directory name)))
+                    (sequences/concatenate
+                      left-over
+                      (filter (function (name) (any? (function (package) (= (get package :name) name)) new))
+                              there))))
+      (try (try-map (function (package)
+                      (files/rename (get package :new) (inside packages-directory (get package :name))))
+                    new))
+      (when (there? packages-directory) (try (write-file copy-path source)))
+      (each (function (package) (print (get package :name) (get package :version)))
+            (sorted-by-name new))
+      (each (function (name) (print name "removed")) left-over)
+      (print (string (count-of (length packages) "package") ", " (text/of (length new)) " fetched")))))
+
+; --- Changing project.ist ---
+
+; The functions here take and give the source as a buffer, whose comments stay. It was read before, so
+; it has no mistakes.
+
+(define blank? (function (byte) (or (= byte 32) (= byte 10) (= byte 9) (= byte 13))))
+
+(define skip-blanks
+  (function (source position)
+    (let (byte (get source position))
+      (if (not byte)
+        position
+        (if (blank? byte)
+          (skip-blanks source (+ position 1))
+          (if (= byte 59) ; a comment
+            (skip-blanks source (or (text/position-of source (buffer "\n") position) (length source)))
+            position))))))
+
+(define end-of-string
+  (function (source position)
+    (match (get source position)
+      34 (+ position 1)
+      92 (end-of-string source (+ position 2))
+      other (end-of-string source (+ position 1)))))
+
+; Where the form that starts at a position ends.
+(define end-of-form
+  (function (source position)
+    (match (get source position)
+      34 (end-of-string source (+ position 1))
+      (or 40 91) (+ (get (forms-in source position) :close) 1)
+      other (loop (end position)
+              (let (byte (get source end))
+                (if (or (not byte) (blank? byte)
+                        (has? (table 34 true 40 true 41 true 59 true 91 true 93 true) byte))
+                  end
+                  (again (+ end 1))))))))
+
+; The [start end] of each form of the list or the vector at a position, and where it :close.
+(define forms-in
+  (function (source position)
+    (loop (at (skip-blanks source (+ position 1)) spans [])
+      (if (has? (table 41 true 93 true) (get source at))
+        (table :spans spans :close at)
+        (let (end (end-of-form source at))
+          (again (skip-blanks source end) (append spans [at end])))))))
+
+(define replace-span
+  (function (source start end text)
+    (buffer (text/slice source 0 start) text (text/slice source end))))
+
+; The position in spans of a key of the table at a position, or nil.
+(define key-index
+  (function (source spans key)
+    (first (filter (function (index)
+                     (let ([start end] (get spans index))
+                       (and (= (remainder index 2) 1) (= (text/slice source start end) (buffer key)))))
+                   (sequences/range 0 (length spans))))))
+
+; Where the value of a key of the table at a position starts, or nil.
+(define value-start
+  (function (source table-start key)
+    (let ((table :spans spans) (forms-in source table-start)
+          index (key-index source spans key))
+      (if index (first (get spans (+ index 1))) nil))))
+
+; Where the blanks before a position start.
+(define start-of-blanks
+  (function (source position)
+    (if (blank? (get source (- position 1))) (start-of-blanks source (- position 1)) position)))
+
+(define set-key
+  (function (source table-start key value)
+    (let ((table :spans spans :close close) (forms-in source table-start)
+          index (key-index source spans key))
+      (if index
+        (let ([start end] (get spans (+ index 1))) (replace-span source start end value))
+        (replace-span source (start-of-blanks source close) close
+                      (string (if (= (length spans) 1) " " "\n") key " " value))))))
+
+; Takes out a key of the table at a position. The line of a comment before it still has to end.
+(define remove-key
+  (function (source table-start key)
+    (let ((table :spans spans) (forms-in source table-start)
+          index (key-index source spans key)
+          [start unused] (get spans index)
+          [unused-start end] (get spans (+ index 1))
+          [unused-before before] (get spans (- index 1))
+          comment? (text/position-of (text/slice source before start) (buffer ";")))
+      (replace-span source (if comment? start before) end ""))))
+
+(define set-package
+  (function (source name repository version)
+    (let (top (skip-blanks source 0)
+          source (if (value-start source top ":packages") source (set-key source top ":packages" "(table)"))
+          packages (value-start source top ":packages")
+          key (string "\"" name "\"")
+          package (value-start source packages key))
+      (if package
+        (set-key (set-key source package ":repository" (string "\"" repository "\""))
+                 package ":version" (string "\"" version "\""))
+        (set-key source packages key
+                 (string "(table :repository \"" repository "\" :version \"" version "\")"))))))
+
+(define remove-package
+  (function (source name)
+    (let (top (skip-blanks source 0)
+          removed (remove-key source (value-start source top ":packages") (string "\"" name "\"")))
+      (if (= (length (get (forms-in removed (value-start removed top ":packages")) :spans)) 1)
+        (remove-key removed top ":packages")
+        removed))))
+
+; --- Commands ---
+
+(define own-package
+  (function (project name)
+    (match (first (filter (function (package) (= (get package :name) name)) (get project :packages)))
+      nil (error :unknown-package (string "the project does not have the package " name))
+      package package)))
+
+; Each of these gives the new source of project.ist, or nil when it stays as it is.
+
+(define add
+  (function (place project source (table :repository repository :version version))
+    (if (not (repository? repository))
+      (error :invalid-arguments
+             (string "expected https://host/path, ssh://host/path, user@host:path or file:///path, not "
+                     repository))
+      (if (and version (not (version? version)))
+        (error :invalid-arguments (string "expected a version, three numbers as in 1.4.2, not " version))
+        (let (version (or version (highest (try (failing-in repository (versions-of repository))))))
+          (if (not version)
+            (error :no-version (string repository ": it has no tag with a version, as v1.4.2"))
+            (let (name (get (try (get-package place nil repository version)) :name)
+                  other (own-package project name))
+              (if (= name (get project :name))
+                (error :conflict (string "this project is named " name " too"))
+                (if (and (not (error? other)) (get other :directory))
+                  (error :conflict (string "the project already uses " name " from a directory"))
+                  (set-package source name repository version))))))))))
+
+(define update
+  (function (place project source (table :names names))
+    (let (packages (if (empty? names)
+                     (get project :packages)
+                     (try (try-map (function (name) (own-package project name)) names))))
+      (loop (left (filter (function (package) (get package :repository)) packages) source source)
+        (if (empty? left)
+          source
+          (let ((table :name name :repository repository :version version) (first left)
+                versions (try (failing-in name (versions-of repository)))
+                found (highest (append (filter (function (other) (compatible? other version)) versions)
+                                       version))
+                newest (highest (append versions version)))
+            (unless (compatible? newest version)
+              (print (string name " " newest " is there, and is not compatible with " version)))
+            (again (rest left) (set-package source name repository found))))))))
+
+(define remove-from-project
+  (function (place project source (table :name name))
+    (try (own-package project name))
+    (remove-package source name)))
+
+(define name-argument (table :name :name :description "The name of the package"))
+
+(define commands
+  (table "fetch" (table :name "istle packages fetch"
+                        :description "Gets the packages of the project that are not in .packages/ yet."
+                        :options [(table :name :locked :type :boolean
+                                         :description "Fails if project-lock.ist would change")])
+         "add" (table :name "istle packages add"
+                      :description "Adds a package to the project, or changes its version."
+                      :arguments [(table :name :repository
+                                         :description "The address of its repository")
+                                  (table :name :version :optional true
+                                         :description "As 1.4.2, or else the highest one")])
+         "update" (table :name "istle packages update"
+                         :description "Takes the highest compatible versions of packages of the project."
+                         :arguments [(table :name :names :many true :optional true
+                                            :description "The packages, or else all of them")])
+         "remove" (table :name "istle packages remove"
+                         :description "Takes a package out of the project."
+                         :arguments [name-argument])))
+
+(define changes (table "add" add "update" update "remove" remove-from-project))
+
+(define same-lock?
+  (function (place packages)
+    (let (without-requests (function (package) (remove (remove package :requests) :new)))
+      (= (get place :lock) (by-name (map without-requests packages))))))
+
+(define run-in
+  (function (place project-path change values)
+    (let (source (try (read-file project-path))
+          project (try (read-project project-path source))
+          changed (if change (try (change place project source values)) nil)
+          new-source (if changed (buffer (try (format-source changed))) nil)
+          packages (try (settle place project-path (or new-source source))))
+      (if (and (get values :locked) (not (same-lock? place packages)))
+        (error :changed "project-lock.ist is not what project.ist asks for: run istle packages fetch")
+        (install place packages project-path (if (= new-source source) nil new-source))))))
+
+(define uses-repositories?
+  (function (project-path)
+    (not (empty? (try (requests-of-project project-path nil))))))
+
+; Only one of these commands at a time can change .packages/.
+(define run
+  (function (name values)
+    (let (directory (current-project)
+          project-path (inside (or directory "") "project.ist"))
+      (if (not directory)
+        (error :no-project "there is no project.ist here, nor in a directory above this one")
+        (let (place (try (open-place directory))
+              (table :packages packages :new new) place)
+          (unless (there? packages)
+            (when (or (= name "add") (try (uses-repositories? project-path)))
+              (try (files/create-directory packages))
+              (try (write-file (inside packages ".gitignore") "*\n"))))
+          (if (not (there? packages))
+            (run-in place project-path (get changes name) values)
+            (let (lock (try (files/open (inside packages ".lock") :append)))
+              (try (match (files/lock lock)
+                     (error :already-locked)
+                     (error :already-locked "another istle packages is running in this project")
+                     result result))
+              (when (there? new) (try (files/delete-tree new)))
+              (let (result (run-in place project-path (get changes name) values))
+                (when (there? new) (try (files/delete-tree new)))
+                (try (close lock))
+                result))))))))
+
+(define usage
+  "usage: istle packages fetch [--locked]
+       istle packages add repository [version]
+       istle packages update [name ...]
+       istle packages remove name")
+
+(define fail
+  (function (status message)
+    (print-to standard-streams/error message)
+    (exit status)))
+
+(let (name (first program-arguments)
+      command (get commands name))
+  (if (has? (table "--help" true "-h" true) name)
+    (print usage)
+    (if (not command)
+      (fail 2 usage)
+      (match (command-line/parse-arguments command (rest program-arguments))
+        (error unused-kind message) (fail 2 (string "istle packages " name ": " message))
+        (table :help true) (print (command-line/help command))
+        values (match (run name values)
+                 (where failure (error? failure))
+                 (fail 1 (string "istle packages " name ": " (explain failure)))
+                 other nil)))))

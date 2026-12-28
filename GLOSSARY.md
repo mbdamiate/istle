@@ -21,8 +21,12 @@ A directory with a file `project.ist`, which gives its name, the **modules** tha
 _Avoid_: Workspace, application
 
 **Package**:
-A **project** that another one uses, by its name.
+A **project** that another one uses, by its name. It comes from a directory or from a repository of Git.
 _Avoid_: Dependency, library, module
+
+**Lock file**:
+The file `project-lock.ist` of a **project**, which says exactly which **packages** from repositories its programs use.
+_Avoid_: Manifest
 
 **Owner**:
 The code in C that creates a **context** and runs Istle in it: the `istle` executable, the **library** `isolation` or a test. It is always part of the project.

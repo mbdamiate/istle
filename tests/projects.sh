@@ -57,4 +57,14 @@ for left in static-site-generator-*; do
 done
 printf 'libraries: '
 "$istle" "$root/tests/libraries.ist" "$root"/libraries/*/*.ist || failures=$((failures + 1))
+# So does the program of istle packages, with the names that the executable adds for it (ADR-092).
+{
+    printf '(define read-project nil) (define read-lock nil) '
+    printf '(define repository? nil) (define current-project nil) '
+    cat "$root/cli/packages.ist"
+} >packages.ist
+printf 'istle packages, checked: '
+"$istle" check packages.ist || failures=$((failures + 1))
+printf 'istle packages, linted: '
+"$istle" lint packages.ist || failures=$((failures + 1))
 [ "$failures" -eq 0 ]

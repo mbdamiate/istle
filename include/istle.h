@@ -453,6 +453,16 @@ void istle_path_normalize(char *path);
 void istle_set_package_finder(istle_context *context, istle_package_finder *finder, void *data);
 
 /*
+ * Faults if the source with this name cannot name a path, which use or source-path has already made
+ * relative to the current directory (ADR-092).
+ */
+typedef istle_status istle_path_checker(istle_context *context, const char *source,
+                                        const char *path, void *data);
+
+/* Sets the function that looks at the paths in sources. Without one, any path will do. */
+void istle_set_path_checker(istle_context *context, istle_path_checker *checker, void *data);
+
+/*
  * Reads a source as data, and gives a list of its forms without evaluating any. A name in it is a
  * symbol, whatever it means in code.
  */

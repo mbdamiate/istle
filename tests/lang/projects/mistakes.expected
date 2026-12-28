@@ -2,10 +2,10 @@ projects/mistakes/project.ist:1:14: expected a name in a string, with lowercase 
 projects/mistakes/project.ist:2:25: there is no file projects/mistakes/missing.ist
 projects/mistakes/project.ist:2:35: expected the path of a module inside the project, in a string
 projects/mistakes/project.ist:2:49: expected the path of a module inside the project, in a string
-projects/mistakes/project.ist:3:36: the project in this directory has another name: greetings
-projects/mistakes/project.ist:4:35: cannot read projects/mistakes/nowhere/project.ist: No such file or directory
 projects/mistakes/project.ist:5:39: expected (table key value ...)
 projects/mistakes/project.ist:6:25: this package is here twice: nowhere
+projects/mistakes/project.ist:3:36: the project in this directory has another name: greetings
+projects/mistakes/project.ist:4:35: cannot read projects/mistakes/nowhere/project.ist: No such file or directory
 projects/mistakes/project.ist:7:8: a project has only :name, :modules and :packages
 1 file, 9 problems
 exit status 1

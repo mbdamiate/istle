@@ -440,7 +440,7 @@ A project is a directory with a file `project.ist`, which says what the project 
 | --- | --- |
 | `:name` | The name of the project, with lowercase letters, digits and hyphens, that starts with a letter. The only key that every project needs |
 | `:modules` | The modules that other projects can use besides the main one, by their paths from the directory of the project, without `.ist` |
-| `:packages` | The packages that the project uses, by their names. Each has a table with its `:directory`, from that of the project |
+| `:packages` | The packages that the project uses, by their names. Each has a table with its `:directory`, from that of the project, or with its `:repository` and its `:version`, as *Packages from repositories* says |
 
 A file of the project then uses the package by its name, wherever the file and the package are:
 
@@ -455,9 +455,40 @@ A file of the project then uses the package by its name, wherever the file and t
 - The name that a project gives to a package has to be the one in the `project.ist` of the package. A program cannot use two packages with the same name, from two directories.
 - Inside a project, files use each other by their paths, with `(use "posts" ...)`.
 - In a project, `istle check`, `istle lint` and `istle test` without files take all of its files, from any directory inside it. Those in a directory with a `project.ist` of its own are left out.
+- In a package, `use` and `source-path` cannot name a file outside its directory.
 - `istle check` also takes a `project.ist`, and looks for the modules and the packages that it names.
 - Isolated code has no packages, as it has no modules.
 - ADR-090 in *Istle ADRs* explains the rest.
+
+### Packages from repositories
+
+A package can also come from a repository of Git, by its version:
+
+```lisp
+(table :name "blog"
+       :packages (table "web-framework" (table :repository "https://example.com/web-framework"
+                                               :version "1.4.2")))
+```
+
+`istle packages`, in any directory of the project, gets it and those that it asks for in turn:
+
+| Command | What it does |
+| --- | --- |
+| `istle packages fetch` | Gets the packages that are missing, and checks those that are there. With `--locked`, fails if `project-lock.ist` would change |
+| `istle packages add repository [version]` | Adds a package, or changes its version. Without a version, takes the highest one |
+| `istle packages update [name ...]` | Takes the highest compatible version of these packages of the project, or of all of them |
+| `istle packages remove name` | Takes a package out, with those that nothing else asks for |
+
+- The version `1.4.2` is the tag `v1.4.2` of the repository, whose root has the `project.ist` of the package. Versions always have three numbers.
+- The address is `https://host/path`, `ssh://host/path`, `user@host:path` or `file:///path`. An `https` one cannot have a user or a password, which Git keeps elsewhere.
+- When the project and its packages ask for different versions of a package, the highest of those takes the place of the others. They have to be compatible: with the same first number, or the same first two when the first one is 0. To go to one that is not, use `add` with the version.
+- A `:directory` in the project of the program takes the place of the repository of that package for every other one, which helps to work on both.
+- The packages go to `.packages/`, which is not for Git, and `project-lock.ist` says exactly which ones they are. Keep it in Git, so that everybody gets the same content, and use `fetch --locked` in CI. Only the one of the program counts, not those of its packages.
+- Running a program never uses the network. When `.packages/` does not have what `project-lock.ist` says, `use` is a fault that says to run `istle packages fetch`, which uses the network only for what is missing.
+- A tag that was moved to another commit, and files that are not those of the digest in `project-lock.ist`, are refused. So is a package that somebody changed in `.packages/`: to work on one, use a `:directory`.
+- Nothing in a package runs when it is fetched. One with symbolic links, submodules, paths that leave its directory or names that differ only in the case of their letters is refused. Once a program uses it, its code can do whatever the program can.
+- The commands need `git`. The exit status is 0, 1 after a failure, which leaves the project as it was, or 2 for a wrong command line.
+- ADR-092 in *Istle ADRs* explains the rest.
 
 ## Names of libraries
 
@@ -2899,7 +2930,7 @@ greet.ist:4:8: undefined name: later
 - A file whose name ends in `-test.ist`, or starts with `test-`, has `test`, `test-fault`, `property`, its generators, `after-test` and `limit-test-time`, as under `istle test`, and every file has `exit`, `check-source`, `lint-source`, `names-in-source`, `source-files`, `format-source` and `program-arguments`.
 - A value of a wrong type, and everything else that depends on what running computes, still faults only when it runs. A name used in a branch that never runs is a problem all the same.
 - The exit status is 0 without problems, 1 when there are any, including a file that cannot be read, and 2 for a wrong command line. A program in a file named `check` runs as `./check`.
-- Without files, it takes those of the project of the current directory, `project.ist` included (*Projects and packages*).
+- Without files, it takes those of the project of the current directory, `project.ist` and `project-lock.ist` included (*Projects and packages*).
 - `check-source` does the same from a program, `names-in-source` gives the definitions and the uses of names that the check finds, and *Istle Language Server* shows both in editors.
 - ADR-047 in *Istle ADRs* explains the rest.
 

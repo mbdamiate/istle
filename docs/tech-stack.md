@@ -84,9 +84,16 @@ The `compression` library uses [zlib](https://zlib.net) for gzip, as `istle prof
 - **Static zstd:** `make` links `libzstd.a`, which it finds with `pkg-config libzstd` and the compiler, since the first gives the wrong directory on Ubuntu 24.04, or else in Homebrew, and stops with a message when there is none. The functions that take an allocator are declared under `ZSTD_STATIC_LINKING_ONLY`, since their dynamic versions may change, and a dynamic library makes every start slower. `ZSTD_LIBS=-lzstd` links the dynamic one anyway.
 - **Memory:** both use the allocator of the core, which first asks the limit of memory of the context (ADR-055).
 
+## Git
+
+`istle packages` runs the command `git` of the system (ADR-092), and so do its tests. Nothing else in Istle needs it.
+
+- **Version:** 2.12 or later, which has `protocol.allow`. In December 2026, macOS has 2.54 and Ubuntu 24.04, where CI runs, 2.43.
+- **Installing:** `apt install git` on Debian and Ubuntu. macOS has it in the Command Line Tools.
+
 ## Libraries written in Istle
 
-The Makefile turns the source of `prelude`, `sequences` and `http`, such as `libraries/prelude/prelude.ist`, into a list of bytes with `od` and `sed`, in `build/generated/`, and the library includes it. C11 has no `#embed`, and compilers may refuse string literals as long as those files.
+The Makefile turns the source of `prelude`, `sequences` and `http`, such as `libraries/prelude/prelude.ist`, into a list of bytes with `od` and `sed`, in `build/generated/`, and the library includes it. The program of `istle packages`, `cli/packages.ist`, goes into the executable in the same way. C11 has no `#embed`, and compilers may refuse string literals as long as those files.
 
 ## Tests
 
@@ -95,6 +102,7 @@ The Makefile turns the source of `prelude`, `sequences` and `http`, such as `lib
 - **C unit tests:** each `tests/*_test.c` is its own executable, built with the sanitizers and linked against the core and the libraries.
 - **Language tests:** `tests/lang.sh` runs each `tests/lang/*.ist` with a sanitized `istle` and compares the output with the `.expected` file next to it: stdout, then stderr, then the exit status when it is not zero. Each `tests/lang/*.input` goes to the standard input of the REPL in the same way. The files in `tests/lang/command-line/` run with the arguments that `tests/lang.sh` gives them, and so do the projects in `tests/lang/projects/`, which use each other as packages (ADR-090). `istle check` (ADR-047) must find no problem in each test that runs without a fault. Those of the programs in `packages/` and `tools/` that need a second program are there too, and so is a whole session of the language server (ADR-048), framed as the protocol frames it.
 - **Tests of the projects:** `tests/projects.sh` runs `istle test` (ADR-042) on each `packages/<name>/` and `tools/<name>/`, whose files that end in `-test.ist` it finds (ADR-063), in an empty directory, and `istle check` and `istle lint` (ADR-054) on all the files of each project and of the libraries written in Istle, which must have no problem and no warning. It also makes the site of `docs/` with the static site generator (ADR-069), and `tests/site-links.ist` checks its links by the HTML alone.
+- **Packages:** `tests/packages.sh` runs `istle packages` (ADR-092) on repositories that it makes with `git` in its output directory, without a network: what git would get from `example.com` is there too. It covers versions, the lock file, content that changed and hostile packages, whose trees `git mktree` makes, as `git add` refuses them.
 - **Profiles:** `tests/profile.sh` runs `istle profile` (ADR-086) on the programs of `tests/profile/`, only on the machine, as the tree walker takes no samples. Times vary, so it looks at the calls that the samples have, at what it says of the memory (ADR-088), at how the profile ends, with signals too, and at which function of three benchmarks takes the most time. `tests/profile-reader.ist` reads the files in the format of pprof. It needs `perl`, to give back a signal that shells ignore in the background.
 - **Debugger:** `tests/debug.sh` runs `istle debug` (ADR-089) with the sessions of `tests/debug/`, only on the machine, as the tree walker never stops. Each file of commands has the whole output next to it, which `UPDATE=yes sh tests/debug.sh build/istle build/debug-try` writes again. It also interrupts programs, and compares what others write with and without the debugger. `perl` gives back the signal here too. The fuzzer runs each program in the debugger as well. `connection.ist` is the other side of `--connect` (ADR-091), and shows each command with its answer.
 - **Debug adapter:** `tools/debug-adapter/debug-adapter-test.ist` starts the adapter and speaks the protocol with it, as an editor does. `tests/projects.sh` says in `ISTLE` and `ISTLE_DEBUG_ADAPTER` what to start, and runs it only on the machine. By hand: `ISTLE=$PWD/build/istle ./build/istle test tools/debug-adapter`.

@@ -6,4 +6,5 @@ usage: istle [file.ist [argument ...]]
        istle check [file.ist ...]
        istle lint [file.ist ...]
        istle format [--check] file.ist ...
+       istle packages fetch|add|update|remove [argument ...]
 exit status 2

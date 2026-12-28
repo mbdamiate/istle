@@ -271,6 +271,11 @@ void istle_set_package_finder(istle_context *context, istle_package_finder *find
     context->package_finder_data = data;
 }
 
+void istle_set_path_checker(istle_context *context, istle_path_checker *checker, void *data) {
+    context->path_checker = checker;
+    context->path_checker_data = data;
+}
+
 istle_status istle_read(istle_context *context, const char *name, const char *source, size_t length,
                         istle_value *forms) {
     struct node *program;

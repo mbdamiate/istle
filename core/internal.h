@@ -628,6 +628,8 @@ struct istle_context {
     void *module_reader_data;
     istle_package_finder *package_finder; /* NULL when there is none (ADR-090) */
     void *package_finder_data;
+    istle_path_checker *path_checker;
+    void *path_checker_data;
     struct module *modules;  /* every one used so far, loaded or loading */
     struct module *module;   /* whose code is being evaluated; NULL in a program */
     struct module program;   /* the names of the program */

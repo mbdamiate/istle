@@ -2318,7 +2318,7 @@ Stopping through the limits of ADR-055 would need no other copy, but steps are c
 
 ## ADR-090 — Projects and packages: a file of data, and modules by the name of their package
 
-**Status:** Accepted. It extends ADR-027
+**Status:** Accepted. It extends ADR-027. ADR-092 adds packages from repositories
 
 **Context.** A module is found by its path from the file that uses it (ADR-027), so code of other people had to be copied into each program. A path to a directory outside the program would change with the place of each file, and nothing said what a directory of modules offers or needs. A module also could not find a file that comes with it, such as a style, since a path is from the directory where the program runs.
 
@@ -2376,10 +2376,45 @@ Giving the functions of the debugger to programs in Istle would need the debugge
 - Steps follow the fiber that was running, although editors let their user choose another thread.
 - The adapter waits 30 seconds for the program to connect, and gives up after that.
 
+## ADR-092 — Fetching packages: tags of Git, the highest version asked for, and a lock file
+
+**Status:** Accepted. It extends ADR-090
+
+**Context.** ADR-090 lets a project use packages from directories that are already there. Packages of other people come from Git, with no registry and nothing that runs when they are installed (ADR-082). Two machines have to get the same content, two packages can ask for different versions of a third one, and what comes from a repository can be hostile.
+
+**Decision.** `istle packages` gets the packages of a project from their repositories.
+
+- **What a project writes.** `(table :repository "https://host/path" :version "1.4.2")` in its `:packages`. The version is that of the tag `v1.4.2`, always three numbers, without ranges or branches. A package is a whole repository, with its `project.ist` at the root.
+- **Which version.** The highest one that the project or one of its packages asks for, and not the highest one that exists, as in Go. A version published later changes nothing by itself. Two versions are compatible when their first number is the same, or the first two when the first one is 0. Asking for versions that are not compatible, or for the same name from two repositories, is refused.
+- **Directories.** A `:directory` in the project of the program takes the place of that package for all those from repositories, to work on both at once. Two directories for the same name are still a fault.
+- **Where they go.** In `.packages/<name>/`, in the project of the program, with a `.gitignore` that leaves the directory out of Git.
+- **The lock file,** `project-lock.ist`, has the repository, the version, the commit and a digest of each package, those of other packages included. Only that of the program counts. The digest is the SHA-256 of a line for each file, in the order of their paths, with the SHA-256 of its content and its path. A tag that moved, and files with another digest, are refused.
+- **Commands.** `fetch` gets what is missing and checks what is there; it completes the lock file, or refuses to with `--locked`. `add`, `update` and `remove` also change `project.ist`, keeping its comments. `update` goes only to compatible versions.
+- **Without a network.** Running a program never uses one: `use` faults when `.packages/` does not have what the lock file says, which a copy of the lock file in there tells at once. `fetch` uses one only for what is missing.
+- **Git** is the command of the system, which already knows keys, passwords and proxies. The addresses are those of `https`, `ssh` and `file`, and a package that came from a network cannot ask for a `file`.
+- **Hostile packages.** The files are read from the objects of Git, without a checkout, so no hook, filter or attribute has a say. A package is refused whole if it has a symbolic link, a submodule, a path with `..`, `.git` or control characters, two paths that differ only in the case of ASCII letters, or a package from a directory.
+- **Paths.** In a package, wherever it came from, `use` and `source-path` cannot name what is outside its directory.
+- **Its code** is in Istle, in `cli/packages.ist`, and part of the executable, with four functions in C that read projects. The core asks its owner about each path, with `istle_set_path_checker`.
+
+A cache in the home of the user would share the packages between projects, but add a second place to look at, to clean and to trust. Choosing the highest version that exists would make the lock file the only thing that keeps a program as it was. Speaking the protocol of Git in Istle would need its own keys and passwords, for nothing that the command does not do.
+
+**Consequences.**
+
+- `istle packages` needs Git 2.12 or later, which has `protocol.allow`. Nothing else in Istle does.
+- `project-lock.ist`, like `project.ist`, no longer serves as the name of a module.
+- Each project has its own copy of its packages, and a new clone needs the network, unless the project keeps `.packages/` in Git, without its `.gitignore`.
+- A program checks which packages are there, and not their contents, which only the commands do.
+- The digest does not cover the permissions of files, and none is executable in `.packages/`.
+- This is not a sandbox: a package runs with everything that the program can do, and can open any file with `files`.
+- A large repository has no limit: what it takes is what Git gets for one commit.
+- Paths that differ only in the case of letters outside ASCII, or in how Unicode writes them, are refused only by a system that takes them for the same one.
+- A package in a subdirectory of a repository can come later, as another key.
+- Packages that ask for each other in a circle can have no choice of versions that ends, which is refused with the way out: asking for a higher version in the project.
+
 ## Open questions
 
 - [ ] The language's name. Decided: Istle, after a plant fibre (a nod to cooperative fibers); source files use the .ist extension and C symbols the istle_ prefix.
 - [x] Whether mutable state needs an explicit cell, besides the resources of libraries (ADR-015). Decided in ADR-025.
 - [ ] Optional typing as a future library.
 - [ ] Parallelism across CPU cores. ADR-082 chooses workers without shared memory; the ADR of P90 decides the rest.
-- [ ] Versions of the interfaces between libraries and between modules, and who defines each one. ADR-027 covers only whether a library or a module is there. Libraries have the version of the language since ADR-082. ADR-090 gives packages names and no versions; P87 decides on those.
+- [x] Versions of the interfaces between libraries and between modules, and who defines each one. Libraries have the version of the language since ADR-082. ADR-092 gives versions to packages, which their authors choose with tags, and none to single modules.

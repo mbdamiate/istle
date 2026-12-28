@@ -167,6 +167,7 @@ istle_context *cli_create_context(istle_init *last_library, istle_status *status
     istle_context *context = istle_context_create(seed);
     istle_set_module_reader(context, cli_read_module, NULL);
     istle_set_package_finder(context, cli_find_package, NULL);
+    istle_set_path_checker(context, cli_check_path, NULL);
     *status = ISTLE_OK;
     for (size_t i = 0; i < sizeof libraries / sizeof *libraries && *status == ISTLE_OK; i++) {
         *status = istle_library_load(context, libraries[i]);
@@ -320,6 +321,20 @@ static int run_repl(void) {
                                start_repl(context) == ISTLE_OK);
 }
 
+/* istle packages (ADR-092): runs the program that the executable has for it. */
+static int run_packages(size_t argument_count, char **arguments) {
+    istle_status status;
+    istle_context *context = cli_create_context(cli_packages_init, &status);
+    if (context == NULL) {
+        return EXIT_FAILURE;
+    }
+    return finish(context, status == ISTLE_OK &&
+                               define_arguments(context, argument_count, arguments) == ISTLE_OK &&
+                               istle_evaluate(context, "istle packages", cli_packages_source,
+                                              cli_packages_source_length, NULL) == ISTLE_OK &&
+                               istle_run(context) == ISTLE_OK);
+}
+
 static int show_usage(void) {
     fprintf(stderr, "usage: istle [file.ist [argument ...]]\n"
                     "       istle [--memory bytes] [--steps count] [--time milliseconds] file.ist "
@@ -333,7 +348,8 @@ static int show_usage(void) {
                     "[--seed number] [path ...]\n"
                     "       istle check [file.ist ...]\n"
                     "       istle lint [file.ist ...]\n"
-                    "       istle format [--check] file.ist ...\n");
+                    "       istle format [--check] file.ist ...\n"
+                    "       istle packages fetch|add|update|remove [argument ...]\n");
     return EXIT_USAGE;
 }
 
@@ -477,7 +493,7 @@ static int run_tests(int argc, char **argv) {
 static bool is_command(const char *name) {
     return strcmp(name, "test") == 0 || strcmp(name, "profile") == 0 ||
            strcmp(name, "debug") == 0 || strcmp(name, "check") == 0 || strcmp(name, "lint") == 0 ||
-           strcmp(name, "format") == 0;
+           strcmp(name, "format") == 0 || strcmp(name, "packages") == 0;
 }
 
 int main(int argc, char **argv) {
@@ -498,6 +514,9 @@ int main(int argc, char **argv) {
     }
     if (strcmp(argv[1], "test") == 0) {
         return run_tests(argc, argv);
+    }
+    if (strcmp(argv[1], "packages") == 0) {
+        return run_packages((size_t)(argc - 2), argv + 2);
     }
     bool is_format = strcmp(argv[1], "format") == 0;
     bool only_check = is_format && argc > 2 && strcmp(argv[2], "--check") == 0;

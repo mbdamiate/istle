@@ -101,7 +101,7 @@ Phases before P82 say `projects/` for what is now in `packages/` and, for the la
 | P86 Projects and names of packages | P78, ADR-090 | **Done (2026-12-28)** |
 | P87 Fetching packages | P86, ADR-092 | **Done (2026-12-28)** |
 | P88 Versions and installing | P81, P87, ADR-093 | **Done (2026-12-28)** |
-| P89 Release 0.1 | P88 | Planned |
+| P89 Release 0.1 | P88, ADR-094 | In progress |
 | P90 Workers | P80, an ADR on parallelism | Planned |
 | P91 Servers on many cores | P81, P90 | Planned |
 | P92 Choosing native code | P79, P82, an ADR with the choice | Planned |
@@ -1904,13 +1904,16 @@ An empty program executes 19.8 million instructions to start where it executed 1
 **Scope:**
 
 - The tag, the notes and the built programs, with digests, published once the user approves.
-- An installer, a script for `sh` that one command with `curl` in `README.md` runs: it gets the built program of the machine from the release, checks its SHA-256, installs it without `sudo`, and refuses a system that no built program serves, saying why. `README.md` also has the steps to do the same by hand.
-- A CI for each package of ADR-087, with the published `istle`, and `:istle "0.1.0"` in a new version of each (ADR-093).
-- A service of the project's own that runs on the release, to find what the tests do not.
+- An installer (ADR-094), a script for `sh` that one command with `curl` in `README.md` runs: it gets the built program of the machine from the release, checks its SHA-256, installs it without `sudo`, and refuses a system that no built program serves, saying why. `README.md` also has the steps to do the same by hand.
+- *Istle Services*, which takes a service from an empty directory to a machine that keeps it running.
+- A CI for each package of ADR-087, with the published `istle`, on Linux x86_64 and macOS arm64, and `:istle "0.1.0"` in version 0.1.1 of each (ADR-093).
+- A service of the project's own that runs on the release, to find what the tests do not: a URL shortener, `istle-url-shortener`, in a repository of its own, with the web framework and the event store. It runs on a Mac, with `launchd`.
+- Two pull requests, since the packages need the published release: one prepares it, and the other has the new versions of the packages and ends the phase.
 
 **Done when:**
 
 - Someone who did not write Istle installs it and runs a service from the documents alone.
+- The service of the project has been in use for seven days, and what it found is corrected or an issue.
 - The installer is tested on the same clean systems as the built programs.
 
 ## P90 Workers

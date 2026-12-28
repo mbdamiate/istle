@@ -14,7 +14,7 @@ Editors start it themselves; it is never run by hand but to try it. It ends when
 
 ## Editors
 
-`editors/` has the colors, the indentation and the matching of parentheses of Istle for each editor, which work without the language server too. In what follows, `/path/to/istle` is a copy of the repository, or, for what is in `tools/`, `/usr/local/share/istle` after `make install`, and `istle` is on the `PATH`, or else written with its whole path.
+`editors/` has the colors, the indentation and the matching of parentheses of Istle for each editor, which work without the language server too. In what follows, `/path/to/istle` is a copy of the repository, or, for what is in `tools/`, `~/.local/share/istle` after the installer, or `/usr/local/share/istle` after `make install`, written whole, and `istle` is on the `PATH`, or else written with its whole path.
 
 They color comments, strings, numbers, keywords, `nil`, `true` and `false`, the name that a `define` gives, and the special forms and the macros of the prelude, such as `when`, at the start of a list. The server gives no colors.
 

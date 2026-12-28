@@ -4,7 +4,7 @@ This tutorial teaches the core of Istle, from the first program to a complete on
 
 Almost everything here belongs to the core. The rest comes from the standard library, which every program has, and is the little that makes it useful: `print`, and a few functions on sequences and text. *Istle Reference* describes every name in full.
 
-A block of code followed at once by its output is an example that runs in `make test`, alone, as a program of its own. Save one in a file such as `example.ist` and run it with `./build/istle example.ist` to see the same output. Then change it and run it again: that is the quickest way to learn.
+A block of code followed at once by its output is an example that runs in `make test`, alone, as a program of its own. Save one in a file such as `example.ist` and run it with `istle example.ist` to see the same output. Then change it and run it again: that is the quickest way to learn.
 
 **Part 1: The language**
 
@@ -41,7 +41,7 @@ A block of code followed at once by its output is an example that runs in `make 
 
 ### 1. Running programs and the REPL
 
-A program is a file with the extension `.ist`. Build Istle with `make`, write this in `hello.ist`, and run it with `./build/istle hello.ist`:
+A program is a file with the extension `.ist`. Install Istle as `README.md` says, write this in `hello.ist`, and run it with `istle hello.ist`:
 
 ```lisp
 (use standard-streams print)
@@ -55,7 +55,7 @@ hello, world
 
 The first line says that the program uses `standard-streams`, the library for the input and the output of a program, and brings in its function `print`. The core of Istle does no input and no output, so all of it comes from the standard library, a set of libraries that is always there. Without the name after it, `(use standard-streams)` only declares the library, and the function is called by its whole name, `standard-streams/print`. This tutorial calls `print` by its short name, since every example uses it, and the functions of other libraries by the whole one, such as `text/trim`, which tells where each comes from.
 
-`./build/istle` with no file starts the REPL, which reads an expression, evaluates it and writes its value, until the input ends:
+`istle` with no file starts the REPL, which reads an expression, evaluates it and writes its value, until the input ends:
 
 ```text
 > (+ 1 2)
@@ -1569,7 +1569,7 @@ A pure function is easy to test: call it, and say what it must give. `assert` sa
 2 tests, 0 failures
 ```
 
-Run it with `./build/istle test deposit-test.ist`. If `deposit` forgot to add, the first test would fail and show both values, and the second would still run:
+Run it with `istle test deposit-test.ist`. If `deposit` forgot to add, the first test would fail and show both values, and the second would still run:
 
 ```text
 failed: deposit-test.ist: adds the amount to the balance
@@ -1613,7 +1613,7 @@ Nothing after a fault runs, so a test that makes a file gives `after-test` a fun
 1 test, 0 failures
 ```
 
-When there are many files, `./build/istle test .` finds those that end in `-test.ist` here and in the directories inside, and `--name deposit` before the path runs only the tests with that in their name. A test that takes more than a minute fails, unless it asks for more with `limit-test-time`.
+When there are many files, `istle test .` finds those that end in `-test.ist` here and in the directories inside, and `--name deposit` before the path runs only the tests with that in their name. A test that takes more than a minute fails, unless it asks for more with `limit-test-time`.
 
 Test the middle of the program, where the decisions are. If a function is hard to test, it probably touches the world, and chapter 17 says what to do with it.
 

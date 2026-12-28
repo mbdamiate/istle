@@ -34,7 +34,7 @@
     },
     {
       "comment": "The special forms, then the macros of the prelude. tests/editors_test.c checks these names.",
-      "match": "(?<=\\()\\s*(define|function|let|loop|match|again|if|do|quote|try|macro|template|unquote|unquote-splicing|use|export|documentation|and|or|when|unless|assert)(?![^\\x00-\\x20\"#$'(),.:;@\\[\\\\\\]^`{|}~\\x7f])",
+      "match": "(?<=\\()\\s*(define|function|let|loop|match|again|if|do|quote|try|macro|template|unquote|unquote-splicing|use|package|export|documentation|source-path|and|or|when|unless|assert)(?![^\\x00-\\x20\"#$'(),.:;@\\[\\\\\\]^`{|}~\\x7f])",
       "captures": {
         "1": {
           "name": "keyword.control.istle"

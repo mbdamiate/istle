@@ -92,3 +92,8 @@
 33 string ""
 33 string "é;("
 33 special quote
+34 special use
+34 special package
+34 string "round"
+35 special source-path
+35 string "a.css"

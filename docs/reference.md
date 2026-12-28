@@ -62,8 +62,10 @@ ADR-002 in *Istle ADRs* explains these rules.
 | `unquote-splicing` | `(unquote-splicing expression)` | A gap of a template, for each element of a list or a vector |
 | `use` | `(use library name...)` | Declares that the file uses a library, and brings in the names listed without their prefix; only at the top level |
 | `use` | `(use "path" name...)` | Loads a module and brings in the names listed; only at the top level |
+| `use` | `(use (package name "path") name...)` | The same with a module of a package, or with its main one without the path; only at the top level |
 | `export` | `(export name...)` | Offers names of a module to those that use it; only at the top level of a module |
 | `documentation` | `(documentation name)` | Gives the documentation of a global name or a special form, or `nil` if it has none |
+| `source-path` | `(source-path "path")` | Gives the path of a file, from the directory of the source that writes it |
 
 Parameters and bindings are lists, because code is represented as lists (ADR-003).
 
@@ -411,6 +413,51 @@ A program can be split into files. `geometry.ist` offers two names and keeps a t
 - An exported macro can call the private functions of its module.
 - Names that a module brings in are private to it, and it cannot export them.
 - ADR-027 in *Istle ADRs* explains the rest.
+
+`source-path` gives the path of any other file that a module brings, such as a style or a template, wherever the program runs:
+
+```lisp
+(use files)
+
+(define style (read-all (files/open (source-path "style.css"))))
+```
+
+- The path is a string in the source, not a value that the program computes, and `..` works as in `use`. It can be that of a directory: `(string (source-path "pages") "/" name)`.
+- It only gives the path, and does not look whether the file is there.
+- In a template, it is from the source that has the template, not from the one that calls the macro.
+
+## Projects and packages
+
+A project is a directory with a file `project.ist`, which says what the project is and which packages it uses. A package is a project that another one uses. Without packages, a program needs no project.
+
+```lisp
+(table :name "blog"
+       :modules ["posts" "feeds/atom"]
+       :packages (table "web-framework" (table :directory "../web-framework")))
+```
+
+| Key | Meaning |
+| --- | --- |
+| `:name` | The name of the project, with lowercase letters, digits and hyphens, that starts with a letter. The only key that every project needs |
+| `:modules` | The modules that other projects can use besides the main one, by their paths from the directory of the project, without `.ist` |
+| `:packages` | The packages that the project uses, by their names. Each has a table with its `:directory`, from that of the project |
+
+A file of the project then uses the package by its name, wherever the file and the package are:
+
+```lisp
+(use (package web-framework) handler-of page)
+(use (package web-framework "html") html-of)
+```
+
+- The first form loads the main module, which has the name of the package: `web-framework.ist` in its directory. The second loads one of its `:modules`.
+- The project of a file is that of the nearest `project.ist`, in its directory or above. So the modules of a package use the packages of their own project, and not those of the program.
+- `project.ist` is data: nothing in it runs. A key that a project does not have is a fault.
+- The name that a project gives to a package has to be the one in the `project.ist` of the package. A program cannot use two packages with the same name, from two directories.
+- Inside a project, files use each other by their paths, with `(use "posts" ...)`.
+- In a project, `istle check`, `istle lint` and `istle test` without files take all of its files, from any directory inside it. Those in a directory with a `project.ist` of its own are left out.
+- `istle check` also takes a `project.ist`, and looks for the modules and the packages that it names.
+- Isolated code has no packages, as it has no modules.
+- ADR-090 in *Istle ADRs* explains the rest.
 
 ## Names of libraries
 
@@ -2705,6 +2752,7 @@ failed: share-test.ist: shares in equal parts
 
 - A directory stands for the files in it, and in the directories inside it, that end in `-test.ist`, in the order of their names. Names that start with `.` and links to directories are left out. A directory without such files is a failure.
 - A file given by its own path runs whatever its name.
+- Without a path, it takes the project of the current directory (*Projects and packages*).
 - `--name text` runs only the tests whose name contains the text. Given more than once, any of the texts is enough. The last line then says how many were left out, as in `2 tests, 0 failures, 12 not chosen`, and choosing none is a failure.
 - The options come before the paths.
 
@@ -2851,6 +2899,7 @@ greet.ist:4:8: undefined name: later
 - A file whose name ends in `-test.ist`, or starts with `test-`, has `test`, `test-fault`, `property`, its generators, `after-test` and `limit-test-time`, as under `istle test`, and every file has `exit`, `check-source`, `lint-source`, `names-in-source`, `source-files`, `format-source` and `program-arguments`.
 - A value of a wrong type, and everything else that depends on what running computes, still faults only when it runs. A name used in a branch that never runs is a problem all the same.
 - The exit status is 0 without problems, 1 when there are any, including a file that cannot be read, and 2 for a wrong command line. A program in a file named `check` runs as `./check`.
+- Without files, it takes those of the project of the current directory, `project.ist` included (*Projects and packages*).
 - `check-source` does the same from a program, `names-in-source` gives the definitions and the uses of names that the check finds, and *Istle Language Server* shows both in editors.
 - ADR-047 in *Istle ADRs* explains the rest.
 
@@ -2894,6 +2943,7 @@ The rest:
 - Only what the file writes gives warnings: not the code that a macro makes, nor the modules that it uses. A name that reaches code through macros, or that a template or quoted data has, counts as read.
 - A file with a malformed form gives no warnings about names, as those in the form are not known. A file that cannot be read shows why, as a problem.
 - The exit status is 0 without warnings, 1 when there are any or a file cannot be read, and 2 for a wrong command line. A program in a file named `lint` runs as `./lint`.
+- Without files, it takes those of the project of the current directory (*Projects and packages*).
 - `lint-source` does the same from a program, and *Istle Language Server* shows the warnings in editors.
 - ADR-054 in *Istle ADRs* explains the rest.
 
@@ -3136,7 +3186,7 @@ b 1 33 -> :parameter 1 27
 pair 2 2 -> :function 1 9
 ```
 
-`(source-files directory)`, also from the executable, gives a vector with the paths of the files that end in `.ist` in a directory and in those inside it, in the order of their names. Names that start with `.` and links to directories are left out, and so are directories inside it that cannot be read. It gives an error of the kind `:read-failed` when the directory itself cannot be read.
+`(source-files directory)`, also from the executable, gives a vector with the paths of the files that end in `.ist` in a directory and in those inside it, in the order of their names. Files named `project.ist`, names that start with `.` and links to directories are left out, and so are directories inside it that cannot be read. It gives an error of the kind `:read-failed` when the directory itself cannot be read.
 
 The errors of the standard streams have the kinds `:read-failed` and `:write-failed`. Closing one of these streams leaves the descriptor of the process open. The `event-loop` library adds no names: it lets fibers wait for streams and for time without keeping the processor busy.
 

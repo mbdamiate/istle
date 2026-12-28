@@ -107,7 +107,7 @@ unset ISTLE_TEST_RETRIES
 check copy command-line/copy.expected command-line/copy.ist command-line/copy.ist "$output/copy.txt"
 
 # istle test, which goes on after a failure and after a file that it cannot run.
-check test-usage command-line/usage.expected test
+check test-without-project command-line/test-without-project.expected test
 check test-option command-line/usage.expected test --option
 check test-passing command-line/passing-test.expected test command-line/passing-test.ist
 check test-failing command-line/failing-test.expected test command-line/failing-test.ist
@@ -132,7 +132,7 @@ check test-usual-time command-line/test-usual-time.expected test --name "within 
 check test-cleaning command-line/test-cleaning.expected test command-line/cleaning-test.ist \
     command-line/cleaning-file-test.ist
 check test-name-without-value command-line/usage.expected test --name
-check test-without-path command-line/usage.expected test --name one --time 5
+check test-without-path command-line/test-without-project.expected test --name one --time 5
 check test-time-invalid command-line/test-time-invalid.expected test --time 0 \
     command-line/passing-test.ist
 
@@ -192,7 +192,7 @@ fi
 cd "$root" || exit 1
 
 # istle check, which runs nothing, and goes on after a file that it cannot read.
-check check-usage command-line/usage.expected check
+check check-without-project command-line/check-without-project.expected check
 check check-option command-line/usage.expected check --option
 check check-problems command-line/check-problems.expected check command-line/check-problems.ist
 check check-files command-line/check-files.expected check does-not-exist.ist \
@@ -201,7 +201,7 @@ check check-files command-line/check-files.expected check does-not-exist.ist \
 check check-file-name command-line/check-file-name.expected "$output/check" check
 
 # istle lint, whose warnings leave out what istle check finds.
-check lint-usage command-line/usage.expected lint
+check lint-without-project command-line/lint-without-project.expected lint
 check lint-option command-line/usage.expected lint --option
 check lint-warnings command-line/lint-warnings.expected lint command-line/lint-warnings.ist
 check lint-files command-line/lint-files.expected lint does-not-exist.ist \
@@ -233,6 +233,23 @@ check format-again "$root/command-line/format-again.expected" format --check mes
 check format-file-name "$root/command-line/format-file-name.expected" ./format --check
 cd "$root" || exit 1
 check format-source command-line/format-source.expected command-line/format-source.ist
+
+# Projects and packages (ADR-090), from the directory of the project and from others.
+check project-run projects/run.expected projects/app/source/main.ist
+cd projects/app/source || exit 1
+check project-run-inside "$root/projects/run.expected" main.ist
+check project-check "$root/projects/check.expected" check
+check project-lint "$root/projects/lint.expected" lint
+check project-test "$root/projects/test.expected" test
+check project-test-name "$root/projects/test-name.expected" test --name nothing
+cd "$root/projects/greetings" || exit 1
+check project-own-directory "$root/projects/own-directory.expected" check.ist
+cd "$root" || exit 1
+check project-copies projects/copies.expected projects/copies/main.ist
+check project-mistakes projects/mistakes.expected check projects/mistakes/project.ist
+check project-mistakes-used projects/mistakes-used.expected projects/mistakes/main.ist
+check project-refused projects/refused.expected check projects/refused/main.ist
+check package-without-project projects/without-project.expected projects/without-project.ist
 
 # A session of the language server, with the framing of the protocol (ADR-048).
 check language-server command-line/language-server.expected \

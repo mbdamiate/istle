@@ -20,6 +20,22 @@ istle_module_reader cli_read_module;
  */
 istle_context *cli_create_context(istle_init *last_library, istle_status *status);
 
+/* Finds the modules of packages for use, through the project files (ADR-090). */
+istle_package_finder cli_find_package;
+
+/* Whether the name of a file is that of a project, project.ist. */
+bool cli_is_project_file(const char *path);
+
+/* Whether there is a project file in a directory, which is empty for the current one. */
+bool cli_has_project_file(const char *directory);
+
+/* The current directory or the nearest one above it with a project file, to free, or NULL. */
+char *cli_current_project(void);
+
+/* Checks a project file, and what it says about modules and packages, as istle_check does code. */
+istle_status cli_check_project(istle_context *context, const char *name, const char *source,
+                               size_t length, istle_check_report *report, void *data);
+
 /* The names that the executable adds to a program, but for program-arguments. */
 istle_status cli_command_line_init(istle_context *context);
 
@@ -46,8 +62,20 @@ struct cli_found_files {
 /* The files among these paths, and those that end in -test.ist in the directories among them. */
 struct cli_found_files cli_find_tests(size_t count, char **paths);
 
-/* The files that end in .ist in a directory and in those inside it, found in the same way. */
+/*
+ * The files that end in .ist in a directory and in those inside it, found in the same way, without
+ * the project files, which hold no code.
+ */
 struct cli_found_files cli_find_sources(const char *path);
+
+/* Which files of a project a command takes. */
+enum cli_project_files { CLI_PROJECT_TESTS, CLI_PROJECT_SOURCES, CLI_PROJECT_ALL };
+
+/*
+ * The files of the project in a directory, but for those of other projects inside it. All of them
+ * include the project file.
+ */
+struct cli_found_files cli_find_in_project(const char *directory, enum cli_project_files files);
 
 void cli_free_files(struct cli_found_files *files);
 

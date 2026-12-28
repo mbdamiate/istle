@@ -1,6 +1,6 @@
 # Istle Static Site Generator
 
-A program written in Istle that turns a directory of Markdown files into a site of HTML pages, with no scripts and nothing taken from other sites. Its reader of Markdown is a module that other programs can use. ADR-069 in *Istle ADRs* explains its choices.
+A program written in Istle that turns a directory of Markdown files into a site of HTML pages, with no scripts and nothing taken from other sites. It is also a package, whose reader of Markdown other programs can use. ADR-069 in *Istle ADRs* explains its choices.
 
 ## Making a site
 
@@ -64,7 +64,12 @@ A line that goes on in a list or in a quote needs the indentation of the item, o
 
 ## Using the reader
 
-`markdown.ist` is a module, for a program that copies the directory:
+`markdown` is a module of the package, which a program uses once its `project.ist` says where the directory is (*Istle Reference*, Projects and packages):
+
+```lisp
+(table :name "reader"
+       :packages (table "static-site-generator" (table :directory "../istle/packages/static-site-generator")))
+```
 
 | Name | Meaning |
 | --- | --- |
@@ -78,7 +83,7 @@ A line that goes on in a list or in a quote needs the indentation of the item, o
 
 ```lisp
 (use standard-streams print)
-(use "static-site-generator/markdown" read-markdown html-of change-inlines)
+(use (package static-site-generator "markdown") read-markdown html-of change-inlines)
 
 (define document (read-markdown "# Fibers\n\nThey *take turns*, see `pause` & <others>."))
 
@@ -122,13 +127,13 @@ Inlines are a vector of strings, which are plain text, and of `[:strong inlines]
 
 ## A layout of your own
 
-`static-site-generator.ist` exports `generate-site`, which the program calls. Its `:layout` is a function that gives the HTML of a whole page:
+The main module exports `generate-site`, which the program calls. Its `:layout` is a function that gives the HTML of a whole page:
 
 ```lisp
 (use files)
 (use standard-streams print)
-(use "static-site-generator/static-site-generator" generate-site)
-(use "static-site-generator/markdown" escape-html)
+(use (package static-site-generator) generate-site)
+(use (package static-site-generator "markdown") escape-html)
 
 (define write-text
   (function (path text)
@@ -159,7 +164,7 @@ Inlines are a vector of strings, which are plain text, and of `[:strong inlines]
 ```
 
 - The function receives a table with the `:title` of the page, that of the `:site`, the `:content`, which is HTML already, the address of the `:style`, the `:sections`, a vector of tables with a `:title` and an `:address`, and the `:pages`, the same with `:current`, which is true for the page itself.
-- Every text in the table but the `:content` needs `escape-html`. `page-html`, also exported, is the layout that the generator uses.
+- Every text in the table but the `:content` needs `escape-html`. `page-html`, of the module `layout`, is the one that the generator uses.
 - The other options are `:title`, `:style`, the text of the CSS file, and `:link-titles`.
 - The result has the paths `:written`, the links that are `:broken`, each a table with its `:page` and its `:address`, and the paths `:left` by an earlier run that are no longer part of the site.
 - The errors have the kinds `:output-inside-input`, `:same-path`, `:not-written-here`, for a file in the way, `:invalid-list`, for a list of written files that was changed, and `:invalid-text`, for a document that is not UTF-8, with the `:path` in their context. Those of the `files` library pass through.

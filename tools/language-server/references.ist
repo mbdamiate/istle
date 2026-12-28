@@ -51,6 +51,7 @@
 (define gap-words [(buffer "unquote") (buffer "unquote-splicing")])
 
 ; What the elements of a list are, from what the list is inside of and its first name: :code, :use,
+; :package for that of a package in a use, whose names are no code,
 ; :quote, :template, or :template-quote for a quote in a template, whose gaps are code.
 (define inside-of
   (function (outer word at-top)
@@ -83,7 +84,10 @@
                 (again (+ index 1) (+ line 1) (+ index 1) form around head found)
                 (if (or (= byte 40) (= byte 91))
                   (again (+ index 1) line line-start (if (empty? around) (+ form 1) form)
-                         (prepend (if (empty? around) :code (first around)) around)
+                         (prepend (if (empty? around)
+                                    :code
+                                    (if (= (first around) :use) :package (first around)))
+                                  around)
                          (= byte 40) found)
                   (if (or (= byte 41) (= byte 93))
                     (again (+ index 1) line line-start form (if (empty? around) around (rest around))
@@ -105,7 +109,7 @@
                                      (prepend (inside-of inside word (empty? (rest around))) (rest around))
                                      around)
                                    false
-                                   (if name
+                                   (if (and name (not (= inside :package)))
                                      (let (column (+ (points-between bytes line-start index) 1))
                                        (append found
                                                (table :name name :line line :column column

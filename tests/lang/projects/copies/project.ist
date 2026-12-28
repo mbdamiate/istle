@@ -1,0 +1,3 @@
+(table :name "copies"
+       :packages (table "greetings" (table :directory "greetings")
+                        "letters" (table :directory "../letters")))

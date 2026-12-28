@@ -31,3 +31,5 @@
   6 (when true (print "tab\t, line\n, return\r, backslash\\"))
   other (unless false (assert (= other 6))))
 (print (documentation area) "" "é;(" [(quote x)])
+(use (package shapes "round") circle)
+(print (source-path "a.css"))

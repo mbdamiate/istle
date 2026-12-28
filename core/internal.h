@@ -65,7 +65,8 @@ enum special_form {
     SPECIAL_UNQUOTE_SPLICING,
     SPECIAL_USE,
     SPECIAL_EXPORT,
-    SPECIAL_DOCUMENTATION
+    SPECIAL_DOCUMENTATION,
+    SPECIAL_SOURCE_PATH
 };
 
 /* Unique per name within a context, so symbols are compared by address. */
@@ -625,6 +626,8 @@ struct istle_context {
 
     istle_module_reader *module_reader; /* NULL when there is none */
     void *module_reader_data;
+    istle_package_finder *package_finder; /* NULL when there is none (ADR-090) */
+    void *package_finder_data;
     struct module *modules;  /* every one used so far, loaded or loading */
     struct module *module;   /* whose code is being evaluated; NULL in a program */
     struct module program;   /* the names of the program */
@@ -1542,6 +1545,9 @@ void core_lint_uses(istle_context *context);
 /* Carry out use and export, written at the top level of the source with this name, if any. */
 istle_status core_use(istle_context *context, const struct symbol *source, const struct node *at);
 istle_status core_export(istle_context *context, const struct node *at);
+
+/* Faults for a source-path that stayed in the code, so was wrong or made by a macro (ADR-090). */
+istle_status core_fault_source_path(istle_context *context, const struct node *operands);
 
 /* Checks the source of a module by itself (ADR-047). Faults if it does not define an export. */
 istle_status core_check_module(istle_context *context, const struct symbol *path,

@@ -1,0 +1,2 @@
+; Of another project, so the commands leave it out in the one around it.
+(test "never runs" (assert false))

@@ -1,0 +1,4 @@
+; A program with two packages, which are in directories next to it.
+(table :name "app"
+       :packages (table "greetings" (table :directory "../greetings")
+                        "letters" (table :directory "../letters")))

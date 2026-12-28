@@ -1,0 +1,2 @@
+projects/without-project.ist:1:1: use: the package greetings needs a project.ist, in the directory of the source or above
+exit status 1

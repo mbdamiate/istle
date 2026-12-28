@@ -35,7 +35,7 @@
 ;; The special forms, then the macros of the prelude.  tests/editors_test.c checks these names.
 (defconst istle-mode--special
   '("define" "function" "let" "loop" "match" "again" "if" "do" "quote" "try" "macro" "template"
-    "unquote" "unquote-splicing" "use" "export" "documentation"
+    "unquote" "unquote-splicing" "use" "package" "export" "documentation" "source-path"
     "and" "or" "when" "unless" "assert")
   "Names with a color of their own at the start of a list.")
 

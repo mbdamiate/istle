@@ -1,4 +1,4 @@
-#define _DEFAULT_SOURCE /* glibc hides kill and getline from -std=c11 */
+#define _DEFAULT_SOURCE /* glibc hides kill and sigset_t from -std=c11 */
 
 #include "debug.h"
 
@@ -28,6 +28,7 @@ enum {
     SHOWN_BYTES = 1000,         /* of each value in a list */
     SHOWN_BYTES_ALONE = 100000, /* of the value of one name */
     MOST_SORTED = 1000,         /* keys of a table */
+    BYTES_READ = 1000,          /* at first, of the commands */
     SECONDS_TO_END = 2
 };
 
@@ -735,20 +736,39 @@ static void receive(char *command) {
     }
 }
 
-/* The program does not outlive whoever debugs it. */
+/*
+ * The program does not outlive whoever debugs it. This reads from the socket itself, not through a
+ * FILE: exit takes the lock of each of them, which a thread that waits in getline holds, so with
+ * glibc the program would never end.
+ */
 static void *read_commands(void *data) {
     (void)data;
-    FILE *input = fdopen(connection.socket, "r");
-    char *command = NULL;
-    size_t capacity = 0;
-    ssize_t length;
-    while (input != NULL && (length = getline(&command, &capacity, input)) > 0) {
-        if (command[length - 1] == '\n') {
-            command[length - 1] = '\0';
+    size_t capacity = BYTES_READ;
+    size_t length = 0;
+    char *received = istle_allocate(capacity);
+    for (;;) {
+        if (length == capacity) {
+            capacity *= 2;
+            received = istle_reallocate(received, capacity);
         }
-        receive(command);
+        ssize_t count = read(connection.socket, received + length, capacity - length);
+        if (count <= 0) { /* never interrupted: signals go to the other thread */
+            break;
+        }
+        char *unread = received + length; /* what came before has no end of a line */
+        char *start = received;
+        length += (size_t)count;
+        char *end;
+        while ((end = memchr(unread, '\n', (size_t)(received + length - unread))) != NULL) {
+            *end = '\0';
+            receive(start);
+            start = end + 1;
+            unread = start;
+        }
+        length -= (size_t)(start - received);
+        memmove(received, start, length);
     }
-    free(command);
+    istle_free(received);
     end_program();
     return NULL;
 }

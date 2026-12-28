@@ -4,7 +4,8 @@
 # development. The sources of the same commit are in <directory>/source. ci/release.sh runs it.
 #
 # It runs every program of README.md whose block starts with a comment with the name of its file, in
-# the way that the document says. The output directory has to be new.
+# the way that the document says, and the service of docs/services.md. The output directory has to be
+# new. With NEEDS_OPENSSL=yes, the program has to find an OpenSSL here.
 set -u
 name=$1
 source=$2/source
@@ -112,12 +113,20 @@ cat doctor.out
 echo '(use cryptography) (cryptography/digest :sha-256 "a")' >digest.ist
 if "$istle" digest.ist >/dev/null 2>&1; then
     grep -q '^OpenSSL .*: found$' doctor.out || fail "istle doctor does not find OpenSSL"
+    # TLS between a client and a server, and digests, encryption and passwords.
+    for test in tls websockets-tls cryptography; do
+        (cd "$source/tests/lang" && "$istle" "$test.ist") >"$test.actual" 2>&1
+        diff "$source/tests/lang/$test.expected" "$test.actual" || fail "$test.ist"
+    done
 else
+    [ "${NEEDS_OPENSSL:-no}" = no ] || fail "the program finds no OpenSSL"
     grep -q '^OpenSSL .*: missing' doctor.out || fail "istle doctor finds an OpenSSL that is not there"
 fi
 expected=0
 grep -q '^  to have it: ' doctor.out && expected=1
 [ "$status" -eq "$expected" ] || fail "the exit status of istle doctor"
+
+sh "$source/tests/services.sh" "$istle" services || fail "the service of docs/services.md"
 
 [ "$failures" -eq 0 ] || exit 1
 echo "all passed"

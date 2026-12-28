@@ -2444,6 +2444,32 @@ Having OpenSSL inside the built programs, as Node.js does, would let them run wh
 - An Istle older than this ADR takes `:istle` for a key that it does not know. No version was published without it.
 - `doctor` is a command, so a program in a file with that name runs as `./doctor`.
 
+## ADR-094 — Publishing and installing: a draft that a person publishes, and an installer in each release
+
+**Status:** Accepted. It extends ADR-093
+
+**Context.** The built programs of ADR-093 were made and tested, but nobody could get them. Publishing cannot be undone for who already installed, and what people run to install has to be as tested as what it installs.
+
+**Decision.** A tag makes a draft of a release, a person publishes it, and each release has its own installer.
+
+- **The tag** `v0.1.0` is of a commit of `main` whose `VERSION` has `0.1.0`. GitHub Actions makes and tests the four built programs from it and leaves them in a draft, with their SHA-256, the installer and the section of `CHANGELOG.md`. Nobody else sees it until a person publishes it. Then its files and its tag cannot change, as the repository has immutable releases.
+- **The installer** is a script for `sh` that one command with `curl` runs. It gets the built program of the machine, checks its SHA-256, checks that it runs, and only then installs it.
+- **Each release has a copy** that installs that release, so `releases/latest/download/install.sh` installs the newest, without asking any service which one it is, and a change in `main` reaches nobody before it is released.
+- **Where:** `~/.local`, with the files of `make install`, without `sudo`. `--prefix` chooses another place.
+- **What it put there** is in a list, `share/istle/installed-files`. With it, running it again updates Istle and takes away what the new version no longer has, and `--uninstall` removes those files and nothing else. An `istle` that is there without a list belongs to somebody else, so it is refused.
+- **The `PATH`:** when `istle` is not found there, it shows the line to add. It never edits the files of the shell. It ends with `istle doctor`, and what that finds missing is not a failure.
+- **Other systems** are refused, with the reason: without glibc 2.34, before macOS 15, or on another architecture.
+- **What is promised:** the address of the installer, its options and the names of the files of a release.
+
+A script in `main`, as many projects have, would be shorter to write, but each commit would change what everybody runs. Publishing from the workflow, without a draft, would leave no moment to look. A package for Homebrew, apt or dnf would update with the system, but each one is another place to publish to; they can come later, over the same built programs. A directory of its own, such as `~/.istle`, would need no list, but always a change in the `PATH`.
+
+**Consequences.**
+
+- The SHA-256 comes from the same place as the program. It finds a download that broke, and not a release that somebody with access to the repository made.
+- A mistake in a release needs a new version.
+- The command needs `curl`, which a clean Debian or Ubuntu does not have. `README.md` also says how to install by hand.
+- The version of `main` is that of a release from the pull request that prepares it until the one after the release.
+
 ## Open questions
 
 - [ ] The language's name. Decided: Istle, after a plant fibre (a nod to cooperative fibers); source files use the .ist extension and C symbols the istle_ prefix.

@@ -10,10 +10,11 @@ Scope rule: what serves services and command-line tools comes first, in small ph
 |----------|-------|
 | `STATUS.md` | Work in progress: current phase, next step, blockers. **Read it first in every session.** |
 | `docs/roadmap.md` (*Istle Roadmap*) | Phases, dependencies, done criteria, milestones, and phase status (**Done (date)**). |
-| `docs/adrs.md` (*Istle ADRs*) | Architecture decisions (ADR-001 to ADR-093) and open questions. |
+| `docs/adrs.md` (*Istle ADRs*) | Architecture decisions (ADR-001 to ADR-094) and open questions. |
 | `docs/tech-stack.md` (*Istle Tech Stack*) | Compilers, build tool, sanitizers, test and fuzz tools, with versions. |
 | `docs/reference.md` (*Istle Reference*) | The rules of names (ADR-002), then every special form and built-in function. Its examples run in `make test`. |
 | `docs/tutorial.md` (*Istle Tutorial*) | Teaches the core of the language and how to think in functions, chapter by chapter. Its examples run in `make test`. |
+| `docs/services.md` (*Istle Services*) | How to write a network service and keep it running. `make test` makes its files and runs it. |
 | `docs/language-server.md` (*Istle Language Server*) | How to set up editors for Istle: the colors of `editors/` and the language server of `tools/language-server/`. |
 | `docs/debug-adapter.md` (*Istle Debug Adapter*) | How to debug programs from an editor, with the adapter of `tools/debug-adapter/`. |
 | `docs/benchmarks.md` (*Istle Benchmarks*) | Results of `make bench`, where the time goes, and what they mean for ADR-016. |
@@ -58,7 +59,7 @@ File names: convention files at the root in capitals (`README.md`, `CLAUDE.md`, 
 - `make tidy`: static analysis with clang-tidy. Run it before the pull request of a phase that changes C code.
 - `make editors-test`: test the colors and the indentation of `editors/`, and debugging in VS Code, with the editors themselves. Run it before the pull request of a phase that changes `editors/`, `tools/debug-adapter/` or the syntax.
 - `make install`, `make uninstall`: install what `make` built under `PREFIX`, `/usr/local` by default, with `DESTDIR` before it, or remove it (ADR-093).
-- `make release`: make the built program of this machine from the commit at `HEAD`, in `build/release/`, and test it as on a clean one; `RELEASE_SYSTEM=linux` makes that for Linux with Podman. Run both before the pull request of a phase that changes `ci/release/`, the `Makefile` or what Istle needs from the system.
+- `make release`: make the built program of this machine and the installer (ADR-094) from the commit at `HEAD`, in `build/release/`, and test them as on a clean one; `RELEASE_SYSTEM=linux` makes that for Linux with Podman. Run both before the pull request of a phase that changes `ci/release/`, the `Makefile` or what Istle needs from the system.
 - `make bench`: time the benchmarks in `tests/bench/`, as *Istle Benchmarks* describes.
 - `make format-check`: check formatting, of C with clang-format and of Istle with `istle format`. `make format` applies it.
 - `make ci-linux-arm64`, `make ci-linux-x86_64`, `make ci-macos-arm64`, `make ci-macos-x86_64`: CI on the commit at `HEAD`, for the system and architecture in the name; Linux runs in the container of `ci/Dockerfile`. `make ci-logs` and `ci/logs.sh` read their logs in `build/ci/`.

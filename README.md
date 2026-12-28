@@ -4,27 +4,62 @@ Istle is a Lisp written from scratch in C, for network services and command-line
 
 The name comes from istle, a plant fibre, a nod to the language's cooperative fibers. Source files use the `.ist` extension.
 
-> **Status:** early development. It runs small programs and has a REPL; `STATUS.md` says what comes next.
+> **Status:** early. While the first number of its version is 0, a new second one, as in `0.2.0`, can break programs.
 
 ## Install
 
-There is no published version yet. From the source, with what Build asks for:
+On Linux and macOS:
+
+```sh
+curl -fsSL https://github.com/mbdamiate/istle/releases/latest/download/install.sh | sh
+```
+
+This gets the built program of the newest version for this machine, checks its SHA-256 and installs it in `~/.local`, without `sudo`: `istle` in `bin/`, the tools for editors in `share/istle/tools/` and the licenses in `share/doc/istle/`. It says what to do when `~/.local/bin` is not in the `PATH`, and what is missing in the system. Run again, it updates Istle. Options come after `sh -s --`:
+
+```sh
+curl -fsSL https://github.com/mbdamiate/istle/releases/latest/download/install.sh | sh -s -- --uninstall
+```
+
+| Option | What it does |
+| --- | --- |
+| `--prefix directory` | Installs in another place than `~/.local`, or removes from it |
+| `--version number` | Installs this version, such as `0.1.0` |
+| `--uninstall` | Removes what the installer put there, and nothing else |
+
+The built programs need:
+
+| System | What it needs |
+| --- | --- |
+| Linux, on x86_64 or arm64 | glibc 2.34 or later, as in Ubuntu 22.04, Debian 12 and Red Hat Enterprise Linux 9, and OpenSSL 3 (`apt install openssl` or `dnf install openssl-libs`). Alpine does not serve. A system that has only OpenSSL 4, such as Fedora 45, needs a build from the source to use it |
+| macOS 15 or later, on Apple silicon or Intel | OpenSSL 3 (`brew install openssl@3`) |
+
+`istle doctor` says whether the system has what Istle uses as it runs: OpenSSL, for TLS, cryptography, WebSockets and `istle packages`, and `git`, for `istle packages`. Everything else works without them. `istle --version` shows the version, and [CHANGELOG.md](CHANGELOG.md) what each one changes.
+
+### By hand
+
+The [releases](https://github.com/mbdamiate/istle/releases) have a file for each system, `linux` or `macos`, and architecture, `x86_64` or `arm64`, with its SHA-256 in another one. For version 0.1.0 on Linux and x86_64:
+
+```sh
+name=istle-0.1.0-linux-x86_64
+curl -fLO https://github.com/mbdamiate/istle/releases/download/v0.1.0/$name.tar.gz
+curl -fLO https://github.com/mbdamiate/istle/releases/download/v0.1.0/$name.sha256
+shasum -a 256 -c $name.sha256
+tar -xzf $name.tar.gz
+./$name/bin/istle --version
+```
+
+Where there is no `shasum`, `sha256sum -c` does the same. The directory runs from any place: leave it where it is, with its `bin/` in the `PATH`, or copy what is in it to another one, such as `/usr/local`.
+
+### From the source
+
+With what Build asks for:
 
 ```sh
 make
 sudo make install
 ```
 
-This puts `istle` in `/usr/local/bin`, the tools for editors in `/usr/local/share/istle/tools` and the licenses in `/usr/local/share/doc/istle`. `PREFIX=/another/directory` chooses another place, for `make uninstall` too, which removes them.
-
-`istle doctor` then says whether the system has what Istle uses as it runs: OpenSSL, for TLS, cryptography, WebSockets and `istle packages`, and `git`, for `istle packages`. `istle --version` shows the version, and [CHANGELOG.md](CHANGELOG.md) what each one changes.
-
-`make release` makes a built program for this machine, in `build/release/`: a directory with the same files, which runs from any place. It needs no compiler nor headers:
-
-| System | What it needs |
-| --- | --- |
-| Linux, on x86_64 or arm64 | glibc 2.34 or later, as in Ubuntu 22.04, Debian 12 and Red Hat Enterprise Linux 9, and OpenSSL 3 (`apt install openssl` or `dnf install openssl-libs`). Alpine does not serve. A system that has only OpenSSL 4, such as Fedora 45, needs a build from the source to use it |
-| macOS 15 or later, on Apple silicon or Intel | OpenSSL 3 (`brew install openssl@3`) |
+This puts the same files in `/usr/local`. `PREFIX=/another/directory` chooses another place, for `make uninstall` too, which removes them.
 
 ## Build
 
@@ -41,13 +76,13 @@ You need a C11 compiler, GNU Make, OpenSSL 3.0 or later (`apt install libssl-dev
 | `make format-check` | Checks formatting, with clang-format and `istle format`. |
 | `make format` | Applies the formatting. |
 | `make install`, `make uninstall` | Installs what was built, or removes it. |
-| `make release` | Makes and tests a built program for this machine, or for Linux with `RELEASE_SYSTEM=linux`. |
+| `make release` | Makes and tests a built program for this machine, in `build/release/`, or for Linux with `RELEASE_SYSTEM=linux`. |
 
 If clang-format is not found, pass it explicitly: `make format-check CLANG_FORMAT=/path/to/clang-format`. `make` finds OpenSSL with `pkg-config` or Homebrew; elsewhere, give both `OPENSSL_CFLAGS` and `OPENSSL_LIBS`.
 
 ## Run
 
-*Istle Tutorial* teaches the language, and *Istle Reference* describes every name; both are listed under Documents below.
+*Istle Tutorial* teaches the language, *Istle Services* shows how to write a network service and keep it running, and *Istle Reference* describes every name; all are listed under Documents below. In a copy of the repository that was only built, `istle` is `./build/istle`.
 
 ```lisp
 ; hello.ist
@@ -62,7 +97,7 @@ hello, world
 ```
 
 ```sh
-./build/istle hello.ist
+istle hello.ist
 ```
 
 Macros and functions such as `or`, `when` and `map` come from the prelude, and `sequences/sort`, `sequences/range` and others on sequences from the `sequences` library. The names of a library start with its name, and `use` declares the libraries of a file, as `(use standard-streams print)` above, which also brings in `print` without its prefix. Both are written in Istle. Turning text into numbers, taking parts of it, searching in it, changing its case and replacing in it come from the `text` library, finding and replacing what a pattern describes from the `text-patterns` library, dates at UTC or at a fixed offset, as tables and as ISO 8601 text, from the `dates` library, also written in Istle, the options and arguments of a program and its help from the `command-line` library, written in Istle too, reading and writing JSON from the `json` library, binary data, checksums, hexadecimal and base64 from the `binary` library, digests, encryption and hashes of passwords from the `cryptography` library, HTTP servers and clients from the `http` library, also written in Istle, conversations over WebSocket from the `websockets` library, TLS, for `https://` too, from the `tls` library, databases of SQLite from the `sqlite` library, reading and writing gzip and zstd from the `compression` library, what a program keeps in memory from the `memory` library, and keys, colors and the whole screen of a terminal from the `terminal` library.
@@ -105,13 +140,13 @@ What comes after the file goes to the program, in the vector `program-arguments`
 ```
 
 ```sh
-./build/istle show.ist README.md
+istle show.ist README.md
 ```
 
 Options before the file limit what a program spends: `--memory` in bytes, `--steps` in calls and turns of loops, and `--time` in milliseconds:
 
 ```sh
-./build/istle --memory 64M --time 5000 show.ist README.md
+istle --memory 64M --time 5000 show.ist README.md
 ```
 
 A program can be split into files. A module exports some of its names and keeps the others to itself, and `use` brings in those listed, with a path relative to the file that uses it:
@@ -133,7 +168,7 @@ A program can be split into files. A module exports some of its names and keeps 
 A `project.ist` names the packages that a program uses, which are other projects (*Istle Reference*). `istle packages` gets them from repositories of Git, always the same ones:
 
 ```sh
-./build/istle packages add https://github.com/mbdamiate/istle-web-framework 0.1.0
+istle packages add https://github.com/mbdamiate/istle-web-framework 0.1.0
 ```
 
 `istle test` runs the tests of a file, each one on its own, and shows those that fail:
@@ -149,37 +184,37 @@ A `project.ist` names the packages that a program uses, which are other projects
 ```
 
 ```sh
-./build/istle test double-test.ist
+istle test double-test.ist
 ```
 
 Given a directory, it runs the files in it that end in `-test.ist`, and `--name` chooses tests by their names:
 
 ```sh
-./build/istle test --name doubles .
+istle test --name doubles .
 ```
 
 `istle check` reads, expands and compiles files without running them, and shows what would fault, such as a name written wrong inside a function that nothing has called yet:
 
 ```sh
-./build/istle check main.ist greetings.ist
+istle check main.ist greetings.ist
 ```
 
 `istle lint` warns about code that runs but does nothing, such as a name that is never used:
 
 ```sh
-./build/istle lint main.ist greetings.ist
+istle lint main.ist greetings.ist
 ```
 
 `istle profile` runs a program and shows which functions and lines took its time, what they allocated and what was still in memory at the end. With `--output`, it also writes a file for viewers such as speedscope:
 
 ```sh
-./build/istle profile --output profile.pb.gz main.ist
+istle profile --output profile.pb.gz main.ist
 ```
 
 `istle debug` runs a program and stops it at a line, at a fault or with Ctrl-C, to look at its calls, its names and its fibers:
 
 ```sh
-./build/istle debug main.ist
+istle debug main.ist
 ```
 
 With no file, `istle` starts a REPL, where Tab completes names, Ctrl-C discards the current input and Ctrl-D leaves:
@@ -206,6 +241,7 @@ The REPL includes [linenoise](https://github.com/antirez/linenoise), under the l
 To learn Istle:
 
 - [Istle Tutorial](docs/tutorial.md): learn the core of the language and how to think in functions, chapter by chapter
+- [Istle Services](docs/services.md): a network service, from an empty directory to a machine that keeps it running
 - [Istle Reference](docs/reference.md): every special form and built-in function
 - [Istle Debug Adapter](docs/debug-adapter.md): debugging programs from an editor
 - [Istle Language Server](docs/language-server.md): colors and diagnostics of `.ist` files in editors, the second from a server written in Istle

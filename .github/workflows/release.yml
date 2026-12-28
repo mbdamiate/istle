@@ -1,10 +1,13 @@
 # Makes the built programs of Istle and tests them, each on the system that it is for (ADR-093). They
-# stay as artifacts of the run: this publishes nothing. The steps live in ci/release.sh, so that any
-# machine or service runs the same ones (see docs/tech-stack.md).
+# stay as artifacts of the run. For the tag of a version, they also go to a draft of its release, with
+# the installer (ADR-094): only a person publishes it. The steps live in ci/release.sh and
+# ci/release/draft.sh, so that any machine or service runs the same ones (see docs/tech-stack.md).
 name: Built programs
 
 on:
   workflow_dispatch:
+  push:
+    tags: ["v*"]
   pull_request:
     paths:
       - VERSION
@@ -36,5 +39,25 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.name }}
-          path: build/release/istle-*
+          path: |
+            build/release/istle-*
+            build/release/install.sh
           if-no-files-found: error
+
+  draft:
+    name: draft of the release
+    if: github.ref_type == 'tag'
+    needs: program
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          path: build/release
+          merge-multiple: true
+      - run: sh ci/release/draft.sh "$GITHUB_REF_NAME"
+        env:
+          GH_TOKEN: ${{ github.token }}

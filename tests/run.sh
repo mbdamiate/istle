@@ -3,7 +3,8 @@
 #
 # Each test binary runs on the machine, then on the tree walker that is its oracle (ADR-033); the
 # fuzzer compares the two itself, so it runs once. The language tests and the examples of the
-# documents run on both as well, and so do the tests of the projects and of istle packages. Only the
+# documents run on both as well, and so do the tests of the
+# projects, of the service of docs/services.md and of istle packages. Only the
 # machine takes the samples of istle profile (ADR-086) and stops for istle debug (ADR-089), so their
 # tests run once, and so do those of installing, which evaluate almost nothing. Up to <jobs> runs go at the same time, each with its output and its exit status in
 # <output directory>; the outputs show in a fixed order once all of them have ended, so that the log
@@ -43,6 +44,7 @@ runs() {
     echo "language.machine machine sh tests/lang.sh $istle $build/lang"
     echo "documents.machine machine sh tests/docs.sh $istle $build/docs"
     echo "projects.machine machine sh tests/projects.sh $istle $build/projects"
+    echo "services.machine machine sh tests/services.sh $istle $build/services"
     echo "packages.machine machine sh tests/packages.sh $istle $build/packages"
     echo "installing.machine machine sh tests/installing.sh $istle $build/installing"
     echo "profile.machine machine sh tests/profile.sh $istle $build/profile"
@@ -56,6 +58,7 @@ runs() {
     echo "language.tree tree sh tests/lang.sh $istle $build/lang-tree"
     echo "documents.tree tree sh tests/docs.sh $istle $build/docs-tree"
     echo "projects.tree tree sh tests/projects.sh $istle $build/projects-tree"
+    echo "services.tree tree sh tests/services.sh $istle $build/services-tree"
     echo "packages.tree tree sh tests/packages.sh $istle $build/packages-tree"
 }
 

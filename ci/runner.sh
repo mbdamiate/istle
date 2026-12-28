@@ -1,13 +1,13 @@
 #!/bin/sh
-# ci/runner.sh [run | once | list | install | uninstall]: the local runner of CI (see
-# docs/tech-stack.md). It watches the repository on GitHub through ci/github.sh and runs the targets of CI of
-# this machine on each commit that has no status for them yet: the head of each open pull request
-# whose branch is in the repository itself, never in a fork, and the head of main.
+# ci/runner.sh [run | once | list | install | uninstall]: the local runner of CI, for macOS (see
+# docs/tech-stack.md). It watches the repository on GitHub through ci/github.sh and runs the targets
+# of CI of this machine on each commit that has no status for them yet: the head of each open pull
+# request whose branch is in the repository itself, never in a fork, and the head of main.
 #
 #   ci/runner.sh            a pass every CI_RUNNER_INTERVAL seconds, until stopped
 #   ci/runner.sh once       a single pass
 #   ci/runner.sh list       the commits and targets a pass would run, without running them
-#   ci/runner.sh install    starts the runner as a service of this user: launchd or systemd
+#   ci/runner.sh install    starts the runner as an agent of launchd of this user
 #   ci/runner.sh uninstall  stops the service and removes it
 #
 # It tests in a clone of its own, in CI_RUNNER_HOME, never in the working tree of a developer. Each
@@ -33,26 +33,14 @@ fail() {
     exit 2
 }
 
-case $(uname -s) in
-Darwin) host_system=macos ;;
-Linux) host_system=linux ;;
-*) fail "runs on macOS and Linux, not $(uname -s)" ;;
-esac
+[ "$(uname -s)" = Darwin ] || fail "runs on macOS, not $(uname -s)"
 case $(uname -m) in
 arm64 | aarch64) host_architecture=arm64 ;;
 x86_64 | amd64) host_architecture=x86_64 ;;
 *) fail "no target of CI for the architecture $(uname -m)" ;;
 esac
-if [ "$host_system" = macos ]; then
-    targets=${CI_RUNNER_TARGETS:-"ci-macos-$host_architecture"}
-    machine="a Mac"
-else
-    targets=${CI_RUNNER_TARGETS:-"ci-linux-$host_architecture"}
-    machine="a Linux machine"
-    if grep -qi microsoft /proc/version 2>/dev/null; then
-        machine="WSL on Windows"
-    fi
-fi
+targets=${CI_RUNNER_TARGETS:-"ci-macos-$host_architecture"}
+machine="a Mac"
 
 command -v git >/dev/null 2>&1 || fail "needs git"
 . "$(cd "$(dirname "$0")" && pwd)/github.sh"
@@ -190,7 +178,7 @@ follow_main() {
 }
 
 label=local.istle.runner
-service=istle-runner
+file=$HOME/Library/LaunchAgents/$label.plist
 
 # Waits up to 90 seconds for the service of launchd to be gone: bootout only asks it to stop, and a
 # bootstrap before it has gone fails.
@@ -209,42 +197,18 @@ install() {
     git -C "$clone" merge -q --ff-only origin/main ||
         fail "the clone in $clone could not follow main"
     [ -f "$clone/ci/runner.sh" ] || fail "main has no ci/runner.sh yet; merge it first"
-    templates=$clone/ci/runner
-    if [ "$host_system" = macos ]; then
-        file=$HOME/Library/LaunchAgents/$label.plist
-        mkdir -p "$(dirname "$file")"
-        sed -e "s|@RUNNER@|$clone/ci/runner.sh|g" -e "s|@HOME@|$home|g" -e "s|@PATH@|$PATH|g" \
-            "$templates/$label.plist" >"$file"
-        launchctl bootout "gui/$(id -u)/$label" 2>/dev/null
-        wait_for_launchd || fail "the runner that runs now did not stop in 90 seconds"
-        launchctl bootstrap "gui/$(id -u)" "$file" || fail "launchctl could not start $file"
-        say "installed $file; its log is $home/runner.log"
-    else
-        command -v systemctl >/dev/null 2>&1 || fail "needs systemd; on WSL, set systemd=true in /etc/wsl.conf"
-        file=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$service.service
-        mkdir -p "$(dirname "$file")"
-        sed -e "s|@RUNNER@|$clone/ci/runner.sh|g" -e "s|@HOME@|$home|g" -e "s|@PATH@|$PATH|g" \
-            "$templates/$service.service" >"$file"
-        # restart waits for the runner that runs now to stop, then starts the new one.
-        systemctl --user daemon-reload && systemctl --user enable "$service" &&
-            systemctl --user restart "$service" || fail "systemctl could not start $service"
-        say "installed $file; journalctl --user -u $service shows its log"
-        if [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)" != yes ]; then
-            say "to keep it running without a session: loginctl enable-linger $(id -un)"
-        fi
-    fi
+    mkdir -p "$(dirname "$file")"
+    sed -e "s|@RUNNER@|$clone/ci/runner.sh|g" -e "s|@HOME@|$home|g" -e "s|@PATH@|$PATH|g" \
+        "$clone/ci/runner/$label.plist" >"$file"
+    launchctl bootout "gui/$(id -u)/$label" 2>/dev/null
+    wait_for_launchd || fail "the runner that runs now did not stop in 90 seconds"
+    launchctl bootstrap "gui/$(id -u)" "$file" || fail "launchctl could not start $file"
+    say "installed $file; its log is $home/runner.log"
 }
 
 uninstall() {
-    if [ "$host_system" = macos ]; then
-        file=$HOME/Library/LaunchAgents/$label.plist
-        launchctl bootout "gui/$(id -u)/$label" 2>/dev/null
-        wait_for_launchd || say "the runner had not stopped after 90 seconds"
-    else
-        file=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$service.service
-        systemctl --user disable --now "$service" 2>/dev/null
-        systemctl --user daemon-reload 2>/dev/null
-    fi
+    launchctl bootout "gui/$(id -u)/$label" 2>/dev/null
+    wait_for_launchd || say "the runner had not stopped after 90 seconds"
     rm -f "$file"
     say "removed $file; the clone in $home stays"
 }

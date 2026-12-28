@@ -6,7 +6,7 @@
 
 1. The service has to be in use for seven days, until 2027-01-04. Its log is `~/Library/Logs/istle-url-shortener.log`, and what the user finds becomes issues, in the repository that has the defect.
 2. Someone whom the user chooses, and who did not write Istle, installs it and runs a service from the documents alone. It was rehearsed on 2026-12-28 in a clean Ubuntu 24.04, with systemd, and what was missing in the documents is corrected. What stops them is corrected too.
-3. The second pull request ends the phase: `VERSION` with `0.2.0-development`, a new section in `CHANGELOG.md`, the packages at 0.1.1 in `tests/packages/`, and P89 done. It also corrects two details of the installer that the rehearsal found: it does not say that the line for the `PATH` counts only from the next terminal, and `--uninstall` leaves behind the empty directories that it made.
+3. The second pull request ends the phase: `VERSION` with `0.2.0-development`, a new section in `CHANGELOG.md`, the packages at 0.1.1 in `tests/packages/`, and P89 done. The installer also says there that the line for the `PATH` counts only from the next terminal, which the rehearsal found missing.
 
 P74 Colors by meaning is postponed. P71 and P74, and ADR-074 and ADR-077, stay unused.
 

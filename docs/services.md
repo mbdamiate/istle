@@ -157,9 +157,11 @@ The system starts the service, and starts it again when it ends. What to know of
 
 ### Linux, with systemd
 
-Put the project in `/srv/notes`, and Istle where every user finds it:
+From the directory of the project, put a copy of it in `/srv/notes`, and Istle where every user finds it, since the service cannot use the one in your home:
 
 ```sh
+sudo mkdir -p /srv/notes
+sudo cp -r . /srv/notes
 curl -fsSL https://github.com/mbdamiate/istle/releases/latest/download/install.sh | sudo sh -s -- --prefix /usr/local
 ```
 
@@ -187,10 +189,10 @@ WantedBy=multi-user.target
 
 ```sh
 sudo systemctl enable --now notes
-journalctl --unit notes --follow
+sudo journalctl --unit notes --follow
 ```
 
-After a change in the project, `sudo systemctl restart notes`.
+After a change in the project, copy it again and run `sudo systemctl restart notes`.
 
 ### macOS, with launchd
 
@@ -256,4 +258,4 @@ It needs OpenSSL. The two files are read for each connection, so a renewed certi
 
 ## 7. Updating Istle
 
-The installer, run again, puts the newest version in the place of the one that is there, and `--version` chooses one. `CHANGELOG.md` says what each version changes, and *Versions* in *Istle Reference* what a version can break. Run `istle test` and `istle check` in the project, and then start the service again: until then it goes on with the version that it started with.
+The installer, run again, puts the newest version in the place of the one that is there, and `--version` chooses one. It updates only the directory that it is told, `~/.local` without `--prefix`, so for the service on Linux run it as in part 5, with `sudo` and `--prefix /usr/local`. `CHANGELOG.md` says what each version changes, and *Versions* in *Istle Reference* what a version can break. Run `istle test` and `istle check` in the project, and then start the service again: until then it goes on with the version that it started with.

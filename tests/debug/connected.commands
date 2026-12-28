@@ -1,0 +1,42 @@
+fibers
+calls 0
+pause
+stop-at connected.ist:10
+stop-at connected.ist:1
+stop-at nowhere
+step
+fibers
+calls 0
+names 0 1
+continue
+calls 0
+calls 0 1 1
+calls 7
+calls
+names 0 1
+names 0 0
+names 0 9
+names
+parts 1
+parts 1 1 1
+parts 1 5 9
+parts 2
+parts 3
+parts 4
+parts 99
+show 0 1 text
+show 0 1 seen
+show 0 1 none
+jump
+finish
+remove connected.ist:10
+remove connected.ist:10
+continue
+calls 1
+names 1 1
+faults pass
+stop-at connected.ist:17
+continue
+next
+continue
+continue

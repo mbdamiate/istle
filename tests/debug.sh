@@ -88,6 +88,14 @@ interrupt wait '^Stopped while every fiber waits.$'
 expect "a fiber that waits" "$output/wait.err" \
     '^     0  the program, waits for a time, (top level) at waits.ist:14$'
 
+# --- The connection (ADR-090) ---
+
+"$istle" connection.ist "$istle" connected.commands connected.ist >"$output/connected.out" 2>&1
+expect_status "the connection" $? 0
+[ "${UPDATE:-no}" = no ] || cp "$output/connected.out" connected.expected
+count=$((count + 1))
+diff -u connected.expected "$output/connected.out" >&2 || fail "the connection: another output"
+
 # --- The command line ---
 
 "$istle" debug >"$output/usage.out" 2>"$output/usage.err"
@@ -101,6 +109,12 @@ expect_status "--commands without debug" $? 2
 "$istle" debug --commands none.commands steps.ist >"$output/none.out" 2>"$output/none.err"
 expect_status "commands that cannot be read" $? 1
 expect "commands that cannot be read" "$output/none.err" '^istle: cannot read none.commands: '
+
+"$istle" debug --connect none.socket steps.ist >"$output/socket.out" 2>"$output/socket.err"
+expect_status "a socket that nobody has" $? 1
+expect "a socket that nobody has" "$output/socket.err" '^istle: cannot connect to none.socket: '
+"$istle" debug --connect none.socket --commands exit.commands steps.ist >"$output/both.out" 2>&1
+expect_status "commands and a connection" $? 2
 
 echo "tests/debug: $count checks, $failures failures"
 [ "$failures" -eq 0 ]

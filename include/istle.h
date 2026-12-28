@@ -297,12 +297,16 @@ typedef enum {
     ISTLE_STOP_ASKED  /* istle_debug_ask */
 } istle_debug_reason;
 
-/* How to go on after a stop. The last three only stop in the same fiber, while it lasts. */
+/*
+ * How to go on after a stop. The steps, from the second to the fourth, only stop in the same fiber,
+ * while it lasts.
+ */
 typedef enum {
     ISTLE_WAY_CONTINUE, /* until the next stop */
     ISTLE_WAY_STEP,     /* to the next line, also in the functions that it calls */
     ISTLE_WAY_NEXT,     /* to the next line of the same call, or of its caller once it ends */
-    ISTLE_WAY_FINISH    /* to the caller, once the call ends */
+    ISTLE_WAY_FINISH,   /* to the caller, once the call ends */
+    ISTLE_WAY_AS_BEFORE /* as if it had not stopped: a step in progress goes on */
 } istle_debug_way;
 
 /*

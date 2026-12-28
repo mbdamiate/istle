@@ -1,4 +1,4 @@
-// Starts the language server of Istle, when the settings say where it is.
+// Starts the language server of Istle and its debug adapter, when the settings say where they are.
 const vscode = require("vscode");
 const { LanguageClient } = require("vscode-languageclient/node");
 
@@ -32,7 +32,44 @@ async function stop() {
   }
 }
 
+// Says how to start the debug adapter, which starts the program.
+const adapters = {
+  createDebugAdapterDescriptor() {
+    const settings = vscode.workspace.getConfiguration("istle");
+    return new vscode.DebugAdapterExecutable(settings.get("command"), [settings.get("debugAdapter")]);
+  },
+};
+
+// Completes what launch.json says, or what F5 gives without one.
+const configurations = {
+  resolveDebugConfiguration(folder, configuration) {
+    const settings = vscode.workspace.getConfiguration("istle");
+    if (!settings.get("debugAdapter")) {
+      vscode.window.showErrorMessage(
+        "To debug, istle.debugAdapter has to be the path of tools/debug-adapter/main.ist.",
+      );
+      return undefined;
+    }
+    const document = vscode.window.activeTextEditor?.document;
+    if (!configuration.type && !configuration.request && document?.languageId === "istle") {
+      Object.assign(configuration, {
+        type: "istle",
+        request: "launch",
+        name: "Istle",
+        program: document.uri.fsPath,
+      });
+    }
+    configuration.istle ??= settings.get("command");
+    configuration.cwd ??= folder?.uri.fsPath;
+    return configuration;
+  },
+};
+
 exports.activate = async (context) => {
+  context.subscriptions.push(
+    vscode.debug.registerDebugAdapterDescriptorFactory("istle", adapters),
+    vscode.debug.registerDebugConfigurationProvider("istle", configurations),
+  );
   // One change of the settings at a time, so that no server is left behind.
   let last = start();
   context.subscriptions.push(

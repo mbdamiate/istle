@@ -20,6 +20,7 @@ static struct {
     char outer[1024]; /* the same, of the call around it */
     char fault[256];
     bool asks;
+    bool passes; /* whether faults do not end a step */
 } seen;
 
 static void add(char *text, size_t size, const char *more) {
@@ -72,7 +73,7 @@ static istle_debug_way look(istle_context *context, istle_debug_reason reason, c
     if (seen.asks) {
         istle_debug_ask(context);
     }
-    return seen.way;
+    return seen.passes && reason == ISTLE_STOP_FAULT ? ISTLE_WAY_AS_BEFORE : seen.way;
 }
 
 static bool is_line(const char *source, uint32_t line, void *data) {
@@ -206,6 +207,29 @@ static void test_faults(void) {
     CHECK(seen.faults == 1);
 }
 
+/* A step goes on over the fault of another fiber, as if the program had not stopped. */
+static void test_going_on_as_before(void) {
+    static const char source[] = "(define broken (function (n)\n"
+                                 "  (+ (/ n 0) 1)))\n"
+                                 "(define f (function (fiber)\n"
+                                 "  (let (one (error? (wait fiber)))\n"
+                                 "    (list one\n"
+                                 "      (error? one)))))\n"
+                                 "(f (start-supervised broken 1))";
+    for (int passes = 0; passes <= 1; passes++) {
+        istle_context *context = istle_context_create(NULL);
+        memset(&seen, 0, sizeof seen);
+        seen.way = ISTLE_WAY_NEXT;
+        seen.line = 4;
+        seen.passes = passes == 1;
+        istle_debug_start(context, ISTLE_WAY_CONTINUE, look, is_line, NULL);
+        CHECK(istle_evaluate(context, "t", source, strlen(source), NULL) == ISTLE_OK);
+        CHECK(seen.faults == 1);
+        CHECK(is(seen.lines, "4 2 5 6 "));
+        istle_context_destroy(context);
+    }
+}
+
 static void test_asking(void) {
     istle_context *context = istle_context_create(NULL);
     static const char source[] = "(define f (function (n) (if (= n 0) 0 (f (- n 1)))))\n(f 3)";
@@ -265,6 +289,7 @@ int main(void) {
         RUN(test_ways);
         RUN(test_branches);
         RUN(test_faults);
+        RUN(test_going_on_as_before);
         RUN(test_asking);
         RUN(test_limits);
     }

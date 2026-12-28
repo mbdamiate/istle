@@ -634,7 +634,7 @@ static istle_debug_way look_around(istle_context *context, istle_debug_reason re
     if (debug_below(20) == 0) {
         istle_debug_ask(context);
     }
-    return (istle_debug_way)debug_below(ISTLE_WAY_FINISH + 1);
+    return (istle_debug_way)debug_below(ISTLE_WAY_AS_BEFORE + 1);
 }
 
 static bool stops_sometimes(const char *source, uint32_t line, void *data) {

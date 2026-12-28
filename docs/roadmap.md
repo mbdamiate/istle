@@ -97,7 +97,7 @@ Phases before P82 say `projects/` for what is now in `packages/` and, for the la
 | P82 Profiler | P78, ADR-086 | **Done (2026-12-27)** |
 | P83 Statistics of memory | P78, ADR-088 | **Done (2026-12-27)** |
 | P84 Debugger | P80, ADR-089 | **Done (2026-12-27)** |
-| P85 Debugger in editors | P84 | Planned |
+| P85 Debugger in editors | P84, ADR-090 | **Done (2026-12-28)** |
 | P86 Projects and names of packages | P78, an ADR extending ADR-027 | Planned |
 | P87 Fetching packages | P86, an ADR on versions and the lock file | Planned |
 | P88 Versions and installing | P81, P87, an ADR on compatibility | Planned |
@@ -1839,6 +1839,10 @@ An empty program executes 19.8 million instructions to start where it executed 1
 **Scope:**
 
 - An adapter written in Istle, as the language server is, and the extension of VS Code using it.
+- `istle debug --connect`, which the adapter starts in a process of its own: in a terminal of the editor, or with its output in the editor.
+- Values that open one level at a time, and faults that can pass without stopping.
+- *Istle Debug Adapter* says how to set it up.
+- Left out: what P84 left out, and trying it in other editors.
 
 **Done when:**
 

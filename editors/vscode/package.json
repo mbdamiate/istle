@@ -1,7 +1,7 @@
 {
   "name": "istle",
   "displayName": "Istle",
-  "description": "Colors and the language server for Istle, a small Lisp",
+  "description": "Colors, the language server and the debugger for Istle, a small Lisp",
   "version": "0.1.0",
   "publisher": "istle",
   "license": "MIT",
@@ -14,7 +14,11 @@
     "vscode": "^1.91.0"
   },
   "categories": [
-    "Programming Languages"
+    "Programming Languages",
+    "Debuggers"
+  ],
+  "activationEvents": [
+    "onDebugResolve:istle"
   ],
   "main": "./extension.js",
   "scripts": {
@@ -47,13 +51,19 @@
           "type": "string",
           "default": "istle",
           "scope": "machine",
-          "markdownDescription": "The `istle` executable that runs the language server."
+          "markdownDescription": "The `istle` executable that runs the language server, the debug adapter and the programs to debug."
         },
         "istle.languageServer": {
           "type": "string",
           "default": "",
           "scope": "machine",
           "markdownDescription": "The path of `tools/language-server/main.ist`. When empty, there are only colors."
+        },
+        "istle.debugAdapter": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "The path of `tools/debug-adapter/main.ist`, which debugging needs."
         }
       }
     },
@@ -62,12 +72,96 @@
         "editor.tabSize": 2,
         "editor.insertSpaces": true
       }
-    }
+    },
+    "breakpoints": [
+      {
+        "language": "istle"
+      }
+    ],
+    "debuggers": [
+      {
+        "type": "istle",
+        "label": "Istle",
+        "languages": [
+          "istle"
+        ],
+        "configurationAttributes": {
+          "launch": {
+            "required": [
+              "program"
+            ],
+            "properties": {
+              "program": {
+                "type": "string",
+                "description": "The file to run.",
+                "default": "${file}"
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "description": "The arguments of the program.",
+                "default": []
+              },
+              "cwd": {
+                "type": "string",
+                "description": "The directory where the program runs.",
+                "default": "${workspaceFolder}"
+              },
+              "stopOnEntry": {
+                "type": "boolean",
+                "description": "Whether to stop at the first line.",
+                "default": false
+              },
+              "console": {
+                "type": "string",
+                "enum": [
+                  "integratedTerminal",
+                  "externalTerminal",
+                  "internalConsole"
+                ],
+                "enumDescriptions": [
+                  "A terminal of the editor, where the program can read its input.",
+                  "A terminal outside the editor.",
+                  "The debug console, which only shows what the program writes."
+                ],
+                "description": "Where the program runs.",
+                "default": "integratedTerminal"
+              },
+              "memory": {
+                "type": [
+                  "string",
+                  "integer"
+                ],
+                "description": "The most memory that the program can use, in bytes, which can end in K, M or G."
+              },
+              "steps": {
+                "type": "integer",
+                "description": "The most steps that the program can take."
+              }
+            }
+          }
+        },
+        "initialConfigurations": [
+          {
+            "type": "istle",
+            "request": "launch",
+            "name": "Istle: this file",
+            "program": "${file}"
+          }
+        ]
+      }
+    ]
   },
   "dependencies": {
     "vscode-languageclient": "12.0.0"
   },
   "devDependencies": {
+    "@vscode/test-electron": "4.0.0",
     "@vscode/vsce": "4.1.1",
     "vscode-oniguruma": "2.0.1",
     "vscode-textmate": "9.4.1"

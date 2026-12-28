@@ -212,9 +212,10 @@ TEST_JOBS ?= 1
 test: $(TEST_BINS) $(BUILD)/test/istle
 	@sh tests/run.sh $(TEST_JOBS) $(BUILD)/test/runs $(BUILD)/test/istle $(TEST_BINS)
 
-# The colors and the indentation of the files in editors/, with the editors themselves. Not in CI.
-editors-test:
-	@sh editors/test/run.sh $(BUILD)/editors-test $(FORMAT_ISTLE_SRCS)
+# The colors and the indentation of the files in editors/, and debugging, with the editors
+# themselves. Not in CI.
+editors-test: $(BUILD)/istle
+	@sh editors/test/run.sh $(BUILD)/editors-test $(BUILD)/istle $(FORMAT_ISTLE_SRCS)
 
 $(BUILD)/test/stress: $(BUILD)/test/obj/tests/stress.o $(TEST_LIB_OBJS)
 	$(CC) $(SANITIZE) $(LDFLAGS) -pthread $^ $(LIBS) -o $@

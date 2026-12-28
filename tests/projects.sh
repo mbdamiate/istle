@@ -15,9 +15,16 @@ rm -rf "${2:?}"
 mkdir -p "$2" && cd "$2" || exit 1
 
 failures=0
+# The tests of the debug adapter start it, and programs, as an editor does. Only the machine stops for
+# the debugger (ADR-089), so they do not run on the tree walker.
+ISTLE=$istle
+ISTLE_DEBUG_ADAPTER=$root/tools/debug-adapter/main.ist
+export ISTLE ISTLE_DEBUG_ADAPTER
 for project in "$root"/packages/*/ "$root"/tools/*/; do
-    printf '%s: ' "$(basename "$project")"
-    "$istle" test "$project" || failures=$((failures + 1))
+    if [ "$(basename "$project")" != debug-adapter ] || [ "${ISTLE_EVALUATOR:-}" != tree ]; then
+        printf '%s: ' "$(basename "$project")"
+        "$istle" test "$project" || failures=$((failures + 1))
+    fi
     # istle check finds no problem in the files of a project.
     printf '%s, checked: ' "$(basename "$project")"
     "$istle" check "$project"*.ist || failures=$((failures + 1))

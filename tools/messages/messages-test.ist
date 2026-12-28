@@ -1,0 +1,26 @@
+; Reading and writing messages.
+(use text)
+(use "messages" take-message frame-message)
+
+(define framed
+  (function (text) (buffer "Content-Length: " (text/of (length text)) "\r\n\r\n" text)))
+
+(test "takes a message only once it is whole"
+  (let (whole (framed "{\"a\":1}"))
+    (assert (= (take-message (buffer)) nil))
+    (assert (= (take-message (text/slice whole 0 10)) nil))
+    (assert (= (take-message (text/slice whole 0 (- (length whole) 1))) nil))
+    (assert (= (take-message (buffer whole "Content")) [(buffer "{\"a\":1}") (buffer "Content")]))))
+
+(test "reads the length whatever its case, among other headers"
+  (assert (= (first (take-message (buffer "content-type: x\r\nCONTENT-LENGTH:  2 \r\n\r\n{}")))
+             (buffer "{}"))))
+
+(test "refuses a header without a length or with a wrong one"
+  (assert (= (get (error-data (take-message (buffer "Other: 1\r\n\r\n{}"))) :kind) :invalid-message))
+  (assert (= (get (error-data (take-message (buffer "Content-Length: two\r\n\r\n{}"))) :kind) :invalid-message))
+  (assert (= (get (error-data (take-message (buffer "Content-Length: -1\r\n\r\n{}"))) :kind) :invalid-message))
+  (assert (= (get (error-data (take-message (buffer "Content-Length: 1" 255 "\r\n\r\n{}"))) :kind) :invalid-message)))
+
+(test "frames a value with the length of its bytes"
+  (assert (= (frame-message (table :text "é")) (framed "{\"text\":\"é\"}"))))

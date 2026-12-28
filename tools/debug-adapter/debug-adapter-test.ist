@@ -1,0 +1,420 @@
+; The debug adapter (ADR-090), as an editor uses it: each test starts one and speaks the protocol. The
+; adapter and the programs run in the istle that the variable ISTLE names.
+(use files)
+(use json)
+(use randomness)
+(use sequences)
+(use system)
+(use text)
+(use "../messages/messages" take-message frame-message)
+(use "debug-adapter" decode-output program-command)
+
+(define istle (or (system/environment-variable "ISTLE") "istle"))
+
+; The adapter next to this file. The tests run in another directory.
+(define adapter-path (or (system/environment-variable "ISTLE_DEBUG_ADAPTER") "tools/debug-adapter/main.ist"))
+
+(define directory "/tmp")
+
+; Other runs of these tests may be going on.
+(define prefix (string "istle-debug-adapter-" (text/of (randomness/integer 0 1000000000)) "-"))
+
+(define write-program
+  (function (name (rest lines))
+    (let (path (string directory "/" prefix name ".ist")
+          file (try (files/open path :write)))
+      (try (write-all file (buffer (text/join lines "\n") "\n")))
+      (try (close file))
+      (after-test (function () (files/delete path)))
+      path)))
+
+; --- An editor ---
+
+; Starts an adapter: its streams, the messages received and not looked at yet, and the last number.
+(define open-editor
+  (function ()
+    (let (child (try (system/start-process istle [adapter-path])))
+      (after-test (function () (system/stop-process (get child :process) :force)))
+      (table :child child :received (cell (buffer)) :messages (cell []) :number (cell 0)))))
+
+(define next-message
+  (function (editor)
+    (loop ()
+      (let (taken (take-message (cell-value (get editor :received))))
+        (if taken
+          (let ([body after] taken)
+            (set-cell (get editor :received) after)
+            (json/parse body))
+          (let (bytes (read (sequences/get-in editor [:child :output])))
+            (assert bytes "the adapter ended")
+            (set-cell (get editor :received) (buffer (cell-value (get editor :received)) bytes))
+            (again)))))))
+
+; The first message that passes, among those kept and those that come. The others are kept.
+(define wait-for
+  (function (editor passes?)
+    (loop (looked [] left (cell-value (get editor :messages)))
+      (let (message (if (empty? left) (next-message editor) (first left)))
+        (if (passes? message)
+          (do
+            (set-cell (get editor :messages)
+                      (sequences/concatenate looked (if (empty? left) [] (rest left))))
+            message)
+          (again (append looked message) (if (empty? left) [] (rest left))))))))
+
+(define wait-event
+  (function (editor name)
+    (get (wait-for editor (function (message) (= (get message "event") name))) "body")))
+
+(define write-message
+  (function (editor message)
+    (let (number (+ (cell-value (get editor :number)) 1))
+      (set-cell (get editor :number) number)
+      (try (write-all (sequences/get-in editor [:child :input]) (frame-message (put message :seq number))))
+      number)))
+
+(define send-request
+  (function (editor command arguments)
+    (write-message editor (table :type "request" :command command :arguments arguments))))
+
+(define wait-response
+  (function (editor number)
+    (wait-for editor (function (message) (= (get message "request_seq") number)))))
+
+; The body of the response to a request, which has to succeed.
+(define request
+  (function (editor command arguments)
+    (let (response (wait-response editor (send-request editor command arguments)))
+      (assert (get response "success") (string command ": " (text/of (get response "message"))))
+      (get response "body"))))
+
+; The message of a request that has to fail.
+(define refusal
+  (function (editor command arguments)
+    (let (response (wait-response editor (send-request editor command arguments)))
+      (assert (= (get response "success") false))
+      (get response "message"))))
+
+(define launch
+  (function (editor program options)
+    (request editor "initialize" (table :adapterID "istle"))
+    (request editor "launch"
+             (reduce (function (all [key value]) (put all key value))
+                     (table :program program :istle istle)
+                     (sequences/pairs options)))
+    (wait-event editor "initialized")))
+
+(define stop-at
+  (function (editor program lines)
+    (get (request editor "setBreakpoints"
+                  (table :source (table :path program)
+                         :breakpoints (map (function (line) (table :line line)) lines)))
+         "breakpoints")))
+
+(define frames
+  (function (editor thread)
+    (get (request editor "stackTrace" (table :threadId thread)) "stackFrames")))
+
+(define variables
+  (function (editor reference)
+    (get (request editor "variables" (table :variablesReference reference)) "variables")))
+
+; The names of the innermost call of a thread, as [name value reference].
+(define names
+  (function (editor thread)
+    (let (frame (get (first (frames editor thread)) "id")
+          scope (first (get (request editor "scopes" (table :frameId frame)) "scopes")))
+      (map (function (variable)
+             [(get variable "name") (get variable "value") (get variable "variablesReference")])
+           (variables editor (get scope "variablesReference"))))))
+
+(define end
+  (function (editor)
+    (request editor "disconnect" (table))
+    (assert (= (system/wait-process (sequences/get-in editor [:child :process])) 0))))
+
+; All that the program wrote to a stream, up to its end.
+(define wait-output
+  (function (editor category)
+    (wait-event editor "terminated")
+    (text/join (map (function (message) (sequences/get-in message ["body" "output"]))
+                    (filter (function (message) (= (sequences/get-in message ["body" "category"]) category))
+                            (cell-value (get editor :messages))))
+               "")))
+
+; --- Sessions ---
+
+(define write-sum
+  (function ()
+    (write-program "sum"
+                   "(use standard-streams print)"
+                   "(define total (cell 0))"
+                   "(define add"
+                   "  (function (point more)"
+                   "    (let (sum (+ (get point :x) more))"
+                   "      (print sum)"
+                   "      (set-cell total sum)"
+                   "      sum)))"
+                   "(define first-sum (add (table :x 1) 2))"
+                   "(add (table :x 5) 6)")))
+
+(test "stops at a line, shows names and values, and goes on"
+  (let (editor (open-editor)
+        program (write-sum))
+    (launch editor program (table))
+    (assert (= (map (function (stop) (get stop "verified")) (stop-at editor program [6 8])) [true true]))
+    (request editor "configurationDone" (table))
+    (let (stop (wait-event editor "stopped"))
+      (assert (= (get stop "reason") "breakpoint"))
+      (assert (= (get stop "threadId") 1)))
+    (let ([call top] (frames editor 1))
+      (assert (= [(get call "name") (get call "line")] ["add" 6]))
+      (assert (= (sequences/get-in call ["source" "path"]) program))
+      (assert (= [(get top "name") (get top "line")] ["(top level)" 9])))
+    (let (found (names editor 1)
+          point (first (filter (function ([name]) (= name "point")) found)))
+      (assert (= (first found) ["sum" "3" 0]))
+      ; Its last use has passed.
+      (assert (= (get point 1) "(no longer kept)")))
+    (stop-at editor program [5])
+    (request editor "continue" (table :threadId 1))
+    (wait-event editor "stopped")
+    (let (point (first (filter (function ([name]) (= name "point")) (names editor 1))))
+      (assert (= (get point 1) "(table :x 5)"))
+      (assert (= (map (function (part) [(get part "name") (get part "value")])
+                      (variables editor (get point 2)))
+                 [[":x" "5"]])))
+    (request editor "continue" (table :threadId 1))
+    (assert (= (wait-output editor "stdout") "3\n11\n"))
+    (assert (= (get (wait-event editor "exited") "exitCode") 0))
+    (end editor)))
+
+(test "starts at the first line, and steps"
+  (let (editor (open-editor)
+        program (write-sum))
+    (launch editor program (table :stopOnEntry true))
+    (request editor "configurationDone" (table))
+    (assert (= (get (wait-event editor "stopped") "reason") "entry"))
+    (let (line-after (function (command)
+                       (request editor command (table :threadId 1))
+                       (assert (= (get (wait-event editor "stopped") "reason") "step"))
+                       (get (first (frames editor 1)) "line")))
+      (assert (= (map line-after ["next" "next" "next" "stepIn" "next" "stepOut" "next"])
+                 [3 4 9 5 6 9 10])))
+    (end editor)))
+
+(test "answers with the event of a stop after the request that led to it"
+  (let (editor (open-editor)
+        program (write-sum))
+    (launch editor program (table :stopOnEntry true))
+    (request editor "configurationDone" (table))
+    (wait-event editor "stopped")
+    (send-request editor "next" (table :threadId 1))
+    (let (messages [(next-message editor) (next-message editor)])
+      (assert (= (map (function (message) (get message "type")) messages) ["response" "event"])))
+    (end editor)))
+
+(test "shows the value of names, in calls and of the file, and nothing else"
+  (let (editor (open-editor)
+        program (write-sum))
+    (launch editor program (table))
+    (stop-at editor program [5])
+    (request editor "configurationDone" (table))
+    (wait-event editor "stopped")
+    (let (frame (get (first (frames editor 1)) "id")
+          show (function (name) (request editor "evaluate" (table :expression name :frameId frame))))
+      (assert (= (get (show "more") "result") "2"))
+      (assert (= (get (show " total ") "result") "<cell>"))
+      (assert (< 0 (get (show "point") "variablesReference")))
+      (assert (= (refusal editor "evaluate" (table :expression "(+ 1 2)" :frameId frame))
+                 "only the value of a name can be shown"))
+      (assert (= (refusal editor "evaluate" (table :expression "nothing" :frameId frame))
+                 "nothing is not defined here"))
+      (assert (= (refusal editor "evaluate" (table :expression "more"))
+                 "choose a call where the program is stopped first")))
+    (end editor)))
+
+(test "gives the parts of a large value some at a time"
+  (let (editor (open-editor)
+        program (write-program "large"
+                               "(use sequences)"
+                               "(define show (function (numbers)"
+                               "  (length numbers)))"
+                               "(show (sequences/range 0 1500))"))
+    (launch editor program (table))
+    (stop-at editor program [3])
+    (request editor "configurationDone" (table))
+    (wait-event editor "stopped")
+    (let ([unused-name unused-value reference] (first (names editor 1))
+          some (get (request editor "variables" (table :variablesReference reference :filter "indexed" :start 200 :count 100))
+                    "variables")
+          all (variables editor reference))
+      (assert (= (length some) 100))
+      (assert (= [(get (first some) "name") (get (first some) "value")] ["200" "200"]))
+      (assert (= (length all) 1001))
+      (assert (= (get (get all 1000) "value") "(there are more)")))
+    (end editor)))
+
+(test "gives the keys of a table in order, integers first"
+  (let (editor (open-editor)
+        program (write-program "keys"
+                               "(define show (function (things)"
+                               "  (length (keys things))))"
+                               "(show (table :b 1 10 2 \"a\" 3 2 4 :a 5))"))
+    (launch editor program (table))
+    (stop-at editor program [2])
+    (request editor "configurationDone" (table))
+    (wait-event editor "stopped")
+    (let ([unused-name unused-value reference] (first (names editor 1)))
+      (assert (= (map (function (part) (get part "name")) (variables editor reference))
+                 ["2" "10" "\"a\"" ":a" ":b"])))
+    (end editor)))
+
+(define write-faults
+  (function ()
+    (write-program "faults"
+                   "(use standard-streams print)"
+                   "(define divide (function (a b)"
+                   "  (+ 1 (/ a b))))"
+                   "(print (error? (wait (start-supervised divide 1 0))))"
+                   "(divide 2 0)")))
+
+(test "stops at every fault, with its message"
+  (let (editor (open-editor)
+        program (write-faults))
+    (launch editor program (table))
+    (request editor "setExceptionBreakpoints" (table :filters ["faults"]))
+    (request editor "configurationDone" (table))
+    (let (stop (wait-event editor "stopped"))
+      (assert (= [(get stop "reason") (get stop "threadId")] ["exception" 2]))
+      (assert (= (get stop "text") (string program ":3:8: /: division by zero"))))
+    (assert (= (map (function (thread) (get thread "name")) (get (request editor "threads" (table)) "threads"))
+               ["program, (top level), waits for fiber 1" "fiber 1, divide, running"]))
+    (request editor "continue" (table :threadId 2))
+    (assert (= (get (wait-event editor "stopped") "threadId") 1))
+    (request editor "continue" (table :threadId 1))
+    (assert (text/position-of (wait-output editor "stderr") "division by zero"))
+    (assert (= (get (wait-event editor "exited") "exitCode") 1))
+    (end editor)))
+
+(test "does not stop at faults when the editor turns them off, nor at anything when it only runs"
+  (let (program (write-faults))
+    (each
+      (function (only-runs)
+        (let (editor (open-editor))
+          (launch editor program (table :noDebug only-runs))
+          (when only-runs
+            (assert (= (get (first (stop-at editor program [3])) "verified") false)))
+          (when (not only-runs)
+            (request editor "setExceptionBreakpoints" (table :filters [])))
+          (request editor "configurationDone" (table))
+          (assert (= (wait-output editor "stdout") "true\n"))
+          (end editor)))
+      [false true])))
+
+(test "pauses a program that runs, and changes where it stops meanwhile"
+  (let (editor (open-editor)
+        program (write-program "wait"
+                               "(use clock)"
+                               "(define turn (function (count)"
+                               "  (clock/sleep 1)"
+                               "  (+ count 1)))"
+                               "(loop (count 0)"
+                               "  (again (turn count)))"))
+    (launch editor program (table))
+    (request editor "configurationDone" (table))
+    (assert (= (refusal editor "stackTrace" (table :threadId 1)) "the program is running"))
+    (assert (= (length (get (request editor "threads" (table)) "threads")) 1))
+    (request editor "pause" (table :threadId 1))
+    (assert (= (get (wait-event editor "stopped") "reason") "pause"))
+    (request editor "continue" (table :threadId 1))
+    (stop-at editor program [4])
+    (assert (= (get (wait-event editor "stopped") "reason") "breakpoint"))
+    (stop-at editor program [])
+    (request editor "continue" (table :threadId 1))
+    (request editor "terminate" (table))
+    (wait-event editor "terminated")
+    (end editor)))
+
+(test "refuses a line without code"
+  (let (editor (open-editor)
+        program (write-program "blank" "(define a 1)" "; nothing" "(define b 2)"))
+    (launch editor program (table))
+    (assert (= (map (function (stop) [(get stop "verified") (get stop "message")]) (stop-at editor program [2 3]))
+               [[false "this line has no code"] [true nil]]))
+    (end editor)))
+
+(test "gives the program its arguments and its directory, and no input"
+  (let (editor (open-editor)
+        program (write-program "arguments"
+                               "(use files)"
+                               "(use standard-streams)"
+                               "(standard-streams/print program-arguments (read standard-streams/input) (files/exists? (get program-arguments 1)))"))
+    (launch editor program (table :args ["a b" (string prefix "arguments.ist") 2] :cwd directory))
+    (request editor "configurationDone" (table))
+    (assert (= (wait-output editor "stdout") (string "[\"a b\" \"" prefix "arguments.ist\" \"2\"] nil true\n")))
+    (end editor)))
+
+(test "says why a program does not start"
+  (let (editor (open-editor))
+    (request editor "initialize" (table))
+    (assert (= (refusal editor "launch" (table)) "launch needs a program"))
+    (assert (= (refusal editor "launch" (table :program "a.ist")) "the program needs a whole path, or a cwd"))
+    (assert (= (refusal editor "launch" (table :program "/none/a.ist")) "there is no file /none/a.ist"))
+    (assert (= (refusal editor "launch" (table :program (write-sum) :istle istle :memory "none"))
+               "the program ended before it could be debugged"))
+    (assert (text/position-of (get (wait-event editor "output") "output") "--memory"))
+    (assert (= (refusal editor "stackTrace" (table)) (refusal editor "stackTrace" (table))))
+    (assert (= (refusal editor "jump" (table)) "the adapter does not know jump"))
+    (end editor)))
+
+(test "asks the editor for a terminal when it has them"
+  (let (editor (open-editor)
+        program (write-sum))
+    (request editor "initialize" (table :supportsRunInTerminalRequest true))
+    (let (launching (send-request editor "launch" (table :program program :istle istle))
+          asked (wait-for editor (function (message) (= (get message "command") "runInTerminal")))
+          words (sequences/get-in asked ["arguments" "args"])
+          child (try (system/start-process (first words) (rest words))))
+      (assert (= (sequences/get-in asked ["arguments" "kind"]) "integrated"))
+      (write-message editor (table :type "response" :request_seq (get asked "seq") :success true
+                                   :command "runInTerminal"))
+      (assert (get (wait-response editor launching) "success"))
+      (request editor "configurationDone" (table))
+      (wait-event editor "terminated")
+      (assert (= (string (read-all (get child :output))) "3\n11\n"))
+      (assert (= (system/wait-process (get child :process)) 0)))
+    (end editor)))
+
+(test "says why there is no terminal"
+  (let (editor (open-editor)
+        program (write-sum))
+    (request editor "initialize" (table :supportsRunInTerminalRequest true))
+    (let (launching (send-request editor "launch" (table :program program :istle istle))
+          asked (wait-for editor (function (message) (= (get message "command") "runInTerminal"))))
+      (write-message editor (table :type "response" :request_seq (get asked "seq") :success false
+                                   :message "no more terminals"))
+      (assert (= (get (wait-response editor launching) "message") "no more terminals")))
+    (end editor)))
+
+(test "ends the program when the editor goes away"
+  (let (editor (open-editor)
+        program (write-program "forever" "(use clock)" "(loop () (do (clock/sleep 5) (again)))"))
+    (launch editor program (table))
+    (request editor "configurationDone" (table))
+    (close (sequences/get-in editor [:child :input]))
+    ; Its output ends only once nobody has it, the program included.
+    (assert (= (system/wait-process (sequences/get-in editor [:child :process])) 0))))
+
+; --- Parts ---
+
+(test "keeps the start of a character for the next bytes"
+  (assert (= (decode-output (buffer "ab")) ["ab" (buffer)]))
+  (assert (= (decode-output (text/slice (buffer "aé") 0 2)) ["a" (buffer 195)]))
+  (assert (= (decode-output (text/slice (buffer "a😀") 0 4)) ["a" (buffer 240 159 152)]))
+  (assert (= (decode-output (buffer "é")) ["é" (buffer)]))
+  (assert (= (decode-output (buffer "a" 255 "b")) ["a?b" (buffer)])))
+
+(test "gives the options before the program"
+  (assert (= (program-command (table "memory" "64M" "steps" 100 "args" ["x"]) "/a.ist" "/s")
+             ["istle" "debug" "--connect" "/s" "--memory" "64M" "--steps" "100" "/a.ist" "x"])))

@@ -1,6 +1,6 @@
 #define _DEFAULT_SOURCE /* glibc hides sigaction from -std=c11 */
 
-#include "cli.h"
+#include "debug.h"
 
 #include <errno.h>
 #include <inttypes.h>
@@ -23,11 +23,6 @@ enum {
     SHOWN_VALUE = 70 /* bytes of each value in a list of names */
 };
 
-struct stop_line {
-    char *source;
-    uint32_t line;
-};
-
 /* There is one debugger at most in a process, as a signal has to find it. */
 static struct {
     istle_context *context;
@@ -37,8 +32,7 @@ static struct {
     bool ended;      /* whether the file ended: the program goes on without stopping again */
     bool interrupts; /* whether Ctrl-C stops the program */
 
-    struct stop_line *stops;
-    size_t stop_count;
+    struct cli_stop_lines stops;
 
     istle_debug_way last_way; /* what an empty line repeats, or ISTLE_WAY_CONTINUE for nothing */
 
@@ -169,10 +163,10 @@ static bool has_call(void) {
 }
 
 /* Up to the dot of the names that are unique. */
-static int shown_length(const char *name) { return (int)strcspn(name, "."); }
+int cli_shown_length(const char *name) { return (int)strcspn(name, "."); }
 
 static void show_call(const istle_debug_call *call) {
-    fprintf(stderr, "%.*s", call->name == NULL ? 11 : shown_length(call->name),
+    fprintf(stderr, "%.*s", call->name == NULL ? 11 : cli_shown_length(call->name),
             call->name == NULL ? "(top level)" : call->name);
     if (call->source == NULL) {
         fputs(", in a library", stderr);
@@ -180,7 +174,7 @@ static void show_call(const istle_debug_call *call) {
     }
     fprintf(stderr, " at %s:%" PRIu32, call->source, call->line);
     if (call->macro != NULL) {
-        fprintf(stderr, ", in macro %.*s", shown_length(call->macro), call->macro);
+        fprintf(stderr, ", in macro %.*s", cli_shown_length(call->macro), call->macro);
     }
 }
 
@@ -215,7 +209,7 @@ static void show_calls(void) {
     }
 }
 
-static void show_fiber(const istle_debug_fiber *fiber) {
+const char *cli_fiber_state(istle_debug_state state) {
     static const char *const states[] = {
         [ISTLE_FIBER_RUNNING] = "running",
         [ISTLE_FIBER_READY] = "ready to run",
@@ -225,9 +219,13 @@ static void show_fiber(const istle_debug_fiber *fiber) {
         [ISTLE_FIBER_WAITS_SENDING] = "waits to send to a channel",
         [ISTLE_FIBER_WAITS_RECEIVING] = "waits to receive from a channel",
     };
+    return states[state];
+}
+
+static void show_fiber(const istle_debug_fiber *fiber) {
     bool is_chosen = fiber == &debugger.fibers[debugger.fiber];
     fprintf(stderr, "%s%5" PRIu64 "  %s%s", is_chosen ? ">" : " ", fiber->number,
-            fiber->number == 0 ? "the program, " : "", states[fiber->state]);
+            fiber->number == 0 ? "the program, " : "", cli_fiber_state(fiber->state));
     if (fiber->state == ISTLE_FIBER_WAITS_FIBER) {
         fprintf(stderr, " %" PRIu64, fiber->waits_for);
     }
@@ -387,8 +385,7 @@ static void show_help(void) {
 
 /* --- Commands that choose --- */
 
-/* Reads a whole number in digits. */
-static bool read_number(const char *text, uint64_t *number) {
+bool cli_read_number(const char *text, uint64_t *number) {
     char *end;
     errno = 0;
     *number = strtoull(text, &end, 10);
@@ -400,7 +397,7 @@ static void choose_call(const char *text) {
     if (!has_call()) {
         return;
     }
-    if (!read_number(text, &number) || number == 0 || number > debugger.call_count) {
+    if (!cli_read_number(text, &number) || number == 0 || number > debugger.call_count) {
         say("there is no call %s", text);
         return;
     }
@@ -410,7 +407,7 @@ static void choose_call(const char *text) {
 
 static void choose_fiber(const char *text) {
     uint64_t number;
-    bool is_number = read_number(text, &number);
+    bool is_number = cli_read_number(text, &number);
     for (size_t i = debugger.fiber_count; is_number && i > 0; i--) {
         if (debugger.fibers[i - 1].number == number) {
             look_at(i - 1);
@@ -438,24 +435,50 @@ static bool is_same_file(const char *source, const char *file) {
            (length == end || source[length - end - 1] == '/');
 }
 
-static bool stops_at(const char *source, uint32_t line, void *data) {
-    (void)data;
-    for (size_t i = 0; i < debugger.stop_count; i++) {
-        const struct stop_line *stop = &debugger.stops[i];
-        if (stop->line == line && is_same_file(source, stop->source)) {
-            return !debugger.ended;
+bool cli_stops_have(const struct cli_stop_lines *stops, const char *source, uint32_t line) {
+    for (size_t i = 0; i < stops->count; i++) {
+        if (stops->items[i].line == line && is_same_file(source, stops->items[i].source)) {
+            return true;
         }
     }
     return false;
 }
 
-/* Takes file.ist:12 apart, in place. */
-static bool read_place(char *text, const char **source, uint32_t *line) {
+size_t cli_stops_find(const struct cli_stop_lines *stops, const char *source, uint32_t line) {
+    size_t i = 0;
+    while (i < stops->count &&
+           (stops->items[i].line != line || strcmp(stops->items[i].source, source) != 0)) {
+        i++;
+    }
+    return i;
+}
+
+void cli_stops_add(struct cli_stop_lines *stops, const char *source, uint32_t line) {
+    stops->items = istle_reallocate(stops->items, (stops->count + 1) * sizeof *stops->items);
+    stops->items[stops->count++] =
+        (struct cli_stop_line){.source = cli_join(source, ""), .line = line};
+}
+
+void cli_stops_remove(struct cli_stop_lines *stops, size_t position) {
+    istle_free(stops->items[position].source);
+    stops->count--;
+    memmove(stops->items + position, stops->items + position + 1,
+            (stops->count - position) * sizeof *stops->items);
+}
+
+void cli_stops_free(struct cli_stop_lines *stops) {
+    for (size_t i = 0; i < stops->count; i++) {
+        istle_free(stops->items[i].source);
+    }
+    istle_free(stops->items);
+    *stops = (struct cli_stop_lines){0};
+}
+
+bool cli_read_place(char *text, const char **source, uint32_t *line) {
     char *colon = strrchr(text, ':');
     uint64_t number;
-    if (colon == NULL || colon == text || !read_number(colon + 1, &number) || number == 0 ||
+    if (colon == NULL || colon == text || !cli_read_number(colon + 1, &number) || number == 0 ||
         number > UINT32_MAX) {
-        say("expected a file and a line, as in main.ist:12");
         return false;
     }
     *colon = '\0';
@@ -464,22 +487,11 @@ static bool read_place(char *text, const char **source, uint32_t *line) {
     return true;
 }
 
-static size_t find_stop(const char *source, uint32_t line) {
-    size_t i = 0;
-    while (i < debugger.stop_count &&
-           (debugger.stops[i].line != line || strcmp(debugger.stops[i].source, source) != 0)) {
-        i++;
-    }
-    return i;
-}
-
-/* Whether a line can have code. One of a file that cannot be read may. */
-static bool may_run(const char *source, uint32_t number) {
+enum cli_line_kind cli_line_kind(const char *source, uint32_t number) {
     size_t size;
     char *text = cli_read_file(source, &size);
     if (text == NULL) {
-        say("there is no file %s here, so this is for a module whose path ends like it", source);
-        return true;
+        return CLI_LINE_OF_NO_FILE;
     }
     size_t length = 0;
     const char *line = find_line(text, size, number, &length);
@@ -489,7 +501,20 @@ static bool may_run(const char *source, uint32_t number) {
     }
     bool has_code = line != NULL && blank < length && line[blank] != ';';
     free(text);
-    return has_code;
+    return has_code ? CLI_LINE_HAS_CODE : CLI_LINE_HAS_NO_CODE;
+}
+
+static bool stops_at(const char *source, uint32_t line, void *data) {
+    (void)data;
+    return !debugger.ended && cli_stops_have(&debugger.stops, source, line);
+}
+
+static bool read_place(char *text, const char **source, uint32_t *line) {
+    if (cli_read_place(text, source, line)) {
+        return true;
+    }
+    say("expected a file and a line, as in main.ist:12");
+    return false;
 }
 
 static void add_stop(char *text) {
@@ -498,18 +523,19 @@ static void add_stop(char *text) {
     if (!read_place(text, &source, &line)) {
         return;
     }
-    if (find_stop(source, line) < debugger.stop_count) {
+    if (cli_stops_find(&debugger.stops, source, line) < debugger.stops.count) {
         say("it stops there already");
         return;
     }
-    if (!may_run(source, line)) {
+    enum cli_line_kind kind = cli_line_kind(source, line);
+    if (kind == CLI_LINE_HAS_NO_CODE) {
         say("%s:%" PRIu32 " has no code", source, line);
         return;
     }
-    debugger.stops =
-        istle_reallocate(debugger.stops, (debugger.stop_count + 1) * sizeof *debugger.stops);
-    debugger.stops[debugger.stop_count++] =
-        (struct stop_line){.source = cli_join(source, ""), .line = line};
+    if (kind == CLI_LINE_OF_NO_FILE) {
+        say("there is no file %s here, so this is for a module whose path ends like it", source);
+    }
+    cli_stops_add(&debugger.stops, source, line);
 }
 
 static void remove_stop(char *text) {
@@ -518,23 +544,20 @@ static void remove_stop(char *text) {
     if (!read_place(text, &source, &line)) {
         return;
     }
-    size_t found = find_stop(source, line);
-    if (found == debugger.stop_count) {
+    size_t found = cli_stops_find(&debugger.stops, source, line);
+    if (found == debugger.stops.count) {
         say("it does not stop there");
         return;
     }
-    istle_free(debugger.stops[found].source);
-    debugger.stop_count--;
-    memmove(debugger.stops + found, debugger.stops + found + 1,
-            (debugger.stop_count - found) * sizeof *debugger.stops);
+    cli_stops_remove(&debugger.stops, found);
 }
 
 static void show_stops(void) {
-    if (debugger.stop_count == 0) {
+    if (debugger.stops.count == 0) {
         say("there are no stops");
     }
-    for (size_t i = 0; i < debugger.stop_count; i++) {
-        say("  %s:%" PRIu32, debugger.stops[i].source, debugger.stops[i].line);
+    for (size_t i = 0; i < debugger.stops.count; i++) {
+        say("  %s:%" PRIu32, debugger.stops.items[i].source, debugger.stops.items[i].line);
     }
 }
 
@@ -720,7 +743,11 @@ static istle_debug_way report(istle_context *context, istle_debug_reason reason,
 
 /* --- From the start to the end --- */
 
-bool cli_debug_start(istle_context *context, const char *name, const char *commands) {
+bool cli_debug_start(istle_context *context, const char *name, const char *commands,
+                     const char *connection) {
+    if (connection != NULL) {
+        return cli_connection_start(context, connection);
+    }
     debugger.context = context;
     debugger.program = name;
     debugger.from_file = commands != NULL;
@@ -745,6 +772,7 @@ bool cli_debug_start(istle_context *context, const char *name, const char *comma
 }
 
 void cli_debug_stop(bool succeeded) {
+    cli_connection_stop();
     if (debugger.input == NULL) {
         return;
     }
@@ -753,10 +781,7 @@ void cli_debug_stop(bool succeeded) {
     if (succeeded) {
         say("The program ended.");
     }
-    for (size_t i = 0; i < debugger.stop_count; i++) {
-        istle_free(debugger.stops[i].source);
-    }
-    istle_free(debugger.stops);
+    cli_stops_free(&debugger.stops);
     fclose(debugger.input);
     debugger.input = NULL;
 }

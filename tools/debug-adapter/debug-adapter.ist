@@ -1,0 +1,572 @@
+; An adapter of the Debug Adapter Protocol for programs in Istle (ADR-090). It starts istle debug
+; --connect in a process of its own, sends it the commands of the debugger, and tells the editor what
+; it answers. The program runs in a terminal of the editor, or here, with its output as events.
+(use files)
+(use json)
+(use networking)
+(use randomness)
+(use sequences)
+(use system)
+(use text)
+(use "../messages/messages" take-message frame-message)
+
+(export serve decode-output program-command)
+
+; How long the program can take to start, and to end when asked to, in milliseconds.
+(define start-limit 30000)
+(define end-limit 3000)
+
+; How many parts of a value to give to an editor that does not ask for a number of them.
+(define most-parts 1000)
+
+; Values with more parts than these say how many they have, so that the editor asks for some at once.
+(define page 100)
+
+; --- The session ---
+
+(define start-session
+  "What the fibers of the adapter share about one program."
+  (function ()
+    (table
+      :outgoing (channel 100) ; messages for the editor, without their :seq; nil at the end
+      :requests (channel 1000) ; of the editor, and the stops of the program; nil at the end
+      :terminals (channel 1) ; what the editor answers to runInTerminal
+      :answers (channel 10) ; what the program answers to commands
+      :ended (channel) ; closed once the program ended
+      :client (cell (table)) ; what initialize said about the editor
+      :launch (cell (table)) ; what launch said about the program
+      :connection (cell nil)
+      :process (cell nil) ; when the program runs here
+      :outputs (cell []) ; the fibers that read what it writes
+      :stops (cell (table)) ; the lines of each file
+      :entering (cell false) ; whether the next stop is the start of the program
+      :fibers (cell [(table "number" 0 "state" "running")]) ; the last ones known
+      :frames (cell []))))
+
+(define put-event
+  (function (session name body)
+    (send (get session :outgoing) (table :type "event" :event name :body body))))
+
+(define ask
+  "Sends a command to the program and gives its answer, or an error."
+  (function (session command)
+    (let (connection (cell-value (get session :connection)))
+      (if (= connection nil)
+        (error :not-running "the program is not running")
+        (if (text/position-of command "\n")
+          (error :invalid-command "a name or a path has the end of a line in it")
+          (do
+            (try (write-all connection (buffer command "\n")))
+            (let (answer (try (receive (get session :answers)))
+                  reason (get answer "error"))
+              (if reason (error :refused reason) answer))))))))
+
+; --- What comes from the program ---
+
+(define continuation?
+  (function (byte) (and (not (< byte 128)) (< byte 192))))
+
+; How many bytes at the end of a buffer start a character that is not whole yet.
+(define unfinished
+  (function (bytes)
+    (loop (count 1)
+      (let (byte (get bytes (- (length bytes) count)))
+        (if (or (= byte nil) (< 3 count) (< byte 128))
+          0
+          (if (continuation? byte)
+            (again (+ count 1))
+            (if (< count (if (< byte 224) 2 (if (< byte 240) 3 4))) count 0)))))))
+
+(define decode-output
+  "A vector with the text of the bytes, and the bytes at their end that are only the start of a
+  character. When the rest is not UTF-8, each byte that is not ASCII becomes a question mark."
+  (function (bytes)
+    (let (size (- (length bytes) (unfinished bytes))
+          whole (text/slice bytes 0 size)
+          decoded (string whole))
+      [(if (error? decoded)
+         (string (reduce (function (shown index)
+                           (let (byte (get whole index))
+                             (buffer shown (if (< byte 128) byte 63))))
+                         (buffer)
+                         (sequences/range 0 size)))
+         decoded)
+       (text/slice bytes size)])))
+
+; Sends what a stream of the program gives as events, until it ends.
+(define forward-output
+  (function (session stream category)
+    (loop (kept (buffer))
+      (let (bytes (read stream))
+        (if (or (= bytes nil) (error? bytes))
+          (when (not (empty? kept))
+            (put-event session "output" (table :category category :output "?")))
+          (let ([shown left] (decode-output (buffer kept bytes)))
+            (when (not (empty? shown))
+              (put-event session "output" (table :category category :output shown)))
+            (again left)))))))
+
+(define reasons (table "line" "breakpoint" "step" "step" "fault" "exception" "pause" "pause"))
+
+(define descriptions
+  (table "line" "Stopped at a line" "step" "Stopped after a step" "fault" "Fault"
+         "pause" "Stopped on request"))
+
+(define handle-stop
+  (function (session event)
+    (let (reason (get event "reason")
+          enters (and (cell-value (get session :entering)) (= reason "step")))
+      (set-cell (get session :entering) false)
+      (set-cell (get session :frames) [])
+      (put-event session "stopped"
+                 (table :reason (if enters "entry" (get reasons reason))
+                        :description (get descriptions reason)
+                        :text (or (get event "message") "")
+                        :threadId (+ (or (get event "fiber") 0) 1)
+                        :allThreadsStopped true)))))
+
+; Tells the editor that the program ended, once all that it wrote has gone.
+(define finish-program
+  (function (session)
+    (each wait (cell-value (get session :outputs)))
+    (let (process (cell-value (get session :process)))
+      (when process
+        (put-event session "exited" (table :exitCode (system/wait-process process)))))
+    (close (get session :ended))
+    (put-event session "terminated" (table))))
+
+; Reads the lines that the program sends: answers, and events when it stops.
+(define listen-to-program
+  (function (session connection)
+    (loop (received (buffer))
+      (let (end (text/position-of received (buffer "\n")))
+        (if end
+          (let (message (json/parse (text/slice received 0 end)))
+            (if (error? message)
+              nil
+              ; A stop waits for its turn after the request that let the program go on, or the
+              ; editor would learn that the program goes on after learning that it stopped.
+              (send (get session (if (get message "event") :requests :answers)) message))
+            (again (text/slice received (+ end 1))))
+          (let (bytes (read connection))
+            (if (or (= bytes nil) (error? bytes))
+              (do
+                (set-cell (get session :connection) nil)
+                (close (get session :answers))
+                (close connection)
+                (finish-program session))
+              (again (buffer received bytes)))))))))
+
+; --- Starting the program ---
+
+(define directory-of
+  (function (path)
+    (let (parts (text/split path "/"))
+      (or (text/join (sequences/take (- (length parts) 1) parts) "/") "/"))))
+
+; The path of a file as a whole path, from the directory when it is not one yet.
+(define whole-path
+  (function (path directory)
+    (if (= (text/position-of path "/") 0)
+      path
+      (if directory (string directory "/" path) (error :invalid-program "the program needs a whole path, or a cwd")))))
+
+(define limit-options
+  (function (launch)
+    (reduce
+      (function (options name)
+        (let (value (get launch name))
+          (if (= value nil) options (sequences/concatenate options [(string "--" name) (text/of value)]))))
+      []
+      ["memory" "steps"])))
+
+(define program-command
+  "The words that start a program in the debugger, from what `launch` asks for, the path of the
+  program and that of the socket."
+  (function (launch program socket)
+    (sequences/concatenate
+      [(or (get launch "istle") "istle") "debug" "--connect" socket]
+      (limit-options launch)
+      [program]
+      (map text/of (or (get launch "args") [])))))
+
+; A new path for a socket. The system allows about 100 bytes.
+(define socket-path
+  (function ()
+    (let (directory (or (system/environment-variable "TMPDIR") "/tmp"))
+      (string (if (< (length (buffer directory)) 70) directory "/tmp")
+              "/istle-debug-" (text/of (randomness/integer 0 1000000000000000)) ".socket"))))
+
+; Whether the program goes in a terminal of the editor.
+(define in-terminal?
+  (function (session launch)
+    (and (get (cell-value (get session :client)) "supportsRunInTerminalRequest")
+         (not (= (get launch "console") "internalConsole")))))
+
+(define start-in-terminal
+  (function (session launch directory words)
+    (send (get session :outgoing)
+          (table :type "request" :command "runInTerminal"
+                 :arguments (table :kind (if (= (get launch "console") "externalTerminal") "external" "integrated")
+                                   :title "Istle" :cwd directory :args words)))
+    (let (answer (receive (get session :terminals) start-limit))
+      (if (error? answer)
+        (error :not-started "the editor did not open a terminal")
+        (when (not (get answer "success"))
+          (error :not-started (or (get answer "message") "the editor could not open a terminal")))))))
+
+; Starts the program as a child, and says on the channel when it ends.
+(define start-here
+  (function (session directory words started)
+    (let (child (try (system/start-process (first words) (rest words) (table :directory directory)))
+          process (get child :process))
+      (close (get child :input))
+      (set-cell (get session :process) process)
+      (set-cell (get session :outputs)
+                [(start forward-output session (get child :output) "stdout")
+                 (start forward-output session (get child :error) "stderr")])
+      (start (function ()
+               (system/wait-process process)
+               (send started nil)))
+      nil)))
+
+; The connection of the program that a function starts, or an error.
+(define wait-for-program
+  (function (listener start-program)
+    (let (started (channel 2)
+          accepting (start (function () (send started (networking/accept listener))))
+          connection (let (problem (start-program started))
+                       (if (error? problem) problem (receive started start-limit))))
+      (cancel accepting)
+      (if (= connection nil)
+        (error :not-started "the program ended before it could be debugged")
+        (if (and (error? connection) (= (get (error-data connection) :kind) :timed-out))
+          (error :not-started "the program did not start in time")
+          connection)))))
+
+; Forgets a program that never connected, once what it wrote has gone.
+(define abandon-program
+  (function (session)
+    (let (process (cell-value (get session :process)))
+      (when process
+        (system/stop-process process :force)
+        (each wait (cell-value (get session :outputs)))
+        (set-cell (get session :process) nil)))))
+
+(define handle-launch
+  (function (session launch)
+    (let (given (get launch "program")
+          directory (get launch "cwd")
+          program (if (= (type-of given) :string)
+                    (try (whole-path given directory))
+                    (error :invalid-program "launch needs a program")))
+      (if (error? program)
+        program
+        (if (not (files/exists? program))
+          (error :not-found (string "there is no file " program))
+          (let (socket (socket-path)
+                listener (try (networking/listen-unix socket))
+                words (program-command launch program socket)
+                place (or directory (directory-of program))
+                connection (wait-for-program
+                             listener
+                             (function (started)
+                               (if (in-terminal? session launch)
+                                 (start-in-terminal session launch place words)
+                                 (start-here session place words started)))))
+            (close listener)
+            (when (error? connection) (abandon-program session))
+            (try connection)
+            (set-cell (get session :launch) launch)
+            (set-cell (get session :connection) connection)
+            (start listen-to-program session connection)
+            (put-event session "initialized" (table))
+            nil))))))
+
+; --- Requests ---
+
+(define handle-initialize
+  (function (session client)
+    (set-cell (get session :client) client)
+    (table :supportsConfigurationDoneRequest true
+           :supportsEvaluateForHovers true
+           :supportsTerminateRequest true
+           :supportsDelayedStackTraceLoading true
+           :exceptionBreakpointFilters
+           [(table :filter "faults" :label "Faults" :default true
+                   :description "Stops at each fault, also those that only end a supervised fiber")])))
+
+; Whether the program only runs, without stopping.
+(define only-runs?
+  (function (session) (= (get (cell-value (get session :launch)) "noDebug") true)))
+
+; What to add to a line of the program to have it as the editor counts.
+(define line-shift
+  (function (session)
+    (if (= (get (cell-value (get session :client)) "linesStartAt1") false) -1 0)))
+
+(define handle-breakpoints
+  (function (session arguments)
+    (let (path (or (sequences/get-in arguments ["source" "path"]) "")
+          shift (line-shift session)
+          lines (map (function (breakpoint) (- (get breakpoint "line") shift))
+                     (or (get arguments "breakpoints") []))
+          stops (cell-value (get session :stops))
+          gone (filter (function (line) (empty? (filter (function (other) (= line other)) lines)))
+                       (or (get stops path) [])))
+      (each (function (line) (ask session (string "remove " path ":" (text/of line)))) gone)
+      (set-cell (get session :stops) (put stops path lines))
+      (table :breakpoints
+             (map (function (line)
+                    (let (answer (if (only-runs? session)
+                                   (error :only-runs "the program runs without the debugger")
+                                   (ask session (string "stop-at " path ":" (text/of line)))))
+                      (if (error? answer)
+                        (table :verified false :line (+ line shift)
+                               :message (get (error-data answer) :message))
+                        (table :verified true :line (+ line shift)))))
+                  lines)))))
+
+(define handle-exception-breakpoints
+  (function (session arguments)
+    (let (chosen (filter (function (name) (= name "faults")) (or (get arguments "filters") [])))
+      (try (ask session (if (or (empty? chosen) (only-runs? session)) "faults pass" "faults stop")))
+      nil)))
+
+(define handle-configuration-done
+  (function (session arguments)
+    (let (enters (and (get (cell-value (get session :launch)) "stopOnEntry") (not (only-runs? session))))
+      (when (only-runs? session) (try (ask session "faults pass")))
+      (set-cell (get session :entering) enters)
+      (try (ask session (if enters "step" "continue")))
+      nil)))
+
+; The name of a fiber in the list of threads.
+(define fiber-name
+  (function (fiber)
+    (let (number (get fiber "number")
+          function-name (get fiber "function"))
+      (string (if (= number 0) "program" (string "fiber " (text/of number)))
+              (if function-name (string ", " function-name) "")
+              ", " (get fiber "state")))))
+
+; While the program runs, the fibers are those of its last stop.
+(define handle-threads
+  (function (session arguments)
+    (let (answer (ask session "fibers")
+          found (if (error? answer) [] (get answer "fibers")))
+      (when (not (empty? found)) (set-cell (get session :fibers) found))
+      (table :threads
+             (map (function (fiber) (table :id (+ (get fiber "number") 1) :name (fiber-name fiber)))
+                  (cell-value (get session :fibers)))))))
+
+(define last-part
+  (function (path) (let (parts (text/split path "/")) (get parts (- (length parts) 1)))))
+
+; A call as a frame of the stack. Those of libraries have no place.
+(define frame-of
+  (function (call id shift)
+    (let (path (get call "source")
+          name (if (get call "macro")
+                 (string (get call "name") ", in macro " (get call "macro"))
+                 (get call "name")))
+      (if path
+        (table :id id :name name :source (table :name (last-part path) :path path)
+               :line (+ (get call "line") shift) :column (get call "column"))
+        (table :id id :name (string name ", in a library") :line 0 :column 0
+               :presentationHint "subtle")))))
+
+(define handle-stack-trace
+  (function (session arguments)
+    (let (fiber (- (get arguments "threadId") 1)
+          from (or (get arguments "startFrame") 0)
+          answer (try (ask session (string "calls " (text/of fiber) " " (text/of from) " "
+                                           (text/of (or (get arguments "levels") 0)))))
+          calls (get answer "calls")
+          known (cell-value (get session :frames))
+          places (map (function (index) [fiber (+ from index 1)]) (sequences/range 0 (length calls))))
+      (set-cell (get session :frames) (sequences/concatenate known places))
+      (table :totalFrames (get answer "total")
+             :stackFrames (map (function (index)
+                                 (frame-of (get calls index) (+ (length known) index 1) (line-shift session)))
+                               (sequences/range 0 (length calls)))))))
+
+; The words that name the call of a frame in the commands, or an error.
+(define frame-words
+  (function (session id)
+    (let (place (and (= (type-of id) :integer) (< 0 id)
+                     (get (cell-value (get session :frames)) (- id 1))))
+      (if place
+        (let ([fiber call] place) (string (text/of fiber) " " (text/of call)))
+        (error :no-frame "choose a call where the program is stopped first")))))
+
+; References of the editor are odd for the names of a frame, and even for the parts of a value.
+(define handle-scopes
+  (function (session arguments)
+    (let (unused-words (try (frame-words session (get arguments "frameId"))))
+      (table :scopes [(table :name "Names" :presentationHint "locals" :expensive false
+                             :variablesReference (+ (* 2 (get arguments "frameId")) 1))]))))
+
+; The fields that tell the editor about a value, whose text goes in the key.
+(define describe-value
+  (function (value key)
+    (let (parts (or (get value "parts") 0)
+          described (table key (or (get value "value") "(no longer kept)")
+                           :variablesReference (* 2 (or (get value "reference") 0))))
+      (if (< page parts) (put described :indexedVariables parts) described))))
+
+(define variable-of
+  (function (value) (put (describe-value value :value) :name (get value "name"))))
+
+(define handle-variables
+  (function (session arguments)
+    (let (reference (get arguments "variablesReference")
+          from (or (get arguments "start") 0)
+          asked (or (get arguments "count") 0))
+      (if (= (remainder reference 2) 1)
+        (let (words (try (frame-words session (quotient reference 2)))
+              answer (try (ask session (string "names " words))))
+          (table :variables (map variable-of (get answer "names"))))
+        (if (= (get arguments "filter") "named")
+          (table :variables [])
+          (let (count (if (= asked 0) (+ most-parts 1) asked)
+                answer (try (ask session (string "parts " (text/of (quotient reference 2)) " "
+                                                 (text/of from) " " (text/of count))))
+                variables (map variable-of (get answer "parts")))
+            (table :variables
+                   (if (and (= asked 0) (< most-parts (length variables)))
+                     (append (sequences/take most-parts variables)
+                             (table :name "..." :value "(there are more)" :variablesReference 0))
+                     variables))))))))
+
+(define name?
+  (function (text)
+    (and (not (empty? text))
+         (empty? (filter (function (sign) (text/position-of text sign)) [" " "\n" "\t" "(" ")" "[" "]" "\""])))))
+
+(define handle-evaluate
+  (function (session arguments)
+    (let (name (text/trim (or (get arguments "expression") "")))
+      (if (name? name)
+        (let (words (try (frame-words session (get arguments "frameId"))))
+          (describe-value (try (ask session (string "show " words " " name))) :result))
+        (error :not-a-name "only the value of a name can be shown")))))
+
+; A request that makes the program go on.
+(define going-on
+  (function (command)
+    (function (session arguments)
+      (try (ask session command))
+      (table :allThreadsContinued true))))
+
+(define handle-pause
+  (function (session arguments)
+    (try (ask session "pause"))
+    nil))
+
+(define handle-terminate
+  (function (session arguments)
+    (let (connection (cell-value (get session :connection)))
+      (when connection
+        (let (unused-written (write-all connection (buffer "exit\n"))) nil)))))
+
+; Ends the program, by force when it does not end by itself.
+(define handle-disconnect
+  (function (session arguments)
+    (handle-terminate session arguments)
+    (let (process (cell-value (get session :process)))
+      (when (or process (cell-value (get session :connection)))
+        (let (ending (receive (get session :ended) end-limit))
+          (when (and process (= (get (error-data ending) :kind) :timed-out))
+            (system/stop-process process :force)))))))
+
+(define handlers
+  (table "initialize" handle-initialize
+         "launch" handle-launch
+         "setBreakpoints" handle-breakpoints
+         "setExceptionBreakpoints" handle-exception-breakpoints
+         "configurationDone" handle-configuration-done
+         "threads" handle-threads
+         "stackTrace" handle-stack-trace
+         "scopes" handle-scopes
+         "variables" handle-variables
+         "evaluate" handle-evaluate
+         "continue" (going-on "continue")
+         "next" (going-on "next")
+         "stepIn" (going-on "step")
+         "stepOut" (going-on "finish")
+         "pause" handle-pause
+         "terminate" handle-terminate
+         "disconnect" handle-disconnect))
+
+; A request that is not as the protocol says faults in a fiber of its own, and gives an error.
+(define handle-request
+  (function (session request)
+    (let (command (get request "command")
+          handler (get handlers command)
+          result (if handler
+                   (wait (start-supervised handler session (or (get request "arguments") (table))))
+                   (error :unknown-request (string "the adapter does not know " (text/of command))))
+          response (table :type "response" :request_seq (get request "seq") :command command
+                          :success (not (error? result))))
+      (send (get session :outgoing)
+            (if (error? result)
+              (let (message (get (error-data result) :message))
+                (put (put response :message message)
+                     :body (table :error (table :id 1 :format (text/replace message "{" "(") :showUser true))))
+              (if (= result nil) response (put response :body result)))))))
+
+; --- Running ---
+
+; Writes the messages with their numbers. An editor that is gone also ends the input.
+(define write-messages
+  (function (session output)
+    (loop (number 1)
+      (let (message (receive (get session :outgoing)))
+        (if (= message nil)
+          nil
+          (do
+            (write-all output (frame-message (put message :seq number)))
+            (again (+ number 1))))))))
+
+; Takes the requests in order until disconnect.
+(define answer-requests
+  (function (session)
+    (loop ()
+      (let (request (receive (get session :requests)))
+        (when request
+          (if (get request "event") (handle-stop session request) (handle-request session request))
+          (when (not (= (get request "command") "disconnect"))
+            (again)))))))
+
+; Reads the messages of the editor until its input ends.
+(define read-messages
+  (function (session input)
+    (loop (received (buffer))
+      (let (taken (take-message received))
+        (if (error? taken)
+          nil
+          (if (= taken nil)
+            (let (bytes (read input))
+              (when (not (or (= bytes nil) (error? bytes)))
+                (again (buffer received bytes))))
+            (let ([body after] taken
+                  message (json/parse body)
+                  type (and (= (type-of message) :table) (get message "type")))
+              (when (= type "request") (send (get session :requests) message))
+              (when (= type "response") (send (get session :terminals) message 0))
+              (again after))))))
+    (send (get session :requests) nil)))
+
+(define serve
+  "Answers the messages of an editor on the output until it disconnects or its input ends, and gives
+  the status to end with."
+  (function (input output)
+    (let (session (start-session)
+          writing (start write-messages session output)
+          reading (start read-messages session input))
+      (answer-requests session)
+      (cancel reading)
+      (send (get session :outgoing) nil)
+      (wait writing)
+      0)))

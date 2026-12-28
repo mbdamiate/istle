@@ -36,7 +36,7 @@ VSCodium has `codium` in place of `code`. For the language server, in the settin
 "istle.languageServer": "/path/to/istle/tools/language-server/main.ist"
 ```
 
-Without `istle.languageServer` there are only colors. An editor started from the desktop may not have the `PATH` of the terminal; `istle.command` then needs the whole path.
+Without `istle.languageServer` there are only colors. *Istle Debug Adapter* has the setting for the debugger. An editor started from the desktop may not have the `PATH` of the terminal; `istle.command` then needs the whole path.
 
 ## Vim
 

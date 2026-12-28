@@ -1,0 +1,59 @@
+; The other side of istle debug --connect: istle connection.ist istle commands [argument ...]
+;
+; Sends each line of the file of commands, and shows it with its answer and the event that follows a
+; command that lets the program go on. Then it shows what the program wrote, and how it ended.
+
+(use files)
+(use networking)
+(use sequences)
+(use standard-streams print)
+(use system)
+(use text)
+
+(define path "debugger.socket")
+
+; The next line of a stream, and what came after it; nil as the line at the end.
+(define next-line
+  (function (stream received)
+    (loop (received received)
+      (let (end (text/position-of received (buffer "\n")))
+        (if end
+          [(string (text/slice received 0 end)) (text/slice received (+ end 1))]
+          (let (more (read stream))
+            (if (or (= more nil) (error? more))
+              [nil received]
+              (again (buffer received more)))))))))
+
+(define goes-on
+  (table "continue" true "step" true "next" true "finish" true))
+
+(define talk
+  (function (connection commands)
+    (loop (left commands received (buffer))
+      (if (empty? left)
+        nil
+        (let (command (first left))
+          (print ">" command)
+          (if (error? (write-all connection (buffer command "\n")))
+            (print "the connection ended")
+            (let ([answer after] (next-line connection received))
+              (print (or answer "the connection ended"))
+              (if (or (not answer) (not (get goes-on command)))
+                (if answer (again (rest left) after) nil)
+                (let ([event later] (next-line connection after))
+                  (print (or event "the connection ended"))
+                  (if event (again (rest left) later) nil))))))))))
+
+(let ([istle commands (rest arguments)] program-arguments
+      listener (try (networking/listen-unix path))
+      child (try (system/start-process istle (sequences/concatenate ["debug" "--connect" path] arguments)))
+      output (start read-all (get child :output))
+      errors (start read-all (get child :error))
+      connection (try (networking/accept listener))
+      lines (text/split (text/trim (string (try (read-all (try (files/open commands :read)))))) "\n"))
+  (close (get child :input))
+  (talk connection lines)
+  (close connection)
+  (print "status" (system/wait-process (get child :process)))
+  (print (string (try (wait output)) (try (wait errors))))
+  (close listener))

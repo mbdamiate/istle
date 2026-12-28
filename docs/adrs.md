@@ -2316,6 +2316,36 @@ Stopping through the limits of ADR-055 would need no other copy, but steps are c
 - The fuzzer runs each program in the debugger too, looks at every name and compares what the program did.
 - Left in *Istle Ideas*: evaluating code at a stop, changing values, stops with a condition, debugging tests and reaching a process that already runs.
 
+## ADR-090 — Debugging in editors: an adapter in Istle, and the program in a process of its own
+
+**Status:** Accepted. It extends ADR-048 and ADR-089
+
+**Context.** `istle debug` reads commands in a terminal (ADR-089). Editors speak the Debug Adapter Protocol with an adapter, a process that they start and that speaks JSON on its standard streams, with the framing of the language server (ADR-048). While a program is stopped, its thread does nothing else, so whoever talks to the editor cannot be in the same thread. The program needs its own standard streams too.
+
+**Decision.** The adapter is a program in Istle, in `tools/debug-adapter/`. It starts `istle debug --connect path`, another process, which connects to a Unix socket of the adapter and is told there what to do.
+
+- **The connection.** Each line sent to it is a command, in the words that the terminal has, and gets one line of JSON as its answer. When the program stops, it sends a line with an event. `calls`, `names` and `show` take the fiber and the call as numbers, `parts` gives the parts of a value, `faults pass` and `faults stop` say whether to stop at faults, and `pause` asks for a stop.
+- **A thread** of the process reads the commands, as the program may be running. It answers those that only change where to stop, and hands the others to the thread of the program, which runs them while it is stopped. It never touches a value.
+- **The socket** is in the directory of temporary files, with a random name, open only to the user, and deleted once the program connects.
+- **Where the program runs.** In a terminal of the editor by default, since Istle is for command-line tools too, and there it has an input and can use `terminal`. The other choice is a child of the adapter, whose output goes to the editor as events, with an empty input.
+- **Values** open one level at a time, some parts at a time. They stay reachable until the program goes on.
+- **Faults that pass.** `ISTLE_WAY_AS_BEFORE` lets the owner answer a stop as if it had not happened, so that a step in progress goes on over the fault of another fiber.
+- **Order.** The adapter sends the event of a stop only after its answer to the request that let the program go on, or an editor would think that the program still runs.
+- **The end.** The program ends with `SIGTERM` when the connection closes, so none is left behind by an editor that goes away, and a terminal that it took is given back.
+- **Messages.** Reading and writing them is in `tools/messages/`, which the language server uses too.
+- **Tests.** The adapter has tests that speak the protocol, in `make test`. `make editors-test` debugs a program in VS Code itself, with `@vscode/test-electron`.
+
+Giving the functions of the debugger to programs in Istle would need the debugged program in the same process, whose stops would stop the adapter as well. An adapter in C inside the executable would need a parser of JSON again. Sending the commands through the standard streams of the program would take them from it, and a TCP port would be open to every user of the machine.
+
+**Consequences.**
+
+- The commands of the connection have no promise to anybody else: the adapter and the executable have the same version.
+- A path with the end of a line in it cannot have a stop.
+- A program in a terminal ends without telling its exit status to the editor.
+- A stop belongs to a path as the editor writes it. A file reached by another path, through a symbolic link, does not stop.
+- Steps follow the fiber that was running, although editors let their user choose another thread.
+- The adapter waits 30 seconds for the program to connect, and gives up after that.
+
 ## Open questions
 
 - [ ] The language's name. Decided: Istle, after a plant fibre (a nod to cooperative fibers); source files use the .ist extension and C symbols the istle_ prefix.

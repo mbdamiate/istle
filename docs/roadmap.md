@@ -1904,12 +1904,14 @@ An empty program executes 19.8 million instructions to start where it executed 1
 **Scope:**
 
 - The tag, the notes and the built programs, with digests, published once the user approves.
+- An installer, a script for `sh` that one command with `curl` in `README.md` runs: it gets the built program of the machine from the release, checks its SHA-256, installs it without `sudo`, and refuses a system that no built program serves, saying why. `README.md` also has the steps to do the same by hand.
 - A CI for each package of ADR-087, with the published `istle`, and `:istle "0.1.0"` in a new version of each (ADR-093).
 - A service of the project's own that runs on the release, to find what the tests do not.
 
 **Done when:**
 
 - Someone who did not write Istle installs it and runs a service from the documents alone.
+- The installer is tested on the same clean systems as the built programs.
 
 ## P90 Workers
 

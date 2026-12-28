@@ -603,7 +603,7 @@ static bool read_key(const struct reading *reading, istle_value form, const istl
  * serve, and then the rest is not read.
  */
 static bool read_needed_version(const struct reading *reading, istle_value form,
-                                const istle_value *elements, size_t count, bool *goes_on) {
+                                const istle_value *elements, size_t count) {
     for (size_t i = 1; i < count; i += 2) {
         if (!is_written(reading->context, elements[i], ":istle")) {
             continue;
@@ -612,12 +612,12 @@ static bool read_needed_version(const struct reading *reading, istle_value form,
         char *version = text_of(reading->context, elements[i + 1]);
         bool is_enough = false;
         if (!read_version(version, numbers)) {
-            *goes_on = problem(reading, form, i + 1,
-                               "expected a version of Istle, three numbers as in 0.1.0", "");
+            problem(reading, form, i + 1, "expected a version of Istle, three numbers as in 0.1.0",
+                    "");
         } else if (!is_istle_enough(numbers)) {
             char *start = cli_join("this project needs Istle ", version);
             char *message = cli_join(start, " or later, and this is ");
-            *goes_on = problem(reading, form, i + 1, message, cli_version);
+            problem(reading, form, i + 1, message, cli_version);
             istle_free(start);
             istle_free(message);
         } else {
@@ -674,9 +674,9 @@ static bool read_text(const struct reading *reading, const char *path, const cha
     if (elements == NULL) {
         return goes_on;
     }
-    if (!read_needed_version(reading, form, elements, count, &goes_on)) {
+    if (!read_needed_version(reading, form, elements, count)) {
         istle_free(elements);
-        return goes_on;
+        return reading->report != NULL;
     }
     bool named = false;
     for (size_t i = 1; i < count && goes_on; i += 2) {
@@ -1236,6 +1236,7 @@ static istle_status read_project_function(istle_context *context, size_t count,
         }
         istle_value pairs[4];
         if (status == ISTLE_OK && istle_keyword(context, "name", &pairs[0]) == ISTLE_OK &&
+            /* NOLINTNEXTLINE(clang-analyzer-unix.cstring.NullArg): read_text found a :name */
             istle_string(context, project->name, strlen(project->name), &pairs[1]) == ISTLE_OK &&
             istle_keyword(context, "packages", &pairs[2]) == ISTLE_OK) {
             pairs[3] = istle_vector(context, project->package_count, packages);

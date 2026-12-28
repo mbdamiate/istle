@@ -28,6 +28,7 @@ static const char git_command[] =
 /* The first line that git gives about its version, or an empty one without git. */
 static void read_git_version(char *line, int size) {
     line[0] = '\0';
+    /* NOLINTNEXTLINE(bugprone-command-processor): the command is always the same one */
     FILE *output = popen(git_command, "r");
     if (output == NULL) {
         return;

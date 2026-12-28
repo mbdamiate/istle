@@ -6,6 +6,6 @@
 
 **Pending decisions:** those of the phase that starts, taken to the user. Each later phase of the package takes its own decisions there too, in the ADR that the Roadmap names.
 
-**CI:** GitHub Actions runs `ci-linux-x86_64` on each pull request and each push to `main`; no job of CI runs macOS there. The local runner of the Mac runs `ci-macos-arm64` (*Istle Tech Stack*). The runner of the Linux server is uninstalled, and `ci-linux-arm64` runs only by hand, with Podman.
+**CI:** GitHub Actions runs `ci-linux-x86_64` on each pull request and each push to `main`; no job of CI runs macOS there. The local runner of the Mac runs `ci-macos-arm64` (*Istle Tech Stack*). `ci-linux-arm64` runs only by hand, with Podman.
 
 **Blockers:** none

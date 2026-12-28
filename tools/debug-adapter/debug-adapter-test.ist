@@ -1,4 +1,4 @@
-; The debug adapter (ADR-090), as an editor uses it: each test starts one and speaks the protocol. The
+; The debug adapter (ADR-091), as an editor uses it: each test starts one and speaks the protocol. The
 ; adapter and the programs run in the istle that the variable ISTLE names.
 (use files)
 (use json)

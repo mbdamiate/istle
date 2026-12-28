@@ -1,6 +1,6 @@
 # Istle Debug Adapter
 
-An adapter of the Debug Adapter Protocol for programs in Istle, written in Istle. Editors that speak the protocol stop a program at a line, at a fault or when asked, show its calls, its names and its fibers, and go on one step at a time, as `istle debug` does in a terminal (*Debugging* in *Istle Reference*). ADR-089 and ADR-090 in *Istle ADRs* explain its choices.
+An adapter of the Debug Adapter Protocol for programs in Istle, written in Istle. Editors that speak the protocol stop a program at a line, at a fault or when asked, show its calls, its names and its fibers, and go on one step at a time, as `istle debug` does in a terminal (*Debugging* in *Istle Reference*). ADR-089 and ADR-091 in *Istle ADRs* explain its choices.
 
 ## Running it
 

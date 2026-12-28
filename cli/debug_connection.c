@@ -15,7 +15,7 @@
 #include <unistd.h>
 
 /*
- * istle debug --connect (ADR-090): the debugger for programs, such as the adapter of
+ * istle debug --connect (ADR-091): the debugger for programs, such as the adapter of
  * tools/debug-adapter. Each line received is a command, in the words of cli/debug.c, and has one
  * line of JSON as its answer. A line of JSON with an event comes when the program stops.
  *

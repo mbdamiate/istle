@@ -1,5 +1,5 @@
 ; Messages of the protocols that editors speak: JSON after a header with its length, as in the
-; Language Server Protocol (ADR-048) and the Debug Adapter Protocol (ADR-090).
+; Language Server Protocol (ADR-048) and the Debug Adapter Protocol (ADR-091).
 (use json)
 (use text)
 

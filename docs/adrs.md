@@ -2316,7 +2316,7 @@ Stopping through the limits of ADR-055 would need no other copy, but steps are c
 - The fuzzer runs each program in the debugger too, looks at every name and compares what the program did.
 - Left in *Istle Ideas*: evaluating code at a stop, changing values, stops with a condition, debugging tests and reaching a process that already runs.
 
-## ADR-090 — Debugging in editors: an adapter in Istle, and the program in a process of its own
+## ADR-091 — Debugging in editors: an adapter in Istle, and the program in a process of its own
 
 **Status:** Accepted. It extends ADR-048 and ADR-089
 

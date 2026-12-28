@@ -3069,7 +3069,7 @@ istle debug --commands commands.txt main.ist
 
 At the end of the file, the program goes on without stopping again. If the file cannot be read, or there is no terminal, nothing runs and the exit status is 1.
 
-Editors debug with the same functions, through the adapter that *Istle Debug Adapter* describes. It starts the program with `--connect path`, which takes the commands from a Unix socket and answers in JSON. What goes through that socket can change with any version (ADR-090).
+Editors debug with the same functions, through the adapter that *Istle Debug Adapter* describes. It starts the program with `--connect path`, which takes the commands from a Unix socket and answers in JSON. What goes through that socket can change with any version (ADR-091).
 
 ## Other library functions and values
 

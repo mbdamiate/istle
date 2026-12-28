@@ -1,4 +1,4 @@
-; Runs the debug adapter on the standard streams (ADR-090): istle tools/debug-adapter/main.ist
+; Runs the debug adapter on the standard streams (ADR-091): istle tools/debug-adapter/main.ist
 (use standard-streams)
 (use "debug-adapter" serve)
 

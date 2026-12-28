@@ -1,4 +1,4 @@
-; An adapter of the Debug Adapter Protocol for programs in Istle (ADR-090). It starts istle debug
+; An adapter of the Debug Adapter Protocol for programs in Istle (ADR-091). It starts istle debug
 ; --connect in a process of its own, sends it the commands of the debugger, and tells the editor what
 ; it answers. The program runs in a terminal of the editor, or here, with its output as events.
 (use files)

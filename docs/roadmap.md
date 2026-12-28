@@ -97,7 +97,7 @@ Phases before P82 say `projects/` for what is now in `packages/` and, for the la
 | P82 Profiler | P78, ADR-086 | **Done (2026-12-27)** |
 | P83 Statistics of memory | P78, ADR-088 | **Done (2026-12-27)** |
 | P84 Debugger | P80, ADR-089 | **Done (2026-12-27)** |
-| P85 Debugger in editors | P84, ADR-090 | **Done (2026-12-28)** |
+| P85 Debugger in editors | P84, ADR-091 | **Done (2026-12-28)** |
 | P86 Projects and names of packages | P78, an ADR extending ADR-027 | Planned |
 | P87 Fetching packages | P86, an ADR on versions and the lock file | Planned |
 | P88 Versions and installing | P81, P87, an ADR on compatibility | Planned |

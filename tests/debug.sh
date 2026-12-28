@@ -88,7 +88,7 @@ interrupt wait '^Stopped while every fiber waits.$'
 expect "a fiber that waits" "$output/wait.err" \
     '^     0  the program, waits for a time, (top level) at waits.ist:14$'
 
-# --- The connection (ADR-090) ---
+# --- The connection (ADR-091) ---
 
 "$istle" connection.ist "$istle" connected.commands connected.ist >"$output/connected.out" 2>&1
 expect_status "the connection" $? 0

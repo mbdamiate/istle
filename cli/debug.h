@@ -41,7 +41,7 @@ const char *cli_fiber_state(istle_debug_state state);
 int cli_shown_length(const char *name);
 
 /*
- * istle debug --connect (ADR-090): connects to the Unix socket at the path, receives commands there
+ * istle debug --connect (ADR-091): connects to the Unix socket at the path, receives commands there
  * until one starts the program, and debugs it until cli_connection_stop. Gives false, after saying
  * why, if it cannot connect.
  */

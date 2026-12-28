@@ -126,7 +126,8 @@ Any editor with a client of the protocol can start the same command for files th
 - It checks a document when it opens and at each change, with all of its text, and shows each problem as an error, each warning of `istle lint` as a warning, and each form not checked as information.
 - A diagnostic goes from the place of the problem to the end of its line.
 - A problem in a module that the document uses shows at the start of the document, with the place in the module.
-- The document is checked with the path of its `file:` URI as its name, so `use` finds modules next to the file on the disk, as they are saved there. A document whose name ends in `-test.ist`, or starts with `test-`, has the names of tests, such as `test` and `after-test`.
+- The document is checked with the path of its `file:` URI as its name, so `use` finds modules next to the file on the disk, and packages from the nearest `project.ist`, as they are saved there. A document whose name ends in `-test.ist`, or starts with `test-`, has the names of tests, such as `test` and `after-test`.
+- In a `project.ist`, it shows what `istle check` finds there: a key that a project does not have, a module without a file, or a package that is not where it says.
 - Positions count UTF-16 units, or code points when the editor offers them.
 - The macros of the document run at each check, as under `istle check`, and once more for the warnings.
 - It formats a whole document as `istle format` does (*Istle Reference*), when the editor asks. The settings of the editor for indentation are not used, and a document that cannot be read stays as it is.
@@ -134,7 +135,7 @@ Any editor with a client of the protocol can start the same command for files th
 
 ## Names
 
-- **Going to a definition** works from a name in the document, or from where it is defined: a parameter, a local name of a `let`, a `loop` or a pattern, a global of the document, or one of a module that it uses, which opens the file of the module. A built-in has no place to go to.
+- **Going to a definition** works from a name in the document, or from where it is defined: a parameter, a local name of a `let`, a `loop` or a pattern, a global of the document, or one of a module that it uses, also of a package, which opens the file of the module. A built-in has no place to go to.
 - **Hover** shows how a name is called, with its parameters when it is a function or a macro, its documentation (*Istle Reference*), its kind, and where it is defined.
 - **Completion** offers the names that start with what is written before the cursor: the parameters and local names in scope, then the globals of the document and those that the modules it uses export, then the built-ins. Each one comes with its documentation.
 - A local name is in scope after its place, up to the end of the line of the last element of the form that binds it.

@@ -42,6 +42,11 @@ static istle_status program_init(istle_context *context) {
     return cli_arguments_define(context, 0, NULL);
 }
 
+/* A project file has no code, so any check of it is of what it says (ADR-090). */
+static check_function *check_for(const char *path, check_function *check) {
+    return cli_is_project_file(path) ? cli_check_project : check;
+}
+
 static void check_file(const char *path, check_function *check, struct counts *counts) {
     size_t length;
     char *source = cli_read_file(path, &length);
@@ -59,7 +64,7 @@ static void check_file(const char *path, check_function *check, struct counts *c
         printf("%s\n", istle_fault_message(context));
         counts->problems++;
     } else {
-        check(context, path, source, length, report, counts);
+        check_for(path, check)(context, path, source, length, report, counts);
     }
     istle_context_destroy(context);
     free(source);
@@ -207,7 +212,7 @@ static bool check_in_own_context(check_function *check, const char *name, const 
         istle_context_destroy(context);
         return false;
     }
-    check(context, name, source, length, keep, findings);
+    check_for(name, check)(context, name, source, length, keep, findings);
     istle_context_destroy(context);
     return true;
 }
@@ -471,7 +476,9 @@ static bool names_in_own_context(const char *name, const char *source, size_t le
     if (texts != NULL) {
         istle_set_module_reader(context, read_from_texts, texts);
     }
-    istle_check_names(context, name, source, length, NULL, keep_name, names);
+    if (!cli_is_project_file(name)) {
+        istle_check_names(context, name, source, length, NULL, keep_name, names);
+    }
     istle_context_destroy(context);
     return true;
 }

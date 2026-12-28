@@ -108,6 +108,8 @@ A program can be split into files. A module exports some of its names and keeps 
 (greet "world")
 ```
 
+A `project.ist` names the packages that a program uses, which are other projects (*Istle Reference*).
+
 `istle test` runs the tests of a file, each one on its own, and shows those that fail:
 
 ```lisp test
@@ -179,10 +181,10 @@ To learn Istle:
 
 - [Istle Tutorial](docs/tutorial.md): learn the core of the language and how to think in functions, chapter by chapter
 - [Istle Reference](docs/reference.md): every special form and built-in function
-- [Istle Event Store](docs/event-store.md): a database of events written in Istle, as a module
+- [Istle Event Store](docs/event-store.md): a database of events written in Istle, as a package
 - [Istle Debug Adapter](docs/debug-adapter.md): debugging programs from an editor
 - [Istle Language Server](docs/language-server.md): colors and diagnostics of `.ist` files in editors, the second from a server written in Istle
-- [Istle Static Site Generator](docs/static-site-generator.md): a site of HTML pages from Markdown, and a reader of Markdown as a module
+- [Istle Static Site Generator](docs/static-site-generator.md): a site of HTML pages from Markdown, and a package with its reader of Markdown
 - [Istle Web Framework](docs/web-framework.md): routes, HTML that is safe by default, forms and cookies
 - [Glossary](GLOSSARY.md): language and runtime terms
 

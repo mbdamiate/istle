@@ -1,12 +1,17 @@
 # Istle Web Framework
 
-Three modules written in Istle for services and pages over the `http` library: routes, HTML that is safe by default, and cookies. To use them, copy the directory `packages/web-framework/` into the program. ADR-081 in *Istle ADRs* explains their choices, and *Istle Reference* describes the requests and the responses, which are those of `http`.
+Three modules written in Istle for services and pages over the `http` library: routes, HTML that is safe by default, and cookies. They are a package, `packages/web-framework/` in the repository of Istle, and the `project.ist` of a program says where it is (*Istle Reference*, Projects and packages). ADR-081 in *Istle ADRs* explains their choices, and *Istle Reference* describes the requests and the responses, which are those of `http`.
 
 | Module | Names |
 | --- | --- |
 | `web-framework` | `handler-of`, `form-of`, `page`, `redirect-to` |
 | `html` | `html-of` |
 | `cookies` | `cookie-of`, `with-cookie`, `without-cookie` |
+
+```lisp
+(table :name "guest-book"
+       :packages (table "web-framework" (table :directory "../istle/packages/web-framework")))
+```
 
 This guest book has a page with a form, remembers who signed it, and has a page for each guest. A client asks it in the same program:
 
@@ -16,8 +21,8 @@ This guest book has a page with a form, remembers who signed it, and has a page 
 (use randomness)
 (use standard-streams print)
 (use text)
-(use "web-framework/cookies" cookie-of with-cookie)
-(use "web-framework/web-framework" handler-of form-of page redirect-to)
+(use (package web-framework "cookies") cookie-of with-cookie)
+(use (package web-framework) handler-of form-of page redirect-to)
 
 (define key (randomness/buffer 32))
 (define guests (cell []))
@@ -80,7 +85,7 @@ This guest book has a page with a form, remembers who signed it, and has a page 
 
 ```lisp
 (use standard-streams print)
-(use "web-framework/web-framework" handler-of)
+(use (package web-framework) handler-of)
 
 (define answer-with
   (function (name)
@@ -132,7 +137,7 @@ A middleware is a function that receives a handler and gives another, which can 
 
 ```lisp
 (use standard-streams print)
-(use "web-framework/web-framework" handler-of page)
+(use (package web-framework) handler-of page)
 
 (define log-requests
   (function (handler)
@@ -185,7 +190,7 @@ A fault ends all the middleware around it too, so none of them sees it. To see i
 
 ```lisp
 (use standard-streams print)
-(use "web-framework/web-framework" handler-of page)
+(use (package web-framework) handler-of page)
 
 (define supervised
   (function (handler)
@@ -221,7 +226,7 @@ fault: GET /divide
 
 ```lisp
 (use standard-streams print)
-(use "web-framework/html" html-of)
+(use (package web-framework "html") html-of)
 
 (define item
   (function ([address text]) [:li [:a (table :href address :class "link") text]]))
@@ -253,7 +258,7 @@ fault: GET /divide
 
 ```lisp
 (use standard-streams print)
-(use "web-framework/web-framework" redirect-to)
+(use (package web-framework) redirect-to)
 
 (define show (function (response) (print (get (get response :headers) "location"))))
 (show (redirect-to ["users" "Ana María"]))
@@ -278,7 +283,7 @@ The address is always one of the same site, whatever the parts. A part that is n
 ```lisp
 (use standard-streams print)
 (use text)
-(use "web-framework/cookies" cookie-of with-cookie without-cookie)
+(use (package web-framework "cookies") cookie-of with-cookie without-cookie)
 
 (define response (with-cookie (table :status 200) "theme" "dark; blue"))
 (print (get response :set-cookies))

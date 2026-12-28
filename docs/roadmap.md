@@ -98,7 +98,7 @@ Phases before P82 say `projects/` for what is now in `packages/` and, for the la
 | P83 Statistics of memory | P78, ADR-088 | **Done (2026-12-27)** |
 | P84 Debugger | P80, ADR-089 | **Done (2026-12-27)** |
 | P85 Debugger in editors | P84, ADR-091 | **Done (2026-12-28)** |
-| P86 Projects and names of packages | P78, an ADR extending ADR-027 | Planned |
+| P86 Projects and names of packages | P78, ADR-090 | **Done (2026-12-28)** |
 | P87 Fetching packages | P86, an ADR on versions and the lock file | Planned |
 | P88 Versions and installing | P81, P87, an ADR on compatibility | Planned |
 | P89 Release 0.1 | P88 | Planned |
@@ -1854,10 +1854,10 @@ An empty program executes 19.8 million instructions to start where it executed 1
 
 **Scope:**
 
-- A project file, read as data and never evaluated.
-- `use` for modules of a package, without a path to its directory. The form is decided with the user.
-- A way for a module to find files that its package brings.
-- `istle check`, `istle test`, `istle lint` and the language server understand projects.
+- A project file, `project.ist`, read as data and never evaluated.
+- `use` for modules of a package, without a path to its directory: `(use (package web-framework "html") html-of)`.
+- A way for a module to find files that its package brings: `source-path`.
+- `istle check`, `istle test`, `istle lint` and the language server understand projects. The commands take the whole project when they get no files.
 - Packages from a local directory only; the network comes in P87.
 
 **Done when:**

@@ -1,17 +1,24 @@
 # Istle Event Store
 
-A database of events for programs with event sourcing, written in Istle. It keeps a log that grows at the end, with a history of events for each entity, such as an account or an order. A program loads it as a module; it is not part of the `istle` executable. ADR-040, ADR-043 and ADR-046 in *Istle ADRs* explain the format on disk and what the store promises.
+A database of events for programs with event sourcing, written in Istle. It keeps a log that grows at the end, with a history of events for each entity, such as an account or an order. A program uses it as a package; it is not part of the `istle` executable. ADR-040, ADR-043 and ADR-046 in *Istle ADRs* explain the format on disk and what the store promises.
 
 A block of code followed at once by its output is an example that runs in `make test`, alone, in an empty directory.
 
 ## Start
 
-Copy `packages/event-store/` into the project, where only `event-store.ist` is needed and the other files are its tests, and bring in the names that the program needs:
+The store is a package (*Istle Reference*, Projects and packages). The `project.ist` of the program says where the directory `packages/event-store/` of the repository of Istle is:
+
+```lisp
+(table :name "accounts"
+       :packages (table "event-store" (table :directory "../istle/packages/event-store")))
+```
+
+Then a file of the program brings in the names that it needs:
 
 ```lisp
 (use json)
 (use standard-streams print)
-(use "event-store/event-store" open-store close-store append-events read-history)
+(use (package event-store) open-store close-store append-events read-history)
 
 (define store (try (open-store "accounts")))
 
@@ -88,7 +95,7 @@ The state of an entity comes from its events, with `reduce`. A program reads the
 ```lisp
 (use standard-streams print)
 (use text)
-(use "event-store/event-store" open-store close-store append-events read-history)
+(use (package event-store) open-store close-store append-events read-history)
 
 (define store (try (open-store "accounts")))
 (define amount-of (function (event) (text/number (string (get event :data)))))
@@ -143,7 +150,7 @@ The state of an entity comes from its events, with `reduce`. A program reads the
 ```lisp
 (use clock)
 (use standard-streams print)
-(use "event-store/event-store" open-store close-store append-events follow-events)
+(use (package event-store) open-store close-store append-events follow-events)
 
 (define store (try (open-store "visits")))
 (define visit (table :type "visited" :data (buffer)))
@@ -183,7 +190,7 @@ To add up a store that is too large for memory, read some events at a time and g
 (use sequences)
 (use standard-streams print)
 (use text)
-(use "event-store/event-store" open-store close-store append-events read-events)
+(use (package event-store) open-store close-store append-events read-events)
 
 (define store (try (open-store "accounts")))
 (define deposit
@@ -223,7 +230,7 @@ A store grows until the program deletes its oldest events. Before that, the prog
 (use sequences)
 (use standard-streams print)
 (use text)
-(use "event-store/event-store"
+(use (package event-store)
   open-store close-store append-events read-history delete-events)
 
 (define store (try (open-store "accounts" (table :segment-size 200))))
@@ -294,7 +301,7 @@ Damage anywhere before that is `:damaged-log`, and the log stays as it is, for a
 
 ```lisp
 (use standard-streams print)
-(use "event-store/event-store" open-store close-store append-events verify-store)
+(use (package event-store) open-store close-store append-events verify-store)
 
 (define store (try (open-store "audit" (table :segment-size 1000))))
 (define event (table :type "noted" :data (buffer 1 2 3)))

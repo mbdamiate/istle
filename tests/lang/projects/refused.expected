@@ -1,0 +1,6 @@
+projects/refused/main.ist:1:1: use: the package greetings does not offer the module private
+projects/refused/main.ist:2:1: use: projects/refused/project.ist does not have the package letters
+projects/refused/main.ist:3:1: use: the project in projects/greetings is named greetings, not hello
+projects/mistakes/project.ist:1:14: expected a name in a string, with lowercase letters, digits and hyphens, that starts with a letter
+1 file, 4 problems
+exit status 1

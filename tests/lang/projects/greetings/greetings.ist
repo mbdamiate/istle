@@ -1,0 +1,10 @@
+(export greet)
+(use files)
+(use standard-streams print)
+(use "private" loaded)
+
+(define greet
+  (function (name)
+    (string (read-all (files/open (source-path "greeting.txt"))) name)))
+
+(print loaded)

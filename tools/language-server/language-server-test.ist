@@ -352,6 +352,28 @@
     ; The column counts UTF-16 units in the line of the module.
     (assert (= (start-of location) [2 22]))))
 
+(test "goes to a definition in a package, and shows the problems of a project file"
+  (files/create-directories "names-package/app")
+  (after-test (function () (files/delete-tree "names-package")))
+  (write-file "names-package/project.ist" "(table :name \"greeter\")")
+  (write-file "names-package/greeter.ist" "(export greet)\n(define greet 1)\n")
+  (write-file "names-package/app/project.ist"
+              "(table :name \"app\" :packages (table \"greeter\" (table :directory \"..\")))")
+  (let (uri "file://names-package/app/main.ist"
+        state (first (handle start-state (table :method "textDocument/didOpen"
+                                                :params (table :textDocument (table :uri uri :text "(use (package greeter) greet)\ngreet")))))
+        location (get (get (written-of (handle state (table :id 3 :method "textDocument/definition"
+                                                            :params (table :textDocument (table :uri uri)
+                                                                           :position (table :line 1 :character 2)))))
+                           0)
+                      :result))
+    (assert (= (get location :uri) "file://names-package/greeter.ist"))
+    (assert (= (start-of location) [1 8])))
+  (let (diagnostics (diagnostics-of "names-package/app/project.ist" "(table :name \"app\"\n  :version 1)" "utf-16"))
+    (assert (= (map (function (diagnostic) (get diagnostic :message)) diagnostics)
+               ["a project has only :name, :modules and :packages"]))
+    (assert (= (ranges diagnostics) [[1 2 13]]))))
+
 (test "shows the kind, parameters and place of a name"
   (let (state (opened "(define pair (function (a (rest b)) [a b]))\n(let (n 1) (pair n))"))
     (assert (= (hover-text state 1 13) "```istle\n(pair a (rest b))\n```\n\nfunction, defined at line 1, column 9"))
@@ -384,7 +406,7 @@
     (assert (= (labels state 1 49) ["summand" "sum-all" "sum"]))
     (assert (= (labels state 2 9) ["sum-all" "sum"]))
     (assert (= (filter (function (label) (not (text/position-of label "/"))) (labels state 2 11))
-               ["shared-name" "sum-all" "sum" "send" "set-cell" "source-files" "start" "start-supervised" "string"]))
+               ["shared-name" "sum-all" "sum" "send" "set-cell" "source-files" "source-path" "start" "start-supervised" "string"]))
     (assert (= (labels state 3 17) ["text/slice" "text/split"]))
     ; A name that use brought in is that of the library.
     (assert (= (hover-text state 3 8)

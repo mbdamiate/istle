@@ -1,0 +1,5 @@
+(export letter)
+(use (package greetings "words/polite") please)
+(use (package greetings) greet)
+
+(define letter (function (name) (string (greet name) ". " (please "write back."))))

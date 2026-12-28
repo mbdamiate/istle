@@ -166,6 +166,7 @@ istle_context *cli_create_context(istle_init *last_library, istle_status *status
     }
     istle_context *context = istle_context_create(seed);
     istle_set_module_reader(context, cli_read_module, NULL);
+    istle_set_package_finder(context, cli_find_package, NULL);
     *status = ISTLE_OK;
     for (size_t i = 0; i < sizeof libraries / sizeof *libraries && *status == ISTLE_OK; i++) {
         *status = istle_library_load(context, libraries[i]);
@@ -329,9 +330,9 @@ static int show_usage(void) {
                     "[--steps count] file.ist "
                     "[argument ...]\n"
                     "       istle test [--name text] [--time milliseconds] [--runs count] "
-                    "[--seed number] path ...\n"
-                    "       istle check file.ist ...\n"
-                    "       istle lint file.ist ...\n"
+                    "[--seed number] [path ...]\n"
+                    "       istle check [file.ist ...]\n"
+                    "       istle lint [file.ist ...]\n"
                     "       istle format [--check] file.ist ...\n");
     return EXIT_USAGE;
 }
@@ -415,6 +416,39 @@ static int read_options(int argc, char **argv, int first, struct run_options *op
     return is_valid ? i : 0;
 }
 
+/* Runs a command on the files of the project of the current directory (ADR-090). */
+static int run_on_project(const char *command, const struct cli_test_options *options) {
+    char *directory = cli_current_project();
+    if (directory == NULL) {
+        fprintf(stderr,
+                "istle: %s needs files, or a project.ist here or in a directory above this one\n",
+                command);
+        return EXIT_USAGE;
+    }
+    enum cli_project_files chosen = options != NULL                 ? CLI_PROJECT_TESTS
+                                    : strcmp(command, "check") == 0 ? CLI_PROJECT_ALL
+                                                                    : CLI_PROJECT_SOURCES;
+    struct cli_found_files files = cli_find_in_project(directory, chosen);
+    istle_free(directory);
+    char **paths = istle_allocate((files.count + 1) * sizeof *paths);
+    int exit_status = EXIT_SUCCESS;
+    size_t count = 0;
+    for (size_t i = 0; i < files.count; i++) {
+        if (files.items[i].problem == NULL) {
+            paths[count++] = files.items[i].path;
+        } else {
+            fprintf(stderr, "istle: %s: %s\n", files.items[i].path, files.items[i].problem);
+            exit_status = EXIT_FAILURE;
+        }
+    }
+    int result = options != NULL                 ? cli_run_tests(options, count, paths)
+                 : strcmp(command, "check") == 0 ? cli_run_check(count, paths)
+                                                 : cli_run_lint(count, paths);
+    istle_free(paths);
+    cli_free_files(&files);
+    return result == EXIT_SUCCESS ? exit_status : result;
+}
+
 /* istle test: reads the options before the paths, and runs the tests (ADR-063, ADR-071). */
 static int run_tests(int argc, char **argv) {
     struct cli_test_options options = {istle_allocate((size_t)argc * sizeof *options.names), 0, 0,
@@ -433,8 +467,9 @@ static int run_tests(int argc, char **argv) {
                        read_limit_option(argv[i], argv[i + 1], false, number);
         }
     }
-    int exit_status =
-        is_valid && i < argc ? cli_run_tests(&options, (size_t)(argc - i), argv + i) : show_usage();
+    int exit_status = !is_valid  ? show_usage()
+                      : i < argc ? cli_run_tests(&options, (size_t)(argc - i), argv + i)
+                                 : run_on_project("test", &options);
     istle_free(options.names);
     return exit_status;
 }
@@ -467,6 +502,9 @@ int main(int argc, char **argv) {
     bool is_format = strcmp(argv[1], "format") == 0;
     bool only_check = is_format && argc > 2 && strcmp(argv[2], "--check") == 0;
     int first_file = only_check ? 3 : 2;
+    if (argc == 2 && !is_format) {
+        return run_on_project(argv[1], NULL);
+    }
     if (argc <= first_file || argv[first_file][0] == '-') { /* kept for options */
         return show_usage();
     }

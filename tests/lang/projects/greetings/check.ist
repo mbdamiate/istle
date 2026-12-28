@@ -1,0 +1,7 @@
+; Runs in its own directory too, where greetings.ist has a shorter path, and is still loaded once
+; when another package uses it.
+(use standard-streams print)
+(use "greetings" greet)
+(use (package letters) letter)
+
+(print (greet "Bia") (letter "Bia"))

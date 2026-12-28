@@ -130,6 +130,24 @@
                [["references-work/main.ist" [[1 21] [2 2]]]
                 ["references-work/parts/shapes.ist" [[1 9] [2 9]]]]))))
 
+; Packages are found from the project file on the disk (ADR-090).
+(test "finds and renames a name in the files of a package, whose own name stays"
+  (files/create-directories "references-packages/app")
+  (files/create-directories "references-packages/shapes")
+  (after-test (function () (files/delete-tree "references-packages")))
+  (write-file "references-packages/app/project.ist"
+              "(table :name \"app\" :packages (table \"shapes\" (table :directory \"../shapes\")))")
+  (write-file "references-packages/shapes/project.ist" "(table :name \"shapes\")")
+  (write-file "references-packages/shapes/shapes.ist" "(export shapes)\n(define shapes 3)\n")
+  (write-file "references-packages/app/main.ist" "(use (package shapes) shapes)\n(+ shapes 1)\n")
+  (let (workspace (table :folders ["references-packages"] :texts (table)))
+    (assert (= (found-at workspace "references-packages/app/main.ist" "shapes" 2 4)
+               [["references-packages/app/main.ist" [[1 23] [2 4]]]
+                ["references-packages/shapes/shapes.ist" [[1 9] [2 9]]]]))
+    (assert (= (map (function (found) (changed-text found "count"))
+                    (rename-at workspace "references-packages/app/main.ist" "shapes" 2 4 "count"))
+               ["(use (package shapes) count)\n(+ count 1)\n" "(export count)\n(define count 3)\n"]))))
+
 ; --- Renaming ---
 
 (test "renames each kind of name, and only what means it"

@@ -89,7 +89,7 @@ static void test_every_grammar_has_the_special_forms(void) {
                 }
             }
         }
-        CHECK(specials == SPECIAL_DOCUMENTATION); /* the last of them */
+        CHECK(specials == SPECIAL_SOURCE_PATH); /* the last of them */
         CHECK(macros > 0);
         free(grammar);
     }

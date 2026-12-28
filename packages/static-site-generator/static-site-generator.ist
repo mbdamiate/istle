@@ -1,5 +1,5 @@
 ; A site of HTML pages from a directory of files in Markdown (ADR-069).
-(export generate-site page-html)
+(export generate-site)
 (use files)
 (use http)
 (use json)
@@ -8,9 +8,9 @@
 (use text)
 (use text-patterns)
 (use "markdown"
-  read-markdown html-of escape-html plain-text change-inlines all-inlines)
+  read-markdown html-of plain-text change-inlines all-inlines)
 (use "istle-colors" color-istle)
-(use "style" style)
+(use "layout" page-html)
 
 ; --- Paths ---
 
@@ -191,33 +191,7 @@
         (map (function (page) [(get page :title) page])
              (filter (function (page) (= (get counts (get page :title)) 1)) pages))))))
 
-; --- Layout ---
-
-(define link-html
-  (function (address title attributes)
-    (string "<a href=\"" (escape-html address) "\"" attributes ">" (escape-html title) "</a>")))
-
-(define page-html
-  "The HTML of a whole page, from a table with the `:title` of the page, that of the `:site`, the
-  `:content`, which is HTML, the address of the `:style`, the `:sections`, each with a `:title` and an
-  `:address`, and the `:pages` of the site, which also say which one is `:current`."
-  (function ((table :title title :site site :content content :style style :sections sections :pages pages))
-    (let (section-item (function (section)
-                         (string "<li>" (link-html (get section :address) (get section :title) "") "</li>\n"))
-          page-item (function (page)
-                      (string "<li>"
-                              (link-html (get page :address) (get page :title)
-                                         (if (get page :current) " aria-current=\"page\"" ""))
-                              (if (and (get page :current) (not (empty? sections)))
-                                (string "\n<ul>\n" (text/join (map section-item sections) "") "</ul>")
-                                "")
-                              "</li>\n")))
-      (string "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n"
-              "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
-              "<title>" (escape-html (if (= title site) title (string title " - " site))) "</title>\n"
-              "<link rel=\"stylesheet\" href=\"" (escape-html style) "\">\n</head>\n<body>\n"
-              "<nav>\n<p class=\"site\">" (escape-html site) "</p>\n<ul>\n"
-              (text/join (map page-item pages) "") "</ul>\n</nav>\n<main>\n" content "</main>\n</body>\n</html>\n"))))
+; --- Pages ---
 
 (define color-code
   (function (language text)
@@ -352,7 +326,7 @@
       (try (each (function (path)
                    (files/create-directories (inside output (path-of (without-last (parts-of path))))))
                  outputs))
-      (try (write-file (inside output "style.css") (buffer (or (get options :style) style))))
+      (try (write-file (inside output "style.css") (buffer (or (get options :style) (try (read-file (source-path "style.css")))))))
       (try (each (function (page)
                    (write-file (inside output (get page :output))
                                (buffer (write-page site files titles pages layout page))))

@@ -1,0 +1,7 @@
+(table :name "Mistakes"
+       :modules ["main" "missing" "../app/main" 3]
+       :packages (table "greeting" (table :directory "../greetings")
+                        "nowhere" (table :directory "nowhere")
+                        "undescribed" "../letters"
+                        "nowhere" (table :directory "nowhere"))
+       :version 1)

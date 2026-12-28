@@ -1,0 +1,3 @@
+; Another copy of a package that letters uses too.
+(use (package greetings))
+(use (package letters) letter)

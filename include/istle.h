@@ -434,6 +434,38 @@ typedef istle_status istle_module_reader(istle_context *context, const char *pat
 /* Sets the function that use calls to read a module (ADR-027). Without one, use faults. */
 void istle_set_module_reader(istle_context *context, istle_module_reader *reader, void *data);
 
+/*
+ * Finds a module of a package for the source with this name, which uses it (ADR-090). The module is
+ * the path that use gives after the name of the package, or NULL for the main one. Gives the path
+ * of its file, from the current directory, as a string in *path, or faults.
+ */
+typedef istle_status istle_package_finder(istle_context *context, const char *source,
+                                          const char *package, const char *module, void *data,
+                                          istle_value *path);
+
+/*
+ * Resolves the segments . and .. of a path in place, as text and where it can, and leaves out empty
+ * ones, as use does. The current directory becomes an empty path.
+ */
+void istle_path_normalize(char *path);
+
+/* Sets the function that use calls to find packages. Without one, using them faults. */
+void istle_set_package_finder(istle_context *context, istle_package_finder *finder, void *data);
+
+/*
+ * Reads a source as data, and gives a list of its forms without evaluating any. A name in it is a
+ * symbol, whatever it means in code.
+ */
+istle_status istle_read(istle_context *context, const char *name, const char *source, size_t length,
+                        istle_value *forms);
+
+/*
+ * Faults with a message that starts with the place of an element, counted from 0, of a list or a
+ * vector that came from istle_read. Without a place, the message is alone.
+ */
+istle_status istle_fault_at(istle_context *context, istle_value sequence, size_t index,
+                            const char *message);
+
 /* --- Scopes --- */
 
 /*

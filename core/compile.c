@@ -722,6 +722,9 @@ static struct ir *look_list(struct builder *builder, const struct node *list, st
             return documentation;
         }
         break;
+    case SPECIAL_SOURCE_PATH:
+        core_fault_source_path(context, operands);
+        break;
     case NOT_SPECIAL:
         return look_call(builder, list, where);
     }

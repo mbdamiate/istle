@@ -1542,6 +1542,8 @@ A file in the same directory brings in what it needs with `use`, with the path o
 
 That program prints `50`. A path in quotes is a module, and a name without them, as `standard-streams`, is a library of the standard library. A module runs once, the first time it is used, and a path is relative to the file that uses it, so `(use "bank/accounts" deposit)` looks in a directory next to it.
 
+Code of another project is a *package*. A file `project.ist` says where it is, and `(use (package accounts) deposit)` then brings in names from it. *Istle Reference* explains both in Projects and packages.
+
 A good module holds one kind of data and the functions that work on it, and exports as few names as it can.
 
 ### 20. Tests

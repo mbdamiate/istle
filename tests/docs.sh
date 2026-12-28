@@ -22,12 +22,14 @@ for document in README.md docs/reference.md docs/tutorial.md docs/event-store.md
     name=$(basename "$document" .md)
     rm -rf "${output:?}/$name"
     mkdir -p "$output/$name"
-    # A module that the examples of a document use, copied as its reader would.
-    for project in "$root/packages/$name" "$root/tools/$name"; do
-        if [ -d "$project" ]; then
-            cp -R "$project" "$output/$name/$name" || exit 1
-        fi
-    done
+    # The project of the examples, which finds the packages that a document is about (ADR-090).
+    {
+        echo '(table :name "examples" :packages (table'
+        for package in "$root"/packages/*/; do
+            echo "\"$(basename "$package")\" (table :directory \"${package%/}\")"
+        done
+        echo '))'
+    } >"$output/$name/project.ist"
     # Writes <line>.ist and <line>.expected for each example, named after the line of its code.
     awk -v directory="$output/$name" '
         function finish_code() { code_end = NR; state = "after" }
@@ -50,7 +52,7 @@ for document in README.md docs/reference.md docs/tutorial.md docs/event-store.md
         }
     ' "$root/$document" || exit 1
     for source in "$output/$name"/*.ist; do
-        [ -f "$source" ] || continue
+        [ "$(basename "$source")" != project.ist ] || continue
         line=$(basename "$source" .ist)
         count=$((count + 1))
         work="$output/$name/$line.run"

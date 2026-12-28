@@ -175,12 +175,15 @@ void core_document_built_ins(istle_context *context) {
          "`(unquote expression)`: a gap of a template, for the value of the expression."},
         {"unquote-splicing", "`(unquote-splicing expression)`: a gap of a template, for each "
                              "element of a list or a vector."},
-        {"use", "`(use \"path\" name ...)`: loads a module and brings in the names listed. Only "
+        {"use", "`(use \"path\" name ...)`: loads a module and brings in the names listed. "
+                "`(use (package name \"path\") name ...)` does it with a module of a package. Only "
                 "allowed at the top level."},
         {"export", "`(export name ...)`: offers names of a module to those that use it. Only "
                    "allowed at the top level of a module."},
         {"documentation", "`(documentation name)`: gives the documentation of a global name or a "
                           "special form, or `nil` if it has none."},
+        {"source-path", "`(source-path \"path\")`: the path of a file, given from the directory of "
+                        "the source that writes it."},
         /* Functions */
         {"first",
          "`(first sequence)`: the first element of a list or a vector, or `nil` if it is empty."},

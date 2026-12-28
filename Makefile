@@ -38,9 +38,9 @@ CLANG_TIDY ?= $(shell command -v clang-tidy 2>/dev/null || \
 	/usr/local/opt/llvm@$(CLANG_TIDY_MAJOR)/bin/clang-tidy 2>/dev/null | head -n 1)
 
 # OpenSSL, for the tls, cryptography and websockets libraries: from pkg-config, or else from
-# Homebrew, unless the command line gives both. The targets of CI do not need it here: they build in
-# a container or with a make of their own. See docs/tech-stack.md.
-ifneq ($(if $(MAKECMDGOALS),$(filter-out ci-%,$(MAKECMDGOALS)),all),)
+# Homebrew, unless the command line gives both. The targets of CI and release do not need it here:
+# they build in a container or with a make of their own. See docs/tech-stack.md.
+ifneq ($(if $(MAKECMDGOALS),$(filter-out ci-% release uninstall,$(MAKECMDGOALS)),all),)
 ifeq ($(origin OPENSSL_LIBS),undefined)
 ifneq ($(shell pkg-config --atleast-version=3.0 openssl 2>/dev/null && echo yes),)
 OPENSSL_CFLAGS := $(shell pkg-config --cflags openssl)
@@ -103,7 +103,7 @@ FUZZ_SECONDS ?= 60
 FUZZ_SEED ?= 1
 
 .PHONY: all test packages-test editors-test stress fuzz bench tidy coverage format format-check \
-	check-clang-format check-clang-tidy ci-macos-arm64 ci-macos-x86_64 ci-linux-arm64 ci-linux-x86_64 \
+	check-clang-format check-clang-tidy install uninstall release ci-macos-arm64 ci-macos-x86_64 ci-linux-arm64 ci-linux-x86_64 \
 	ci-logs ci-runner
 .SECONDARY:
 
@@ -190,6 +190,14 @@ $(BUILD)/generated/packages_source.inc: cli/packages.ist
 $(BUILD)/obj/cli/packages.o $(BUILD)/test/obj/cli/packages.o: $(BUILD)/generated/packages_source.inc
 $(BUILD)/obj/cli/packages.o $(BUILD)/test/obj/cli/packages.o: ISTLE_CFLAGS += -I$(BUILD)/generated
 
+# The version of the language (ADR-093).
+$(BUILD)/generated/version.inc: VERSION
+	@mkdir -p $(@D)
+	printf '#define ISTLE_VERSION "%s"\n' "$$(cat VERSION)" > $@
+
+$(BUILD)/obj/cli/version.o $(BUILD)/test/obj/cli/version.o: $(BUILD)/generated/version.inc
+$(BUILD)/obj/cli/version.o $(BUILD)/test/obj/cli/version.o: ISTLE_CFLAGS += -I$(BUILD)/generated
+
 $(BUILD)/test/%_test: $(BUILD)/test/obj/tests/%_test.o $(TEST_LIB_OBJS)
 	$(CC) $(SANITIZE) $(LDFLAGS) -pthread $^ $(LIBS) -o $@
 
@@ -212,6 +220,41 @@ $(BUILD)/test/layout_test $(BUILD)/test/fuzz_test: $(BUILD)/test/obj/cli/layout.
 
 $(BUILD)/test/istle: $(TEST_CLI_OBJS) $(TEST_LIB_OBJS)
 	$(CC) $(SANITIZE) $(LDFLAGS) -pthread $^ $(LIBS) -o $@
+
+# What people use of a build (ADR-093): the program, the tools for editors without their tests, and
+# the licenses of the code in the program. DESTDIR goes before every path, for who makes packages of
+# a system. Uninstalling removes these files, and the directories that are then empty.
+PREFIX ?= /usr/local
+INSTALLED_PROGRAM ?= $(BUILD)/istle
+INSTALL_ROOT = $(DESTDIR)$(PREFIX)
+INSTALLED_TOOLS := $(filter-out %-test.ist,$(wildcard tools/*/*.ist))
+INSTALLED_LICENSES := LICENSE:LICENSE linenoise:libraries/repl/linenoise/LICENSE \
+	zlib:libraries/compression/licenses/zlib zstd:libraries/compression/licenses/zstd
+
+install: $(INSTALLED_PROGRAM)
+	install -d "$(INSTALL_ROOT)/bin" "$(INSTALL_ROOT)/share/doc/istle"
+	install -m 755 $(INSTALLED_PROGRAM) "$(INSTALL_ROOT)/bin/istle"
+	for directory in $(sort $(dir $(INSTALLED_TOOLS))); do \
+		install -d "$(INSTALL_ROOT)/share/istle/$$directory" || exit 1; done
+	for file in $(INSTALLED_TOOLS); do \
+		install -m 644 $$file "$(INSTALL_ROOT)/share/istle/$$file" || exit 1; done
+	for license in $(INSTALLED_LICENSES); do install -m 644 $${license#*:} \
+		"$(INSTALL_ROOT)/share/doc/istle/$${license%%:*}" || exit 1; done
+
+uninstall:
+	rm -f "$(INSTALL_ROOT)/bin/istle"
+	for file in $(INSTALLED_TOOLS); do rm -f "$(INSTALL_ROOT)/share/istle/$$file" || exit 1; done
+	for license in $(INSTALLED_LICENSES); do \
+		rm -f "$(INSTALL_ROOT)/share/doc/istle/$${license%%:*}" || exit 1; done
+	for directory in $(sort $(dir $(INSTALLED_TOOLS))) tools; do \
+		rmdir "$(INSTALL_ROOT)/share/istle/$$directory" 2>/dev/null; done; \
+		rmdir "$(INSTALL_ROOT)/share/istle" "$(INSTALL_ROOT)/share/doc/istle" 2>/dev/null; true
+
+# A built program for this system, or for Linux in a container with RELEASE_SYSTEM=linux, from the
+# commit at HEAD, in build/release/ with its digest, and tested as on a clean machine. See
+# docs/tech-stack.md.
+release:
+	@sh ci/release.sh $(RELEASE_SYSTEM)
 
 # Every test runs on the machine, then on the tree walker that is its oracle (ADR-033); see
 # tests/run.sh. TEST_JOBS runs that many at the same time, which CI sets to the number of processors.
@@ -280,6 +323,7 @@ $(foreach library,$(ISTLE_LIBRARIES),\
 
 $(BUILD)/tidy/libraries/openssl/openssl.stamp: $(BUILD)/generated/openssl_libraries.inc
 $(BUILD)/tidy/cli/packages.stamp: $(BUILD)/generated/packages_source.inc
+$(BUILD)/tidy/cli/version.stamp: $(BUILD)/generated/version.inc
 
 check-clang-tidy:
 	@test -n "$(CLANG_TIDY)" || { echo "clang-tidy $(CLANG_TIDY_MAJOR) not found" >&2; exit 1; }

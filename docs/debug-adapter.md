@@ -10,7 +10,7 @@ The adapter is the program `tools/debug-adapter/main.ist`, which speaks the prot
 istle /path/to/istle/tools/debug-adapter/main.ist
 ```
 
-Editors start one for each program that they debug. In what follows, `/path/to/istle` is a copy of the repository.
+Editors start one for each program that they debug. In what follows, `/path/to/istle` is a copy of the repository, or `/usr/local/share/istle` after `make install`.
 
 ## VS Code
 

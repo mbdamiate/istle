@@ -7,4 +7,6 @@ usage: istle [file.ist [argument ...]]
        istle lint [file.ist ...]
        istle format [--check] file.ist ...
        istle packages fetch|add|update|remove [argument ...]
+       istle doctor
+       istle --version
 exit status 2

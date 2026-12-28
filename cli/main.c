@@ -349,7 +349,9 @@ static int show_usage(void) {
                     "       istle check [file.ist ...]\n"
                     "       istle lint [file.ist ...]\n"
                     "       istle format [--check] file.ist ...\n"
-                    "       istle packages fetch|add|update|remove [argument ...]\n");
+                    "       istle packages fetch|add|update|remove [argument ...]\n"
+                    "       istle doctor\n"
+                    "       istle --version\n");
     return EXIT_USAGE;
 }
 
@@ -493,12 +495,20 @@ static int run_tests(int argc, char **argv) {
 static bool is_command(const char *name) {
     return strcmp(name, "test") == 0 || strcmp(name, "profile") == 0 ||
            strcmp(name, "debug") == 0 || strcmp(name, "check") == 0 || strcmp(name, "lint") == 0 ||
-           strcmp(name, "format") == 0 || strcmp(name, "packages") == 0;
+           strcmp(name, "format") == 0 || strcmp(name, "packages") == 0 ||
+           strcmp(name, "doctor") == 0;
 }
 
 int main(int argc, char **argv) {
     if (argc < 2) {
         return run_repl();
+    }
+    if (argc == 2 && strcmp(argv[1], "--version") == 0) {
+        printf("istle %s\n", cli_version);
+        return EXIT_SUCCESS;
+    }
+    if (strcmp(argv[1], "doctor") == 0) {
+        return argc == 2 ? cli_run_doctor() : show_usage();
     }
     bool is_profile = strcmp(argv[1], "profile") == 0;
     bool is_debug = strcmp(argv[1], "debug") == 0;

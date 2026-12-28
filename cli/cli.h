@@ -7,6 +7,15 @@
 
 enum { EXIT_USAGE = 2 };
 
+/* The version of the language, three numbers and perhaps -development after them (ADR-093). */
+extern const char cli_version[];
+
+/*
+ * istle doctor: says what this program uses of the system, what is missing and how to install it
+ * (ADR-093), and returns the exit status.
+ */
+int cli_run_doctor(void);
+
 /* Returns the whole file, or NULL with errno set. The caller frees it with free. */
 char *cli_read_file(const char *path, size_t *length);
 

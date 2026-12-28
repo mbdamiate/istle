@@ -8,6 +8,7 @@
 set -u
 
 istle=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
+version=$(cat VERSION) # of Istle
 rm -rf "${2:?}"
 mkdir -p "$2" && cd "$2" || exit 1
 root=$(pwd -P)
@@ -602,6 +603,47 @@ mistakes/project.ist:6:29: expected (table :directory "path") or (table :reposit
 mistakes/project.ist:7:29: expected (table :directory "path") or (table :repository "address" :version "1.4.2"), with where the package comes from
 mistakes/project.ist:8:29: there is no mistakes/project-lock.ist: run istle packages fetch
 1 file, 7 problems
+exit status 1
+END
+
+# --- The version of Istle (ADR-093) ---
+
+# The one in development counts as the one that it leads to.
+mkdir "$root/needs" && cd "$root/needs" || exit 1
+echo "(table :name \"needs\" :istle \"${version%-development}\")" >project.ist
+check istle-enough check project.ist <<'END'
+1 file, 0 problems
+END
+echo '(table :name "needs" :istle "0.0.9")' >project.ist
+check istle-higher check project.ist <<'END'
+1 file, 0 problems
+END
+echo '(table :name "needs" :istle "0.1")' >project.ist
+check istle-mistake check project.ist <<'END'
+project.ist:1:29: expected a version of Istle, three numbers as in 0.1.0
+1 file, 1 problem
+exit status 1
+END
+# Only that is said, as a newer Istle may know the other keys, even those before it.
+echo '(table :name "needs" :later 1 :istle "999.0.0")' >project.ist
+check istle-lower check project.ist <<END
+project.ist:1:38: this project needs Istle 999.0.0 or later, and this is $version
+1 file, 1 problem
+exit status 1
+END
+echo '(table :name "later" :istle "999.0.0")' | file "$root/later/project.ist"
+echo '(export text) (define text "later")' | file "$root/later/later.ist"
+release "$root/later" 1.0.0
+echo '(table :name "needs")' >project.ist
+check add-needs-newer packages add "file://$root/later" <<END
+istle packages add: file://ROOT/later 1.0.0: project.ist:1:29: this project needs Istle 999.0.0 or later, and this is $version
+exit status 1
+END
+[ "$(cat project.ist)" = '(table :name "needs")' ] || fail "a refused package changed the project"
+echo '(table :name "needs" :packages (table "later" (table :directory "../later")))' >project.ist
+echo '(use (package later) text)' >main.ist
+check use-needs-newer main.ist <<END
+../later/project.ist:1:29: this project needs Istle 999.0.0 or later, and this is $version
 exit status 1
 END
 cd "$root" || exit 1

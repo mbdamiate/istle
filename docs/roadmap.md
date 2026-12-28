@@ -100,7 +100,7 @@ Phases before P82 say `projects/` for what is now in `packages/` and, for the la
 | P85 Debugger in editors | P84, ADR-091 | **Done (2026-12-28)** |
 | P86 Projects and names of packages | P78, ADR-090 | **Done (2026-12-28)** |
 | P87 Fetching packages | P86, ADR-092 | **Done (2026-12-28)** |
-| P88 Versions and installing | P81, P87, an ADR on compatibility | Planned |
+| P88 Versions and installing | P81, P87, ADR-093 | **Done (2026-12-28)** |
 | P89 Release 0.1 | P88 | Planned |
 | P90 Workers | P80, an ADR on parallelism | Planned |
 | P91 Servers on many cores | P81, P90 | Planned |
@@ -1890,6 +1890,8 @@ An empty program executes 19.8 million instructions to start where it executed 1
 - `istle --version`, a changelog, and the rules for what may change between versions and how a name is deprecated.
 - `make install` and `make uninstall`.
 - Built programs for the four systems of *Istle Tech Stack*, and what they need from the system.
+- `istle doctor`, which says what is missing in the system and how to install it.
+- The lowest version of Istle that a project needs, in its `project.ist`.
 
 **Done when:**
 
@@ -1902,6 +1904,7 @@ An empty program executes 19.8 million instructions to start where it executed 1
 **Scope:**
 
 - The tag, the notes and the built programs, with digests, published once the user approves.
+- A CI for each package of ADR-087, with the published `istle`, and `:istle "0.1.0"` in a new version of each (ADR-093).
 - A service of the project's own that runs on the release, to find what the tests do not.
 
 **Done when:**

@@ -371,7 +371,7 @@
     (assert (= (start-of location) [1 8])))
   (let (diagnostics (diagnostics-of "names-package/app/project.ist" "(table :name \"app\"\n  :version 1)" "utf-16"))
     (assert (= (map (function (diagnostic) (get diagnostic :message)) diagnostics)
-               ["a project has only :name, :modules and :packages"]))
+               ["a project has only :name, :istle, :modules and :packages"]))
     (assert (= (ranges diagnostics) [[1 2 13]]))))
 
 (test "shows the kind, parameters and place of a name"

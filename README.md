@@ -6,6 +6,26 @@ The name comes from istle, a plant fibre, a nod to the language's cooperative fi
 
 > **Status:** early development. It runs small programs and has a REPL; `STATUS.md` says what comes next.
 
+## Install
+
+There is no published version yet. From the source, with what Build asks for:
+
+```sh
+make
+sudo make install
+```
+
+This puts `istle` in `/usr/local/bin`, the tools for editors in `/usr/local/share/istle/tools` and the licenses in `/usr/local/share/doc/istle`. `PREFIX=/another/directory` chooses another place, for `make uninstall` too, which removes them.
+
+`istle doctor` then says whether the system has what Istle uses as it runs: OpenSSL, for TLS, cryptography, WebSockets and `istle packages`, and `git`, for `istle packages`. `istle --version` shows the version, and [CHANGELOG.md](CHANGELOG.md) what each one changes.
+
+`make release` makes a built program for this machine, in `build/release/`: a directory with the same files, which runs from any place. It needs no compiler nor headers:
+
+| System | What it needs |
+| --- | --- |
+| Linux, on x86_64 or arm64 | glibc 2.34 or later, as in Ubuntu 22.04, Debian 12 and Red Hat Enterprise Linux 9, and OpenSSL 3 (`apt install openssl` or `dnf install openssl-libs`). Alpine does not serve. A system that has only OpenSSL 4, such as Fedora 45, needs a build from the source to use it |
+| macOS 15 or later, on Apple silicon or Intel | OpenSSL 3 (`brew install openssl@3`) |
+
 ## Build
 
 You need a C11 compiler, GNU Make, OpenSSL 3.0 or later (`apt install libssl-dev` or `brew install openssl`), SQLite 3.37 or later (`apt install libsqlite3-dev`; macOS has it), zlib 1.2.11 or later (`apt install zlib1g-dev`; macOS has it), zstd 1.4.0 or later (`apt install libzstd-dev zstd` or `brew install zstd`) and, for the format check, clang-format 22.
@@ -20,6 +40,8 @@ You need a C11 compiler, GNU Make, OpenSSL 3.0 or later (`apt install libssl-dev
 | `make coverage` | Shows how much of the code the tests reach. Needs clang. |
 | `make format-check` | Checks formatting, with clang-format and `istle format`. |
 | `make format` | Applies the formatting. |
+| `make install`, `make uninstall` | Installs what was built, or removes it. |
+| `make release` | Makes and tests a built program for this machine, or for Linux with `RELEASE_SYSTEM=linux`. |
 
 If clang-format is not found, pass it explicitly: `make format-check CLANG_FORMAT=/path/to/clang-format`. `make` finds OpenSSL with `pkg-config` or Homebrew; elsewhere, give both `OPENSSL_CFLAGS` and `OPENSSL_LIBS`.
 
@@ -177,7 +199,7 @@ Istle is under the MIT License, in `LICENSE`.
 
 ## Third-party code
 
-The REPL includes [linenoise](https://github.com/antirez/linenoise), under the license in `libraries/repl/linenoise/LICENSE`. The `tls`, `cryptography` and `websockets` libraries load [OpenSSL](https://openssl-library.org), under the Apache License 2.0, the `sqlite` library links [SQLite](https://sqlite.org), which is in the public domain, and the `compression` library links [zlib](https://zlib.net), under the zlib License, and [zstd](https://facebook.github.io/zstd/), under the BSD 3-Clause License. None of them is part of this repository.
+The REPL includes [linenoise](https://github.com/antirez/linenoise), under the license in `libraries/repl/linenoise/LICENSE`. The `tls`, `cryptography` and `websockets` libraries load [OpenSSL](https://openssl-library.org), under the Apache License 2.0, the `sqlite` library links [SQLite](https://sqlite.org), which is in the public domain, and the `compression` library links [zlib](https://zlib.net), under the zlib License, and [zstd](https://facebook.github.io/zstd/), under the BSD 3-Clause License. None of them is part of this repository. The built programs have zlib, zstd and SQLite inside, those for macOS only zstd, and come with their licenses.
 
 ## Documents
 

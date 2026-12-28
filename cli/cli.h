@@ -91,11 +91,13 @@ bool cli_profile_start(istle_context *context, const char *name, const char *out
 void cli_profile_stop(void);
 
 /*
- * istle debug (ADR-089): reads commands from the terminal, or from this file if it is not NULL, and
- * then debugs the program with this name in the context until cli_debug_stop. Gives false, after
- * saying why, if it cannot start. A command can end the process.
+ * istle debug (ADR-089): reads commands from the terminal, from this file if it is not NULL, or
+ * from the Unix socket at the path of the connection if that is not NULL (ADR-091), and then debugs
+ * the program with this name in the context until cli_debug_stop. Gives false, after saying why, if
+ * it cannot start. A command can end the process.
  */
-bool cli_debug_start(istle_context *context, const char *name, const char *commands);
+bool cli_debug_start(istle_context *context, const char *name, const char *commands,
+                     const char *connection);
 
 /* To call before the context is destroyed. Does nothing without a debugger. */
 void cli_debug_stop(bool succeeded);

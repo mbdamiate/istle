@@ -114,7 +114,9 @@ static void stop(istle_context *context, istle_debug_reason reason) {
     context->fault_escapes = escapes;
     context->fault_length = length;
     context->reached = reached;
-    go_on(context, way);
+    if (way != ISTLE_WAY_AS_BEFORE) {
+        go_on(context, way);
+    }
 }
 
 static bool is_asked(const struct debug *debug) {

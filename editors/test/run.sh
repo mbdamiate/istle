@@ -1,14 +1,16 @@
 #!/bin/sh
-# sh editors/test/run.sh <output directory> <file.ist> ...: what make editors-test runs.
+# sh editors/test/run.sh <output directory> <istle executable> <file.ist> ...: what make editors-test
+# runs.
 #
 # Compares the colors that each grammar gives to sample.ist with sample.expected, the indentation of
-# Vim and Emacs with the layout of the files, and reads the files with the Tree-sitter grammar. Needs
-# tree-sitter, vim, nvim, emacs, node and npm, as docs/tech-stack.md says.
+# Vim and Emacs with the layout of the files, reads the files with the Tree-sitter grammar, and debugs
+# a program in VS Code, which the first run downloads to <output directory>-vscode. Needs tree-sitter, vim, nvim, emacs, node and npm, as docs/tech-stack.md says.
 
 set -u
 
 output=$1
-shift
+istle=$2
+shift 2
 sample=editors/test/sample.ist
 expected=editors/test/sample.expected
 
@@ -19,7 +21,7 @@ for tool in tree-sitter vim nvim emacs node npm; do
     }
 done
 rm -rf "$output" && mkdir -p "$output" || exit 1
-if [ ! -d editors/vscode/node_modules ]; then
+if [ ! -d editors/vscode/node_modules/@vscode/test-electron ]; then
     (cd editors/vscode && npm ci --ignore-scripts --no-audit --no-fund) || exit 1
 fi
 
@@ -84,6 +86,15 @@ if tree-sitter parse -q -p editors/tree-sitter "$@" 2>>"$output/tree-sitter.log"
     echo "tree-sitter, $# files read: ok"
 else
     echo "tree-sitter, $# files read: failed"
+    failures=$((failures + 1))
+fi
+
+# VS Code writes much that is of no use unless the test fails.
+if node editors/test/vscode-debugger.js "$istle" "$output-vscode" >"$output/vscode-debugger.log" 2>&1; then
+    echo "vscode, debugger: ok"
+else
+    grep -v '^\[' "$output/vscode-debugger.log" | tail -n 40
+    echo "vscode, debugger: failed, see $output/vscode-debugger.log"
     failures=$((failures + 1))
 fi
 

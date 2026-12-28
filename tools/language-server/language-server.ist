@@ -7,47 +7,12 @@
 (use sequences)
 (use standard-streams)
 (use text)
+(use "../messages/messages" take-message frame-message)
 (use "references" references-of renamable-at rename-at)
 
-(export take-message frame-message start-state handle-body diagnostics-of path-of uri-of serve)
+(export start-state handle-body diagnostics-of path-of uri-of serve)
 
 ; --- Messages ---
-
-; The value of the Content-Length header, nil without one, or an error.
-(define content-length
-  (function (header)
-    (reduce
-      (function (found line)
-        (let (colon (text/position-of line ":"))
-          (if (and colon (= (text/lower-case (text/trim (text/slice line 0 colon))) "content-length"))
-            (text/number (text/trim (text/slice line (+ colon 1))))
-            found)))
-      nil
-      (text/split header "\r\n"))))
-
-(define take-message
-  "The body of the first whole message in the bytes received and the bytes after it, `nil` while
-  the message is not whole, or an error when its header is not valid."
-  (function (received)
-    (let (end (text/position-of received (buffer "\r\n\r\n")))
-      (if (= end nil)
-        nil
-        (let (header (string (text/slice received 0 end))
-              size (if (error? header) header (content-length header))
-              start (+ end 4))
-          (if (or (= (type-of size) :integer) (error? size))
-            (if (or (error? size) (< size 0))
-              (error :invalid-message "the Content-Length is not a number of bytes")
-              (if (< (length received) (+ start size))
-                nil
-                [(text/slice received start (+ start size)) (text/slice received (+ start size))]))
-            (error :invalid-message "a message has no Content-Length")))))))
-
-(define frame-message
-  "A value written as JSON, after its header."
-  (function (value)
-    (let (body (buffer (json/of value)))
-      (buffer "Content-Length: " (text/of (length body)) "\r\n\r\n" body))))
 
 (define response
   (function (id result) (table :jsonrpc "2.0" :id id :result result)))

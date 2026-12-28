@@ -215,7 +215,8 @@ struct run_options {
     bool profiled;
     const char *output; /* the file of the profile, or NULL */
     bool debugged;
-    const char *commands; /* the file of those of the debugger, or NULL for the terminal */
+    const char *commands;   /* the file of those of the debugger, or NULL */
+    const char *connection; /* the path of the socket for them, or NULL */
 };
 
 /* Evaluates the source of a program and waits for the fibers that it started. */
@@ -233,7 +234,8 @@ static int run(const char *name, const char *source, size_t length,
         istle_context_destroy(context);
         return EXIT_FAILURE;
     }
-    if (succeeded && options->debugged && !cli_debug_start(context, name, options->commands)) {
+    if (succeeded && options->debugged &&
+        !cli_debug_start(context, name, options->commands, options->connection)) {
         istle_context_destroy(context);
         return EXIT_FAILURE;
     }
@@ -319,19 +321,19 @@ static int run_repl(void) {
 }
 
 static int show_usage(void) {
-    fprintf(stderr,
-            "usage: istle [file.ist [argument ...]]\n"
-            "       istle [--memory bytes] [--steps count] [--time milliseconds] file.ist "
-            "[argument ...]\n"
-            "       istle profile [--output file] [--memory bytes] [--steps count] "
-            "[--time milliseconds] file.ist [argument ...]\n"
-            "       istle debug [--commands file] [--memory bytes] [--steps count] file.ist "
-            "[argument ...]\n"
-            "       istle test [--name text] [--time milliseconds] [--runs count] "
-            "[--seed number] [path ...]\n"
-            "       istle check [file.ist ...]\n"
-            "       istle lint [file.ist ...]\n"
-            "       istle format [--check] file.ist ...\n");
+    fprintf(stderr, "usage: istle [file.ist [argument ...]]\n"
+                    "       istle [--memory bytes] [--steps count] [--time milliseconds] file.ist "
+                    "[argument ...]\n"
+                    "       istle profile [--output file] [--memory bytes] [--steps count] "
+                    "[--time milliseconds] file.ist [argument ...]\n"
+                    "       istle debug [--commands file | --connect path] [--memory bytes] "
+                    "[--steps count] file.ist "
+                    "[argument ...]\n"
+                    "       istle test [--name text] [--time milliseconds] [--runs count] "
+                    "[--seed number] [path ...]\n"
+                    "       istle check [file.ist ...]\n"
+                    "       istle lint [file.ist ...]\n"
+                    "       istle format [--check] file.ist ...\n");
     return EXIT_USAGE;
 }
 
@@ -391,6 +393,10 @@ static int read_options(int argc, char **argv, int first, struct run_options *op
             options->commands = argv[i + 1];
             continue;
         }
+        if (options->debugged && i + 1 < argc && strcmp(argv[i], "--connect") == 0) {
+            options->connection = argv[i + 1];
+            continue;
+        }
         if (options->debugged && strcmp(argv[i], "--time") == 0) {
             fprintf(stderr, "istle: debug takes no --time, which goes on while a program is "
                             "stopped\n");
@@ -406,7 +412,8 @@ static int read_options(int argc, char **argv, int first, struct run_options *op
             return 0;
         }
     }
-    return i < argc ? i : 0;
+    bool is_valid = i < argc && (options->commands == NULL || options->connection == NULL);
+    return is_valid ? i : 0;
 }
 
 /* Runs a command on the files of the project of the current directory (ADR-090). */

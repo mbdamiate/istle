@@ -1,0 +1,5 @@
+; Runs the debug adapter on the standard streams (ADR-091): istle tools/debug-adapter/main.ist
+(use standard-streams)
+(use "debug-adapter" serve)
+
+(exit (serve standard-streams/input standard-streams/output))

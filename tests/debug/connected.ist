@@ -1,0 +1,22 @@
+; Values of many kinds, a fault that stays in its fiber and one that ends the program.
+
+(use standard-streams print)
+
+(define seen (cell 0))
+
+(define look
+  (function (vector pair wrong)
+    (let (text "a \"quoted\"\nline"
+          numbers (list 1 2.5 nil))
+      (print text (length numbers))
+      (set-cell seen (+ (cell-value seen) 1))
+      [vector pair wrong])))
+
+(define divide
+  (function (a b)
+    (+ 1 (/ a b))))
+
+(look [[1 2] [] "é"] (table :key [3]) (error :broken "on purpose" (table :part 7)))
+(print (error? (wait (start-supervised divide 1 0))))
+(print (divide 4 2))
+(divide 2 0)

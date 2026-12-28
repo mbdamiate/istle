@@ -3,16 +3,13 @@
 (use json)
 (use sequences)
 (use text)
-(use "language-server" take-message frame-message start-state handle-body diagnostics-of path-of uri-of)
+(use "language-server" start-state handle-body diagnostics-of path-of uri-of)
 
 (define write-file
   (function (path text)
     (let (file (try (files/open path :write)))
       (try (write-all file (buffer text)))
       (try (close file)))))
-
-(define framed
-  (function (text) (buffer "Content-Length: " (text/of (length text)) "\r\n\r\n" text)))
 
 ; What handling the JSON of a message gives, from a state.
 (define handle
@@ -204,27 +201,7 @@
 (test-fault "refuses a source that is not text to name" "names-in-source: the source must be a string or a buffer"
   (names-in-source "a.ist" 42))
 
-; --- Messages ---
-
-(test "takes a message only once it is whole"
-  (let (whole (framed "{\"a\":1}"))
-    (assert (= (take-message (buffer)) nil))
-    (assert (= (take-message (text/slice whole 0 10)) nil))
-    (assert (= (take-message (text/slice whole 0 (- (length whole) 1))) nil))
-    (assert (= (take-message (buffer whole "Content")) [(buffer "{\"a\":1}") (buffer "Content")]))))
-
-(test "reads the length whatever its case, among other headers"
-  (assert (= (first (take-message (buffer "content-type: x\r\nCONTENT-LENGTH:  2 \r\n\r\n{}")))
-             (buffer "{}"))))
-
-(test "refuses a header without a length or with a wrong one"
-  (assert (= (get (error-data (take-message (buffer "Other: 1\r\n\r\n{}"))) :kind) :invalid-message))
-  (assert (= (get (error-data (take-message (buffer "Content-Length: two\r\n\r\n{}"))) :kind) :invalid-message))
-  (assert (= (get (error-data (take-message (buffer "Content-Length: -1\r\n\r\n{}"))) :kind) :invalid-message))
-  (assert (= (get (error-data (take-message (buffer "Content-Length: 1" 255 "\r\n\r\n{}"))) :kind) :invalid-message)))
-
-(test "frames a value with the length of its bytes"
-  (assert (= (frame-message (table :text "é")) (framed "{\"text\":\"é\"}"))))
+; --- Places ---
 
 (test "gives the path of a file URI"
   (assert (= (path-of "file:///home/ada/my%20code/caf%C3%A9.ist") "/home/ada/my code/café.ist"))

@@ -1,0 +1,100 @@
+> fibers
+{"fibers":[]}
+> calls 0
+{"error":"there is no such fiber"}
+> pause
+{}
+> stop-at connected.ist:10
+{}
+> stop-at connected.ist:1
+{"error":"this line has no code"}
+> stop-at nowhere
+{"error":"expected a file and a line, as in main.ist:12"}
+> step
+{}
+{"event":"stopped","reason":"step","fiber":0}
+> fibers
+{"fibers":[{"number":0,"state":"running","function":"(top level)"}]}
+> calls 0
+{"total":1,"calls":[{"name":"(top level)","source":"connected.ist","line":5,"column":1}]}
+> names 0 1
+{"names":[]}
+> continue
+{}
+{"event":"stopped","reason":"line","fiber":0}
+> calls 0
+{"total":1,"calls":[{"name":"look","source":"connected.ist","line":10,"column":19}]}
+> calls 0 1 1
+{"total":1,"calls":[]}
+> calls 7
+{"error":"there is no such fiber"}
+> calls
+{"error":"there is no such fiber"}
+> names 0 1
+{"names":[{"name":"text","value":"\"a \\\"quoted\\\"\\nline\""},{"name":"vector","value":"[[1 2] [] \"é\"]","parts":3,"reference":1},{"name":"pair","value":"(table :key [3])","parts":1,"reference":2},{"name":"wrong","value":"(error :broken \"on purpose\" (table :part 7))","parts":3,"reference":3}]}
+> names 0 0
+{"error":"there is no such call"}
+> names 0 9
+{"names":[]}
+> names
+{"error":"there is no such fiber"}
+> parts 1
+{"parts":[{"name":"0","value":"[1 2]","parts":2,"reference":4},{"name":"1","value":"[]"},{"name":"2","value":"\"é\""}]}
+> parts 1 1 1
+{"parts":[{"name":"1","value":"[]"}]}
+> parts 1 5 9
+{"parts":[]}
+> parts 2
+{"parts":[{"name":":key","value":"[3]","parts":1,"reference":5}]}
+> parts 3
+{"parts":[{"name":":context","value":"(table :part 7)","parts":1,"reference":6},{"name":":kind","value":":broken"},{"name":":message","value":"\"on purpose\""}]}
+> parts 4
+{"parts":[{"name":"0","value":"1"},{"name":"1","value":"2"}]}
+> parts 99
+{"error":"there is no such value"}
+> show 0 1 text
+{"value":"\"a \\\"quoted\\\"\\nline\""}
+> show 0 1 seen
+{"value":"<cell>"}
+> show 0 1 none
+{"error":"none is not defined here"}
+> jump
+{"error":"there is no such command"}
+> finish
+{}
+{"event":"stopped","reason":"step","fiber":0}
+> remove connected.ist:10
+{}
+> remove connected.ist:10
+{}
+> continue
+{}
+{"event":"stopped","reason":"fault","fiber":1,"message":"connected.ist:17:10: /: division by zero"}
+> calls 1
+{"total":1,"calls":[{"name":"divide","source":"connected.ist","line":17,"column":10}]}
+> names 1 1
+{"names":[{"name":"a","value":"1"},{"name":"b","value":"0"}]}
+> faults pass
+{}
+> stop-at connected.ist:17
+{}
+> continue
+{}
+{"event":"stopped","reason":"line","fiber":0}
+> next
+{}
+{"event":"stopped","reason":"step","fiber":0}
+> continue
+{}
+{"event":"stopped","reason":"line","fiber":0}
+> continue
+{}
+the connection ended
+status 1
+a "quoted"
+line 3
+true
+3.0
+connected.ist:17:10: /: division by zero
+  in divide, called at connected.ist:22:1
+

@@ -322,7 +322,7 @@ An extension for Zed with the grammar in `editors/tree-sitter/`, which P50 left 
 
 ### More from the debugger
 
-What P84 left out (ADR-089): evaluating code at a stop, changing values, stops with a condition, debugging `istle test`, and reaching a process that already runs.
+What P84 left out (ADR-089): evaluating code at a stop, changing values, stops with a condition, debugging `istle test`, and reaching a process that already runs. After P85 (ADR-091), also showing what a cell holds, and steps that follow the fiber chosen in an editor.
 
 ### Tracing
 

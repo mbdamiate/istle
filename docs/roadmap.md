@@ -106,7 +106,7 @@ Phases before P82 say `projects/` for what is now in `packages/` and, for the la
 | P91 Servers on many cores | P81, P90 | Planned |
 | P92 Choosing native code | P79, P82, an ADR with the choice | Planned |
 | P93 Native code | P92 | Planned |
-| P94 Packages in their own repositories | P87, ADR-087 | Planned |
+| P94 Packages in their own repositories | P87, ADR-087 | **Done (2026-12-28)** |
 
 **First milestone:** P01, a program that prints `hello, world`.
 

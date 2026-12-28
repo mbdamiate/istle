@@ -12,7 +12,7 @@ Names and patterns inside `or`, symbols as fixed values, a warning about shapes 
 
 ### Patterns by type in the code that exists
 
-Reviewing the prelude, the libraries written in Istle, `packages/`, `tools/` and the examples in the documents, to use the patterns by type of `match` where they make the code clearer than `type-of` with `if` or `where`. It depends on P72 (ADR-075).
+Reviewing the prelude, the libraries written in Istle, `tools/` and the examples in the documents, to use the patterns by type of `match` where they make the code clearer than `type-of` with `if` or `where`. It depends on P72 (ADR-075).
 
 ### Contracts
 
@@ -338,7 +338,7 @@ What P67 left out (ADR-071): a generator of any nested data, a property that exp
 
 ### Coverage of programs
 
-Showing which lines of a `.ist` program its tests reach, as `make coverage` does for the core. The 6,064 lines of Istle in `libraries/`, `packages/` and `tools/`, tests left out, have no measure of what their tests reach. It would probably need the compiler or the machine to tell which places ran, and a function in `include/istle.h` for the command to ask.
+Showing which lines of a `.ist` program its tests reach, as `make coverage` does for the core. The lines of Istle in `libraries/` and `tools/` have no measure of what their tests reach. It would probably need the compiler or the machine to tell which places ran, and a function in `include/istle.h` for the command to ask.
 
 ### More from the formatter
 
@@ -459,7 +459,7 @@ A server in the spirit of Redis, with fibers and channels, to measure Istle on a
 
 ### More from the event store
 
-What P34, P37 and P40 left out of the event store (ADR-040, ADR-043, ADR-046): moving old segments to an archive that can still be read, deleting a single history, deleting by date or by itself by age or size, projections and snapshots that the store manages, reading a store that another program has open, following only some histories, events with UUIDs, compression, and a tool that looks at a damaged log and mends it. A server over the *Istle Event Store* would let other programs use it. Later, followers would copy the log of a leader, and Raft would choose the leader and confirm each write on most nodes. It could use *Files mapped in memory*, the `compression` library (ADR-064), *Identifiers and fast hashes* and *Fibers across processes*.
+What P34, P37 and P40 left out of the event store (ADR-040, ADR-043, ADR-046): moving old segments to an archive that can still be read, deleting a single history, deleting by date or by itself by age or size, projections and snapshots that the store manages, reading a store that another program has open, following only some histories, events with UUIDs, compression, and a tool that looks at a damaged log and mends it. A server over the [event store](https://github.com/mbdamiate/istle-event-store) would let other programs use it. Later, followers would copy the log of a leader, and Raft would choose the leader and confirm each write on most nodes. It could use *Files mapped in memory*, the `compression` library (ADR-064), *Identifiers and fast hashes* and *Fibers across processes*.
 
 ### A queue of jobs
 
@@ -555,7 +555,7 @@ Applying changes to a database in order, over SQLite.
 
 ### A vault
 
-A server of secrets in the spirit of HashiCorp Vault, over the HTTP library (ADR-028), with a fiber for each connection. Secrets would be encrypted at rest under a master key, which an operator gives to unseal the vault after it starts, and which sealing forgets again. Each secret would keep its versions, could have a time to live after which it is gone, and every read and write would go to an audit log that only grows. It builds on the cryptography of ADR-057 and the durable files of ADR-037, and could keep its log in *Istle Event Store*.
+A server of secrets in the spirit of HashiCorp Vault, over the HTTP library (ADR-028), with a fiber for each connection. Secrets would be encrypted at rest under a master key, which an operator gives to unseal the vault after it starts, and which sealing forgets again. Each secret would keep its versions, could have a time to live after which it is gone, and every read and write would go to an audit log that only grows. It builds on the cryptography of ADR-057 and the durable files of ADR-037, and could keep its log in [event store](https://github.com/mbdamiate/istle-event-store).
 
 ### A manager of scopes and credentials
 
@@ -585,7 +585,7 @@ A page where people try Istle without installing it. It depends on WebAssembly.
 
 ### A site for Istle
 
-A site with the documents, the playground and examples. `packages/static-site-generator/` already makes the pages of the documents (ADR-069).
+A site with the documents, the playground and examples. The [static site generator](https://github.com/mbdamiate/istle-static-site-generator) already makes the pages of the documents (ADR-069).
 
 ### Lessons
 

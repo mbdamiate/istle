@@ -1942,7 +1942,7 @@ The options are a table:
 
 ## HTTP
 
-The `http` library adds these functions, written in Istle over `networking` and `text`. ADR-028, ADR-058, ADR-076 and ADR-081 in *Istle ADRs* explain their choices. *Istle Web Framework* adds routes, HTML and cookies over them.
+The `http` library adds these functions, written in Istle over `networking` and `text`. ADR-028, ADR-058, ADR-076 and ADR-081 in *Istle ADRs* explain their choices. The [web framework](https://github.com/mbdamiate/istle-web-framework) adds routes, HTML and cookies over them.
 
 | Name | Meaning |
 | --- | --- |
@@ -3132,7 +3132,7 @@ divide at main.ist:8, in fiber 1
 - An empty line repeats the last `step` or `next`. The end of the input, Ctrl-D, is `exit`.
 - **Faults.** The program stops at every fault, also one that a supervised fiber keeps, with its calls and names still there. It cannot go on from it: `continue` lets it end what it would have ended.
 - **Ctrl-C** stops the program as it runs or waits. A second one before it stops ends the program, for a function in C that takes too long.
-- **Files.** A stop takes the path of the file or only its end, so `store.ist:12` is also line 12 of `packages/event-store/store.ist`. A line without code is refused. One where only the last arguments of a call are, names or constants, has code but never starts to run.
+- **Files.** A stop takes the path of the file or only its end, so `store.ist:12` is also line 12 of `source/store.ist`. A line without code is refused. One where only the last arguments of a call are, names or constants, has code but never starts to run.
 - **Fibers.** `step`, `next` and `finish` follow the fiber that was running, also after looking at another one. The others run when it waits, and nothing runs while the program is stopped. Once the fiber ends, the step ends at the next line of any. Fibers have the numbers in which `start` made them, and 0 is the program itself.
 - **Tail calls** replace the call they come from, so `next` at one goes on to the caller, and `calls` does not list the call that ended. When a function calls itself, `next` stops in the new turn.
 - **Values that are gone.** A name whose value was used for the last time shows `(no longer kept)`, unless it is a number, a boolean, a keyword, a symbol or `nil`. To see it, stop at a line before that use.

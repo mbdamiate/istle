@@ -14,11 +14,8 @@ Scope rule: what serves services and command-line tools comes first, in small ph
 | `docs/tech-stack.md` (*Istle Tech Stack*) | Compilers, build tool, sanitizers, test and fuzz tools, with versions. |
 | `docs/reference.md` (*Istle Reference*) | The rules of names (ADR-002), then every special form and built-in function. Its examples run in `make test`. |
 | `docs/tutorial.md` (*Istle Tutorial*) | Teaches the core of the language and how to think in functions, chapter by chapter. Its examples run in `make test`. |
-| `docs/event-store.md` (*Istle Event Store*) | How to use the event store of `packages/event-store/`. Its examples run in `make test`. |
 | `docs/language-server.md` (*Istle Language Server*) | How to set up editors for Istle: the colors of `editors/` and the language server of `tools/language-server/`. |
 | `docs/debug-adapter.md` (*Istle Debug Adapter*) | How to debug programs from an editor, with the adapter of `tools/debug-adapter/`. |
-| `docs/static-site-generator.md` (*Istle Static Site Generator*) | How to turn a directory of Markdown into a site with `packages/static-site-generator/`, and how to use its reader of Markdown. Its examples run in `make test`. |
-| `docs/web-framework.md` (*Istle Web Framework*) | How to write services and pages with `packages/web-framework/`: routes, middleware, HTML, forms and cookies. Its examples run in `make test`. |
 | `docs/benchmarks.md` (*Istle Benchmarks*) | Results of `make bench`, where the time goes, and what they mean for ADR-016. |
 | `docs/ideas.md` (*Istle Ideas*) | Ideas for later that no phase holds yet: what each solves, and what it depends on. |
 | `GLOSSARY.md` | Language and runtime terms (fiber, stream, pin, opaque value). No implementation details. |
@@ -53,6 +50,7 @@ File names: convention files at the root in capitals (`README.md`, `CLAUDE.md`, 
 
 - `make`: build the core library, the standard library and the `istle` executable.
 - `make test`: build with AddressSanitizer and UndefinedBehaviorSanitizer and run all tests. This is the done criterion of every phase; run it before finishing.
+- `make packages-test`: run the tests of the packages in `tests/packages/project.ist`, which have repositories of their own, with the `istle` just built (ADR-087). It needs a network the first time. Run it before the pull request of a phase that changes the language, the standard library or the `istle` executable.
 - `make stress` and `make fuzz`: large loads, and random code for a minute. Run both before the pull request of a phase that changes `core/` or an I/O library.
 - `make coverage`: show which lines the tests never reach.
 - `make tidy`: static analysis with clang-tidy. Run it before the pull request of a phase that changes C code.
@@ -73,7 +71,7 @@ The build tool and flags are recorded in *Istle Tech Stack*; change them there f
 
 ## What belongs in this repository (ADR-087)
 
-What must change together with the language: the core, the standard library, the `istle` executable, its tools, the support for editors, and their tests and documents. Everything else written in Istle is a package. Do not add a new package here: propose a repository of its own.
+What must change together with the language: the core, the standard library, the `istle` executable, its tools, the support for editors, and their tests and documents. Everything else written in Istle is a package. Do not add a new package here: propose a repository of its own, as [istle-event-store](https://github.com/mbdamiate/istle-event-store), [istle-web-framework](https://github.com/mbdamiate/istle-web-framework) and [istle-static-site-generator](https://github.com/mbdamiate/istle-static-site-generator) have. When a change of the language breaks one of them, fix the package first, give it a new version, and then run `istle packages update` in `tests/packages/`.
 
 ## Language design rules (from *Istle ADRs*)
 
@@ -92,10 +90,10 @@ What must change together with the language: the core, the standard library, the
 ## Code conventions
 
 - C11, no dependencies in `core/` beyond the C standard library. Compile with `-std=c11 -Wall -Wextra -Wpedantic -Werror`.
-- Layout: `core/` (runtime), `include/` (internal API), `libraries/<name>/` (one folder per library, and `libraries/openssl/`, which three of them share), `cli/` (the `istle` executable), `tools/<name>/` (tools of the language written in Istle, outside the executable), `packages/<name>/` (programs and modules written in Istle that are not part of the language, and leave for repositories of their own in P94), `editors/<name>/` (colors and indentation for each editor), `tests/`.
+- Layout: `core/` (runtime), `include/` (internal API), `libraries/<name>/` (one folder per library, and `libraries/openssl/`, which three of them share), `cli/` (the `istle` executable), `tools/<name>/` (tools of the language written in Istle, outside the executable), `editors/<name>/` (colors and indentation for each editor), `tests/`.
 - Symbols of `include/istle.h` carry the `istle_` prefix, and those of `include/istle_values.h` the `core_` prefix; everything else in `core/` is `static` or declared in internal headers under `core/`.
 - Library API (ADR-010, ADR-083): values are opaque handles; libraries never see internal structs, except `text` and `json`, which count references by hand. Each function declares how many arguments it takes, and does not count them. Each library exports one init function that declares its name and registers its functions and types. Libraries never touch reference counts: values live until the library call returns, and a value kept beyond the call is pinned and later unpinned explicitly.
 - No abbreviations in C names: `length`, `context`, `result`, never `len`, `ctx`, `res`. The exceptions are loop counters (`i`, `j`), the two sides of an operation (`a`, `b`), `argc` and `argv`, and names that come from C, the operating system or a library.
 - Every allocation goes through the core allocator, never raw `malloc` in libraries.
-- Tests: C unit tests in `tests/` named after the file they cover (`tests/reader_test.c`); language-level tests as `.ist` files in `tests/lang/` with their expected output next to them; tests of the programs in `packages/<name>/` and `tools/<name>/` as files there that end in `-test.ist`, which `istle test` runs; programs that use packages in `tests/lang/projects/`; examples in documents as a block marked `lisp`, or `lisp test` for tests, followed at once by a block marked `output`, which `tests/docs.sh` runs.
+- Tests: C unit tests in `tests/` named after the file they cover (`tests/reader_test.c`); language-level tests as `.ist` files in `tests/lang/` with their expected output next to them; tests of the programs in `tools/<name>/` as files there that end in `-test.ist`, which `istle test` runs; programs that use packages in `tests/lang/projects/`; examples in documents as a block marked `lisp`, or `lisp test` for tests, followed at once by a block marked `output`, which `tests/docs.sh` runs.
 - Formatting by clang-format (`.clang-format` at the root) for C and by `istle format` for Istle; Markdown is formatted by hand.

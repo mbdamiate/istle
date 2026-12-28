@@ -1,0 +1,9 @@
+; The packages that make packages-test tests with the istle just built (ADR-087). After a new version of
+; one, istle packages update, in this directory, changes this file and the lock file.
+(table :name "packages-test"
+       :packages (table "event-store" (table :repository "https://github.com/mbdamiate/istle-event-store"
+                                             :version "0.1.0")
+                        "static-site-generator" (table :repository "https://github.com/mbdamiate/istle-static-site-generator"
+                                                       :version "0.1.0")
+                        "web-framework" (table :repository "https://github.com/mbdamiate/istle-web-framework"
+                                               :version "0.1.0")))

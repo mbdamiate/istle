@@ -25,7 +25,7 @@ report() {
 case $path in
 # The two files that test what cannot be read, as in the Makefile.
 tests/lang/fault-syntax.ist | tests/lang/fault-read-depth.ist) ;;
-libraries/*.ist | packages/*.ist | tools/*.ist | tests/*.ist | editors/test/*.ist)
+libraries/*.ist | tools/*.ist | tests/*.ist | editors/test/*.ist)
     [ -x build/istle ] || exit 0
     report ./build/istle format "$path"
     case $path in

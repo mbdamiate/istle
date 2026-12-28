@@ -18,7 +18,7 @@ Each program in `tests/bench/` exercises one part of the runtime and prints a re
 | `json-messages.ist` | Reading a request of 56 bytes, writing an answer of about 1.6 KB and reading it, 20,000 times |
 | `fibers.ist` | 500,000 values that pass through three channels and two fibers, which pause at every one |
 | `grouping.ist` | Totals by key of 200,000 tables with 1,000 keys, in one pass, in batches and by making the groups first |
-| `event-store.ist` | An event store (ADR-040) that 1,000 fibers write 20,000 events to, one at a time, which is then opened again and read twice |
+| `event-store.ist` | An event store (ADR-040), a fixed copy of the package in `tests/bench/event-store/`, that 1,000 fibers write 20,000 events to, one at a time, which is then opened again and read twice |
 
 ## Results
 

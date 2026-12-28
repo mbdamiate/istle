@@ -1,5 +1,6 @@
 ; An event store: a log on disk that grows at the end, with a history of events for each entity.
-; Istle Event Store shows how to use it. ADR-040 explains the records and what the store promises,
+; This is a fixed copy of the package, for make bench alone, so that its results can still be compared
+; (ADR-087). Do not update it with the package. ADR-040 explains the records and what the store promises,
 ; ADR-043 the segments of the log and their indexes, and ADR-046 how old events are deleted.
 ;
 ; Writing to a file never pauses the fiber, and waiting for the disk does. So append-events checks

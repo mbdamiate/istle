@@ -6,6 +6,6 @@ projects/mistakes/project.ist:5:39: expected (table key value ...)
 projects/mistakes/project.ist:6:25: this package is here twice: nowhere
 projects/mistakes/project.ist:3:36: the project in this directory has another name: greetings
 projects/mistakes/project.ist:4:35: cannot read projects/mistakes/nowhere/project.ist: No such file or directory
-projects/mistakes/project.ist:7:8: a project has only :name, :modules and :packages
+projects/mistakes/project.ist:7:8: a project has only :name, :istle, :modules and :packages
 1 file, 9 problems
 exit status 1

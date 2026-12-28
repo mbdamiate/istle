@@ -1,12 +1,14 @@
 #define ISTLE_OPENSSL_IMPLEMENTATION
 
 #include "openssl.h"
+#include "look.h"
 
 #include "openssl_libraries.inc"
 
 #include <dlfcn.h>
 #include <pthread.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 struct openssl_functions openssl;
@@ -124,4 +126,45 @@ istle_status openssl_require(istle_context *context, const char *caller,
     char message[640];
     snprintf(message, sizeof message, "%s: cannot load OpenSSL: %s", caller, problem);
     return istle_fault(context, message);
+}
+
+/* --- For istle doctor --- */
+
+/*
+ * The major version of another libcrypto in the directories of the system, or 0. Only on Linux,
+ * where the name ends in the version, as libcrypto.so.3 does; on macOS it is a path to one version.
+ */
+static int find_other_version(void) {
+    const char *end = strrchr(crypto_name, '.');
+    if (end == NULL || strtol(end + 1, NULL, 10) != OPENSSL_VERSION_MAJOR) {
+        return 0;
+    }
+    for (int major = 3; major < 10; major++) {
+        char name[64];
+        snprintf(name, sizeof name, "%.*s.%d", (int)(end - crypto_name), crypto_name, major);
+        void *library =
+            major == OPENSSL_VERSION_MAJOR ? NULL : dlopen(name, RTLD_LAZY | RTLD_LOCAL);
+        if (library != NULL) {
+            dlclose(library);
+            return major;
+        }
+    }
+    return 0;
+}
+
+struct openssl_look openssl_look(void) {
+    struct openssl_look look = {.needed = OPENSSL_VERSION_MAJOR, .problem = crypto_problem};
+    pthread_once(&crypto_once, load_crypto);
+    if (crypto_problem[0] == '\0') {
+        look.problem = ssl_problem;
+        pthread_once(&ssl_once, load_ssl);
+    }
+    if (look.problem[0] != '\0') {
+        look.other = find_other_version();
+        return look;
+    }
+    unsigned long version = openssl.OpenSSL_version_num();
+    snprintf(look.version, sizeof look.version, "%lu.%lu.%lu", version >> 28, version >> 20 & 0xff,
+             version >> 4 & 0xff);
+    return look;
 }

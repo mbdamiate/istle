@@ -13,6 +13,7 @@
  * in its directory or above. It is a form that is read and never evaluated:
  *
  *   (table :name "blog"
+ *          :istle "0.1.0"
  *          :modules ["posts"]
  *          :packages (table "web-framework" (table :directory "../web-framework")
  *                           "dates" (table :repository "https://..." :version "1.4.2")))
@@ -333,6 +334,24 @@ static bool version_serves(const char *version, const char *asked) {
 }
 
 /*
+ * Whether this Istle is of a version, or of a higher one (ADR-093). One in development counts as
+ * the version that it leads to.
+ */
+static bool is_istle_enough(const long asked[3]) {
+    long own[3] = {0};
+    char *numbers = cli_join(cli_version, "");
+    numbers[strcspn(numbers, "-")] = '\0';
+    read_version(numbers, own);
+    istle_free(numbers);
+    for (int i = 0; i < 3; i++) {
+        if (own[i] != asked[i]) {
+            return own[i] > asked[i];
+        }
+    }
+    return true;
+}
+
+/*
  * Whether this is the address of a repository: https://host/path, without a user, ssh://host/path,
  * file:///path or user@host:path. Git takes others, some of which run commands.
  */
@@ -571,7 +590,43 @@ static bool read_key(const struct reading *reading, istle_value form, const istl
     if (is_written(context, key, ":packages")) {
         return read_packages(reading, form, index + 1, value);
     }
-    return problem(reading, form, index, "a project has only :name, :modules and :packages", "");
+    if (is_written(context, key, ":istle")) {
+        return true; /* read_needed_version read it */
+    }
+    return problem(reading, form, index, "a project has only :name, :istle, :modules and :packages",
+                   "");
+}
+
+/*
+ * Reads the version of Istle that the project needs, before anything else: a newer Istle may know
+ * keys that this one does not. Returns false, after saying what is wrong, if this one does not
+ * serve, and then the rest is not read.
+ */
+static bool read_needed_version(const struct reading *reading, istle_value form,
+                                const istle_value *elements, size_t count, bool *goes_on) {
+    for (size_t i = 1; i < count; i += 2) {
+        if (!is_written(reading->context, elements[i], ":istle")) {
+            continue;
+        }
+        long numbers[3];
+        char *version = text_of(reading->context, elements[i + 1]);
+        bool is_enough = false;
+        if (!read_version(version, numbers)) {
+            *goes_on = problem(reading, form, i + 1,
+                               "expected a version of Istle, three numbers as in 0.1.0", "");
+        } else if (!is_istle_enough(numbers)) {
+            char *start = cli_join("this project needs Istle ", version);
+            char *message = cli_join(start, " or later, and this is ");
+            *goes_on = problem(reading, form, i + 1, message, cli_version);
+            istle_free(start);
+            istle_free(message);
+        } else {
+            is_enough = true;
+        }
+        istle_free(version);
+        return is_enough;
+    }
+    return true;
 }
 
 /*
@@ -617,6 +672,10 @@ static bool read_text(const struct reading *reading, const char *path, const cha
     istle_value *elements =
         read_form(reading, path, source, length, &forms, &form, &count, &goes_on);
     if (elements == NULL) {
+        return goes_on;
+    }
+    if (!read_needed_version(reading, form, elements, count, &goes_on)) {
+        istle_free(elements);
         return goes_on;
     }
     bool named = false;

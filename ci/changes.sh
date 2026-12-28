@@ -7,7 +7,7 @@
 #   docs   also Istle Reference or Istle Tutorial, whose examples run: CI runs only those
 #   full   anything else, or no base to compare with: CI runs every step
 commit=$1
-text_files="STATUS.md README.md GLOSSARY.md LICENSE docs/roadmap.md docs/adrs.md docs/ideas.md
+text_files="STATUS.md README.md CHANGELOG.md GLOSSARY.md LICENSE docs/roadmap.md docs/adrs.md docs/ideas.md
 docs/benchmarks.md docs/tech-stack.md"
 docs_files="docs/reference.md docs/tutorial.md"
 

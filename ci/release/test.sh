@@ -116,7 +116,11 @@ if "$istle" digest.ist >/dev/null 2>&1; then
     # TLS between a client and a server, and digests, encryption and passwords.
     for test in tls websockets-tls cryptography; do
         (cd "$source/tests/lang" && "$istle" "$test.ist") >"$test.actual" 2>&1
-        diff "$source/tests/lang/$test.expected" "$test.actual" || fail "$test.ist"
+        # Some clean systems have no diff.
+        [ "$(cat "$source/tests/lang/$test.expected")" = "$(cat "$test.actual")" ] || {
+            cat "$test.actual"
+            fail "$test.ist"
+        }
     done
 else
     [ "${NEEDS_OPENSSL:-no}" = no ] || fail "the program finds no OpenSSL"

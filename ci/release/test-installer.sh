@@ -63,7 +63,11 @@ tar -xzf "$releases/download/v$version/$name.tar.gz" || exit 1
 # same_files <what>: the files in the place are those of the file expected.
 same_files() {
     files "$place" >actual
-    diff expected actual || fail "$1: other files"
+    # Some clean systems have no diff.
+    [ "$(cat expected)" = "$(cat actual)" ] || {
+        cat actual
+        fail "$1: other files"
+    }
 }
 
 # --- Installing, updating and removing ---

@@ -1,8 +1,8 @@
 #!/bin/sh
 # ci/release/draft.sh <tag>: makes a draft of the release of a version on GitHub (ADR-094),
 # with what ci/release.sh left in build/release/ for the four systems and the notes of CHANGELOG.md.
-# With CHECK_ONLY=yes, it only checks them and shows the notes. Nobody sees a draft until a person publishes
-# it. It needs gh.
+# With CHECK_ONLY=yes, it only checks them and shows the notes. Nobody else sees a draft until a
+# person publishes it. It needs gh.
 set -eu
 
 fail() {

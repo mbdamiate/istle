@@ -432,6 +432,7 @@ A project is a directory with a file `project.ist`, which says what the project 
 
 ```lisp
 (table :name "blog"
+       :istle "0.1.0"
        :modules ["posts" "feeds/atom"]
        :packages (table "web-framework" (table :directory "../web-framework")))
 ```
@@ -439,6 +440,7 @@ A project is a directory with a file `project.ist`, which says what the project 
 | Key | Meaning |
 | --- | --- |
 | `:name` | The name of the project, with lowercase letters, digits and hyphens, that starts with a letter. The only key that every project needs |
+| `:istle` | The lowest version of Istle that the project needs, as *Versions* says |
 | `:modules` | The modules that other projects can use besides the main one, by their paths from the directory of the project, without `.ist` |
 | `:packages` | The packages that the project uses, by their names. Each has a table with its `:directory`, from that of the project, or with its `:repository` and its `:version`, as *Packages from repositories* says |
 
@@ -3151,6 +3153,33 @@ istle debug --commands commands.txt main.ist
 At the end of the file, the program goes on without stopping again. If the file cannot be read, or there is no terminal, nothing runs and the exit status is 1.
 
 Editors debug with the same functions, through the adapter that *Istle Debug Adapter* describes. It starts the program with `--connect path`, which takes the commands from a Unix socket and answers in JSON. What goes through that socket can change with any version (ADR-091).
+
+## Versions
+
+`istle --version` shows the version of Istle, such as `istle 0.1.0`. One that ends in `-development` was built from the repository between versions.
+
+- While the first number is 0, a new second number can break programs, and a new third one only corrects. After `1.0.0`, only a new first number can break them.
+- The promise covers what this document describes, `project.ist` and `project-lock.ist`. It leaves out the texts of faults and errors, but not the kinds of errors, and the reports that `istle` writes for people. `CHANGELOG.md` says what each version changes.
+- A name that is going to leave is first *deprecated*: this document says so and names what takes its place, and it goes on working for at least one version that could have broken it. No name is deprecated now.
+- `:istle "0.1.0"` in a `project.ist` says that the project needs that version or a higher one. With an older Istle, using the project or getting it with `istle packages` is refused:
+
+```text
+project.ist:1:29: this project needs Istle 0.2.0 or later, and this is 0.1.0
+```
+
+`istle doctor` says whether the system has what Istle uses as it runs, which is OpenSSL and, for `istle packages`, `git`:
+
+```text
+istle 0.1.0, on Linux x86_64
+OpenSSL 3.0.13: found
+git: missing
+  without it, these do not work: istle packages
+  to have it: apt install git
+```
+
+- Everything else works without them. It installs nothing and uses no network.
+- The exit status is 0 when nothing is missing, 1 when something is, and 2 for a wrong command line. A program in a file named `doctor` runs as `./doctor`.
+- ADR-093 in *Istle ADRs* explains the rest.
 
 ## Other library functions and values
 

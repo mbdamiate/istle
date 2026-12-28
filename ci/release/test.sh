@@ -79,7 +79,7 @@ cat >client.ist <<'END'
       (if (and (error? connection) (> left 0))
         (do (clock/sleep 100) (connect (- left 1)))
         connection))))
-(print (string (try (read (try (connect 50)) 100))))
+(print (string (try (read (try (connect 50))))))
 END
 "$istle" server.ist >server.out 2>&1 &
 server=$!

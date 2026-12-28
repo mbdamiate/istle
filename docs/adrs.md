@@ -2256,7 +2256,7 @@ Taking the packages out now would trade one inconsistency for copies of code. Ke
 - An editor that was set up with the path of the language server in `projects/` needs the new one, in `tools/`.
 - Programs that copied a package do not change.
 - A change of the language that breaks a package takes two steps: a new version of the package, and then that version in `tests/packages/`, whose lock file has the commits that CI uses.
-- The repositories of the packages have no CI of their own until P88 gives them an `istle` to install. Until then, that of Istle tests the versions in `tests/packages/`, and a change in a package is tested by hand.
+- The repositories of the packages have no CI of their own until P89 publishes an `istle` to install (ADR-093). Until then, that of Istle tests the versions in `tests/packages/`, and a change in a package is tested by hand.
 - CI needs GitHub to be reachable, to get the packages. `make test` does not.
 - The colors of Istle in the static site generator leave with it. The test that they know every special form and built-in name goes to the command that tests the packages.
 
@@ -2413,10 +2413,41 @@ A cache in the home of the user would share the packages between projects, but a
 - A package in a subdirectory of a repository can come later, as another key.
 - Packages that ask for each other in a circle can have no choice of versions that ends, which is refused with the way out: asking for a higher version in the project.
 
+## ADR-093 — Versions: what an update can break, and programs that are already built
+
+**Status:** Accepted. It extends ADR-082, ADR-087 and ADR-090
+
+**Context.** Nobody could say which Istle they had, what a newer one would change, or which one a package needs. Istle ran only from its repository, after being built with the headers of four libraries. Before other people depend on it (P89), a version has to mean something, and installing it cannot ask for its source.
+
+**Decision.** Istle has a version, with a promise, and programs that are already built.
+
+- **The number** has three parts and the rule of packages (ADR-092). While the first one is 0, `0.2.0` can break what `0.1.0` promised, and `0.1.1` only corrects. After `1.0.0`, only a new first number breaks. It is in the file `VERSION`, and `istle --version` shows it. Between versions it is that of the next one with `-development`.
+- **What is promised:** the language and the standard library as *Istle Reference* describes them, the commands and the options of `istle`, its exit statuses, and the formats of `project.ist` and `project-lock.ist`.
+- **What is not:** the texts of faults and errors, whose kinds are promised, the reports written for people, such as those of `istle profile` and `istle doctor`, what goes through the socket of the debugger (ADR-091), the API in C (ADR-082), speed, and what the reference says that can change.
+- **Deprecated names** go on working until at least the next version that can break, and one such version has to come out with them deprecated before they leave. The reference and the changelog mark them and name what takes their place. `istle lint` warns about them from the first one on; there is none yet, so nothing does it now. A hole in security can be closed at once, and the changelog says so.
+- **The changelog,** `CHANGELOG.md`, has what programs can notice in each version. The change that brings it writes it there.
+- **`:istle "0.1.0"`** in a `project.ist` is the lowest version that the project needs. An older Istle refuses the project, whether a program uses it or `istle packages` gets it, and reads that key before the others, some of which it may not know. A version in development counts as the one that it leads to. Without the key, any Istle serves.
+- **`make install`** puts `bin/istle`, the tools for editors in `share/istle/tools/` and the licenses in `share/doc/istle/`, under `PREFIX`, which is `/usr/local`. The core library and its headers are not installed, as embedding is not a goal. `make uninstall` removes those files and nothing else.
+- **Built programs** are for Linux and macOS, on x86_64 and arm64, with the same files. `make release` makes the one of the machine, with its SHA-256, and tests it as on a clean one. That for Linux is built on Ubuntu 22.04, needs glibc 2.34 or later and has SQLite, zlib and zstd inside. That for macOS needs macOS 15 or later.
+- **OpenSSL** comes from the system, as version 3, also for the built programs, so that who corrects its holes is the system, and not a new version of Istle.
+- **`istle doctor`** says what the program uses of the system, which is OpenSSL and `git`, whether each is there in a version that serves, what does not work without it and how to install it. It installs nothing and uses no network. Its exit status is 0 when nothing is missing, and 1 otherwise.
+- **The packages** of ADR-087 get a CI of their own in P89, when there is a version to install, and then say `:istle "0.1.0"`.
+
+Having OpenSSL inside the built programs, as Node.js does, would let them run whole on any system, but each hole in OpenSSL would need a new version of Istle, and quickly. Refusing a project that was written for an older Istle, as packages do with versions that are not compatible, would break every package at each `0.x.0`, even those that the change does not touch. A program for Linux without glibc would run on Alpine too, but could not load the OpenSSL of the system with `dlopen`.
+
+**Consequences.**
+
+- On a system with only OpenSSL 4, such as Fedora 45, the built program runs without TLS, cryptography, WebSockets and `istle packages`, and `istle doctor` says to build Istle from its source, which works with either.
+- On macOS, those need `brew install openssl@3`. A Mac without the developer tools also has no `git`.
+- The built program for Linux has the SQLite and the zlib of Ubuntu 22.04 when it was built, so their corrections come only with a new version of Istle.
+- The programs for macOS are not signed with a certificate of Apple, which needs a paid account, so macOS may block one that a browser downloaded. One that `curl` gets runs.
+- An Istle older than this ADR takes `:istle` for a key that it does not know. No version was published without it.
+- `doctor` is a command, so a program in a file with that name runs as `./doctor`.
+
 ## Open questions
 
 - [ ] The language's name. Decided: Istle, after a plant fibre (a nod to cooperative fibers); source files use the .ist extension and C symbols the istle_ prefix.
 - [x] Whether mutable state needs an explicit cell, besides the resources of libraries (ADR-015). Decided in ADR-025.
 - [ ] Optional typing as a future library.
 - [ ] Parallelism across CPU cores. ADR-082 chooses workers without shared memory; the ADR of P90 decides the rest.
-- [x] Versions of the interfaces between libraries and between modules, and who defines each one. Libraries have the version of the language since ADR-082. ADR-092 gives versions to packages, which their authors choose with tags, and none to single modules.
+- [x] Versions of the interfaces between libraries and between modules, and who defines each one. Libraries have the version of the language since ADR-082. ADR-093 says what they promise. ADR-092 gives versions to packages, which their authors choose with tags, and none to single modules.

@@ -2246,7 +2246,7 @@ Looking for a request in the only machine took 1.6% more instructions in `calls.
 - **What stays:** the core, the standard library, the `istle` executable, the tools of the language, the support for editors, and their tests and documents. The language server is a tool, since it shows what `check-source`, `lint-source` and the others like them in the executable find.
 - **What leaves:** the event store, the web framework and the static site generator.
 - **Now,** `projects/` is split into `tools/`, with the language server, and `packages/`, with the other three. `make test` runs the tests of both, as before.
-- **Later,** P94 takes each package to a repository of its own, with its document, its tests and its history, once P87 can fetch packages from Git.
+- **Repositories.** P94 took each package to one of its own, with its document as `README.md`, its tests and its history: [istle-event-store](https://github.com/mbdamiate/istle-event-store), [istle-web-framework](https://github.com/mbdamiate/istle-web-framework) and [istle-static-site-generator](https://github.com/mbdamiate/istle-static-site-generator). The names of the packages have no `istle-`. The ADRs about them stay here, in the single file.
 - **Regressions after that:** CI runs the tests of the packages at fixed commits, with a command separate from `make test`, which never needs a network. The benchmark of the event store keeps a fixed copy of it, so that its results can still be compared.
 
 Taking the packages out now would trade one inconsistency for copies of code. Keeping them for ever would tie their versions to those of the language, and leave the packages of P87 without a real use. Moving the language server out too would let its version differ from that of the executable that it depends on.
@@ -2255,7 +2255,9 @@ Taking the packages out now would trade one inconsistency for copies of code. Ke
 
 - An editor that was set up with the path of the language server in `projects/` needs the new one, in `tools/`.
 - Programs that copied a package do not change.
-- After P94, a change of the language that breaks a package takes two steps: the change in the package, and then the new commit that CI uses.
+- A change of the language that breaks a package takes two steps: a new version of the package, and then that version in `tests/packages/`, whose lock file has the commits that CI uses.
+- The repositories of the packages have no CI of their own until P88 gives them an `istle` to install. Until then, that of Istle tests the versions in `tests/packages/`, and a change in a package is tested by hand.
+- CI needs GitHub to be reachable, to get the packages. `make test` does not.
 - The colors of Istle in the static site generator leave with it. The test that they know every special form and built-in name goes to the command that tests the packages.
 
 ## ADR-088 — Statistics of memory: living objects counted always, and cells walked through when asked

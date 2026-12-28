@@ -12,12 +12,12 @@ target=$5
 
 case $system in
 linux)
-    steps="make|make test|make format-check"
+    steps="make|make test|make packages-test|make format-check"
     if [ "$compiler" = clang ]; then
         steps="$steps|make -j4 tidy|make stress|make fuzz"
     fi
     ;;
-*) steps="make|make test" ;;
+*) steps="make|make test|make packages-test" ;;
 esac
 skipped=""
 case ${CI_MODE:-full} in

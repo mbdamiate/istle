@@ -1,0 +1,17 @@
+; Written by istle packages, not by hand (ADR-092).
+(table
+  "event-store"
+  (table :repository "https://github.com/mbdamiate/istle-event-store"
+         :version "0.1.0"
+         :commit "f1638f96b11c01a0e88bba90c2f8b2fbafd2db31"
+         :digest "sha-256:aab88a7ee2ecec4f1481ecb0994c363381d465fb59e217fc1c040dcebe2f2dc1")
+  "static-site-generator"
+  (table :repository "https://github.com/mbdamiate/istle-static-site-generator"
+         :version "0.1.0"
+         :commit "0343337905b8a8030b181c12e9e44b1310462e51"
+         :digest "sha-256:d7cbfa425e7a6a64b7bd8bdd6fb45f6fafb1fccc28c270e5392658a1859a12e9")
+  "web-framework"
+  (table :repository "https://github.com/mbdamiate/istle-web-framework"
+         :version "0.1.0"
+         :commit "371f1f9c0d2deeef72fc19903b62ce3990762de0"
+         :digest "sha-256:d68338e2f166ab08f3c3fba6402e9b9198e4d7a423bead27d639b319c83341d0"))

@@ -15,7 +15,7 @@ TEST_SRCS := $(wildcard tests/*_test.c)
 FORMAT_SRCS := $(wildcard core/*.[ch] include/*.h libraries/*/*.[ch] cli/*.[ch] tests/*.[ch] tests/bench/*.c)
 # All the code in Istle, but for the two files that test what cannot be read.
 FORMAT_ISTLE_SRCS := $(filter-out tests/lang/fault-syntax.ist tests/lang/fault-read-depth.ist, \
-	$(shell find cli libraries packages tools tests editors/test -name '*.ist'))
+	$(shell find cli libraries tools tests editors/test -name '*.ist'))
 
 CORE_OBJS := $(CORE_SRCS:%.c=$(BUILD)/obj/%.o)
 LIBRARY_OBJS := $(LIBRARY_SRCS:%.c=$(BUILD)/obj/%.o)
@@ -102,7 +102,7 @@ endif
 FUZZ_SECONDS ?= 60
 FUZZ_SEED ?= 1
 
-.PHONY: all test editors-test stress fuzz bench tidy coverage format format-check \
+.PHONY: all test packages-test editors-test stress fuzz bench tidy coverage format format-check \
 	check-clang-format check-clang-tidy ci-macos-arm64 ci-macos-x86_64 ci-linux-arm64 ci-linux-x86_64 \
 	ci-logs ci-runner
 .SECONDARY:
@@ -219,6 +219,11 @@ TEST_JOBS ?= 1
 
 test: $(TEST_BINS) $(BUILD)/test/istle
 	@sh tests/run.sh $(TEST_JOBS) $(BUILD)/test/runs $(BUILD)/test/istle $(TEST_BINS)
+
+# The packages that left this repository, at the versions of tests/packages/ (ADR-087). Needs a network
+# the first time.
+packages-test: $(BUILD)/test/istle $(BUILD)/test/editors_test
+	@sh tests/packages/run.sh $(BUILD)/test/istle $(BUILD)/test/editors_test $(BUILD)/test/packages-test
 
 # The colors and the indentation of the files in editors/, and debugging, with the editors
 # themselves. Not in CI.

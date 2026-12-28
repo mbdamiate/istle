@@ -10,7 +10,7 @@
 (use sequences)
 (use standard-streams print)
 (use text)
-(use "../../packages/event-store/event-store"
+(use "event-store/event-store"
   open-store close-store append-events read-history read-events)
 
 (define path (string "/tmp/istle-bench-" (text/of (randomness/integer 0 1000000000000)) ".store"))

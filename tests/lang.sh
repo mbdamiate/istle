@@ -259,8 +259,5 @@ check language-server command-line/language-server.expected \
 rm -rf "$output/renamed"
 check rename command-line/rename.expected command-line/rename.ist "$istle" "$output/renamed"
 
-# A store that a second program opens.
-check event-store-programs command-line/event-store.expected command-line/event-store.ist "$istle"
-
 echo "lang: $count tests, $failures failures"
 [ "$failures" -eq 0 ]

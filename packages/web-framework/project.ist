@@ -1,1 +1,0 @@
-(table :name "web-framework" :modules ["html" "cookies"])

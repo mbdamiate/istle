@@ -1,11 +1,14 @@
 #!/bin/sh
-# Runs the examples of the documents: sh tests/docs.sh <istle executable> <output directory>
+# Runs the examples of the documents:
+# sh tests/docs.sh <istle executable> <output directory> [document ...]
 #
 # An example is a block marked lisp followed at once, after blank lines only, by a block marked
 # output. Each one runs alone, as a program of its own, in an empty directory, and what it prints is
 # compared with the block of output: stdout, then stderr, then a line with the exit status when it
 # is not zero, as tests/lang.sh does. A block marked lisp test holds tests, which istle test runs.
-# istle check must find no problem in an example that runs without a fault.
+# istle check must find no problem in an example that runs without a fault. Without documents, those of
+# this repository run. An example that uses packages needs an output directory inside a project that has
+# them, as tests/packages/run.sh gives.
 
 set -u
 
@@ -17,19 +20,16 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 count=0
 failures=0
 
-for document in README.md docs/reference.md docs/tutorial.md docs/event-store.md docs/language-server.md docs/static-site-generator.md docs/web-framework.md; do
-    [ -f "$root/$document" ] || continue
+shift 2
+if [ $# -eq 0 ]; then
+    set -- "$root/README.md" "$root/docs/reference.md" "$root/docs/tutorial.md" \
+        "$root/docs/language-server.md"
+fi
+for path in "$@"; do
+    document=${path#"$root"/}
     name=$(basename "$document" .md)
     rm -rf "${output:?}/$name"
     mkdir -p "$output/$name"
-    # The project of the examples, which finds the packages that a document is about (ADR-090).
-    {
-        echo '(table :name "examples" :packages (table'
-        for package in "$root"/packages/*/; do
-            echo "\"$(basename "$package")\" (table :directory \"${package%/}\")"
-        done
-        echo '))'
-    } >"$output/$name/project.ist"
     # Writes <line>.ist and <line>.expected for each example, named after the line of its code.
     awk -v directory="$output/$name" '
         function finish_code() { code_end = NR; state = "after" }
@@ -50,9 +50,9 @@ for document in README.md docs/reference.md docs/tutorial.md docs/event-store.md
             if ($2 == "test") { printf "" > (directory "/" start ".test") }
             next
         }
-    ' "$root/$document" || exit 1
+    ' "$path" || exit 1
     for source in "$output/$name"/*.ist; do
-        [ "$(basename "$source")" != project.ist ] || continue
+        [ -f "$source" ] || continue
         line=$(basename "$source" .ist)
         count=$((count + 1))
         work="$output/$name/$line.run"

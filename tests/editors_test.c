@@ -6,9 +6,10 @@
 #include <string.h>
 
 /*
- * Covers editors/ and the colors of the static site generator: each colors every special form and
- * every macro of the prelude. The colors of the editors themselves are tested by make editors-test,
- * which needs them.
+ * Covers editors/: each grammar colors every special form and every macro of the prelude. Given
+ * paths, it covers those files instead, as make packages-test does with the colors of the static
+ * site generator. The colors of the editors themselves are tested by make editors-test, which needs
+ * them.
  */
 
 istle_init istle_prelude_init;
@@ -54,16 +55,20 @@ static void test_names_are_found_only_whole(void) {
     CHECK(!lists("; what to do (if any)", "do"));
 }
 
+static const char *const editor_paths[] = {
+    "editors/vscode/syntaxes/istle.tmLanguage.json",
+    "editors/vim/syntax/istle.vim",
+    "editors/tree-sitter/queries/highlights.scm",
+    "editors/emacs/istle-mode.el",
+};
+static const char *const *paths = editor_paths;
+static size_t path_count = sizeof editor_paths / sizeof editor_paths[0];
+
 static void test_every_grammar_has_the_special_forms(void) {
-    static const char *const paths[] = {
-        "editors/vscode/syntaxes/istle.tmLanguage.json",   "editors/vim/syntax/istle.vim",
-        "editors/tree-sitter/queries/highlights.scm",      "editors/emacs/istle-mode.el",
-        "packages/static-site-generator/istle-colors.ist",
-    };
     istle_context *context = istle_context_create(NULL);
     CHECK(istle_library_load(context, istle_prelude_init) == ISTLE_OK);
     CHECK(core_define_all_pending(context) == ISTLE_OK);
-    for (size_t i = 0; i < sizeof paths / sizeof paths[0]; i++) {
+    for (size_t i = 0; i < path_count; i++) {
         char *grammar = read_file(paths[i]);
         CHECK(grammar != NULL);
         if (grammar == NULL) {
@@ -96,7 +101,11 @@ static void test_every_grammar_has_the_special_forms(void) {
     istle_context_destroy(context);
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    if (argc > 1) {
+        paths = (const char *const *)argv + 1;
+        path_count = (size_t)argc - 1;
+    }
     RUN(test_names_are_found_only_whole);
     RUN(test_every_grammar_has_the_special_forms);
     return test_report("editors");

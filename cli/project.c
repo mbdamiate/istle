@@ -1235,8 +1235,9 @@ static istle_status read_project_function(istle_context *context, size_t count,
             status = texts_table(context, 4, keys, texts, &packages[i]);
         }
         istle_value pairs[4];
-        if (status == ISTLE_OK && istle_keyword(context, "name", &pairs[0]) == ISTLE_OK &&
-            /* NOLINTNEXTLINE(clang-analyzer-unix.cstring.NullArg): read_text found a :name */
+        /* read_text found a :name, which the analyzer cannot see. */
+        if (status == ISTLE_OK && project->name != NULL &&
+            istle_keyword(context, "name", &pairs[0]) == ISTLE_OK &&
             istle_string(context, project->name, strlen(project->name), &pairs[1]) == ISTLE_OK &&
             istle_keyword(context, "packages", &pairs[2]) == ISTLE_OK) {
             pairs[3] = istle_vector(context, project->package_count, packages);

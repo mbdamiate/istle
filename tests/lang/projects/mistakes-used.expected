@@ -1,0 +1,2 @@
+projects/mistakes/project.ist:1:14: expected a name in a string, with lowercase letters, digits and hyphens, that starts with a letter
+exit status 1

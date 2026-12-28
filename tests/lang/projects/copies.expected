@@ -1,0 +1,2 @@
+projects/letters/letters.ist:2:1: use: the package greetings comes from two directories: projects/copies/greetings and projects/greetings
+exit status 1

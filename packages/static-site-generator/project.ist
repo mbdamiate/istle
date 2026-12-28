@@ -1,0 +1,3 @@
+(table :name "static-site-generator"
+       :modules ["markdown" "layout"]
+       :packages (table "web-framework" (table :directory "../web-framework")))

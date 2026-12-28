@@ -182,6 +182,101 @@ void core_lint_uses(istle_context *context) {
     }
 }
 
+/* --- Paths --- */
+
+void istle_path_normalize(char *path) {
+    size_t length = strlen(path);
+    char *result = istle_allocate(length + 1);
+    size_t *starts = istle_allocate((length + 1) * sizeof *starts); /* of the segments kept */
+    size_t count = 0;
+    size_t used = 0;
+    bool absolute = path[0] == '/';
+    if (absolute) {
+        result[used++] = '/';
+    }
+    size_t base = used;
+    for (const char *segment = path;; segment++) {
+        size_t size = strcspn(segment, "/");
+        bool here = size == 1 && segment[0] == '.';
+        bool up = size == 2 && segment[0] == '.' && segment[1] == '.';
+        bool last_up = count > 0 && used - starts[count - 1] == 2 &&
+                       memcmp(result + starts[count - 1], "..", 2) == 0;
+        if (up && count > 0 && !last_up) {
+            count--;
+            used = count == 0 ? base : starts[count] - 1;
+        } else if (!(size == 0 || here || (up && absolute && count == 0))) {
+            if (count > 0) {
+                result[used++] = '/';
+            }
+            starts[count++] = used;
+            memcpy(result + used, segment, size);
+            used += size;
+        }
+        segment += size;
+        if (*segment == '\0') {
+            break;
+        }
+    }
+    result[used] = '\0';
+    memcpy(path, result, used + 1);
+    istle_free(starts);
+    istle_free(result);
+}
+
+/* A path with an ending, from the directory of the source that has it, if it has one. */
+static char *path_from(const struct symbol *source, const struct string *path, const char *ending) {
+    const char *slash = source == NULL ? NULL : strrchr(source->name, '/');
+    size_t directory =
+        path->bytes[0] == '/' || slash == NULL ? 0 : (size_t)(slash - source->name) + 1;
+    size_t ending_size = strlen(ending) + 1;
+    char *text = istle_allocate(directory + path->length + ending_size);
+    memcpy(text, source == NULL ? "" : source->name, directory);
+    memcpy(text + directory, path->bytes, path->length);
+    memcpy(text + directory + path->length, ending, ending_size);
+    istle_path_normalize(text);
+    return text;
+}
+
+static const struct symbol *resolve(istle_context *context, const struct symbol *source,
+                                    const struct string *path) {
+    char *text = path_from(source, path, ".ist");
+    const struct symbol *symbol = core_intern(context, text, strlen(text));
+    istle_free(text);
+    return symbol;
+}
+
+/* Whether a path can be one of a file. */
+static bool is_path(const struct string *path) {
+    return path->length > 0 && memchr(path->bytes, '\0', path->length) == NULL;
+}
+
+/* Whether these are the operands of a source-path: a string alone. */
+static bool is_source_path(const struct node *operands) {
+    return operands != NULL && operands->rest == NULL && operands->first.type == ISTLE_STRING &&
+           is_path(operands->first.as.string);
+}
+
+/*
+ * The string that a source-path stands for (ADR-090). It takes the place of the form before
+ * anything else sees it, so in a template it is from the source that has the template.
+ */
+static struct value source_path(istle_context *context, const struct node *form) {
+    char *path = path_from(form->position.source, form->rest->first.as.string, "");
+    const char *text = path[0] == '\0' ? "." : path;
+    size_t length = strlen(text);
+    struct string *result = core_string_new(context, length);
+    memcpy(result->bytes, text, length);
+    istle_free(path);
+    return core_string(result);
+}
+
+istle_status core_fault_source_path(istle_context *context, const struct node *operands) {
+    return core_fault(context, is_source_path(operands)
+                                   ? "source-path: only a source can write it, not code that a "
+                                     "macro puts together"
+                                   : "source-path: expected a path as a string");
+}
+
 /* --- Renaming --- */
 
 /*
@@ -313,6 +408,9 @@ static struct value rename_form(istle_context *context, struct value form) {
     case ISTLE_SYMBOL:
         return rename_symbol(context, form.as.symbol, false);
     case ISTLE_LIST:
+        if (core_special(form) == SPECIAL_SOURCE_PATH && is_source_path(form.as.list->rest)) {
+            return source_path(context, form.as.list);
+        }
         return form.as.list == NULL ? form : core_list(rename_list(context, form.as.list));
     case ISTLE_VECTOR: {
         struct node *items = core_vector_to_list(context, form.as.vector);
@@ -332,66 +430,6 @@ istle_status core_rename(istle_context *context, const struct node *at, struct n
     check_library(context, at);
     *renamed = copy_node(context, at, rename_form(context, at->first), NULL);
     return context->fault == NULL ? ISTLE_OK : ISTLE_FAULT;
-}
-
-/* --- Paths --- */
-
-/* Resolves the segments . and .. as text, where it can, and leaves out empty ones. */
-static void normalize(char *path) {
-    size_t length = strlen(path);
-    char *result = istle_allocate(length + 1);
-    size_t *starts = istle_allocate((length + 1) * sizeof *starts); /* of the segments kept */
-    size_t count = 0;
-    size_t used = 0;
-    bool absolute = path[0] == '/';
-    if (absolute) {
-        result[used++] = '/';
-    }
-    size_t base = used;
-    for (const char *segment = path;; segment++) {
-        size_t size = strcspn(segment, "/");
-        bool here = size == 1 && segment[0] == '.';
-        bool up = size == 2 && segment[0] == '.' && segment[1] == '.';
-        bool last_up = count > 0 && used - starts[count - 1] == 2 &&
-                       memcmp(result + starts[count - 1], "..", 2) == 0;
-        if (up && count > 0 && !last_up) {
-            count--;
-            used = count == 0 ? base : starts[count] - 1;
-        } else if (!(size == 0 || here || (up && absolute && count == 0))) {
-            if (count > 0) {
-                result[used++] = '/';
-            }
-            starts[count++] = used;
-            memcpy(result + used, segment, size);
-            used += size;
-        }
-        segment += size;
-        if (*segment == '\0') {
-            break;
-        }
-    }
-    result[used] = '\0';
-    memcpy(path, result, used + 1);
-    istle_free(starts);
-    istle_free(result);
-}
-
-/* The path of a module, from the directory of the source that uses it, if it has one. */
-static const struct symbol *resolve(istle_context *context, const struct symbol *source,
-                                    const struct string *path) {
-    static const char extension[] = ".ist";
-    const char *slash = source == NULL ? NULL : strrchr(source->name, '/');
-    size_t directory =
-        path->bytes[0] == '/' || slash == NULL ? 0 : (size_t)(slash - source->name) + 1;
-    size_t size = directory + path->length + sizeof extension;
-    char *text = istle_allocate(size);
-    memcpy(text, source == NULL ? "" : source->name, directory);
-    memcpy(text + directory, path->bytes, path->length);
-    memcpy(text + directory + path->length, extension, sizeof extension);
-    normalize(text);
-    const struct symbol *symbol = core_intern(context, text, strlen(text));
-    istle_free(text);
-    return symbol;
 }
 
 /* --- use --- */
@@ -481,10 +519,9 @@ static istle_status check_exports(istle_context *context, const struct module *m
     return ISTLE_OK;
 }
 
-/* Gives the module at a path, which it loads unless it already has. */
-static istle_status load(istle_context *context, const struct symbol *source,
-                         const struct string *path, struct module **result) {
-    const struct symbol *resolved = resolve(context, source, path);
+/* Gives the module of a file, which it loads unless it already has. */
+static istle_status load(istle_context *context, const struct symbol *resolved,
+                         struct module **result) {
     struct module *module = find_module(context, resolved);
     if (module != NULL && module->state == MODULE_LOADED) {
         *result = module;
@@ -538,19 +575,36 @@ static istle_status check_name_operand(istle_context *context, const char *form,
     return ISTLE_OK;
 }
 
-static istle_status check_use(istle_context *context, const struct node *operands) {
-    if (operands == NULL ||
-        (operands->first.type != ISTLE_STRING && operands->first.type != ISTLE_SYMBOL)) {
-        return core_fault(context,
-                          "use: expected the name of a library, or the path of a module as "
-                          "a string");
+/* Checks what comes after the word package, with the name and perhaps a path (ADR-090). */
+static istle_status check_package(istle_context *context, const struct node *package) {
+    const struct node *name = package->rest;
+    const struct node *path = name == NULL ? NULL : name->rest;
+    if (package->first.type != ISTLE_SYMBOL ||
+        strcmp(package->first.as.symbol->name, "package") != 0 || name == NULL ||
+        name->first.type != ISTLE_SYMBOL ||
+        (path != NULL && (path->first.type != ISTLE_STRING || path->rest != NULL))) {
+        return core_fault(context, "use: expected (package name) or (package name \"path\")");
     }
-    if (operands->first.type == ISTLE_STRING) {
-        const struct string *path = operands->first.as.string;
-        if (path->length == 0 || memchr(path->bytes, '\0', path->length) != NULL) {
-            return core_fault(context,
-                              "use: the path of a module cannot be empty or have a null byte");
-        }
+    if (path != NULL && !is_path(path->first.as.string)) {
+        return core_fault(context, "use: the path of a module cannot be empty or have a null byte");
+    }
+    return ISTLE_OK;
+}
+
+static istle_status check_use(istle_context *context, const struct node *operands) {
+    bool is_package =
+        operands != NULL && operands->first.type == ISTLE_LIST && operands->first.as.list != NULL;
+    if (operands == NULL || (operands->first.type != ISTLE_STRING &&
+                             operands->first.type != ISTLE_SYMBOL && !is_package)) {
+        return core_fault(context,
+                          "use: expected the name of a library, the path of a module as a string, "
+                          "or a package");
+    }
+    if (is_package && check_package(context, operands->first.as.list) != ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    if (operands->first.type == ISTLE_STRING && !is_path(operands->first.as.string)) {
+        return core_fault(context, "use: the path of a module cannot be empty or have a null byte");
     }
     for (const struct node *node = operands->rest; node != NULL; node = node->rest) {
         if (check_name_operand(context, "use", node->first) != ISTLE_OK) {
@@ -575,6 +629,7 @@ static istle_status bring_in(istle_context *context, const struct node *at,
         core_equal(context, target->global, source->global)) {
         return ISTLE_OK;
     }
+    /* NOLINTNEXTLINE(clang-analyzer-core.NullDereference): check_use took only symbols */
     if (name->shared || (target != NULL && (target->defined || target->known))) {
         return core_fault(context, "use: %s is already defined", name->name);
     }
@@ -605,10 +660,40 @@ static istle_status bring_in(istle_context *context, const struct node *at,
     return ISTLE_OK;
 }
 
+/* The path of the module that a right use asks for, or NULL after a fault. */
+static const struct symbol *find_path(istle_context *context, const struct symbol *source,
+                                      struct value module) {
+    if (module.type == ISTLE_STRING) {
+        return resolve(context, source, module.as.string);
+    }
+    if (context->package_finder == NULL) {
+        core_fault(context, "use: there are no packages here");
+        return NULL;
+    }
+    const struct node *name = module.as.list->rest;
+    const char *path = name->rest == NULL ? NULL : name->rest->first.as.string->bytes;
+    const struct symbol *found = NULL;
+    istle_scope scope = istle_scope_open(context);
+    istle_value result;
+    istle_status status = context->package_finder(context, source == NULL ? "" : source->name,
+                                                  name->first.as.symbol->name, path,
+                                                  context->package_finder_data, &result);
+    if (status == ISTLE_OK) {
+        found =
+            core_intern(context, result->value.as.string->bytes, result->value.as.string->length);
+    }
+    istle_scope_close(context, scope);
+    return found;
+}
+
 static istle_status use_module(istle_context *context, const struct symbol *source,
                                const struct node *operands) {
+    const struct symbol *path = find_path(context, source, operands->first);
+    if (path == NULL) {
+        return ISTLE_FAULT;
+    }
     struct module *module = NULL;
-    istle_status status = load(context, source, operands->first.as.string, &module);
+    istle_status status = load(context, path, &module);
     if (status != ISTLE_OK || module == NULL) { /* load gives one unless it faults */
         return status;
     }
@@ -687,8 +772,8 @@ istle_status core_use(istle_context *context, const struct symbol *source, const
     const struct node *operands = at->first.as.list->rest;
     istle_status status = check_use(context, operands);
     if (status == ISTLE_OK) {
-        status = operands->first.type == ISTLE_STRING ? use_module(context, source, operands)
-                                                      : use_library(context, operands);
+        status = operands->first.type == ISTLE_SYMBOL ? use_library(context, operands)
+                                                      : use_module(context, source, operands);
     }
     if (status != ISTLE_OK) {
         core_locate_fault(context, at->position);

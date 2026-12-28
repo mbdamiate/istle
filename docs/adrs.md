@@ -570,7 +570,7 @@ Counting characters would match what a person sees a little better, but every po
 
 ## ADR-027 — Modules: files with private names
 
-**Status:** Accepted. ADR-073 replaces its rule for the names of plugins, and extends that of private names to programs
+**Status:** Accepted. ADR-073 replaces its rule for the names of plugins, and extends that of private names to programs. ADR-090 adds packages
 
 **Context.** ADR-019 left every name global and made each library a plugin, linked with the program. A program in several files, or a library by other people written in Istle, needs to load a `.ist` file from another without the names of one getting in the way of the other. Names with a prefix, such as `geometry/area`, would add punctuation to every call. The core performs no I/O (ADR-001), so it cannot read a file by itself. Globals live in the symbols themselves, so a separate space of names for each file would change how every name is looked up.
 
@@ -1747,7 +1747,7 @@ Conforming to CommonMark would bring headings underlined, code by indentation, l
 - What is not in the Markdown that the reader knows, such as a video, needs a layout or a program of its own.
 - The shape of the data is an interface: a new kind of block or of inline breaks the programs that go through all of them.
 - Pages of documents that are gone stay until somebody deletes them, though each run names them.
-- The style is a string in a module, since a program cannot tell the directory of its source (P86 in *Istle Roadmap*).
+- The style is a string in a module, since a program cannot tell the directory of its source. Since ADR-090 it is a CSS file next to the module.
 
 ## ADR-070 — JSON performance: a parser of our own, pools that keep more, and strings that keep their hash
 
@@ -2094,7 +2094,7 @@ Paths such as `"/users/:id"` would be shorter, but are a notation of their own. 
 - A signed cookie that was copied counts until it ends, even after signing out, since the server keeps nothing.
 - Images in `data:` need `[:raw text]`.
 - In development without `https`, Safari needs `:secure false`.
-- The modules are copied into each program, as modules have no search path (ADR-027), and the framework escapes HTML with a function of its own, as the static site generator does.
+- The modules are copied into each program, as modules have no search path (ADR-027), and the framework escapes HTML with a function of its own, as the static site generator does. Since ADR-090 they are a package, whose `html` writes the pages of the generator too.
 - A program that compares or prints a whole response of `http/request` sees one key more.
 
 ## ADR-082 — Istle for services: a standard library, and embedding no longer a goal
@@ -2316,10 +2316,40 @@ Stopping through the limits of ADR-055 would need no other copy, but steps are c
 - The fuzzer runs each program in the debugger too, looks at every name and compares what the program did.
 - Left in *Istle Ideas*: evaluating code at a stop, changing values, stops with a condition, debugging tests and reaching a process that already runs.
 
+## ADR-090 — Projects and packages: a file of data, and modules by the name of their package
+
+**Status:** Accepted. It extends ADR-027
+
+**Context.** A module is found by its path from the file that uses it (ADR-027), so code of other people had to be copied into each program. A path to a directory outside the program would change with the place of each file, and nothing said what a directory of modules offers or needs. A module also could not find a file that comes with it, such as a style, since a path is from the directory where the program runs.
+
+**Decision.** A directory with a file `project.ist` is a project, and a project that another one uses is a package.
+
+- **The file** is a single form, `(table :name "blog" :modules [...] :packages (table ...))`, read as data and never evaluated. A key that it does not know is a fault, so a mistake never goes unseen. Only `:name` is required.
+- **Packages** are a table by name, whose values are tables with a `:directory`. P87 adds other keys there for those that come from Git.
+- **Using.** `(use (package web-framework) handler-of)` loads the main module, which has the name of the package, and `(use (package web-framework "html") html-of)` another one. The name is a symbol, as that of a library, and the module a string, as a path.
+- **What a package offers** is its main module and those in its `:modules`. Asking for any other is a fault. Opening a module later breaks nobody, and closing one would.
+- **Which project.** That of the nearest `project.ist`, in the directory of the file that has the `use` or above. Each package sees only the packages of its own project.
+- **One name, one directory.** The name that a project gives to a package is the one that the package gives to itself, and a program with two directories for the same name is a fault. The directory is compared without its symbolic links, so a module runs once whatever path led to it.
+- **Files of a package.** `(source-path "style.css")` is a new special form that gives a path from the directory of the source that writes it, as `use` does. It becomes a string before macros expand, so in a template it is from the source of the template. It needs no project and does not look for the file.
+- **Commands.** `istle check`, `istle lint` and `istle test` without files take those of the project of the current directory, without the projects inside it. `istle check` also checks `project.ist`, and so does the language server.
+- **The core** performs no I/O. It knows the form of `use` and asks its owner for the path of the module, with `istle_set_package_finder`. `istle_read` reads a source as data for the owner, and `istle_fault_at` faults with the place of something in it. `cli/project.c` does the rest.
+
+JSON would let other tools read the file, but has no comments and no place in the layout of `istle format`. `(use "web-framework/html" html-of)` would be shorter, but could mean a directory of the program. Letting a project give a package another name would leave P87 without a name to choose versions by.
+
+**Consequences.**
+
+- `project.ist` no longer serves as the name of a module: `istle check`, `source-files` and the editors take it for a project.
+- `source-path` is no longer free as a name in programs. The word `package` stays free, as it means something only inside `use`.
+- Two versions of a package cannot live in the same program. Relaxing that later breaks nobody.
+- Code that a macro puts together with `list` cannot have a `source-path`, as no source writes it.
+- Isolated code (ADR-056) has no packages.
+- The static site generator writes its pages with the module `html` of the web framework, and its style is a CSS file. It no longer has a second function that writes the elements of a page, but its reader of Markdown keeps its own.
+- A package can still use a file outside its directory by its path. P87, which brings packages from other people, decides whether to refuse that.
+
 ## Open questions
 
 - [ ] The language's name. Decided: Istle, after a plant fibre (a nod to cooperative fibers); source files use the .ist extension and C symbols the istle_ prefix.
 - [x] Whether mutable state needs an explicit cell, besides the resources of libraries (ADR-015). Decided in ADR-025.
 - [ ] Optional typing as a future library.
 - [ ] Parallelism across CPU cores. ADR-082 chooses workers without shared memory; the ADR of P90 decides the rest.
-- [ ] Versions of the interfaces between libraries and between modules, and who defines each one. ADR-027 covers only whether a library or a module is there. Libraries have the version of the language since ADR-082; P87 decides on packages.
+- [ ] Versions of the interfaces between libraries and between modules, and who defines each one. ADR-027 covers only whether a library or a module is there. Libraries have the version of the language since ADR-082. ADR-090 gives packages names and no versions; P87 decides on those.

@@ -1,8 +1,4 @@
-; The style of a page, which the site gets as style.css. It is a module because a program cannot tell
-; the directory of its own source.
-(export style)
-
-(define style ":root {
+:root {
   color-scheme: light dark;
   --text: #1f2328;
   --quiet: #59636e;
@@ -94,4 +90,3 @@ img { max-width: 100%; }
 .keyword { color: var(--accent); }
 .special { color: var(--special); }
 .definition { font-weight: 600; }
-")

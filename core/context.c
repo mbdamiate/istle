@@ -323,6 +323,7 @@ istle_context *istle_context_create(const unsigned char seed[ISTLE_SEED_SIZE]) {
         {"use", SPECIAL_USE},
         {"export", SPECIAL_EXPORT},
         {"documentation", SPECIAL_DOCUMENTATION},
+        {"source-path", SPECIAL_SOURCE_PATH},
     };
     istle_context *context = istle_allocate(sizeof *context);
     *context = (istle_context){.seed = core_hash_seed(seed == NULL ? fixed_seed : seed)};

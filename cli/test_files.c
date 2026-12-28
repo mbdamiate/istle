@@ -22,7 +22,11 @@ static bool ends_with(const char *text, const char *ending) {
 
 static bool is_test_file(const char *path) { return ends_with(path, "-test.ist"); }
 
-static bool is_source_file(const char *path) { return ends_with(path, ".ist"); }
+static bool is_istle_file(const char *path) { return ends_with(path, ".ist"); }
+
+static bool is_source_file(const char *path) {
+    return is_istle_file(path) && !cli_is_project_file(path);
+}
 
 bool cli_has_test_names(const char *path) {
     const char *slash = strrchr(path, '/');
@@ -70,26 +74,28 @@ static bool read_names(const char *path, char ***names, size_t *count) {
 
 /*
  * Adds the files that the function chooses in a directory and in those inside it, in the order of
- * their names.
+ * their names. Of a single project, it leaves out the directories inside that have their own.
  */
-static void add_directory(struct cli_found_files *files, const char *path,
+static void add_directory(struct cli_found_files *files, const char *path, bool single_project,
                           bool is_chosen(const char *path)) {
     char **names;
     size_t count;
-    if (!read_names(path, &names, &count)) {
+    if (!read_names(path[0] == '\0' ? "." : path, &names, &count)) {
         add(files, cli_join(path, ""), cli_join("cannot read the directory: ", strerror(errno)));
     }
     if (count > 0) {
         qsort(names, count, sizeof *names, compare_names);
     }
-    char *start = cli_join(path, ends_with(path, "/") ? "" : "/");
+    char *start = cli_join(path, path[0] == '\0' || ends_with(path, "/") ? "" : "/");
     for (size_t i = 0; i < count; i++) {
         char *inside = cli_join(start, names[i]);
         istle_free(names[i]);
         struct stat status;
         /* A link to a directory is not followed, as it could lead back to this one. */
         if (lstat(inside, &status) == 0 && S_ISDIR(status.st_mode)) {
-            add_directory(files, inside, is_chosen);
+            if (!single_project || !cli_has_project_file(inside)) {
+                add_directory(files, inside, single_project, is_chosen);
+            }
         } else if (is_chosen(inside) && (stat(inside, &status) != 0 || S_ISREG(status.st_mode))) {
             add(files, inside, NULL); /* whoever reads one finds out whether it can */
             continue;
@@ -109,7 +115,7 @@ struct cli_found_files cli_find_tests(size_t count, char **paths) {
             continue;
         }
         size_t before = files.count;
-        add_directory(&files, paths[i], is_test_file);
+        add_directory(&files, paths[i], false, is_test_file);
         if (files.count == before) {
             add(&files, cli_join(paths[i], ""),
                 cli_join("the directory has no files that end in -test.ist", ""));
@@ -120,7 +126,16 @@ struct cli_found_files cli_find_tests(size_t count, char **paths) {
 
 struct cli_found_files cli_find_sources(const char *path) {
     struct cli_found_files files = {NULL, 0};
-    add_directory(&files, path, is_source_file);
+    add_directory(&files, path, false, is_source_file);
+    return files;
+}
+
+struct cli_found_files cli_find_in_project(const char *directory, enum cli_project_files chosen) {
+    struct cli_found_files files = {NULL, 0};
+    add_directory(&files, directory, true,
+                  chosen == CLI_PROJECT_TESTS     ? is_test_file
+                  : chosen == CLI_PROJECT_SOURCES ? is_source_file
+                                                  : is_istle_file);
     return files;
 }
 

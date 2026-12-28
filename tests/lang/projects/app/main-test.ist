@@ -1,0 +1,4 @@
+(use (package greetings) greet)
+
+(test "greets"
+  (assert (= (greet "Ana") "Hello, Ana")))

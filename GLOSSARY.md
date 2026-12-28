@@ -16,6 +16,14 @@ _Avoid_: Plugin, extension, module. One of the system, such as that of OpenSSL, 
 A source file that another one loads with `use` and its path. Its names are private, except those it exports.
 _Avoid_: Package, namespace, library, import
 
+**Project**:
+A directory with a file `project.ist`, which gives its name, the **modules** that it offers and the **packages** that it uses.
+_Avoid_: Workspace, application
+
+**Package**:
+A **project** that another one uses, by its name.
+_Avoid_: Dependency, library, module
+
 **Owner**:
 The code in C that creates a **context** and runs Istle in it: the `istle` executable, the **library** `isolation` or a test. It is always part of the project.
 _Avoid_: Embedder, host, client

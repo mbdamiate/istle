@@ -1,0 +1,4 @@
+(table :name "refused"
+       :packages (table "greetings" (table :directory "../greetings")
+                        "hello" (table :directory "../greetings")
+                        "mistakes" (table :directory "../mistakes")))

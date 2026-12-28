@@ -15,7 +15,7 @@
   (symbol) @keyword
   (#any-of? @keyword
     "define" "function" "let" "loop" "match" "again" "if" "do" "quote" "try" "macro" "template"
-    "unquote" "unquote-splicing" "use" "export" "documentation"
+    "unquote" "unquote-splicing" "use" "package" "export" "documentation" "source-path"
     "and" "or" "when" "unless" "assert"))
 
 (list

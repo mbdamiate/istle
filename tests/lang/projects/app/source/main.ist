@@ -1,0 +1,9 @@
+; Uses packages from a directory inside the project (ADR-090).
+(use standard-streams print)
+(use (package greetings) greet)
+(use (package greetings "words/polite") please)
+(use (package letters) letter)
+
+(print (greet "Ana"))
+(print (please "come in"))
+(print (letter "Ana"))

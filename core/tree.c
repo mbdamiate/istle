@@ -622,6 +622,9 @@ static enum step start_list(struct evaluator *evaluator, const struct node *list
         }
         return give(evaluator, text);
     }
+    case SPECIAL_SOURCE_PATH:
+        core_fault_source_path(context, list->rest);
+        return STEP_FAULT;
     case NOT_SPECIAL:
         break;
     }

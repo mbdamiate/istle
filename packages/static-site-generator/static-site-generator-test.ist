@@ -49,7 +49,7 @@
                           :broken [] :left [])))
         (assert (has-text? (string root "/out/a.html") "<title>First page - My &lt;site&gt;</title>"))
         (assert (has-text? (string root "/out/a.html") "<li><a href=\"#part-x\">Part x</a></li>"))
-        (assert (has-text? (string root "/out/a.html") "<a href=\"a.html\" aria-current=\"page\">First page</a>"))
+        (assert (has-text? (string root "/out/a.html") "<a aria-current=\"page\" href=\"a.html\">First page</a>"))
         (assert (has-text? (string root "/out/guide/b.html") "<title>b - My &lt;site&gt;</title>"))
         (assert (has-text? (string root "/out/guide/b.html") "<a href=\"../a.html\">First page</a>"))
         (assert (has-text? (string root "/out/guide/b.html") "href=\"../style.css\""))

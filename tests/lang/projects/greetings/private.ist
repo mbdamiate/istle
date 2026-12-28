@@ -1,0 +1,3 @@
+; Not among the modules of the project, so only this package uses it.
+(export loaded)
+(define loaded "greetings runs once")

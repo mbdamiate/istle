@@ -219,8 +219,8 @@ static void test_faults(void) {
                "fault.ist:1:14: first: expected a list or a vector, got an integer"));
     CHECK(runs(files, "main.ist", "(use x)", "main.ist:1:1: use: there is no library x"));
     CHECK(runs(files, "main.ist", "(use)",
-               "main.ist:1:1: use: expected the name of a library, or the path of a module as a "
-               "string"));
+               "main.ist:1:1: use: expected the name of a library, the path of a module as a "
+               "string, or a package"));
     CHECK(runs(files, "main.ist", "(use \"\")",
                "main.ist:1:1: use: the path of a module cannot be empty or have a null byte"));
     CHECK(runs(files, "main.ist", "(use \"a\" 1)",
@@ -301,6 +301,129 @@ static void test_retry(void) {
     istle_context_destroy(context);
 }
 
+/* Finds every package in packages/<name>, and refuses the one named none. */
+static istle_status find_package(istle_context *context, const char *source, const char *package,
+                                 const char *module, void *data, istle_value *path) {
+    CHECK(strcmp(source, data) == 0);
+    if (strcmp(package, "none") == 0) {
+        return istle_fault(context, "no such package");
+    }
+    char text[128];
+    snprintf(text, sizeof text, "packages/%s/%s.ist", package, module == NULL ? package : module);
+    return istle_string(context, text, strlen(text), path);
+}
+
+/* Packages, which the owner of the context finds (ADR-090). */
+static void test_packages(void) {
+    static const char *const files[] = {
+        "packages/shapes/shapes.ist",
+        "(export area) (use \"parts/square\" square) (define area square)",
+        "packages/shapes/parts/square.ist",
+        "(export square) (define square (function (x) (* x x)))",
+        NULL,
+    };
+    static const struct {
+        const char *source;
+        const char *expected;
+    } cases[] = {
+        {"(use (package shapes) area) (area 3)", "9"},
+        {"(use (package shapes \"parts/square\") square) (square 2)", "4"},
+        {"(use (package shapes))", "nil"},
+        {"(use (package shapes) square)",
+         "app/main.ist:1:1: use: module packages/shapes/shapes.ist does not export square"},
+        {"(use (package none))", "app/main.ist:1:1: no such package"},
+        {"(use (package))",
+         "app/main.ist:1:1: use: expected (package name) or (package name \"path\")"},
+        {"(use (package \"shapes\"))",
+         "app/main.ist:1:1: use: expected (package name) or (package name \"path\")"},
+        {"(use (package shapes parts))",
+         "app/main.ist:1:1: use: expected (package name) or (package name \"path\")"},
+        {"(use (package shapes \"a\" \"b\"))",
+         "app/main.ist:1:1: use: expected (package name) or (package name \"path\")"},
+        {"(use (packages shapes))",
+         "app/main.ist:1:1: use: expected (package name) or (package name \"path\")"},
+        {"(use (package shapes \"\"))",
+         "app/main.ist:1:1: use: the path of a module cannot be empty or have a null byte"},
+        {"(use ())", "app/main.ist:1:1: use: expected the name of a library, the path of a module "
+                     "as a string, or a package"},
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        struct modules modules = {.files = files};
+        istle_context *context = istle_context_create(NULL);
+        istle_set_module_reader(context, read_module, &modules);
+        char user[] = "app/main.ist";
+        istle_set_package_finder(context, find_package, user);
+        istle_value result;
+        const char *actual;
+        size_t length;
+        if (istle_evaluate(context, user, cases[i].source, strlen(cases[i].source), &result) ==
+            ISTLE_OK) {
+            istle_get_string(context, istle_to_text(context, result), &actual, &length);
+        } else {
+            actual = istle_fault_message(context);
+        }
+        CHECK(strcmp(actual, cases[i].expected) == 0);
+        istle_context_destroy(context);
+    }
+    CHECK(runs(files, "main.ist", "(use (package a))",
+               "main.ist:1:1: use: there are no packages here"));
+}
+
+/* The form gives a path from the directory of the source that writes it (ADR-090). */
+static void test_source_path(void) {
+    static const char *const files[] = {
+        "parts/m.ist",
+        "(export own from-macro)\n(define own (function () (source-path \"a.css\")))\n"
+        "(define from-macro (macro () (template (source-path \"../b.css\"))))",
+        NULL,
+    };
+#define USE "(use \"parts/m\" own from-macro) "
+    CHECK(runs(files, "main.ist", USE "[(own) (from-macro) (source-path \"c\")]",
+               "[\"parts/a.css\" \"b.css\" \"c\"]"));
+#undef USE
+    CHECK(runs(files, "x/main.ist",
+               "[(source-path \".\") (source-path \"..\") (source-path \"/a/../b\")]",
+               "[\"x\" \".\" \"/b\"]"));
+    CHECK(runs(files, "/x/main.ist", "(source-path \"y//z\")", "\"/x/y/z\""));
+    CHECK(runs(files, "main.ist", "(quote (source-path \"a\"))", "(source-path \"a\")"));
+    static const char expected[] = "main.ist:1:1: source-path: expected a path as a string";
+    CHECK(runs(files, "main.ist", "(source-path)", expected));
+    CHECK(runs(files, "main.ist", "(source-path \"\")", expected));
+    CHECK(runs(files, "main.ist", "(source-path \"a\" \"b\")", expected));
+    CHECK(runs(files, "main.ist", "(source-path 1)", expected));
+    CHECK(runs(files, "main.ist", "(define m (macro () (list (quote source-path) \"a\")))\n(m)",
+               "main.ist:2:1: in macro m: source-path: only a source can write it, not code that a "
+               "macro puts together"));
+}
+
+/* Sources read as data, and faults at the places of what they have (ADR-090). */
+static void test_read(void) {
+    istle_context *context = istle_context_create(NULL);
+    static const char source[] = "(table :a\n  [1 2])\n(first 1)";
+    istle_value forms;
+    istle_value *items;
+    istle_value *elements;
+    size_t count;
+    CHECK(istle_read(context, "data", source, strlen(source), &forms) == ISTLE_OK);
+    CHECK(istle_get_elements(context, forms, &count, &items) == ISTLE_OK && count == 2);
+    CHECK(istle_type_of(items[0]) == ISTLE_LIST);
+    CHECK(istle_fault_at(context, forms, 1, "bad") == ISTLE_FAULT);
+    CHECK(strcmp(istle_fault_message(context), "data:3:1: bad") == 0);
+    CHECK(istle_get_elements(context, items[0], &count, &elements) == ISTLE_OK && count == 3);
+    istle_fault_at(context, elements[2], 1, "bad");
+    CHECK(strcmp(istle_fault_message(context), "data:2:6: bad") == 0);
+    istle_fault_at(context, elements[2], 2, "bad");
+    CHECK(strcmp(istle_fault_message(context), "bad") == 0);
+    istle_fault_at(context, items[0], 3, "bad");
+    CHECK(strcmp(istle_fault_message(context), "bad") == 0);
+    istle_free(elements);
+    istle_free(items);
+    CHECK(istle_read(context, "data", "", 0, &forms) == ISTLE_OK);
+    CHECK(istle_read(context, "data", "(", 1, &forms) == ISTLE_FAULT);
+    CHECK(strcmp(istle_fault_message(context), "data:1:1: list is never closed") == 0);
+    istle_context_destroy(context);
+}
+
 int main(void) {
     RUN(test_use);
     RUN(test_paths);
@@ -309,5 +432,8 @@ int main(void) {
     RUN(test_faults);
     RUN(test_faults_on_purpose);
     RUN(test_retry);
+    RUN(test_packages);
+    RUN(test_source_path);
+    RUN(test_read);
     return test_report("module");
 }

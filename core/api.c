@@ -266,6 +266,46 @@ void istle_set_module_reader(istle_context *context, istle_module_reader *reader
     context->module_reader_data = data;
 }
 
+void istle_set_package_finder(istle_context *context, istle_package_finder *finder, void *data) {
+    context->package_finder = finder;
+    context->package_finder_data = data;
+}
+
+istle_status istle_read(istle_context *context, const char *name, const char *source, size_t length,
+                        istle_value *forms) {
+    struct node *program;
+    core_clear_fault(context);
+    if (core_read(context, core_intern(context, name, strlen(name)), source, length, &program) !=
+        ISTLE_OK) {
+        return ISTLE_FAULT;
+    }
+    *forms = core_handle(context, core_list(program));
+    return ISTLE_OK;
+}
+
+istle_status istle_fault_at(istle_context *context, istle_value sequence, size_t index,
+                            const char *message) {
+    struct position position = {0};
+    if (sequence->value.type == ISTLE_LIST) {
+        const struct node *node = sequence->value.as.list;
+        for (size_t i = 0; i < index && node != NULL; i++) {
+            node = node->rest;
+        }
+        if (node != NULL) {
+            position = node->position;
+        }
+    } else if (sequence->value.type == ISTLE_VECTOR) {
+        const struct vector *vector = sequence->value.as.vector;
+        if (vector->positions != NULL && index < vector->length) {
+            position = vector->positions[index];
+        }
+    }
+    core_clear_fault(context);
+    core_fault(context, "%s", message);
+    core_locate_fault(context, position);
+    return ISTLE_FAULT;
+}
+
 const char *istle_fault_message(const istle_context *context) {
     return context->fault == NULL ? "" : context->fault;
 }

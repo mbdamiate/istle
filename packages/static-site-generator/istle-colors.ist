@@ -10,7 +10,7 @@
   (sequences/table-from-pairs
     (map (function (name) [name true])
          ["define" "function" "let" "loop" "match" "again" "if" "do" "quote" "try" "macro" "template"
-          "unquote" "unquote-splicing" "use" "export" "documentation"
+          "unquote" "unquote-splicing" "use" "package" "export" "documentation" "source-path"
           "and" "or" "when" "unless" "assert"])))
 (define constants (table "nil" true "true" true "false" true))
 

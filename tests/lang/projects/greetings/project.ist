@@ -1,0 +1,3 @@
+(table :name "greetings"
+       :modules ["words/polite"]
+       :packages (table "letters" (table :directory "../letters")))

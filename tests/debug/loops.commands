@@ -1,0 +1,26 @@
+stop-at steps.ist:10
+stop-at steps.ist:37
+stop-at steps.ist:41
+stop-at steps.ist:33
+continue
+next
+next
+names
+
+
+step
+remove steps.ist:10
+remove steps.ist:33
+finish
+continue
+next
+next
+next
+names
+show n
+finish
+show (a
+bogus
+step now
+show
+

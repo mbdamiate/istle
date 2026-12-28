@@ -1,0 +1,9 @@
+; The module of modules.ist.
+
+(define factor 2)
+
+(define double
+  (function (n)
+    (* n factor)))
+
+(export double)

@@ -1,0 +1,28 @@
+faults.ist is about to start. Write help for the commands.
+debug> continue
+Fault: faults.ist:8:18: /: division by zero
+divide at faults.ist:8, in fiber 1
+>    8        (+ rest-of (/ a b)))))
+debug> names
+  rest-of  7
+  a  17
+  b  0
+debug> calls
+>    1  divide at faults.ist:8
+debug> call 2
+there is no call 2
+debug> continue
+true
+Fault: faults.ist:8:18: /: division by zero
+divide at faults.ist:8
+>    8        (+ rest-of (/ a b)))))
+debug> names
+  rest-of  5
+  a  5
+  b  0
+debug> call 2
+(top level) at faults.ist:11
+>   11  (define total (+ 1 (divide 5 (length []))))
+debug> continue
+faults.ist:8:18: /: division by zero
+  in divide, called at faults.ist:11:20

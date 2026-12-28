@@ -198,6 +198,7 @@ static istle_status set_limits(istle_context *context, const struct limits *limi
  */
 static int finish(istle_context *context, bool succeeded) {
     cli_profile_stop();
+    cli_debug_stop(succeeded);
     char *message = succeeded ? NULL : cli_join(istle_fault_message(context), "\n");
     istle_context_destroy(context);
     if (message != NULL) {
@@ -212,6 +213,8 @@ struct run_options {
     struct limits limits;
     bool profiled;
     const char *output; /* the file of the profile, or NULL */
+    bool debugged;
+    const char *commands; /* the file of those of the debugger, or NULL for the terminal */
 };
 
 /* Evaluates the source of a program and waits for the fibers that it started. */
@@ -226,6 +229,10 @@ static int run(const char *name, const char *source, size_t length,
                      define_arguments(context, argument_count, arguments) == ISTLE_OK &&
                      set_limits(context, &options->limits) == ISTLE_OK;
     if (succeeded && options->profiled && !cli_profile_start(context, name, options->output)) {
+        istle_context_destroy(context);
+        return EXIT_FAILURE;
+    }
+    if (succeeded && options->debugged && !cli_debug_start(context, name, options->commands)) {
         istle_context_destroy(context);
         return EXIT_FAILURE;
     }
@@ -311,16 +318,19 @@ static int run_repl(void) {
 }
 
 static int show_usage(void) {
-    fprintf(stderr, "usage: istle [file.ist [argument ...]]\n"
-                    "       istle [--memory bytes] [--steps count] [--time milliseconds] file.ist "
-                    "[argument ...]\n"
-                    "       istle profile [--output file] [--memory bytes] [--steps count] "
-                    "[--time milliseconds] file.ist [argument ...]\n"
-                    "       istle test [--name text] [--time milliseconds] [--runs count] "
-                    "[--seed number] path ...\n"
-                    "       istle check file.ist ...\n"
-                    "       istle lint file.ist ...\n"
-                    "       istle format [--check] file.ist ...\n");
+    fprintf(stderr,
+            "usage: istle [file.ist [argument ...]]\n"
+            "       istle [--memory bytes] [--steps count] [--time milliseconds] file.ist "
+            "[argument ...]\n"
+            "       istle profile [--output file] [--memory bytes] [--steps count] "
+            "[--time milliseconds] file.ist [argument ...]\n"
+            "       istle debug [--commands file] [--memory bytes] [--steps count] file.ist "
+            "[argument ...]\n"
+            "       istle test [--name text] [--time milliseconds] [--runs count] "
+            "[--seed number] path ...\n"
+            "       istle check file.ist ...\n"
+            "       istle lint file.ist ...\n"
+            "       istle format [--check] file.ist ...\n");
     return EXIT_USAGE;
 }
 
@@ -376,6 +386,15 @@ static int read_options(int argc, char **argv, int first, struct run_options *op
             options->output = argv[i + 1];
             continue;
         }
+        if (options->debugged && i + 1 < argc && strcmp(argv[i], "--commands") == 0) {
+            options->commands = argv[i + 1];
+            continue;
+        }
+        if (options->debugged && strcmp(argv[i], "--time") == 0) {
+            fprintf(stderr, "istle: debug takes no --time, which goes on while a program is "
+                            "stopped\n");
+            return 0;
+        }
         bool is_memory = strcmp(argv[i], "--memory") == 0;
         int64_t *limit = is_memory                         ? &limits->memory
                          : strcmp(argv[i], "--steps") == 0 ? &limits->steps
@@ -415,7 +434,8 @@ static int run_tests(int argc, char **argv) {
 
 static bool is_command(const char *name) {
     return strcmp(name, "test") == 0 || strcmp(name, "profile") == 0 ||
-           strcmp(name, "check") == 0 || strcmp(name, "lint") == 0 || strcmp(name, "format") == 0;
+           strcmp(name, "debug") == 0 || strcmp(name, "check") == 0 || strcmp(name, "lint") == 0 ||
+           strcmp(name, "format") == 0;
 }
 
 int main(int argc, char **argv) {
@@ -423,11 +443,13 @@ int main(int argc, char **argv) {
         return run_repl();
     }
     bool is_profile = strcmp(argv[1], "profile") == 0;
-    if (is_profile || !is_command(argv[1])) {
-        struct run_options options = {.profiled = is_profile};
-        int file = read_options(argc, argv, is_profile ? 2 : 1, &options);
+    bool is_debug = strcmp(argv[1], "debug") == 0;
+    bool is_run = !is_command(argv[1]);
+    if (is_profile || is_debug || is_run) {
+        struct run_options options = {.profiled = is_profile, .debugged = is_debug};
+        int file = read_options(argc, argv, is_run ? 1 : 2, &options);
         /* The limits are only for programs. */
-        if (file == 0 || (!is_profile && is_command(argv[file]))) {
+        if (file == 0 || (is_run && is_command(argv[file]))) {
             return show_usage();
         }
         return run_file(argv[file], &options, (size_t)(argc - file - 1), argv + file + 1);

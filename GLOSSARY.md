@@ -304,6 +304,16 @@ _Avoid_: Allocation, block, reachable object
 Freed objects of one size that a context keeps, so that the next ones do not have to be allocated.
 _Avoid_: Cache, arena, free list
 
+## Debugging
+
+**Stop**:
+A moment when the debugger holds the whole program still, to look at it: at a line, at a **fault** or on request. Also the line where it was told to do so.
+_Avoid_: Breakpoint, pause, which is what a **fiber** does
+
+**Way**:
+How a program goes on after a **stop**: to the next one, to the next line, or to the end of a call. The words for the last two are `step`, `next` and `finish`, which have nothing to do with the **step** of a **limit**.
+_Avoid_: Mode
+
 ## Library API
 
 **Opaque value**:

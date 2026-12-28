@@ -593,8 +593,61 @@ static void global_name_report(istle_context *context, const istle_name *name, v
     (*(size_t *)data)++;
 }
 
+/* A sequence of its own, so that the program finds the same random numbers in the debugger. */
+static uint64_t debug_state;
+
+static size_t debug_below(size_t limit) {
+    debug_state = debug_state * UINT64_C(6364136223846793005) + UINT64_C(1442695040888963407);
+    return (size_t)((debug_state >> 33) % limit);
+}
+
+static void look_at_name(istle_context *context, const char *name, istle_value value, void *data) {
+    (void)data;
+    require(name[0] != '\0', "a local name is not well formed");
+    if (value != NULL) {
+        const char *text;
+        size_t length;
+        require(istle_get_string(context, istle_to_text(context, value), &text, &length) ==
+                    ISTLE_OK,
+                "a local value has no text");
+    }
+}
+
+/* Looks at everything that the debugger tells, which must change nothing in the program. */
+static istle_debug_way look_around(istle_context *context, istle_debug_reason reason,
+                                   const char *fault, void *data) {
+    (void)data;
+    require((reason == ISTLE_STOP_FAULT) == (fault != NULL), "a stop has the wrong reason");
+    istle_debug_fiber *fibers;
+    size_t fiber_count;
+    istle_debug_fibers(context, &fibers, &fiber_count);
+    for (size_t i = 0; i < fiber_count && i < 4; i++) {
+        istle_debug_call *calls;
+        size_t call_count;
+        istle_debug_calls(context, fibers[i].fiber, &calls, &call_count);
+        for (size_t j = 0; j < call_count && j < 4; j++) {
+            istle_debug_names(context, fibers[i].fiber, j, look_at_name, NULL);
+        }
+        istle_free(calls);
+    }
+    istle_free(fibers);
+    if (debug_below(20) == 0) {
+        istle_debug_ask(context);
+    }
+    return (istle_debug_way)debug_below(ISTLE_WAY_FINISH + 1);
+}
+
+static bool stops_sometimes(const char *source, uint32_t line, void *data) {
+    (void)data;
+    return source != NULL && line > 0 && debug_below(16) == 0;
+}
+
+enum evaluator { MACHINE, TREE_WALKER, DEBUGGED_MACHINE };
+
 /* Runs the program on one evaluator, and leaves in the transcript what it did. */
-static void run_on(const struct string *source, bool tree_walker, int64_t steps, int64_t bytes) {
+static void run_on(const struct string *source, enum evaluator evaluator, int64_t steps,
+                   int64_t bytes) {
+    bool tree_walker = evaluator == TREE_WALKER;
     transcript.length = 0;
     writes = 0;
     istle_context *context = create_context(tree_walker, false);
@@ -608,6 +661,10 @@ static void run_on(const struct string *source, bool tree_walker, int64_t steps,
     require(istle_limit_set(context, ISTLE_LIMIT_STEPS, steps) == ISTLE_OK &&
                 istle_limit_set(context, ISTLE_LIMIT_MEMORY, bytes) == ISTLE_OK,
             "cannot set the limits");
+    if (evaluator == DEBUGGED_MACHINE) {
+        debug_state = source->length;
+        istle_debug_start(context, ISTLE_WAY_STEP, look_around, stops_sometimes, NULL);
+    }
     istle_value result;
     istle_status status = istle_evaluate(context, "fuzz", source->bytes, source->length, &result);
     if (status == ISTLE_OK) {
@@ -802,9 +859,9 @@ static void lay_out(const struct string *source) {
 }
 
 /*
- * On the machine and then on the tree walker, from the same random numbers. Some programs have a
- * limit of steps, which both reach at the same place, or one of memory, of which each evaluator
- * takes its own amount, so that they may differ.
+ * On the machine, in the debugger (ADR-089) and on the tree walker, from the same random numbers.
+ * Some programs have a limit of steps, which both reach at the same place, or one of memory, of
+ * which each evaluator takes its own amount, so that they may differ.
  */
 static void run_program(const struct string *source) {
     lay_out(source);
@@ -816,13 +873,22 @@ static void run_program(const struct string *source) {
     int64_t steps = limits == 1 ? (int64_t)below(3000) + 1 : 0;
     int64_t bytes = limits == 2 ? (int64_t)below(1000000) + 1 : 0;
     start = state;
-    run_on(source, false, steps, bytes);
+    run_on(source, MACHINE, steps, bytes);
     char *machine = istle_allocate(transcript.length + 1);
     size_t machine_length = transcript.length;
     memcpy(machine, transcript.bytes, transcript.length);
     bool incomparable = reaches_depth() || shows_unique_name();
     state = start;
-    run_on(source, true, steps, bytes);
+    run_on(source, DEBUGGED_MACHINE, steps, bytes);
+    if (bytes == 0 && !incomparable &&
+        (machine_length != transcript.length ||
+         memcmp(machine, transcript.bytes, machine_length) != 0)) {
+        fprintf(stderr, "fuzz: on the machine:\n%.*s\nfuzz: in the debugger:\n%.*s\n",
+                (int)machine_length, machine, (int)transcript.length, transcript.bytes);
+        require(false, "a program does something else in the debugger");
+    }
+    state = start;
+    run_on(source, TREE_WALKER, steps, bytes);
     if (bytes == 0 && !incomparable && !reaches_depth() && !shows_unique_name() &&
         (machine_length != transcript.length ||
          memcmp(machine, transcript.bytes, machine_length) != 0)) {

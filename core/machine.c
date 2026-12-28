@@ -59,6 +59,54 @@ static inline void observe_between(istle_context *context, const char *name) {
 #endif
 }
 
+/*
+ * Where the debugger can stop (ADR-089): at each instruction while it steps or somebody asked,
+ * where lines start, and at a fault. Only the machine of machine_debugged.c has these places.
+ */
+
+static inline void watch(istle_context *context, const struct fiber *fiber,
+                         struct activation *frame, uint32_t place) {
+#ifdef CORE_DEBUGGED
+    if (core_debug_watches(context->debug)) {
+        frame->place_in_code = place;
+        core_debug_instruction(
+            context, fiber, (enum instruction_operation)frame->code->instructions[place].operation);
+    }
+#else
+    (void)context;
+    (void)fiber;
+    (void)frame;
+    (void)place;
+#endif
+}
+
+/* At a position that marks the start of a line, which only code for the debugger reaches. */
+static inline void start_line(istle_context *context, const struct fiber *fiber,
+                              struct activation *frame, uint32_t place) {
+#ifdef CORE_DEBUGGED
+    frame->place_in_code = place;
+    core_debug_line(context, fiber);
+#else
+    (void)context;
+    (void)fiber;
+    (void)frame;
+    (void)place;
+#endif
+}
+
+/* What stays in the slot of a name whose value was taken at its last use. */
+static inline struct value left_by(struct value taken) {
+#ifdef CORE_DEBUGGED
+    /* A value without an object can stay, as nothing would use it again in place. */
+    return core_counted_object(taken) == NULL
+               ? taken
+               : (struct value){.type = ISTLE_NIL, .as.integer = CORE_TAKEN};
+#else
+    (void)taken;
+    return core_nil();
+#endif
+}
+
 /* What a call of a function in C did. */
 enum called { CALLED, PAUSED, FAULTED };
 
@@ -275,6 +323,9 @@ static void replace_call(struct fiber *fiber, size_t base, const struct node *ar
     istle_context *context = fiber->context;
     struct activation *frame = innermost(fiber);
     struct function *function = fiber->values[base].as.function;
+#ifdef CORE_DEBUGGED
+    core_debug_tail_call(context, fiber, function);
+#endif
     core_replace_position(frame, core_fiber_position(fiber));
     frame->caller = core_position_of(frame);
     frame->called_below = false;
@@ -385,7 +436,15 @@ __attribute__((noinline)) static istle_status run_rare(istle_context *context,
 
 /* Faults with the fault of the context, at the instruction in progress of each call. */
 static void fault(istle_context *context, struct fiber *fiber) {
+    bool is_new = context->fault_length == 0; /* otherwise a fiber inside a call told it already */
     core_trace_callers(context, fiber);
+#ifdef CORE_DEBUGGED
+    if (is_new) {
+        core_debug_fault(context);
+    }
+#else
+    (void)is_new;
+#endif
     core_unwind(context, fiber);
     fiber->state = FIBER_FAULTED;
 }
@@ -481,6 +540,7 @@ static void run(istle_context *context, struct fiber *fiber) {
     uint32_t place = frame->place_in_code;
     for (;;) {
         const struct instruction *instruction = &instructions[place];
+        watch(context, fiber, frame, place);
         struct value outcome; /* of a combined instruction */
         switch ((enum instruction_operation)instruction->operation) {
         case OPERATION_CONSTANT:
@@ -497,7 +557,7 @@ static void run(istle_context *context, struct fiber *fiber) {
         move: {
             struct value *slot = find_local(frame->scope, instruction);
             keep(fiber, *slot);
-            *slot = core_nil();
+            *slot = left_by(*slot);
             place++;
             break;
         }
@@ -510,7 +570,7 @@ static void run(istle_context *context, struct fiber *fiber) {
         stack_move: {
             struct value *slot = &find_locals(fiber, frame)[instruction->a];
             keep(fiber, *slot);
-            *slot = core_nil();
+            *slot = left_by(*slot);
             place++;
             break;
         }
@@ -970,7 +1030,9 @@ static void run(istle_context *context, struct fiber *fiber) {
             fault(context, fiber);
             return;
         case OPERATION_POSITION:
-            place++; /* never reached: the instruction before steps over it */
+            /* Reached only where it marks a line, as others step over the one after them. */
+            start_line(context, fiber, frame, place);
+            place++;
             break;
         }
         continue;

@@ -387,6 +387,7 @@ void istle_context_destroy(istle_context *context) {
     core_free(context, context->buckets, context->bucket_count * sizeof(struct symbol *));
     istle_free(context->fault);
     istle_profile_stop(context);
+    istle_debug_stop(context);
     core_pools_destroy(context); /* last, as everything before may give objects back */
 #ifdef CORE_ORACLE
     if (core_memory_in_use(context) != 0) {

@@ -1,0 +1,36 @@
+steps.ist is about to start. Write help for the commands.
+debug> help
+  stop-at file.ist:12   stop before this line runs
+  remove file.ist:12    no longer stop there
+  stops                 list where to stop
+  continue              go on to the next stop
+  step                  go on to the next line, also in functions that are called
+  next                  go on to the next line of this call, or of its caller
+  finish                go on until this call ends
+  calls                 list the calls in progress
+  call 2                look at one of them
+  names                 list the local names of the call
+  show name             show the whole value of a local or global name
+  fibers                list the fibers
+  fiber 3               look at one of them
+  source                show the lines around the call
+  exit                  end the program
+An empty line repeats the last step or next. Ctrl-C stops the program as it runs.
+debug> stops
+there are no stops
+debug> calls
+nothing is running
+debug> names
+nothing is running
+debug> show limit
+nothing is running
+debug> fibers
+nothing is running
+debug> stop-at nothing
+expected a file and a line, as in main.ist:12
+debug> step
+(top level) at steps.ist:5
+>    5  (define limit 3)
+debug> call
+call needs more, as in call 2
+debug> exit

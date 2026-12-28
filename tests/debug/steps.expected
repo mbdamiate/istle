@@ -1,0 +1,67 @@
+steps.ist is about to start. Write help for the commands.
+debug> source
+     1  ; Functions, a loop, a macro and tail calls, one form to a line.
+     2  
+     3  (use standard-streams print)
+     4  
+     5  (define limit 3)
+     6  
+     7  (define add-up
+     8    (function (items)
+     9      (loop (i 0 total 0)
+    10        (if (= i (length items))
+    11          total
+debug> stop-at steps.ist:22
+debug> stop-at steps.ist:1
+steps.ist:1 has no code
+debug> stop-at steps.ist:99
+steps.ist:99 has no code
+debug> stops
+  steps.ist:22
+debug> continue
+describe-all at steps.ist:22
+>   22            text "sum")
+debug> calls
+>    1  describe-all at steps.ist:22
+     2  (top level) at steps.ist:46
+debug> names
+  total  6
+  items  [1 2 3]
+debug> step
+describe-all at steps.ist:23
+>   23        (print text total)
+debug> names
+  text  "sum"
+  total  6
+  items  [1 2 3]
+debug> step
+sum 6
+describe-all at steps.ist:24, in macro unless-empty
+>   24        (unless-empty items
+debug> step
+describe-all at steps.ist:25
+>   25                      (print "some"))
+debug> step
+some
+describe-all at steps.ist:26
+>   26        total)))
+debug> finish
+(top level) at steps.ist:46
+>   46  (print (describe-all [1 2 3]))
+debug> names
+there are no local names here
+debug> next
+6
+(top level) at steps.ist:47
+>   47  (print (hand-over 2))
+debug> names
+there are no local names here
+debug> next
+before
+done
+(top level) at steps.ist:48
+>   48  (print ((add-to 10) limit))
+debug> next
+13
+13
+The program ended.

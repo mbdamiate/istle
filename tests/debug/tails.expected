@@ -1,0 +1,33 @@
+steps.ist is about to start. Write help for the commands.
+debug> stop-at steps.ist:30
+debug> continue
+sum 6
+some
+6
+before
+count-down at steps.ist:30
+>   30      (if (= n 0)
+debug> next
+count-down at steps.ist:32
+>   32        (count-down (- n 1)))))
+debug> next
+count-down at steps.ist:30
+>   30      (if (= n 0)
+debug> next
+count-down at steps.ist:32
+>   32        (count-down (- n 1)))))
+debug> next
+count-down at steps.ist:30
+>   30      (if (= n 0)
+debug> next
+count-down at steps.ist:31
+>   31        "done"
+debug> finish
+(top level) at steps.ist:47
+>   47  (print (hand-over 2))
+debug> remove steps.ist:30
+debug> finish
+done
+13
+13
+The program ended.

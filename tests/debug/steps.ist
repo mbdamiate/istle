@@ -1,0 +1,48 @@
+; Functions, a loop, a macro and tail calls, one form to a line.
+
+(use standard-streams print)
+
+(define limit 3)
+
+(define add-up
+  (function (items)
+    (loop (i 0 total 0)
+      (if (= i (length items))
+        total
+        (again (+ i 1)
+               (+ total (get items i)))))))
+
+(define unless-empty
+  (macro (items body)
+    (template (if (= 0 (length (unquote items))) nil (unquote body)))))
+
+(define describe-all
+  (function (items)
+    (let (total (add-up items)
+          text "sum")
+      (print text total)
+      (unless-empty items
+                    (print "some"))
+      total)))
+
+(define count-down
+  (function (n)
+    (if (= n 0)
+      "done"
+      (count-down (- n 1)))))
+
+(define hand-over
+  (function (n)
+    (print "before")
+    (count-down n)))
+
+(define add-to
+  (function (more)
+    (function (n)
+      (let (sum (+ n more))
+        (print sum)
+        sum))))
+
+(print (describe-all [1 2 3]))
+(print (hand-over 2))
+(print ((add-to 10) limit))

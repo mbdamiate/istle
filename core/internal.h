@@ -276,6 +276,23 @@ struct instruction {
     uint32_t c;
 };
 
+/* Names of the same frame, or next to each other on the stack, for the debugger (ADR-089). */
+struct name_scope {
+    uint32_t from; /* the instructions that see them, up to the one before to */
+    uint32_t to;
+    uint32_t place; /* the slot of the first one, in code with its names on the stack */
+    uint32_t count;
+    const struct symbol **names;
+};
+
+/* What only code compiled for the debugger has. */
+struct code_names {
+    struct name_scope *scopes; /* from the outermost one inwards */
+    uint32_t scope_count;
+    struct name_scope *around; /* of the frames that a function keeps, from the innermost one */
+    uint32_t around_count;
+};
+
 /* The bytecode of a top-level form, or of a function or a macro in it. */
 struct code {
     struct object object;
@@ -292,7 +309,8 @@ struct code {
     struct node *parameters; /* of a function or a macro */
     struct node *body;
     bool rest_parameter;
-    size_t memory; /* of all of it, as the context counts it */
+    struct code_names *names; /* NULL unless there is a debugger */
+    size_t memory;            /* of all of it, as the context counts it */
 };
 
 /* --- Fibers --- */
@@ -408,6 +426,9 @@ struct fiber {
 
     /* Cancelled while inside a function in C that runs the others: ends at its next pause. */
     bool cancelling;
+
+    bool expands;    /* whether it runs a macro, which the steps of the debugger go over */
+    uint64_t number; /* among those that start made, from 1; 0 for the others */
 };
 
 /*
@@ -534,6 +555,7 @@ struct library {
 
 /* What istle profile measures (ADR-086). Only profile.c and the machine in it use it. */
 struct profile;
+struct debug;
 
 struct istle_context {
     /*
@@ -588,6 +610,7 @@ struct istle_context {
     size_t timer_count;
     size_t timer_capacity;
     uint64_t timers_created;
+    uint64_t fibers_started;
 
     /*
      * Errors that ended fibers and that nobody can receive anymore, with the positions where the
@@ -607,6 +630,7 @@ struct istle_context {
     struct module program;   /* the names of the program */
     struct checker *checker; /* while istle_check runs (ADR-047); NULL otherwise */
     struct profile *profile; /* after istle_profile_start (ADR-086); NULL otherwise */
+    struct debug *debug;     /* after istle_debug_start (ADR-089); NULL otherwise */
 #ifdef CORE_ORACLE
     bool tree_walker; /* whether code runs on the tree walker instead of the machine (ADR-033) */
 #endif
@@ -1102,6 +1126,13 @@ istle_status core_discard(istle_context *context, const struct node *at, struct 
  */
 struct code *core_compile(istle_context *context, const struct node *at, bool combined);
 
+/* module.c: how many modules are being loaded, one inside the other. */
+size_t core_modules_loading(const istle_context *context);
+
+/* The symbol that a name written in the file with this source stands for. */
+const struct symbol *core_name_in_file(istle_context *context, const struct symbol *source,
+                                       const char *name, size_t length);
+
 /* builtins.c: which calculation of two numbers a function of the core does. */
 enum calculation core_calculation_of(core_native *function);
 
@@ -1140,6 +1171,63 @@ static inline bool core_must_sample(const istle_context *context) {
  * is not NULL. Without a fiber, the name is all there is.
  */
 void core_take_sample(istle_context *context, const struct fiber *fiber, const char *name);
+
+/*
+ * machine_debugged.c: the same machine again, with places where it can stop (ADR-089).
+ */
+void core_machine_debugged_step(istle_context *context, struct fiber *fiber);
+
+/* debug.c (ADR-089) */
+
+struct debug {
+    atomic_bool asked; /* by a signal or another thread, to stop */
+    bool stepping;     /* whether to stop as below; otherwise only where the owner says */
+    istle_debug_way way;
+    const struct fiber *fiber; /* the one that the step follows, or NULL for any */
+    size_t calls;              /* in progress in it when the step started */
+    size_t most_calls;         /* that can be in progress where the step stops */
+    size_t modules;            /* that can be loading where the step stops, without a fiber */
+    istle_debug_report *report;
+    istle_debug_line *line;
+    void *data;
+};
+
+/* In a slot whose value was taken at its last use. It is a nil, which programs never see. */
+#define CORE_TAKEN 1
+
+/* Whether the machine has to look at each instruction, and not only where lines start. */
+static inline bool core_debug_watches(const struct debug *debug) {
+    return debug->stepping || atomic_load_explicit(&debug->asked, memory_order_relaxed);
+}
+
+/* Before an instruction, while the machine has to look at each. */
+void core_debug_instruction(istle_context *context, const struct fiber *fiber,
+                            enum instruction_operation operation);
+
+/* Where a line starts. */
+void core_debug_line(istle_context *context, const struct fiber *fiber);
+
+/* Before a tail call takes the place of the innermost call. */
+void core_debug_tail_call(istle_context *context, const struct fiber *fiber,
+                          const struct function *function);
+
+/* When a fiber ended, or was cancelled. */
+void core_debug_fiber_end(istle_context *context, const struct fiber *fiber);
+
+/* Before the program waits. Stops if somebody asked. */
+void core_debug_wait(istle_context *context);
+
+/* Stops at the fault of the context, once. The fiber, if any, still has its calls. */
+void core_debug_fault(istle_context *context);
+
+/* Tells the debugger, if there is one, about a fault that the machine does not see. */
+static inline void core_tell_fault(istle_context *context) {
+    if (context->debug != NULL) {
+        core_debug_fault(context);
+    }
+}
+
+void core_names_free(struct code_names *names);
 
 #ifdef CORE_ORACLE
 /* tree.c: walks the code tree instead, as the oracle of the machine (ADR-016, ADR-033). */

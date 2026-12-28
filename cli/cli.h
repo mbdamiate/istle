@@ -62,6 +62,16 @@ bool cli_profile_start(istle_context *context, const char *name, const char *out
 /* To call before the context is destroyed. Does nothing without a profile. */
 void cli_profile_stop(void);
 
+/*
+ * istle debug (ADR-089): reads commands from the terminal, or from this file if it is not NULL, and
+ * then debugs the program with this name in the context until cli_debug_stop. Gives false, after
+ * saying why, if it cannot start. A command can end the process.
+ */
+bool cli_debug_start(istle_context *context, const char *name, const char *commands);
+
+/* To call before the context is destroyed. Does nothing without a debugger. */
+void cli_debug_stop(bool succeeded);
+
 /* The two texts together, in new memory of istle_allocate. */
 char *cli_join(const char *before, const char *after);
 

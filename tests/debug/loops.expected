@@ -1,0 +1,71 @@
+steps.ist is about to start. Write help for the commands.
+debug> stop-at steps.ist:10
+debug> stop-at steps.ist:37
+debug> stop-at steps.ist:41
+debug> stop-at steps.ist:33
+steps.ist:33 has no code
+debug> continue
+add-up at steps.ist:10
+>   10        (if (= i (length items))
+debug> next
+add-up at steps.ist:12
+>   12          (again (+ i 1)
+debug> next
+add-up at steps.ist:13
+>   13                 (+ total (get items i)))))))
+debug> names
+  total  0
+  i  0
+  items  [1 2 3]
+debug> 
+add-up at steps.ist:10
+>   10        (if (= i (length items))
+debug> 
+add-up at steps.ist:12
+>   12          (again (+ i 1)
+debug> step
+add-up at steps.ist:13
+>   13                 (+ total (get items i)))))))
+debug> remove steps.ist:10
+debug> remove steps.ist:33
+it does not stop there
+debug> finish
+describe-all at steps.ist:22
+>   22            text "sum")
+debug> continue
+sum 6
+some
+6
+before
+hand-over at steps.ist:37
+>   37      (count-down n)))
+debug> next
+(top level) at steps.ist:47
+>   47  (print (hand-over 2))
+debug> next
+done
+(top level) at steps.ist:48
+>   48  (print ((add-to 10) limit))
+debug> next
+add-to at steps.ist:41
+>   41      (function (n)
+debug> names
+  more  10
+debug> show n
+n is not defined here
+debug> finish
+(top level) at steps.ist:48
+>   48  (print ((add-to 10) limit))
+debug> show (a
+(a is not defined here
+debug> bogus
+there is no command bogus: help lists them
+debug> step now
+step takes nothing after it
+debug> show
+show needs more, as in show name
+debug> 
+debug> 
+13
+13
+The program ended.

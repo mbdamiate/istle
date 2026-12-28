@@ -1,0 +1,10 @@
+stop-at steps.ist:30
+continue
+next
+next
+next
+next
+next
+finish
+remove steps.ist:30
+finish

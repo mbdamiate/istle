@@ -1,0 +1,57 @@
+modules.ist is about to start. Write help for the commands.
+debug> step
+(top level) at helper.ist:3
+>    3  (define factor 2)
+debug> step
+(top level) at helper.ist:5
+>    5  (define double
+debug> finish
+(top level) at modules.ist:7
+>    7  (define add-one
+debug> show double
+<function>
+debug> stop-at modules.ist:9
+debug> stop-at elper.ist:7
+there is no file elper.ist here, so this is for a module whose path ends like it
+debug> stop-at none/helper.ist:7
+there is no file none/helper.ist here, so this is for a module whose path ends like it
+debug> remove none/helper.ist:7
+debug> remove none/helper.ist:7
+it does not stop there
+debug> stop-at helper.ist:7
+debug> continue
+double at helper.ist:7
+>    7      (* n factor)))
+debug> show factor
+2
+debug> show n
+1
+debug> names
+  n  1
+debug> show add-one
+<function>
+debug> continue
+add-one at modules.ist:9
+>    9      (+ n 1)))
+debug> calls
+>    1  add-one at modules.ist:9
+     2  function, in a library
+     3  reduce, in a library
+     4  sequences/sort-by, in a library
+     5  (top level) at modules.ist:11
+debug> call 9
+there is no call 9
+debug> call 2
+function, in a library
+debug> names
+this call is in a library, whose names are not kept
+debug> source
+this call is in a library
+debug> show sequences/sort-by
+<function>
+debug> step
+add-one at modules.ist:9
+>    9      (+ n 1)))
+debug> 
+[1 2]
+The program ended.

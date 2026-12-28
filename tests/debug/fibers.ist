@@ -1,0 +1,30 @@
+; Fibers that take turns, wait for each other and use a channel.
+
+(use clock)
+(use standard-streams print)
+
+(define results (channel 1))
+
+(define work
+  (function (name count)
+    (loop (i 0)
+      (if (= i count)
+        (send results name)
+        (do
+          (pause)
+          (again (+ i 1)))))))
+
+(define collect
+  (function (first second)
+    (let (one (receive results)
+          two (receive results))
+      (wait first)
+      (wait second)
+      [one two])))
+
+(define slow (start work "slow" 5))
+(define quick (start work "quick" 2))
+(define both (start collect slow quick))
+(define late (start (function () (clock/sleep 1000) (print "late"))))
+(print (wait both))
+(wait late)

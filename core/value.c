@@ -192,6 +192,7 @@ void core_release_last(istle_context *context, void *pointer) {
             istle_free(code->positions);
             istle_free(code->constants);
             istle_free(code->functions);
+            core_names_free(code->names);
             core_free(context, code, code->memory);
             break;
         }

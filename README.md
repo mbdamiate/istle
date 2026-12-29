@@ -14,7 +14,7 @@ On Linux and macOS:
 curl -fsSL https://github.com/mbdamiate/istle/releases/latest/download/install.sh | sh
 ```
 
-This gets the built program of the newest version for this machine, checks its SHA-256 and installs it in `~/.local`, without `sudo`: `istle` in `bin/`, the tools for editors in `share/istle/tools/` and the licenses in `share/doc/istle/`. It says what to do when `~/.local/bin` is not in the `PATH`, and what is missing in the system. Run again, it updates Istle. Options come after `sh -s --`:
+This gets the built program of the newest version for this machine, checks its SHA-256 and installs it in `~/.local`, without `sudo`: `istle` in `bin/`, the tools for editors in `share/istle/tools/` and the licenses in `share/doc/istle/`. It says what to do when `~/.local/bin` is not in the `PATH`, which counts from the next terminal that you open, and what is missing in the system. Run again, it updates Istle. Options come after `sh -s --`:
 
 ```sh
 curl -fsSL https://github.com/mbdamiate/istle/releases/latest/download/install.sh | sh -s -- --uninstall
@@ -140,13 +140,13 @@ What comes after the file goes to the program, in the vector `program-arguments`
 ```
 
 ```sh
-istle show.ist README.md
+istle show.ist hello.ist
 ```
 
 Options before the file limit what a program spends: `--memory` in bytes, `--steps` in calls and turns of loops, and `--time` in milliseconds:
 
 ```sh
-istle --memory 64M --time 5000 show.ist README.md
+istle --memory 64M --time 5000 show.ist hello.ist
 ```
 
 A program can be split into files. A module exports some of its names and keeps the others to itself, and `use` brings in those listed, with a path relative to the file that uses it:
@@ -168,7 +168,7 @@ A program can be split into files. A module exports some of its names and keeps 
 A `project.ist` names the packages that a program uses, which are other projects (*Istle Reference*). `istle packages` gets them from repositories of Git, always the same ones:
 
 ```sh
-istle packages add https://github.com/mbdamiate/istle-web-framework 0.1.0
+istle packages add https://github.com/mbdamiate/istle-web-framework 0.1.1
 ```
 
 `istle test` runs the tests of a file, each one on its own, and shows those that fail:
